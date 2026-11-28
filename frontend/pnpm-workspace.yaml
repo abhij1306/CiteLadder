@@ -34,11 +34,11 @@ overrides:
 # the exact version vite-plus bundles so there is exactly one Vitest copy.
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@1.6.0
-  vitest: 5.1.0
+  vitest: 5.1.2
   vite-plus: 1.6.0
-  '@vitest/coverage-v8': 5.1.0
-  '@vitest/coverage-istanbul': 5.1.0
-  '@types/react': 19.3.0
+  '@vitest/coverage-v8': 5.1.2
+  '@vitest/coverage-istanbul': 5.1.2
+  '@types/react': 19.3.3
   '@types/react-dom': 19.3.0
 peerDependencyRules:
   allowAny:
