@@ -211,7 +211,7 @@ for (const viewport of [
     await chooseSaved(page, 'Saved scope', 'Exact host');
     await chooseSaved(page, 'Saved market', 'United States · en');
     await page.getByRole('tab', { name: 'Overview', exact: true }).click();
-    await expect(page.getByRole('cell', { name: 'Kmart kmart.com.au' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'Summit Gear summit-gear.example' })).toBeVisible();
     await page
       .getByRole('button', { name: 'No results Keywords you both rank for: Summit Gear' })
       .click();
