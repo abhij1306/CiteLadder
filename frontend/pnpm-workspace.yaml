@@ -38,7 +38,7 @@ catalog:
   vite-plus: 1.6.0
   '@vitest/coverage-v8': 5.1.0
   '@vitest/coverage-istanbul': 5.1.0
-  '@types/react': 19.3.0
+  '@types/react': 19.3.3
   '@types/react-dom': 19.3.0
 peerDependencyRules:
   allowAny:
