@@ -1,6 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { JUMP_LINK } from '@/components/agent/jump-link';
 
 import { GapEvidence, type GapMember } from '@/components/agent/content-gap-evidence';
 import { StatusMark } from '@/components/ui/status-mark';
@@ -9,9 +8,10 @@ import { Disclosure } from '@/components/ui/disclosure';
 import { Icon } from '@/components/ui/icon';
 import { Inline, Stack } from '@/components/ui/layout';
 import { Pressable } from '@/components/ui/pressable';
+import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { SegmentedControl } from '@/components/ui/tabs';
 import { TextLink } from '@/components/ui/text-link';
-import { textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 import { X } from '@/lib/icons';
 import { agentWriteFailure, isOutputConflict } from '@/lib/agent/errors';
 import { groupByPassage } from '@/lib/agent/page-workspace';
@@ -30,7 +30,6 @@ import {
 import { pluralCount } from '@/lib/format';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
 import { Notice, type NoticeTone } from '@/components/ui/notice';
-import { wellClasses } from '@/components/ui/slip';
 import { DraftSheet, type DraftState } from '@/components/ui/draft-sheet';
 
 type Filter = 'open' | 'applied' | 'dismissed';
@@ -92,18 +91,17 @@ function suggestionReference(suggestion: AgentSuggestion): ContextReference {
 function SuggestionText({ suggestion }: Readonly<{ suggestion: AgentSuggestion }>) {
   const original = originalText(suggestion);
   if (suggestion.readiness === 'needs_input')
-    return <span className={textRole('body')}>{suggestion.needs_input}</span>;
-  if (suggestion.replacement === null)
-    return <span className={textRole('body')}>{suggestion.rationale}</span>;
+    return <Text variant="body">{suggestion.needs_input}</Text>;
+  if (suggestion.replacement === null) return <Text variant="body">{suggestion.rationale}</Text>;
   return (
     <Stack as="span" gap="tight">
-      <span className={textRole('body', '[overflow-wrap:anywhere]')}>
+      <Text variant="body" wrap="anywhere">
         {suggestion.replacement || 'Remove this text.'}
-      </span>
+      </Text>
       {original ? (
-        <span className={textRole('caption', '[overflow-wrap:anywhere]')}>
+        <Text variant="caption" wrap="anywhere">
           Replaces “{original}”
-        </span>
+        </Text>
       ) : null}
     </Stack>
   );
@@ -119,12 +117,12 @@ function StrengthBadge({ guidance }: Readonly<{ guidance: Guidance | null }>) {
 function RuleSource({ guidance }: Readonly<{ guidance: Guidance | null }>) {
   if (!guidance) return null;
   return (
-    <p className={textRole('caption')}>
+    <Text as="p" variant="caption">
       {suggestionStrengthCopy(guidance.strength).lead}{' '}
       <TextLink variant="external" href={guidance.source_url} text="inherit">
         {guidance.source_label}
       </TextLink>
-    </p>
+    </Text>
   );
 }
 
@@ -144,7 +142,7 @@ function Actions({
   if (suggestion.status !== 'open')
     return (
       <Button
-        variant="secondary"
+        variant="quiet"
         disabled={disabled}
         aria-describedby={textId}
         onClick={() => onChange(suggestion, 'revert')}
@@ -153,10 +151,10 @@ function Actions({
       </Button>
     );
   return (
-    <Inline className="flex-wrap">
+    <Inline wrap>
       {suggestion.readiness === 'ready' ? (
         <Button
-          variant="primary"
+          variant="secondary"
           disabled={disabled}
           aria-describedby={textId}
           onClick={() => onChange(suggestion, 'apply')}
@@ -166,7 +164,7 @@ function Actions({
       ) : null}
       {suggestion.readiness === 'needs_input' ? (
         <Button
-          variant="secondary"
+          variant="quiet"
           aria-describedby={textId}
           onClick={() => onAddToContext(suggestionReference(suggestion))}
         >
@@ -214,9 +212,8 @@ function SuggestionCard({
       aria-current={selected || undefined}
       state={SUGGESTION_STATE[suggestion.status]}
       marker={suggestion.status === 'stale' ? 'Out of date' : undefined}
-      className="suggestion-card"
     >
-      <Inline className="flex-wrap">
+      <Inline wrap>
         <StatusMark tone={suggestion.readiness === 'needs_input' ? 'warning' : 'info'}>
           {suggestionCategoryLabel(suggestion.category)}
         </StatusMark>
@@ -227,7 +224,7 @@ function SuggestionCard({
         {suggestion.choose_one ? <StatusMark tone="neutral">Choose one</StatusMark> : null}
       </Inline>
       {inPage ? (
-        <Pressable className={`${JUMP_LINK} text-start`} onClick={() => onShow(suggestion.id)}>
+        <Pressable look="jump" box="start" onClick={() => onShow(suggestion.id)}>
           <span className="sr-only">Show in the page: </span>
           {text}
         </Pressable>
@@ -235,11 +232,15 @@ function SuggestionCard({
         text
       )}
       {suggestion.readiness !== 'advice' ? (
-        <p className={textRole('caption')}>{suggestion.rationale}</p>
+        <Text as="p" variant="caption">
+          {suggestion.rationale}
+        </Text>
       ) : null}
       <RuleSource guidance={suggestion.guidance} />
       {suggestion.choose_one ? (
-        <p className={textRole('caption')}>Overlaps another suggestion. Apply all skips it.</p>
+        <Text as="p" variant="caption">
+          Overlaps another suggestion. Apply all skips it.
+        </Text>
       ) : null}
       {canChange ? <Actions suggestion={suggestion} textId={textId} {...actions} /> : null}
     </DraftSheet>
@@ -262,21 +263,25 @@ function CoverageGaps({
 }>) {
   if (gaps.length === 0) return null;
   return (
-    <Stack as="section" gap="compact" aria-labelledby="coverage-gaps">
-      <h3 id="coverage-gaps" className={textRole('subheading')}>
-        Coverage gaps
-      </h3>
-      <Stack as="ul" gap="compact">
+    <Section aria-labelledby="coverage-gaps">
+      <SectionHeader>
+        <SectionTitle id="coverage-gaps" level={3}>
+          Coverage gaps
+        </SectionTitle>
+      </SectionHeader>
+      <SectionBleed as="ul" rows>
         {gaps.map(({ id, evidence }) => (
-          <Stack as="li" key={id} gap="item" className={wellClasses()}>
-            <p className={textRole('body')}>{evidence.angle_label}</p>
+          <Stack as="li" key={id} gap="item">
+            <Text as="p" variant="body">
+              {evidence.angle_label}
+            </Text>
             <Disclosure title="Evidence">
               <GapEvidence evidence={evidence} />
             </Disclosure>
             {onAddToContext ? (
               <Button
-                variant="secondary"
-                className="justify-self-start"
+                variant="quiet"
+                box="start"
                 aria-label={`Add to context: ${evidence.angle_label}`}
                 onClick={() =>
                   onAddToContext({
@@ -290,12 +295,12 @@ function CoverageGaps({
             ) : null}
           </Stack>
         ))}
-      </Stack>
-    </Stack>
+      </SectionBleed>
+    </Section>
   );
 }
 
-function useSuggestionChanges(
+export function useSuggestionChanges(
   workspaceId: string,
   document: { chatId: string; outputId: string; baseRevisionId: string },
 ) {
@@ -351,8 +356,8 @@ function BulkActions({
 }>) {
   if (open === 0) return null;
   return (
-    <Inline className="flex-wrap">
-      <Button variant="secondary" disabled={disabled || !ready} onClick={changes.applyAll}>
+    <Inline wrap>
+      <Button variant="quiet" disabled={disabled || !ready} onClick={changes.applyAll}>
         Apply all
       </Button>
       <Button variant="quiet" disabled={disabled} onClick={changes.dismissAll}>
@@ -369,9 +374,12 @@ const EMPTY: Readonly<Record<Filter, string>> = {
   dismissed: 'No suggestions dismissed.',
 };
 
+export type SuggestionChanges = ReturnType<typeof useSuggestionChanges>;
+
+const FILTERS: readonly Filter[] = ['open', 'applied', 'dismissed'];
+
 export function SuggestionsPanel({
-  workspaceId,
-  target,
+  changes,
   page,
   body,
   locked,
@@ -380,8 +388,7 @@ export function SuggestionsPanel({
   onShow,
   onAddToContext,
 }: Readonly<{
-  workspaceId: string;
-  target: { chatId: string; outputId: string; baseRevisionId: string };
+  changes: SuggestionChanges;
   page: AgentSuggestionsPage;
   body: string;
   locked: string | null;
@@ -390,13 +397,17 @@ export function SuggestionsPanel({
   onShow: (id: string) => void;
   onAddToContext: (reference: ContextReference) => void;
 }>) {
-  const [filter, setFilter] = useState<Filter>('open');
+  const filterOf = (id: string | null) => {
+    const status = page.items.find((item) => item.id === id)?.status;
+    return FILTERS.find((value) => value === status);
+  };
+  const [filter, setFilter] = useState<Filter>(() => filterOf(selectedId) ?? 'open');
   const [shownSelection, setShownSelection] = useState(selectedId);
-  const changes = useSuggestionChanges(workspaceId, target);
   const canChange = useWorkspaceCapability('run');
   if (selectedId !== shownSelection) {
     setShownSelection(selectedId);
-    if (selectedId) setFilter('open');
+    const shown = filterOf(selectedId);
+    if (shown) setFilter(shown);
   }
   useEffect(() => {
     if (selectedId)
@@ -407,7 +418,7 @@ export function SuggestionsPanel({
   const disabled = locked !== null || changes.pending;
   const ready = page.items.some((item) => item.status === 'open' && item.readiness === 'ready');
   return (
-    <Stack gap="workspace">
+    <>
       <SegmentedControl
         ariaLabel="Show suggestions"
         value={filter}
@@ -418,15 +429,23 @@ export function SuggestionsPanel({
           { value: 'dismissed', label: 'Dismissed', count: counts.dismissed },
         ]}
       />
-      {locked ? <p className={textRole('caption')}>{locked}</p> : null}
+      {locked ? (
+        <Text as="p" variant="caption">
+          {locked}
+        </Text>
+      ) : null}
       {changes.notice ? <Notice tone={changes.notice.tone}>{changes.notice.message}</Notice> : null}
       {items.length === 0 ? (
-        <p className={textRole('body', 'text-ink-2')}>{EMPTY[filter]}</p>
+        <Text as="p" variant="body" tone="ink-2">
+          {EMPTY[filter]}
+        </Text>
       ) : null}
       {groupByPassage(items, body).map((group) => (
-        <Stack as="section" key={group.key} gap="item" aria-label={`Passage: ${group.label}`}>
-          <p className={textRole('caption', '[overflow-wrap:anywhere]')}>{group.label}</p>
-          <Stack as="ul" gap="compact">
+        <Section key={group.key} aria-label={`Passage: ${group.label}`}>
+          <Text as="p" variant="caption" wrap="anywhere">
+            {group.label}
+          </Text>
+          <SectionBleed as="ul" rows>
             {group.items.map((suggestion) => (
               <SuggestionCard
                 key={suggestion.id}
@@ -439,18 +458,18 @@ export function SuggestionsPanel({
                 onAddToContext={onAddToContext}
               />
             ))}
-          </Stack>
-        </Stack>
+          </SectionBleed>
+        </Section>
       ))}
       {canChange && filter === 'open' ? (
         <BulkActions open={counts.open} ready={ready} disabled={disabled} changes={changes} />
       ) : null}
       {counts.stale > 0 ? (
-        <p className={textRole('caption')}>
+        <Text as="p" variant="caption">
           {pluralCount(counts.stale, 'suggestion')} hidden: no longer fit the page.
-        </p>
+        </Text>
       ) : null}
       <CoverageGaps gaps={gaps} onAddToContext={canChange ? onAddToContext : undefined} />
-    </Stack>
+    </>
   );
 }

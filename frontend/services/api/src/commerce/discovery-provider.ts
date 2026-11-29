@@ -134,7 +134,7 @@ export function competitorSearch(
         transport,
         { meter, feature: FEATURE },
       );
-      const items = await client.search(query, null, p.provider_result_limit);
+      const items = await client.search(query, null, { maximum: p.provider_result_limit });
       return {
         status: 'succeeded',
         errorCode: '',

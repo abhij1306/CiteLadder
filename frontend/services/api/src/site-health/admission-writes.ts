@@ -319,7 +319,12 @@ export async function insertObservations(trx: Database, crawl: Crawl, observed: 
   return inserted;
 }
 
-export type SitemapEntry = { siteUrlId: string; listedUrl: string; lastmod: string | null };
+export type SitemapEntry = {
+  siteUrlId: string;
+  listedUrl: string;
+  lastmod: string | null;
+  declaredKind: string | null;
+};
 
 export async function insertSitemapEntries(trx: Database, crawl: Crawl, entries: SitemapEntry[]) {
   const now = new Date();
@@ -335,6 +340,7 @@ export async function insertSitemapEntries(trx: Database, crawl: Crawl, entries:
           site_url_id: entry.siteUrlId,
           listed_url: entry.listedUrl,
           lastmod: entry.lastmod,
+          declared_kind: entry.declaredKind,
           created_at: now,
         })),
       )
@@ -344,7 +350,14 @@ export async function insertSitemapEntries(trx: Database, crawl: Crawl, entries:
 }
 
 export type CrawlTaskSeed = {
-  kind: string;
+  kind:
+    | 'discover'
+    | 'analyze'
+    | 'site_setup'
+    | 'architecture'
+    | 'finalize'
+    | 'change_intel'
+    | 'link_metrics';
   url: string;
   hash: string;
   siteUrlId?: string | null;

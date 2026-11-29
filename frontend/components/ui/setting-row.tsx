@@ -1,13 +1,23 @@
-import { useId, type ReactNode } from 'react';
+import { useId, type ComponentProps, type HTMLAttributes, type ReactNode } from 'react';
 
-import { FieldFoot, type ControlProps } from '@/components/ui/field';
-import { SLIP_FACE } from '@/components/ui/slip';
-import { StateHeadingLevelContext } from '@/components/ui/state-heading-level';
-import { textRole } from '@/components/ui/typography';
+import { IconButton } from '@/components/ui/button';
+import { FieldFoot, FieldName, type ControlProps } from '@/components/ui/field';
+import {
+  Section,
+  SectionBleed,
+  SectionDescription,
+  SectionHeader,
+  TitleCount,
+} from '@/components/ui/section';
+
+import { Check, Pencil, Trash2, X } from '@/lib/icons';
 import { cn } from '@/lib/utils';
+
+import './setting-row.css';
 
 export function SettingsGroup({
   title,
+  count,
   status,
   description,
   action,
@@ -16,6 +26,7 @@ export function SettingsGroup({
   children,
 }: Readonly<{
   title: ReactNode;
+  count?: number;
   status?: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
@@ -25,56 +36,58 @@ export function SettingsGroup({
 }>) {
   const titleId = useId();
   return (
-    <section
-      id={id}
-      aria-labelledby={region ? titleId : undefined}
-      data-settings-group=""
-      className="grid min-w-0 gap-3"
-    >
-      <header className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-        <div className="grid min-w-0 flex-1 basis-60 gap-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h2
-              id={titleId}
-              className={textRole('heading', 'flex min-w-0 items-center gap-2 break-words')}
-            >
+    <Section id={id} aria-labelledby={region ? titleId : undefined} data-settings-group="">
+      <SectionHeader actions={action}>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h2
+            id={titleId}
+            className="text-label text-ink flex min-w-0 items-center gap-2 break-words"
+          >
+            <span>
               {title}
-            </h2>
-            {status}
-          </div>
-          {description ? <p className={textRole('caption')}>{description}</p> : null}
+              <TitleCount count={count} />
+            </span>
+          </h2>
+          {status}
         </div>
-        {action ? <div className="flex flex-wrap items-center gap-2">{action}</div> : null}
-      </header>
-      <StateHeadingLevelContext value={3}>{children}</StateHeadingLevelContext>
-    </section>
+        {description ? <SectionDescription>{description}</SectionDescription> : null}
+      </SectionHeader>
+      {children}
+    </Section>
   );
 }
 
 export function SettingRows({
   label,
   foot,
+  onSubmit,
+  density = 'compact',
   children,
-}: Readonly<{ label?: string; foot?: ReactNode; children: ReactNode }>) {
+}: Readonly<{
+  label?: string;
+  foot?: ReactNode;
+  density?: 'compact' | 'roomy';
+  onSubmit?: HTMLAttributes<HTMLElement>['onSubmit'];
+  children: ReactNode;
+}>) {
   return (
-    <div
-      data-setting-rows=""
+    <SectionBleed
+      rows
+      as={onSubmit ? 'form' : 'div'}
+      noValidate={onSubmit ? true : undefined}
+      onSubmit={onSubmit}
+      data-setting-rows={density}
       aria-label={label}
       role={label ? 'group' : undefined}
-      className={settingRowsClasses()}
     >
       {children}
       {foot ? <div className="flex flex-wrap items-center justify-end gap-2">{foot}</div> : null}
-    </div>
+    </SectionBleed>
   );
 }
 
-export function settingRowsClasses(className?: string) {
-  return cn(
-    SLIP_FACE,
-    'divide-rule grid min-w-0 divide-y overflow-hidden *:min-h-13 *:px-4 *:py-3',
-    className,
-  );
+export function SettingFlushRow({ children }: Readonly<{ children: ReactNode }>) {
+  return <div data-flush-row="">{children}</div>;
 }
 
 export function SettingRow({
@@ -83,36 +96,61 @@ export function SettingRow({
   value,
   action,
   control,
+  wide = false,
   children,
 }: Readonly<{
   label: ReactNode;
   description?: ReactNode;
   control?: ReactNode;
+  wide?: boolean;
   value?: ReactNode;
   action?: ReactNode;
   children?: ReactNode;
 }>) {
   const hasValue = value !== undefined && value !== null;
   return (
-    <div data-setting-row="" className="grid min-w-0 content-center gap-3">
+    <div data-setting-row="" className="grid min-h-13 min-w-0 content-center gap-3">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <RowName label={label} description={description} />
         {hasValue || action ? (
-          <div className="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
+          <div className="ms-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
             {hasValue ? (
-              <div className={textRole('body', 'text-ink-2 min-w-0 text-end break-words')}>
-                {value}
-              </div>
+              <div className="text-body text-ink-2 min-w-0 text-end break-words">{value}</div>
             ) : null}
             {action}
           </div>
         ) : null}
-        {control ? <div className="grid w-80 max-w-full min-w-0 *:w-full">{control}</div> : null}
+        {control ? (
+          <div className={cn('grid max-w-full min-w-0 *:w-full', wide ? 'w-120' : 'w-80')}>
+            {control}
+          </div>
+        ) : null}
       </div>
       {children}
     </div>
   );
 }
+
+const INLINE_ROW = 'flex min-h-13 min-w-0 flex-wrap justify-between gap-x-6 gap-y-2';
+
+const FIELD_LAYOUT = {
+  stacked: { row: 'grid min-h-13 min-w-0 gap-2', label: 'flex-1', control: undefined },
+  narrow: {
+    row: cn(INLINE_ROW, 'items-center'),
+    label: 'flex-1',
+    control: 'w-44 max-w-full *:w-full',
+  },
+  wide: {
+    row: cn(INLINE_ROW, 'items-center'),
+    label: 'flex-1',
+    control: 'w-80 max-w-full *:w-full',
+  },
+  fill: {
+    row: cn(INLINE_ROW, 'items-baseline'),
+    label: 'shrink-0',
+    control: 'flex-1 basis-60 *:w-full',
+  },
+} as const;
 
 export function SettingField({
   label,
@@ -126,7 +164,7 @@ export function SettingField({
   hint?: string;
   error?: ReactNode;
   required?: boolean;
-  inline?: boolean | 'wide';
+  inline?: boolean | 'wide' | 'fill';
   children: (props: ControlProps) => ReactNode;
 }>) {
   const id = useId();
@@ -139,37 +177,20 @@ export function SettingField({
     'aria-invalid': error ? true : undefined,
     'aria-describedby': describedBy || undefined,
   });
+  const layout = FIELD_LAYOUT[inline === true ? 'narrow' : inline || 'stacked'];
   return (
-    <div
-      data-setting-row=""
-      className={
-        inline
-          ? 'flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2'
-          : 'grid min-w-0 gap-2'
-      }
-    >
-      <div className="grid min-w-0 flex-1 basis-60 content-start gap-0.5">
-        <label htmlFor={id} className={textRole('label')}>
-          {label}
-          {required ? (
-            <span aria-hidden="true" className="text-ink-2 ms-0.5">
-              *
-            </span>
-          ) : null}
+    <div data-setting-row="" className={layout.row}>
+      <div className={cn('grid min-w-0 basis-60 content-start gap-0.5', layout.label)}>
+        <label htmlFor={id} className="text-label text-ink">
+          <FieldName label={label} required={required} />
         </label>
         {hint ? (
-          <p id={hintId} className={textRole('caption')}>
+          <p id={hintId} className="text-caption text-ink-2">
             {hint}
           </p>
         ) : null}
       </div>
-      <div
-        className={cn(
-          'grid min-w-0 gap-1',
-          inline === true && 'w-44 max-w-full *:w-full',
-          inline === 'wide' && 'w-80 max-w-full *:w-full',
-        )}
-      >
+      <div className={cn('grid min-w-0 gap-1', layout.control)}>
         {control}
         {error ? <FieldFoot id={errorId} error={error} /> : null}
       </div>
@@ -180,10 +201,27 @@ export function SettingField({
 function RowName({ label, description }: Readonly<{ label: ReactNode; description?: ReactNode }>) {
   return (
     <div className="grid min-w-0 flex-1 basis-60 gap-0.5">
-      <div className={textRole('label')}>{label}</div>
+      <div className="text-label text-ink">{label}</div>
       {description === undefined || description === null ? null : (
-        <div className={textRole('caption', 'min-w-0 break-words')}>{description}</div>
+        <div className="text-caption text-ink-2 min-w-0 break-words">{description}</div>
       )}
     </div>
+  );
+}
+
+const ROW_ACTIONS = { edit: Pencil, delete: Trash2, save: Check, cancel: X } as const;
+
+export function RowAction({
+  kind,
+  ...props
+}: Readonly<
+  Omit<ComponentProps<typeof IconButton>, 'icon' | 'variant'> & { kind: keyof typeof ROW_ACTIONS }
+>) {
+  return (
+    <IconButton
+      {...props}
+      icon={ROW_ACTIONS[kind]}
+      variant={kind === 'delete' ? 'danger' : 'quiet'}
+    />
   );
 }

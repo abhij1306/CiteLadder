@@ -8,8 +8,8 @@ import {
 import { ChangeProposalCard } from '@/components/agent/change-proposal-card';
 import { ActionButton } from '@/components/ui/actions';
 import { DraftSheet } from '@/components/ui/draft-sheet';
-import { Stack } from '@/components/ui/layout';
-import { textRole } from '@/components/ui/typography';
+import { SectionStack } from '@/components/ui/section';
+import { Text } from '@/components/ui/typography';
 import type { AgentChatDetail, AgentMessage } from '@/lib/api/agent';
 import { actionsQueries, type ActionDetail } from '@/lib/api/actions';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
@@ -34,7 +34,7 @@ export function ProposalCards({
 }>) {
   if (proposals.length === 0) return null;
   return (
-    <Stack gap="compact">
+    <SectionStack>
       {proposals.map((proposal) => {
         switch (proposal.kind) {
           case 'declaration': {
@@ -64,7 +64,7 @@ export function ProposalCards({
           }
         }
       })}
-    </Stack>
+    </SectionStack>
   );
 }
 
@@ -106,9 +106,9 @@ function DeclarationProposal({
           fallback="The proposed Action could not be loaded."
         />
       ) : (
-        <p className={textRole('caption')}>
+        <Text as="p" variant="caption">
           {declarable ? proposalDetail(proposal) : unavailable(mayWrite)}
-        </p>
+        </Text>
       )}
     </DraftSheet>
   );

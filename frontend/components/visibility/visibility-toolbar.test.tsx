@@ -11,6 +11,21 @@ import { renderWithProviders as render } from '@/test/render';
 import { VisibilityActions, useVisibilityFilterMenu } from './visibility-toolbar';
 
 type MenuProps = Parameters<typeof useVisibilityFilterMenu>[0];
+type Run = MenuProps['runs']['runs'][number];
+
+const RUN: Run = { id: 'run-2', status: 'completed', label: '2 Nov 2026', completedAt: null };
+
+function picker(
+  runs: Run[],
+  runPage: Partial<MenuProps['runs']['runPage']> = {},
+): MenuProps['runs'] {
+  return {
+    runs,
+    latestRun: runs[0],
+    selectedRun: undefined,
+    runPage: { canPrev: false, canNext: false, onPrev: vi.fn(), onNext: vi.fn(), ...runPage },
+  };
+}
 
 function Row(props: MenuProps) {
   return <FilterBar filters={useVisibilityFilterMenu(props)} />;
@@ -25,7 +40,7 @@ function renderRow({
     <Row
       view={view}
       selectionMode={selectionMode}
-      runs={[]}
+      runs={picker([])}
       selectedRunId={null}
       onSelectMeasurement={vi.fn()}
       engine="all"
@@ -49,11 +64,11 @@ function rowChips(): string[] {
     .getAllByRole('button')
     .filter((button) => button.getAttribute('aria-haspopup') === 'menu')
     .map((button) => button.getAttribute('aria-label') ?? '')
-    .filter((name) => !name.startsWith('Filters'));
+    .filter((name) => !name.startsWith('All filters'));
 }
 
 async function filtersMenu(): Promise<string[]> {
-  await userEvent.setup().click(screen.getByRole('button', { name: /^Filters/ }));
+  await userEvent.setup().click(screen.getByRole('button', { name: /^All filters/ }));
   return screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label') ?? '');
 }
 
@@ -88,7 +103,7 @@ describe('useVisibilityFilterMenu', () => {
       'Prompts: Unbranded',
       'Topic: All topics',
     ]);
-    expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^All filters/ })).toBeNull();
     unmount();
 
     const pooled = renderRow({ selectionMode: 'range', range: '30d', ...topics });
@@ -99,7 +114,7 @@ describe('useVisibilityFilterMenu', () => {
       'Topic: All topics',
       'Group by: Per run',
     ]);
-    expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^All filters/ })).toBeNull();
     pooled.unmount();
 
     renderRow({ view: 'competitor', selectionMode: 'range', range: '30d', ...topics, ...markets });
@@ -108,8 +123,10 @@ describe('useVisibilityFilterMenu', () => {
       'Engines: All engines',
       'Market: United States',
       'Topic: All topics',
+      'Prompts: Unbranded',
+      'Group by: Per run',
     ]);
-    expect(await filtersMenu()).toEqual(['Prompts: Unbranded', 'Group by: Per run']);
+    expect(screen.queryByRole('button', { name: /^All filters/ })).toBeNull();
   });
 
   it('draws a fifth filter left alone as its own chip rather than a one-entry Filters', () => {
@@ -128,16 +145,25 @@ describe('useVisibilityFilterMenu', () => {
       'Prompts: Unbranded',
       'Topic: Pricing',
     ]);
-    expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^All filters/ })).toBeNull();
     unmount();
 
-    const perception = renderRow({ view: 'perception', selectionMode: 'run', cohort: 'all' });
+    const perception = renderRow({
+      view: 'perception',
+      selectionMode: 'run',
+      cohort: 'all',
+      ...markets,
+      topics: TOPICS,
+      onChangeTopic: vi.fn(),
+      onChangeOutcome: vi.fn(),
+    });
     expect(rowChips()).toEqual([
       'Measurement: Latest run',
       'Engines: All engines',
+      'Market: United States',
       'Prompts: All prompts',
     ]);
-    expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^All filters/ })).toBeNull();
     perception.unmount();
 
     renderRow({
@@ -155,10 +181,10 @@ describe('useVisibilityFilterMenu', () => {
       'Topic: All topics',
       'Prompts: All prompts',
     ]);
-    expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^All filters/ })).toBeNull();
   });
 
-  it('lists the prompt and answer outcome in Filters only where answers are shown', async () => {
+  it('lists the prompt and answer outcome in All filters only where answers are shown', async () => {
     renderRow({
       view: 'query-fanout',
       selectionMode: 'run',
@@ -166,15 +192,13 @@ describe('useVisibilityFilterMenu', () => {
       promptId: 'p1',
       onChangeOutcome: vi.fn(),
     });
-    expect(screen.getByRole('button', { name: 'Filters (1)' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'All filters (1)' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Remove Prompt filter' })).toBeVisible();
-    expect(await filtersMenu()).toEqual(['Prompt: Best CRM?', 'Answer outcome: All answers']);
+    expect(await filtersMenu()).toEqual(['Prompt: Best CRM?', 'Prompt outcome: All prompts']);
   });
 
   it('names the latest run at the row’s end while the measurement shows only its icon', () => {
-    const runs = [
-      { id: 'run-2', status: 'completed' as const, label: '2 Nov 2026', completedAt: null },
-    ];
+    const runs = picker([RUN]);
     const { unmount } = renderRow({ selectionMode: 'run', runs });
     expect(screen.getByText('Latest run · 2 Nov 2026')).toBeVisible();
     unmount();
@@ -189,7 +213,7 @@ describe('useVisibilityFilterMenu', () => {
     const onSelectMeasurement = vi.fn();
     renderRow({
       selectionMode: 'run',
-      runs: [{ id: 'run-2', status: 'completed', label: '2 Nov 2026', completedAt: null }],
+      runs: picker([RUN]),
       onSelectPeriod,
       onSelectMeasurement,
     });
@@ -197,6 +221,24 @@ describe('useVisibilityFilterMenu', () => {
     expect(onSelectPeriod.mock.calls).toEqual([['1y']]);
     await chooseFilterOption(user, 'Measurement', '2 Nov 2026');
     expect(onSelectMeasurement.mock.calls).toEqual([['run-2']]);
+  });
+});
+
+describe('the measurement menu', () => {
+  it('steps to older runs and stays open, with newer runs disabled on the first page', async () => {
+    const user = userEvent.setup();
+    const onNext = vi.fn();
+    renderRow({ selectionMode: 'run', runs: picker([RUN], { canNext: true, onNext }) });
+    await user.click(screen.getByRole('button', { name: /^Measurement/ }));
+    expect(screen.getByRole('menuitem', { name: 'Newer runs' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+
+    await user.click(screen.getByRole('menuitem', { name: 'Older runs' }));
+
+    expect(onNext).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('menuitem', { name: 'Older runs' })).toBeVisible();
   });
 });
 

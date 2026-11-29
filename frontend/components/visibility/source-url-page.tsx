@@ -1,14 +1,14 @@
 import type { z } from 'zod';
 
 import { Absence } from '@/components/ui/absence';
+import { TextLink } from '@/components/ui/text-link';
 import { BrandMark } from '@/components/ui/brand-mark';
-import { Button } from '@/components/ui/button';
 import { ClampText } from '@/components/ui/clamp-text';
+import { StateBlock } from '@/components/ui/state-block';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { Inline } from '@/components/ui/layout';
-import { ProjectLink } from '@/components/ui/project-link';
-import { Skeleton } from '@/components/ui/skeleton';
 import { TableCell, TableRow } from '@/components/ui/table';
+import { Highlight } from '@/components/ui/highlight';
 import type { visibilitySourceUrlSchema } from '@citeladder/contracts/visibility-evidence';
 import { urlTypeLabel } from '@citeladder/contracts/page-labels';
 import { agentHandoffHref } from '@/lib/agent/handoff';
@@ -38,7 +38,7 @@ export function SourceUrlPageCard({
   loading,
 }: Readonly<{ url: string; page: Page | null | undefined; loading: boolean }>) {
   const marks = useBrandMarks();
-  if (loading) return <Skeleton variant="facts" />;
+  if (loading) return <StateBlock kind="loading" shape={{ kind: 'facts' }} />;
   if (page === undefined) return null;
   const standing = page?.standing ?? 'untracked';
   if (standing === 'competitor') return null;
@@ -97,13 +97,13 @@ function EntityRow({ entity, mark }: Readonly<{ entity: PageEntity; mark: Mark }
   return (
     <TableRow>
       <TableCell>
-        <Inline as="span" gap="compact" className="min-w-0">
+        <Inline as="span" gap="compact">
           <BrandMark
             name={entity.entity_name}
             logoUrl={mark.logoUrl}
             websiteUrl={mark.websiteUrl}
           />
-          <span className="min-w-0 truncate">{entity.entity_name}</span>
+          <ClampText>{entity.entity_name}</ClampText>
         </Inline>
       </TableCell>
       <TableCell numeric>
@@ -129,7 +129,7 @@ function Quote({ text, name }: Readonly<{ text: string; name: string }>) {
   return (
     <ClampText lines={2} tooltip={text}>
       {before}
-      {match ? <mark className="cl-mark">{match}</mark> : null}
+      {match ? <Highlight>{match}</Highlight> : null}
       {after}
     </ClampText>
   );
@@ -139,25 +139,25 @@ function GetListed({ url, actionId }: Readonly<{ url: string; actionId: string |
   if (actionId)
     return (
       <>
-        <Button variant="secondary" asChild>
-          <ProjectLink href={agentHandoffHref({ actionId })}>Draft the request</ProjectLink>
-        </Button>
-        <Button variant="primary" asChild>
-          <ProjectLink href={`/actions/${actionId}`}>Open the Action</ProjectLink>
-        </Button>
+        <TextLink underline="hover" box="go" href={agentHandoffHref({ actionId })}>
+          Draft the request
+        </TextLink>
+        <TextLink underline="hover" box="go" href={`/actions/${actionId}`}>
+          Open the Action
+        </TextLink>
       </>
     );
   return (
-    <Button variant="secondary" asChild>
-      <ProjectLink
-        href={agentHandoffHref({
-          targetUrl: url,
-          skillId: 'earned_authority',
-          prompt: 'Draft a request to be listed on this page alongside the competitors on it.',
-        })}
-      >
-        Draft a request to be listed
-      </ProjectLink>
-    </Button>
+    <TextLink
+      underline="hover"
+      box="go"
+      href={agentHandoffHref({
+        targetUrl: url,
+        skillId: 'earned_authority',
+        prompt: 'Draft a request to be listed on this page alongside the competitors on it.',
+      })}
+    >
+      Draft a request to be listed
+    </TextLink>
   );
 }

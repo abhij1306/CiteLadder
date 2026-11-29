@@ -10,14 +10,14 @@ import { useComposerCommands } from '@/components/agent/use-composer-commands';
 import { useFollowLatest } from '@/components/agent/use-follow-latest';
 import { useChatDetail, useCreateChat } from '@/components/agent/use-chat-turns';
 import { isAgentPath } from '@/lib/navigation/app-routes';
-import { ProjectLink } from '@/components/ui/project-link';
+import { TextLink } from '@/components/ui/text-link';
 import { Button } from '@/components/ui/button';
 import { DockedThread } from '@/components/ui/chat-dock';
 import { Drawer } from '@/components/ui/drawer';
 import { Icon } from '@/components/ui/icon';
 import { ICONS } from '@/lib/icons';
 import { Inline } from '@/components/ui/layout';
-import { textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 import { contextChips, withoutContext, type AgentHandoff } from '@/lib/agent/handoff';
 import { useAgentPanel } from '@/lib/agent/panel-context';
 import { useAgentAccess } from '@/lib/agent/use-agent-access';
@@ -60,16 +60,14 @@ export function AgentPanel() {
           projectId={activeProjectId}
           onLeave={close}
           toolbar={
-            <Inline className="flex-wrap justify-end">
+            <Inline wrap justify="end">
               <Button variant="quiet" onClick={() => panel.setChat(null)}>
                 <Icon icon={ICONS.newChat} />
                 New chat
               </Button>
-              <Button asChild variant="secondary">
-                <ProjectLink href={`/agent/chats/${chatId}`} onClick={close}>
-                  Open in Agent
-                </ProjectLink>
-              </Button>
+              <TextLink underline="hover" box="go" href={`/agent/chats/${chatId}`} onClick={close}>
+                Open in Agent
+              </TextLink>
             </Inline>
           }
         />
@@ -139,7 +137,9 @@ function PanelStart({
         />
       }
     >
-      <p className={textRole('heading')}>Ask about this screen</p>
+      <Text as="p" variant="heading">
+        Ask about this screen
+      </Text>
       {access.canSend ? null : <Notice tone="info">{access.message}</Notice>}
       {create.failure ? <AgentFailureNotice failure={create.failure} /> : null}
     </DockedThread>
@@ -242,7 +242,7 @@ function PanelConversation({
               </Button>
             }
           >
-            <span className={textRole('caption')}>Document {output.number}</span>
+            <Text variant="caption">Document {output.number}</Text>
           </DraftSheet>
         )}
       />

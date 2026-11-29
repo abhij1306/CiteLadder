@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react';
 
 import { ExternalHttpLink } from '@/components/ui/external-http-link';
+import { CHIP_FACE } from '@/components/ui/link-look';
+import { TitleCount } from '@/components/ui/section';
 import { TextLink } from '@/components/ui/text-link';
-import { textRole } from '@/components/ui/typography';
+import { UserBubble } from '@/components/ui/user-bubble';
+
 import { ArrowUpRight } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 
@@ -12,11 +15,13 @@ export function AnswerLayout({
   railLabel,
 }: Readonly<{ main: ReactNode; rail: ReactNode; railLabel: string }>) {
   return (
-    <div className="desktop:grid-cols-[minmax(0,1fr)_20rem] grid min-w-0 gap-[var(--workspace-gap)]">
-      <div className="grid min-w-0 content-start gap-[var(--workspace-gap)]">{main}</div>
+    <div className="desktop:grid-cols-[minmax(0,1fr)_20rem] gap-y-panel-inset grid min-w-0">
+      <div className="desktop:pe-panel-inset gap-panel-inset grid min-w-0 content-start">
+        {main}
+      </div>
       <aside
         aria-label={railLabel}
-        className="desktop:border-s desktop:pl-4 border-rule flex min-w-0 flex-col gap-[var(--workspace-gap)]"
+        className="desktop:border-s desktop:ps-panel-inset border-rule gap-workspace flex min-w-0 flex-col"
       >
         {rail}
       </aside>
@@ -26,7 +31,7 @@ export function AnswerLayout({
 
 export function ChatThread({ label, children }: Readonly<{ label: string; children: ReactNode }>) {
   return (
-    <ol aria-label={label} className="flex min-w-0 flex-col gap-[var(--workspace-gap)]">
+    <ol aria-label={label} className="gap-workspace flex min-w-0 flex-col">
       {children}
     </ol>
   );
@@ -41,7 +46,7 @@ export function ChatAvatar({
       aria-hidden
       className={cn(
         'grid size-8 shrink-0 place-items-center rounded-full',
-        tone === 'you' ? 'bg-ink text-on-ink' : 'bg-well text-ink',
+        tone === 'you' ? 'bg-mark-ink text-on-ink' : 'bg-well text-ink',
       )}
     >
       {children}
@@ -55,9 +60,7 @@ export function UserMessage({
 }: Readonly<{ avatar: ReactNode; children: ReactNode }>) {
   return (
     <li className="flex items-start justify-end gap-3">
-      <div className="bg-well text-ink type-body rounded-card max-w-[min(80%,var(--container-prose))] px-4 py-3">
-        {children}
-      </div>
+      <UserBubble>{children}</UserBubble>
       {avatar}
     </li>
   );
@@ -72,7 +75,7 @@ export function AssistantMessage({
     <li className="flex min-w-0 items-start gap-3">
       {avatar}
       <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <span className={textRole('label', 'text-ink-2')}>{name}</span>
+        <span className="text-label text-ink-2">{name}</span>
         {children}
       </div>
     </li>
@@ -81,14 +84,11 @@ export function AssistantMessage({
 
 export function YouMark() {
   return (
-    <span className="bg-accent-wash text-accent-text rounded-mark text-eyebrow px-1 font-medium">
+    <span className="bg-accent-wash text-accent-text rounded-mark text-eyebrow font-emphasis px-1">
       You
     </span>
   );
 }
-
-const CHIP =
-  'type-caption inline-flex max-w-full min-w-0 items-center gap-1 rounded-mark border px-1 align-baseline no-underline';
 
 export function MentionChip({
   position,
@@ -104,13 +104,13 @@ export function MentionChip({
   'data-brand-chip'?: string;
 }>) {
   return (
-    <span {...data} className={cn(CHIP, 'border-accent text-ink bg-surface border-dashed')}>
-      <span className="text-accent-text font-medium tabular-nums">
+    <span {...data} className={cn(CHIP_FACE, 'border-accent text-ink bg-panel border-dashed')}>
+      <span className="text-accent-text font-emphasis tabular-nums">
         <span className="sr-only">Position </span>
         {position}
       </span>
       {mark}
-      <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{children}</span>
+      <span className="font-emphasis min-w-0 wrap-anywhere">{children}</span>
       {you ? <YouMark /> : null}
     </span>
   );
@@ -130,16 +130,9 @@ export function CitationChip({
   'data-source-chip'?: string;
 }>) {
   return (
-    <ExternalHttpLink
-      {...data}
-      href={href}
-      className={cn(
-        CHIP,
-        'border-transparent bg-state-hover text-ink hover:overlay-hover no-underline',
-      )}
-    >
+    <ExternalHttpLink {...data} href={href} look="source-chip">
       {mark}
-      <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
+      <span className="min-w-0 wrap-anywhere">{children}</span>
       {you ? <YouMark /> : null}
       <ArrowUpRight aria-hidden className="text-ink-2 size-3 shrink-0" />
       {href ? <span className="sr-only">(opens in a new tab)</span> : null}
@@ -154,9 +147,9 @@ export function RailSection({
 }: Readonly<{ title: string; count?: number; children: ReactNode }>) {
   return (
     <section className="border-rule flex min-w-0 flex-col gap-3 border-t pt-4 first:border-t-0 first:pt-0">
-      <h3 className={textRole('emphasis')}>
+      <h3 className="font-emphasis">
         {title}
-        {count ? <span className="text-ink-2 tabular-nums"> ({count})</span> : null}
+        <TitleCount count={count || undefined} />
       </h3>
       {children}
     </section>
@@ -196,7 +189,8 @@ export function RailUrl({
         underline="hover"
         href={href}
         title={text}
-        className="text-ink-2 flex min-w-0 items-center [&>svg]:shrink-0"
+        tone="quiet"
+        box="row-glyph"
       >
         <span className="min-w-0 truncate">{text}</span>
       </TextLink>
@@ -206,17 +200,17 @@ export function RailUrl({
 }
 
 export function RailRank({ children }: Readonly<{ children: ReactNode }>) {
-  return <span className="type-caption text-ink-2 w-6 shrink-0 tabular-nums">{children}</span>;
+  return <span className="text-caption text-ink-2 w-6 shrink-0 tabular-nums">{children}</span>;
 }
 
 export function RailCount({ label, children }: Readonly<{ label: string; children: number }>) {
   return (
-    <span title={label} className="type-caption text-ink-2 shrink-0 tabular-nums">
+    <span title={label} className="text-caption text-ink-2 shrink-0 tabular-nums">
       ({children})
     </span>
   );
 }
 
 export function QueryItem({ children }: Readonly<{ children: ReactNode }>) {
-  return <li className="type-body bg-well rounded-mark px-2 py-1">{children}</li>;
+  return <li className="text-body text-ink bg-well rounded-mark px-2 py-1">{children}</li>;
 }

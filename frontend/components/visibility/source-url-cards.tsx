@@ -4,8 +4,7 @@ import type { z } from 'zod';
 import { StatusMark } from '@/components/ui/status-mark';
 import { BrandMark } from '@/components/ui/brand-mark';
 import { DataTable, type DataTableColumn, type DataTableState } from '@/components/ui/data-table';
-import { Inline, Stack } from '@/components/ui/layout';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Inline } from '@/components/ui/layout';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { Absence } from '@/components/ui/absence';
 import type { visibilitySourceUrlSchema } from '@citeladder/contracts/visibility-evidence';
@@ -13,11 +12,12 @@ import { Bot } from '@/lib/icons';
 import { useEngineCatalog } from '@/lib/providers/engines';
 import { count } from '@/lib/visibility/sources';
 import { StateBlock } from '@/components/ui/state-block';
-import { SectionContent, TitledSection } from '@/components/ui/section';
+import { SectionBleed, TitledSection } from '@/components/ui/section';
+import { ClampText } from '@/components/ui/clamp-text';
 
 type UrlDetail = z.infer<typeof visibilitySourceUrlSchema>;
 
-function SectionCard({
+function ListSection({
   title,
   loading,
   errored,
@@ -32,28 +32,25 @@ function SectionCard({
 }>) {
   return (
     <TitledSection title={title}>
-      <SectionContent>
-        <SectionBody loading={loading} errored={errored} empty={empty}>
+      {errored ? null : (
+        <SectionBody loading={loading} empty={empty}>
           {children}
         </SectionBody>
-      </SectionContent>
+      )}
     </TitledSection>
   );
 }
 
 function SectionBody({
   loading,
-  errored,
   empty,
   children,
 }: Readonly<{
   loading: boolean;
-  errored?: boolean;
   empty: string;
   children: ReactNode | null;
 }>) {
-  if (errored) return null;
-  if (loading) return <Skeleton variant="list" />;
+  if (loading) return <StateBlock kind="loading" shape={{ kind: 'list' }} />;
   if (children) return <>{children}</>;
   return <StateBlock kind="empty" inline message={empty} />;
 }
@@ -90,16 +87,14 @@ export function EnginesCard({
     };
   }
   return (
-    <TitledSection title="Retrievals by engine">
-      <DataTable label="Retrievals by engine" columns={ENGINE_COLUMNS} state={state}>
-        {rows.map((row) => (
-          <TableRow key={row.logical_engine}>
-            <TableCell>{catalog.label(row.logical_engine)}</TableCell>
-            <TableCell numeric>{count(row.retrievals) ?? <Absence />}</TableCell>
-          </TableRow>
-        ))}
-      </DataTable>
-    </TitledSection>
+    <DataTable title="Retrievals by engine" columns={ENGINE_COLUMNS} state={state}>
+      {rows.map((row) => (
+        <TableRow key={row.logical_engine}>
+          <TableCell>{catalog.label(row.logical_engine)}</TableCell>
+          <TableCell numeric>{count(row.retrievals) ?? <Absence />}</TableCell>
+        </TableRow>
+      ))}
+    </DataTable>
   );
 }
 
@@ -118,20 +113,19 @@ export function BrandsCard({
   errored?: boolean;
 }>) {
   return (
-    <SectionCard
+    <ListSection
       title="Named in the answers"
       loading={loading}
       errored={errored}
       empty="No tracked brand was named in the answers citing this URL."
     >
       {brands?.length ? (
-        <Stack as="ul" gap="item">
+        <SectionBleed as="ul" rows>
           {brands.map((brand) => (
             <Inline as="li" key={`${brand.kind}:${brand.name}`}>
               <BrandMark name={brand.name} logoUrl={brand.logo_url} websiteUrl={brand.website} />
-              <span className="min-w-0 flex-1 truncate">{brand.name}</span>
+              <ClampText box="fill">{brand.name}</ClampText>
               <StatusMark
-                className="shrink-0"
                 variant="classification"
                 value={brand.kind === 'brand' ? 'owned' : 'competitor'}
               >
@@ -139,8 +133,8 @@ export function BrandsCard({
               </StatusMark>
             </Inline>
           ))}
-        </Stack>
+        </SectionBleed>
       ) : null}
-    </SectionCard>
+    </ListSection>
   );
 }

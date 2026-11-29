@@ -2,12 +2,11 @@ import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 
 import { Button } from '@/components/ui/button';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Inline, Stack } from '@/components/ui/layout';
-import { ledgerClasses, ledgerItemClasses } from '@/components/ui/workspace';
+import { Inline } from '@/components/ui/layout';
+import { SectionBleed } from '@/components/ui/section';
 import { Select } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Text } from '@/components/ui/typography';
 import { useToast } from '@/components/ui/toast';
 import { useDisplayTimeZone } from '@/lib/display-timezone';
 import { formatDisplayTimestamp, pluralCount } from '@/lib/format';
@@ -17,9 +16,11 @@ import {
   type SearchIntelligenceDataset,
 } from '@/lib/api/search-intelligence';
 import { useProjectScope } from '@/lib/project/active-project-scope';
-import { referringLists } from './search-intelligence-format';
+import { comparedAgainst, datasetCoverage, referringLists } from './search-intelligence-format';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
+
+const CITATION_RUNS_PARAMS = { page_size: 50 } as const;
 
 export function SearchIntelligenceCitationMatcher({
   datasets,
@@ -41,7 +42,7 @@ export function SearchIntelligenceCitationMatcher({
     lists.find((dataset) => dataset.id === listId) ??
     lists.find((dataset) => dataset.target_origin === targetOrigin);
   const audits = useQuery({
-    ...runsQueries.list(scope),
+    ...runsQueries.list(scope, CITATION_RUNS_PARAMS),
     enabled: Boolean(referring),
   });
   const derive = useMutation(searchIntelligenceMutations.deriveCitationMatches(scope));
@@ -54,7 +55,13 @@ export function SearchIntelligenceCitationMatcher({
           setSelectedAudits([]);
           notify(
             'Citation matches saved',
-            `${pluralCount(dataset.unique_rows_saved, 'citation')} came from sites that link to you. Open Citation matches in Backlinks.`,
+            [
+              `${pluralCount(dataset.unique_rows_saved, 'citation')} came from sites that link to you`,
+              datasetCoverage(dataset),
+              'Open Citation matches in Backlinks',
+            ]
+              .filter(Boolean)
+              .join('. ') + '.',
             { tone: 'positive' },
           );
           onDerived();
@@ -72,8 +79,8 @@ export function SearchIntelligenceCitationMatcher({
         title="Visibility audits could not be loaded"
       />
     );
-  if (audits.isPending) return <Skeleton variant="list" />;
-  const answered = audits.data.filter((audit) => audit.completed_count > 0);
+  if (audits.isPending) return <StateBlock kind="loading" shape={{ kind: 'list' }} />;
+  const answered = audits.data.items.filter((audit) => audit.completed_count > 0);
   if (!answered.length)
     return (
       <StateBlock
@@ -87,13 +94,8 @@ export function SearchIntelligenceCitationMatcher({
       current.includes(auditId) ? current.filter((id) => id !== auditId) : [...current, auditId],
     );
   return (
-    <Stack gap="compact">
-      {derive.isError ? (
-        <Notice
-          kind="mutation"
-          notice={mutationNoticeForError(derive.error, { action: 'compare the cited sources' })}
-        />
-      ) : null}
+    <>
+      <Notice kind="mutation" error={derive.error} act="compare the cited sources" />
       {lists.length > 1 ? (
         <Select
           ariaLabel="Website"
@@ -102,24 +104,21 @@ export function SearchIntelligenceCitationMatcher({
           options={lists.map((dataset) => ({ value: dataset.id, label: dataset.target_hostname }))}
         />
       ) : null}
-      <div className={ledgerClasses('max-h-64 overflow-y-auto')}>
+      <SectionBleed rows scroll>
         {answered.map((audit) => (
-          <Inline
-            as="label"
-            key={audit.id}
-            gap="compact"
-            className={ledgerItemClasses('type-body text-ink-2 justify-between')}
-          >
+          <Inline as="label" key={audit.id} gap="compact" justify="between">
             <Checkbox
               checked={selectedAudits.includes(audit.id)}
               onCheckedChange={() => toggle(audit.id)}
               label={formatDisplayTimestamp(audit.created_at, timeZone)}
             />
-            <span className="text-ink-2">{pluralCount(audit.completed_count, 'answer')}</span>
+            <Text variant="body" tone="ink-2">
+              {pluralCount(audit.completed_count, 'answer')}
+            </Text>
           </Inline>
         ))}
-      </div>
-      <div>
+      </SectionBleed>
+      <Inline gap="compact" wrap>
         <Button
           variant="primary"
           disabled={!selectedAudits.length || derive.isPending}
@@ -127,7 +126,10 @@ export function SearchIntelligenceCitationMatcher({
         >
           Match citations
         </Button>
-      </div>
-    </Stack>
+        <Text variant="caption">
+          {comparedAgainst(referring.unique_rows_saved, referring.provider_total)}
+        </Text>
+      </Inline>
+    </>
   );
 }

@@ -7,7 +7,7 @@ import { isoDateText } from '../db/timestamps.ts';
 
 type BackfillWindow = {
   connection_id: string;
-  mapping_id: string | null;
+  property_ref: string;
   window_start: string;
   window_end: string;
   status: string;
@@ -17,7 +17,7 @@ function connectionRollup(windows: BackfillWindow[], id: string) {
   for (const run of windows.filter((row) => row.connection_id === id)) {
     const start = run.window_start,
       end = run.window_end;
-    const key = `${run.mapping_id}:${start}:${end}`;
+    const key = `${run.property_ref}:${start}:${end}`;
     const item = attempts.get(key) ?? { start, end, statuses: new Set<string>() };
     item.statuses.add(run.status);
     attempts.set(key, item);
@@ -94,16 +94,17 @@ export async function readProjectReadiness(db: Database, scope: Scope) {
   const windows = live.length
     ? await workspace
         .selectFrom(db, 'integration_sync_runs')
-        .select(['connection_id', 'mapping_id', 'status'])
+        .select(['connection_id', 'property_ref', 'status'])
         .select([
           isoDateText(sql.ref('window_start')).as('window_start'),
           isoDateText(sql.ref('window_end')).as('window_end'),
         ])
         .where('project_id', '=', scope.projectId)
+        .where('connection_id', 'in', connectionIds)
         .where(
-          'mapping_id',
+          'property_ref',
           'in',
-          live.map((row) => row.mapping_id),
+          live.map((row) => row.property_ref),
         )
         .where('sync_kind', '=', 'backfill')
         .orderBy('window_start')

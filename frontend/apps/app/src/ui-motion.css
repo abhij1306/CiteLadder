@@ -1,13 +1,30 @@
+:root {
+  --ease-quad: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --panel-duration: 250ms;
+  --pop-exit-duration: 96ms;
+  --tooltip-lift: -4px;
+  --tooltip-side-lift: 2px;
+  --dock-lift: 8px;
+  --toast-step: 8px;
+  --toast-enter: 10px;
+  --toast-exit: -16px;
+}
+
 .tooltip-panel {
-  --popup-from: 0 -4px;
+  --popup-from: 0 var(--tooltip-lift);
+  --popup-scale: 0.96;
+  transform-origin: var(--radix-tooltip-content-transform-origin, center);
 }
 .tooltip-panel[data-side] {
-  --popup-from: 0 2px;
+  --popup-from: 0 var(--tooltip-side-lift);
 }
 :is(.menu-panel, .popover-panel)[class] {
   --popup-from: 0;
   --popup-scale: 0.96;
   transform-origin: var(--radix-popper-transform-origin, var(--popup-origin, center));
+}
+.menu-panel[role='listbox'][class] {
+  --popup-scale: 0.97;
 }
 @keyframes popup-in {
   from {
@@ -24,23 +41,23 @@
   }
 }
 :is(.tooltip-panel[data-state$='open'], .menu-panel:is([data-state$='open'], [data-open])) {
-  animation: popup-in var(--motion-open) var(--ease-standard);
+  animation: popup-in var(--transition-duration-fast) var(--ease-standard);
 }
 :is(.menu-panel, .tooltip-panel)[data-state='closed'] {
-  animation: popup-out var(--motion-close) var(--ease-exit) both;
+  animation: popup-out var(--pop-exit-duration) var(--ease-standard) both;
 }
 [data-selection-dock] {
-  --popup-from: -50% 8px;
-  animation: popup-in var(--motion-open) var(--ease-standard);
+  --popup-from: -50% var(--dock-lift);
+  animation: popup-in var(--transition-duration-open) var(--ease-standard);
 }
 
 .toast-stack {
-  height: calc(var(--front-height) + (var(--toast-count) - 1) * 8px);
+  height: calc(var(--front-height) + (var(--toast-count) - 1) * var(--toast-step));
 }
 .toast-panel {
-  --toast-y: calc(var(--toast-index) * 8px);
+  --toast-y: calc(var(--toast-index) * var(--toast-step));
   --toast-scale: calc(1 - var(--toast-index) * 0.04);
-  --popup-from: 0 calc(var(--toast-y) - 10px);
+  --popup-from: 0 calc(var(--toast-y) - var(--toast-enter));
   --popup-scale: var(--toast-scale);
   position: absolute;
   inset-inline: 0;
@@ -51,14 +68,14 @@
   scale: var(--toast-scale);
   transform-origin: top;
   transition-property: translate, scale;
-  transition-duration: var(--motion-open);
+  transition-duration: var(--transition-duration-slide);
   transition-timing-function: var(--ease-fluid);
 }
 .toast-panel:not([data-front]) {
   height: var(--front-height, auto);
 }
 .toast-panel > * {
-  transition: opacity var(--motion-fast) var(--ease-fluid);
+  transition: opacity var(--transition-duration-fast) var(--ease-fluid);
 }
 .toast-stack .toast-panel:not([data-front]) > * {
   opacity: 0;
@@ -82,19 +99,19 @@
   }
 }
 .toast-panel[data-state='open'] {
-  --popup-from: 0 -16px;
-  animation: popup-in var(--motion-open) var(--ease-fluid);
+  --popup-from: 0 var(--toast-exit);
+  animation: popup-in var(--transition-duration-open) var(--ease-fluid);
 }
 .toast-panel[data-state='closed'] {
   z-index: 0;
-  animation: popup-out var(--motion-close) var(--ease-fluid) both;
+  animation: popup-out var(--transition-duration-close) var(--ease-fluid) both;
 }
 
 .toast-panel[data-swipe] {
   translate: var(--radix-toast-swipe-move-x, var(--radix-toast-swipe-end-x, 0)) var(--toast-y);
 }
 .toast-panel[data-swipe='cancel'] {
-  transition: translate var(--motion-close) var(--ease-standard);
+  transition: translate var(--transition-duration-close) var(--ease-standard);
 }
 .toast-panel[data-swipe='end'] {
   --popup-from: 100% var(--toast-y);
@@ -104,21 +121,20 @@
   --popup-from: 0;
 }
 .dialog-panel {
-  --popup-from: -50% 6px;
-  --popup-scale: 0.985;
-}
-.dialog-overlay[data-state='open'] {
-  animation: popup-in var(--motion-open) var(--ease-standard) both;
-}
-.dialog-panel[data-state='open'] {
-  animation: popup-in var(--motion-open) var(--ease-quad) both;
+  --popup-from: -50% 0;
+  --popup-scale: 0.98;
 }
 .dialog-panel[data-state='closed'] {
-  --popup-from: -50% 0;
   --popup-scale: 0.99;
 }
+.dialog-overlay[data-state='open'] {
+  animation: popup-in var(--transition-duration-fast) var(--ease-standard) both;
+}
+.dialog-panel[data-state='open'] {
+  animation: popup-in var(--panel-duration) var(--ease-quad) both;
+}
 :is(.dialog-overlay, .dialog-panel)[data-state='closed'] {
-  animation: popup-out var(--motion-close) var(--ease-exit) both;
+  animation: popup-out var(--pop-exit-duration) var(--ease-standard) both;
 }
 
 .drawer-panel {
@@ -138,41 +154,16 @@
   }
 }
 .drawer-overlay[data-state='open'] {
-  animation: popup-in var(--motion-open) var(--ease-fluid) both;
+  animation: popup-in var(--panel-duration) var(--ease-fluid) both;
 }
 .drawer-panel[data-state='open'] {
-  animation: slide-in var(--motion-open) var(--ease-fluid) both;
+  animation: slide-in var(--panel-duration) var(--ease-fluid) both;
 }
 .drawer-overlay[data-state='closed'] {
-  animation: popup-out var(--motion-close) var(--ease-fluid) both;
+  animation: popup-out var(--transition-duration-open) var(--ease-fluid) both;
 }
 .drawer-panel[data-state='closed'] {
-  animation: slide-out var(--motion-close) var(--ease-fluid) both;
-}
-
-.disclosure > summary > svg {
-  transition: rotate var(--motion-open) var(--ease-quad);
-}
-.disclosure[open] > summary > svg {
-  rotate: -180deg;
-}
-@supports selector(::details-content) and (interpolate-size: allow-keywords) {
-  .disclosure {
-    interpolate-size: allow-keywords;
-  }
-  .disclosure::details-content {
-    block-size: 0;
-    opacity: 0;
-    overflow-y: clip;
-    transition:
-      block-size var(--motion-open) var(--ease-quad),
-      opacity var(--motion-open) var(--ease-standard),
-      content-visibility var(--motion-open) allow-discrete;
-  }
-  .disclosure[open]::details-content {
-    block-size: auto;
-    opacity: 1;
-  }
+  animation: slide-out var(--transition-duration-open) var(--ease-fluid) both;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -190,11 +181,11 @@
     background: linear-gradient(
       90deg,
       transparent,
-      color-mix(in oklch, var(--color-surface) 55%, transparent),
+      color-mix(in oklch, var(--color-panel) 55%, transparent),
       transparent
     );
     translate: -100% 0;
-    animation: skeleton-sweep var(--motion-sweep) var(--ease-sweep) infinite;
+    animation: skeleton-sweep 2s var(--ease-sweep) infinite;
   }
   .skeleton-sweep .skeleton-sweep::after {
     content: none;
@@ -217,7 +208,7 @@
   }
 }
 [data-sidebar-toggled] [data-sidebar-frame] {
-  animation: sidebar-labelled-in var(--motion-open) var(--ease-standard);
+  animation: sidebar-labelled-in var(--transition-duration-open) var(--ease-standard);
 }
 [data-sidebar-toggled][data-sidebar-state='collapsed'] [data-sidebar-frame] {
   animation-name: sidebar-rail-in;

@@ -146,7 +146,7 @@ it('keeps recorded search provenance, drops unusable results and enforces a shar
     }),
   );
   const client = createResearchClient(settings, budget, transport, keenable);
-  const items = await client.search('Acme company', 'acme.com', 10);
+  const items = await client.search('Acme company', 'acme.com', { maximum: 10 });
   expect(items).toEqual([
     {
       url: 'https://acme.com/about',
@@ -172,7 +172,7 @@ it('keeps recorded search provenance, drops unusable results and enforces a shar
     { url: 'https://acme.com/about', title: 'Acme', text: 'Recor' },
     { url: 'https://acme.com/team', title: 'Team', text: 'Recor' },
   ]);
-  await expect(client.search('over budget', null, 10)).rejects.toThrow(
+  await expect(client.search('over budget', null, { maximum: 10 })).rejects.toThrow(
     'external_research_unavailable',
   );
   expect(transport).toHaveBeenCalledTimes(1);

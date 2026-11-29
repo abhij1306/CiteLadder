@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vite-plus/test';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { mswServer } from '@/test/msw-server';
@@ -37,7 +37,12 @@ const serveFixes = (rerun: number | null, fixed = 0) =>
 
 async function openDialog() {
   renderIssues(<IssuesCatalog crawlId={CRAWL} />, OPEN);
-  return screen.findByRole('dialog', { name: TITLE });
+  return screen.findByRole('region', { name: TITLE });
+}
+
+async function figure(label: string) {
+  const term = await within(screen.getByLabelText('Issue figures')).findByText(label);
+  return term.closest('[data-figure-cell]')?.querySelector('dd')?.textContent;
 }
 
 beforeAll(() => mswServer.listen({ onUnhandledFrame: 'error' }));
@@ -52,7 +57,7 @@ afterEach(() => mswServer.resetHandlers());
 afterAll(() => mswServer.close());
 
 describe('Mark fixed and Re-run all in the issue dialog', () => {
-  it('marks an issue fixed and shows how many of its pages are fixed, in the dialog and the summary', async () => {
+  it('marks an issue fixed and shows how many of its pages are fixed', async () => {
     let marked = false;
     mswServer.use(
       http.get(FIXES, () =>
@@ -65,16 +70,13 @@ describe('Mark fixed and Re-run all in the issue dialog', () => {
     );
     const user = userEvent.setup();
 
-    const dialog = await openDialog();
-    expect(await within(dialog).findByText('0 of 32 pages fixed')).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Mark fixed' }));
+    await openDialog();
+    expect(await figure('Marked fixed')).toBe('0');
+    await user.click(screen.getByRole('button', { name: 'Mark fixed' }));
 
-    expect(await within(dialog).findByText('32 of 32 pages fixed')).toBeInTheDocument();
-    expect(within(dialog).getByText('32 awaiting a re-audit')).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Mark fixed' })).toBeDisabled();
-    await user.click(within(dialog).getByRole('button', { name: 'Close drawer' }));
-    const fixFirst = await screen.findByRole('region', { name: 'Fix these first' });
-    expect(within(fixFirst).getByText('Marked fixed, awaiting re-audit')).toBeInTheDocument();
+    await waitFor(async () => expect(await figure('Marked fixed')).toBe('32'));
+    expect(await figure('Awaiting re-audit')).toBe('32');
+    expect(screen.getByRole('button', { name: 'Mark fixed' })).toBeDisabled();
   });
 
   it('re-runs an issue’s open tracked pages, refreshes its progress once the re-audit lands, and says why when a crawl is running', async () => {
@@ -94,7 +96,7 @@ describe('Mark fixed and Re-run all in the issue dialog', () => {
             {
               error: {
                 code: 'crawl_already_active',
-                message: 'Project already has an active crawl',
+                message: 'A crawl is already running for this project. Try again when it ends.',
               },
             },
             { status: 409 },
@@ -105,36 +107,38 @@ describe('Mark fixed and Re-run all in the issue dialog', () => {
     );
     const user = userEvent.setup();
 
-    const dialog = await openDialog();
-    expect(
-      await within(dialog).findByText('Re-run all re-audits 3 pages, one page fetch each.'),
-    ).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Re-run all' }));
-    expect(await within(dialog).findByText('Re-auditing 3 pages.')).toBeInTheDocument();
-    expect(await within(dialog).findByText('3 of 32 pages fixed')).toBeInTheDocument();
+    await openDialog();
+    await user.click(await screen.findByRole('button', { name: 'Re-run all' }));
+    expect(await screen.findByText('Re-auditing 3 pages.')).toBeInTheDocument();
+    await waitFor(async () => expect(await figure('Marked fixed')).toBe('3'));
 
-    await user.click(within(dialog).getByRole('button', { name: 'Re-run all' }));
+    await user.click(screen.getByRole('button', { name: 'Re-run all' }));
     expect(
-      await within(dialog).findByText('A crawl is running. Re-run this issue when it finishes.'),
+      await screen.findByText(
+        'A crawl is already running for this project. Try again when it ends.',
+      ),
     ).toBeInTheDocument();
   });
 
-  it('offers no Re-run all for a site-wide issue, and a disabled one when no page is left', async () => {
+  it('offers no Re-run all for a site-wide issue, even with single-page crawls used up, and a disabled one when no page is left', async () => {
+    const usedUp = { limit: 50, used: 50, remaining: 0, resets_at: '2026-12-20T00:00:00.000Z' };
+    mswServer.use(
+      http.get('/api/v1/projects/:projectId/crawl-budgets', () =>
+        HttpResponse.json({
+          full_crawls: { ...usedUp, limit: 10, used: 0, remaining: 10 },
+          page_crawls: usedUp,
+        }),
+      ),
+    );
     serveFixes(null);
     const { unmount } = renderIssues(<IssuesCatalog crawlId={CRAWL} />, OPEN);
-    let dialog = await screen.findByRole('dialog', { name: TITLE });
-    expect(
-      await within(dialog).findByText('A full crawl re-checks this site-wide issue.'),
-    ).toBeInTheDocument();
-    expect(within(dialog).queryByRole('button', { name: 'Re-run all' })).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Mark fixed' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Re-run all' })).toBeNull();
     unmount();
 
     serveFixes(0, 4);
-    dialog = await openDialog();
-    expect(
-      await within(dialog).findByText('No tracked page with this issue is left to re-audit.'),
-    ).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Re-run all' })).toBeDisabled();
+    await openDialog();
+    expect(await screen.findByRole('button', { name: 'Re-run all' })).toBeDisabled();
   });
 
   it('shows a viewer how many pages are fixed without Mark fixed or Re-run all', async () => {
@@ -144,10 +148,10 @@ describe('Mark fixed and Re-run all in the issue dialog', () => {
       projectSelection: selectionAs('viewer'),
     });
 
-    const dialog = await screen.findByRole('dialog', { name: TITLE });
-    expect(await within(dialog).findByText('5 of 32 pages fixed')).toBeInTheDocument();
+    await screen.findByRole('region', { name: TITLE });
+    expect(await figure('Marked fixed')).toBe('5');
     for (const name of ['Mark fixed', 'Re-run all'])
-      expect(within(dialog).queryByRole('button', { name })).toBeNull();
+      expect(screen.queryByRole('button', { name })).toBeNull();
   });
 
   it('says the fix progress could not load instead of hiding the actions', async () => {
@@ -160,9 +164,9 @@ describe('Mark fixed and Re-run all in the issue dialog', () => {
       ),
     );
 
-    const dialog = await openDialog();
+    await openDialog();
 
-    expect(await within(dialog).findByRole('button', { name: 'Retry' })).toBeInTheDocument();
-    expect(within(dialog).queryByRole('button', { name: 'Mark fixed' })).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mark fixed' })).toBeNull();
   });
 });

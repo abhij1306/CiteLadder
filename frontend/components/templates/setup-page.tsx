@@ -1,23 +1,25 @@
 import { useId, type ComponentProps, type ReactNode } from 'react';
 
-import { useDocumentTitle } from '@/components/layout/use-route-announcement';
-import { FlowLogo } from '@/components/templates/flow-page';
-import { FLOW_CARD } from '@/components/templates/notice-page';
 import { Button, type ButtonProps } from '@/components/ui/button';
+import {
+  FlowBar,
+  SetupMain,
+  StepBody,
+  StepConnector,
+  EdgeFootBar,
+  type StepWidth,
+} from '@/components/ui/flow-chrome';
+import { PageGround } from '@/components/ui/flow-frame';
 import { Icon } from '@/components/ui/icon';
+import { Columns, Inline, Stack } from '@/components/ui/layout';
 import { RungTrail } from '@/components/ui/rung-trail';
+import { StepMark, stepState } from '@/components/ui/step-mark';
+import { Section } from '@/components/ui/section';
 import { Tag } from '@/components/ui/tag';
-import { ThemeSwitch } from '@/components/ui/theme-switch';
-import { textRole } from '@/components/ui/typography';
-import { Check, ChevronLeft } from '@/lib/icons';
-import { cn } from '@/lib/utils';
+import { Text } from '@/components/ui/typography';
+import { ChevronLeft } from '@/lib/icons';
 
-const STEP_COLUMN = {
-  wide: 'max-w-thread mx-auto w-full px-[var(--content-gutter)]',
-  narrow: 'max-w-prose mx-auto w-full px-[var(--content-gutter)]',
-} as const;
-
-type StepWidth = keyof typeof STEP_COLUMN;
+import { FlowHead } from './flow-page';
 
 export function SetupPage({
   label,
@@ -34,35 +36,17 @@ export function SetupPage({
 }>) {
   const index = steps ? Math.max(0, Math.min(steps.length - 1, current)) : 0;
   return (
-    <div className="bg-ground text-ink flex min-h-dvh flex-col antialiased">
-      <header className="border-rule bg-ground sticky top-0 z-10 border-b">
-        <div className="grid min-h-[var(--masthead-height)] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 px-[var(--content-gutter)]">
-          <span className="inline-flex">
-            <FlowLogo />
-          </span>
-          {steps ? <SetupStepper steps={steps} current={index} /> : <span />}
-          <div className="flex items-center justify-end gap-2">
-            {barEnd}
-            <ThemeSwitch />
-          </div>
-        </div>
-        {steps ? (
-          <div aria-hidden className="absolute inset-x-0 bottom-0 h-0.5">
-            <span
-              className="bg-primary block h-full"
-              style={{ width: `${((index + 1) / steps.length) * 100}%` }}
-            />
-          </div>
-        ) : null}
-      </header>
-      <main
-        id="main"
-        aria-label={label}
-        className="flex flex-1 flex-col [--control-md:var(--control-lg)]"
-      >
+    <PageGround layout="column">
+      <FlowBar
+        sticky
+        center={steps ? <SetupStepper steps={steps} current={index} /> : undefined}
+        progress={steps ? { step: index + 1, of: steps.length } : undefined}
+        end={barEnd}
+      />
+      <SetupMain id="main" aria-label={label}>
         {children}
-      </main>
-    </div>
+      </SetupMain>
+    </PageGround>
   );
 }
 
@@ -80,63 +64,26 @@ function SetupStepper({
         value={current + 1}
         aria-valuetext={count}
       />
-      <p aria-hidden className={textRole('caption', 'desktop:hidden truncate')}>
+      <Text as="p" variant="caption" wrap="truncate" hideOnDesktop aria-hidden>
         {count}
-      </p>
+      </Text>
       <p className="sr-only">{count}</p>
-      <ol className="desktop:flex hidden items-center gap-3">
+      <Inline as="ol" gap="group" desktopOnly>
         {steps.map((step, index) => (
-          <li
-            key={step}
-            aria-current={index === current ? 'step' : undefined}
-            className="flex items-center gap-2"
-          >
-            {index > 0 ? (
-              <span
-                aria-hidden
-                className={cn('h-px w-10', index <= current ? 'bg-primary' : 'bg-rule')}
-              />
-            ) : null}
-            <StepMark index={index} current={current} />
-            <span
-              className={textRole(
-                index === current ? 'label' : 'body',
-                cn('whitespace-nowrap', index > current ? 'text-ink-2' : 'text-ink'),
-              )}
+          <Inline as="li" key={step} aria-current={index === current ? 'step' : undefined}>
+            {index > 0 ? <StepConnector done={index <= current} /> : null}
+            <StepMark state={stepState(index, current)} number={index + 1} />
+            <Text
+              variant={index === current ? 'label' : 'body'}
+              tone={index > current ? 'ink-2' : 'ink'}
+              wrap="nowrap"
             >
               {step}
-            </span>
-          </li>
+            </Text>
+          </Inline>
         ))}
-      </ol>
+      </Inline>
     </section>
-  );
-}
-
-const MARK = 'grid size-6 shrink-0 place-items-center rounded-full';
-
-function StepMark({ index, current }: Readonly<{ index: number; current: number }>) {
-  if (index < current) {
-    return (
-      <span aria-hidden className={cn(MARK, 'bg-primary text-on-primary')}>
-        <Check className="size-3.5" />
-      </span>
-    );
-  }
-  return (
-    <span
-      aria-hidden
-      className={textRole(
-        'caption',
-        cn(
-          MARK,
-          'border',
-          index === current ? 'border-control-line text-ink' : 'border-rule text-ink-2',
-        ),
-      )}
-    >
-      {index + 1}
-    </span>
   );
 }
 
@@ -159,30 +106,17 @@ export function SetupStep({
 }>) {
   const generatedId = useId();
   const headingId = titleId ?? generatedId;
-  useDocumentTitle(typeof title === 'string' ? title : undefined);
   return (
     <div className="flex flex-1 flex-col">
-      <div className={cn(STEP_COLUMN[width], 'flex flex-1 flex-col gap-4 py-6')}>
-        <header className="flex flex-col gap-2">
-          <h1 id={headingId} tabIndex={-1} className={textRole('title', 'text-balance')}>
-            {title}
-          </h1>
-          {help ? <p className={textRole('body', 'text-ink-2')}>{help}</p> : null}
-        </header>
-        <section
-          aria-labelledby={headingId}
-          className={cn(FLOW_CARD, 'flex min-w-0 flex-col gap-[var(--card-padding)]')}
-        >
-          {children}
-        </section>
-      </div>
+      <StepBody width={width}>
+        <FlowHead id={headingId} title={title} sub={help} />
+        <Section aria-labelledby={headingId}>{children}</Section>
+      </StepBody>
       {back || next ? (
-        <footer className="border-rule bg-ground sticky bottom-0 z-10 border-t">
-          <div className={cn(STEP_COLUMN[width], 'flex items-center justify-between gap-3 py-3')}>
-            {back ?? <span />}
-            <span className="flex justify-end">{next}</span>
-          </div>
-        </footer>
+        <EdgeFootBar width={width}>
+          {back ?? <span />}
+          <span className="flex justify-end">{next}</span>
+        </EdgeFootBar>
       ) : null}
     </div>
   );
@@ -190,9 +124,9 @@ export function SetupStep({
 
 export function StepColumns({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <div className="desktop:grid-cols-2 grid min-w-0 items-start gap-[var(--card-padding)]">
+    <Columns template="halves-desktop" gap="card" align="start">
       {children}
-    </div>
+    </Columns>
   );
 }
 
@@ -205,16 +139,18 @@ export function StepFindings({
   items,
 }: Readonly<{ title: string; items: readonly string[] }>) {
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className={textRole('subheading')}>{title}</h2>
-      <ul className="flex min-w-0 flex-wrap gap-1">
+    <Stack as="section" gap="item">
+      <Text as="h2" variant="label">
+        {title}
+      </Text>
+      <Inline as="ul" gap="tight" align="stretch" wrap>
         {items.map((item, index) => (
           <li key={`${index}:${item}`}>
             <Tag>{item}</Tag>
           </li>
         ))}
-      </ul>
-    </section>
+      </Inline>
+    </Stack>
   );
 }
 

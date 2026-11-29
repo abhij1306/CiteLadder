@@ -1,5 +1,4 @@
-import { useRef, useState, type MutableRefObject } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useContext, useRef, useState, type MutableRefObject } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 
 import { StatusMark } from '@/components/ui/status-mark';
@@ -8,41 +7,40 @@ import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { TableCell, TableRow, TableTime } from '@/components/ui/table';
 import { Absence } from '@/components/ui/absence';
 import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
-import { Drawer } from '@/components/ui/drawer';
-import { urlParamHref, useUrlParam } from '@/lib/navigation/url-params';
+import { Tooltip } from '@/components/ui/tooltip';
 import { History } from '@/lib/icons';
 import { siteHealthMutations, siteHealthQueries } from '@/lib/api/site-health-queries';
 import type { PageDetail } from '@citeladder/contracts';
-import { ApiError, isNotFound } from '@/lib/api/errors';
+import { serverMessage } from '@/lib/api/mutation-notice';
+import { useCrawlBudget } from '@/lib/site-health/crawl-budget';
 import { RERUN_MAX_PRE_ACTIVE_POLLS, RERUN_POLL_INTERVAL_MS } from '@/lib/config/site-health';
 import { dimensionLabel, issueTitle, severityLabel } from '@/lib/site-health/issues';
 import { useCursorTableQuery } from '@/lib/table/use-cursor-table-query';
 
-import { PAGE_DETAIL_TRAIL, UrlDetailView } from './url-detail-view';
-import { NotFoundScreen } from '@/components/templates/not-found-screen';
-import { RecordPage } from '@/components/templates/record-page';
+import { UrlTraffic } from '@/components/ai-traffic/url-panel';
+import { FixUrlWithAgent, UrlActionsList, useUrlActionCount } from '@/components/agent/url-actions';
+import { PageDrawerView } from '@/components/site-health/page-drawer-view';
+import { PageOpenContext } from '@/components/site-health/page-open-context';
 import { useProjectScope } from '@/lib/project/active-project-scope';
+import type { TrafficFilters } from '@/lib/api/ai-traffic';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
 import { Notice, readErrorProps } from '@/components/ui/notice';
+import { DrawerPane } from '@/components/ui/drawer';
 import { StateBlock } from '@/components/ui/state-block';
-
-const HISTORY_LIMIT = 25;
-
-export function PageDetailScreen() {
-  const { crawlId, siteUrlId } = useParams<{ crawlId: string; siteUrlId: string }>();
-  if (!crawlId || !siteUrlId) return null;
-  return <UrlDetail key={`${crawlId}:${siteUrlId}`} crawlId={crawlId} siteUrlId={siteUrlId} />;
-}
 
 export function UrlDetail({
   crawlId,
   siteUrlId,
-}: Readonly<{ crawlId: string; siteUrlId: string }>) {
-  const { workspaceId } = useProjectScope();
-  const router = useNavigate();
-  const rerunRequested = useUrlParam('rerun');
-  const [rerunPolling] = useState(() => rerunRequested);
+  polling = false,
+  trafficFilters,
+}: Readonly<{
+  crawlId: string;
+  siteUrlId: string;
+  polling?: boolean;
+  trafficFilters?: TrafficFilters;
+}>) {
+  const { workspaceId, projectId } = useProjectScope();
+  const openPage = useContext(PageOpenContext);
   const hasObservedActiveRerunRef = useRef(false);
   const preActivePollCountRef = useRef(0);
   const [rerunError, setRerunError] = useState<string | null>(null);
@@ -50,75 +48,85 @@ export function UrlDetail({
     ...siteHealthQueries.page(workspaceId, crawlId, siteUrlId),
     refetchInterval: (query) =>
       rerunPollInterval(
-        rerunPolling,
+        polling,
         query.state.data?.analysis_status,
         hasObservedActiveRerunRef,
         preActivePollCountRef,
       ),
   });
+  const actionCount = useUrlActionCount(siteUrlId);
   const rerun = useMutation(siteHealthMutations.rerunPage(workspaceId));
   const canRun = useWorkspaceCapability('run');
-  const startRerun = () =>
+  const { usedUp, left } = useCrawlBudget({ workspaceId, projectId }, 'page_crawls', canRun);
+  const startRerun = () => {
+    setRerunError(null);
     rerun.mutate(
       { crawlId, siteUrlId },
       {
         onSuccess: (result) =>
-          router(
-            `/site/crawls/${result.crawl_id}/pages/${result.site_url_id}${urlParamHref('rerun', true)}`,
-          ),
+          openPage?.({ crawlId: result.crawl_id, siteUrlId: result.site_url_id, rerun: true }),
         onError: (error) => setRerunError(rerunErrorMessage(error)),
       },
     );
+  };
 
   if (detailQuery.isLoading)
     return (
-      <RecordPage trail={PAGE_DETAIL_TRAIL}>
+      <DrawerPane>
         <StateBlock
           kind="loading"
           label="Loading page detail…"
           shape={{ kind: 'facts', rows: 3, tagRows: [1] }}
         />
-      </RecordPage>
+      </DrawerPane>
     );
-  if (isNotFound(detailQuery.error)) return <NotFoundScreen />;
-  if (detailQuery.isError || !detailQuery.data) {
+  if (detailQuery.isError || !detailQuery.data)
     return (
-      <RecordPage trail={PAGE_DETAIL_TRAIL}>
+      <DrawerPane>
         <StateBlock
           kind="error"
           {...readErrorProps(detailQuery)}
           fallback="Couldn't load this page. It may not exist in this crawl."
           title="Couldn't load this page"
         />
-      </RecordPage>
+      </DrawerPane>
     );
-  }
+  const detail = detailQuery.data;
+  const rerunButton = (
+    <Button variant="primary" onClick={startRerun} disabled={rerun.isPending || usedUp !== null}>
+      {rerun.isPending ? 'Re-auditing…' : 'Re-audit this page'}
+    </Button>
+  );
+  const rerunAction = left ? <Tooltip content={left}>{rerunButton}</Tooltip> : rerunButton;
 
   return (
-    <UrlDetailView
-      detail={detailQuery.data}
-      rerun={
-        canRun
-          ? {
-              busy: rerun.isPending,
-              onRerun: () => {
-                setRerunError(null);
-                startRerun();
-              },
-            }
-          : undefined
-      }
+    <PageDrawerView
+      detail={detail}
+      work={{
+        count: actionCount,
+        list: <UrlActionsList siteUrlId={siteUrlId} />,
+      }}
       history={
-        <IssueHistoryButton
-          key={`history:${crawlId}:${siteUrlId}:${detailQuery.data.last_audited ?? ''}`}
+        <IssueHistory
+          key={detail.last_audited ?? ''}
           workspaceId={workspaceId}
           crawlId={crawlId}
           siteUrlId={siteUrlId}
         />
       }
+      traffic={
+        detail.url_hash ? <UrlTraffic urlHash={detail.url_hash} filters={trafficFilters} /> : null
+      }
+      actions={
+        <>
+          <FixUrlWithAgent siteUrlId={siteUrlId} />
+          {canRun ? rerunAction : null}
+        </>
+      }
     >
+      {usedUp ? <Notice tone="warning">{usedUp}</Notice> : null}
       {rerunError ? <Notice tone="negative">{rerunError}</Notice> : null}
-    </UrlDetailView>
+    </PageDrawerView>
   );
 }
 
@@ -143,38 +151,10 @@ function rerunPollInterval(
 }
 
 function rerunErrorMessage(error: unknown): string {
-  if (error instanceof ApiError && error.code === 'crawl_already_active')
-    return 'A crawl is running. Re-audit this page when it finishes.';
-  if (error instanceof ApiError && error.status === 409)
-    return 'This page is not in your monitored set, so it can’t be re-audited.';
-  if (error instanceof ApiError && error.status === 403)
-    return 'You do not have permission to re-audit pages in this workspace.';
-  return 'Could not re-audit this page. Please try again.';
+  return serverMessage(error) ?? 'Could not re-audit this page. Try again.';
 }
 
 type HistoryTarget = Readonly<{ workspaceId: string; crawlId: string; siteUrlId: string }>;
-
-function IssueHistoryButton(target: HistoryTarget) {
-  const [open, setOpen] = useState(false);
-  const [requested, setRequested] = useState(false);
-  return (
-    <>
-      <Button
-        variant="quiet"
-        onClick={() => {
-          setRequested(true);
-          setOpen(true);
-        }}
-      >
-        <Icon icon={History} />
-        History
-      </Button>
-      <Drawer open={open} onOpenChange={setOpen} title="Issue history">
-        {requested ? <IssueHistory {...target} /> : null}
-      </Drawer>
-    </>
-  );
-}
 
 function IssueHistory({ workspaceId, crawlId, siteUrlId }: HistoryTarget) {
   const { page, table } = useCursorTableQuery({
@@ -194,7 +174,6 @@ function IssueHistory({ workspaceId, crawlId, siteUrlId }: HistoryTarget) {
       headingLevel: 3,
       heading: current.current_analysis_finalized ? 'No resolved issues' : 'Analysis not finished',
     }),
-    fixedPageSize: HISTORY_LIMIT,
   });
 
   return (

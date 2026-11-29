@@ -12,6 +12,7 @@ import {
   factTopicSchema,
   type AccuracyFactList,
   type AccuracyResponse,
+  type ClaimStateFilter,
   type ExecutionClaim,
 } from '@citeladder/contracts/fact-checking';
 import { marketLabel } from '@citeladder/contracts/markets';
@@ -33,6 +34,7 @@ import {
   checkedTopics,
   frozenFactCheck,
   frozenPerceptionVersions,
+  promptFactCheck,
   type FrozenFactCheck,
   type PerceptionVersions,
 } from '../perception/admission.ts';
@@ -55,10 +57,17 @@ import { editedMark, newestOverrides } from '../perception/verdict-overrides.ts'
 import { engineLabel } from '../config/providers.ts';
 import { listMarkets } from '../projects/markets.ts';
 import { compareText } from '../text-order.ts';
-import { scopedSelection } from './dashboard.ts';
+import { windowSelection } from './dashboard.ts';
 import { perceptionRows } from './perception.ts';
-import { periodTrendSelection } from './runs.ts';
-import { citationsByAnalysis, evidenceScope, observedAt, type RunSelection } from './selection.ts';
+import { runConfigurations } from './run-configurations.ts';
+import { periodTrendSelection, samePeriod } from './runs.ts';
+import {
+  citationsByAnalysis,
+  evidenceScope,
+  observedAt,
+  perceptionCohorts,
+  type RunSelection,
+} from './selection.ts';
 
 const settings = policy.perception.fact_check;
 const CLAIMS_CURSOR_SCOPE = 'visibility.accuracy.claims';
@@ -90,6 +99,7 @@ function identityOf({ versions, factCheck }: Frozen) {
     factCheck.verify_template_version,
     factCheck.metrics_version,
     factCheck.fact_set_hash,
+    factCheck.prompt_ids ?? null,
   ]);
 }
 
@@ -261,29 +271,41 @@ async function claimsOf(
 
 async function selectionAnswers(
   db: Database,
-  selection: RunSelection,
+  scoped: RunSelection,
   options: { citations: boolean },
 ) {
-  const scoped = await scopedSelection(db, selection);
-  const rows = (
-    await evidenceScope(db, scoped)
-      .select([
-        'ra.id',
-        'ra.audit_id',
-        'ra.task_id',
-        'ra.logical_engine',
-        'ra.entity_assessments',
-        'audit.configuration',
-        'audit.market_id',
-        'snapshot.text as prompt',
-        utcTextOf(observedAt).as('observed_at'),
-      ])
-      .execute()
-  ).flatMap((row) => {
-    const frozen = frozenOf(row.configuration);
-    return frozen ? [{ ...row, frozen }] : [];
+  const selected = await evidenceScope(db, scoped, perceptionCohorts(scoped.cohort))
+    .select([
+      'ra.id',
+      'ra.audit_id',
+      'ra.task_id',
+      'ra.logical_engine',
+      'ra.entity_assessments',
+      'audit.market_id',
+      'snapshot.text as prompt',
+      'snapshot.prompt_id',
+      utcTextOf(observedAt).as('observed_at'),
+    ])
+    .execute();
+  const configurations = await runConfigurations(db, {
+    workspaceId: scoped.workspaceId,
+    projectId: scoped.projectId,
+    auditIds: selected.map((row) => row.audit_id),
   });
-  const factChecked = rows.length > 0;
+  const runs = new Map(
+    [...configurations].flatMap(([auditId, configuration]) => {
+      const frozen = frozenOf(configuration);
+      if (!frozen) return [];
+      const comparisonKey = frozenComparisonKey(configuration, scoped.logicalEngine) ?? auditId;
+      return [[auditId, { configuration, frozen, comparisonKey }] as const];
+    }),
+  );
+  const frozenRows = selected.flatMap((row) => {
+    const run = runs.get(row.audit_id);
+    return run ? [{ ...row, frozen: run.frozen, comparisonKey: run.comparisonKey }] : [];
+  });
+  const factChecked = frozenRows.length > 0;
+  const rows = frozenRows.filter((row) => promptFactCheck(row.frozen.factCheck, row.prompt_id));
   const named = rows.filter((row) => brandNamedSchema.parse(row.entity_assessments));
   const ids = named.map((row) => row.id);
   const [extracted, citations] = await Promise.all([
@@ -304,10 +326,7 @@ async function selectionAnswers(
       observedAt: wireUtc(row.observed_at),
       logicalEngine: row.logical_engine,
       prompt: row.prompt,
-      identity: JSON.stringify([
-        frozenComparisonKey(row.configuration, scoped.logicalEngine) ?? row.audit_id,
-        identityOf(row.frozen),
-      ]),
+      identity: JSON.stringify([row.comparisonKey, identityOf(row.frozen)]),
       extraction: found?.extraction ?? { kind: 'pending' },
       claims: found?.claims ?? [],
       citations: citations.get(row.id) ?? [],
@@ -319,11 +338,11 @@ async function selectionAnswers(
     auditIds: [...new Set(rows.map((row) => row.audit_id))].sort(compareText),
     frozenRevisionIds: rows.flatMap((row) => row.frozen.factCheck.facts.map((f) => f.revision_id)),
     marketOf: new Map(
-      rows.map((row) => {
+      [...new Map(rows.map((row) => [row.audit_id, row.market_id]))].map(([auditId, id]) => {
         const { country_code = '', language_code = '' } = readFrozenConfiguration(
-          row.configuration,
+          runs.get(auditId)?.configuration,
         );
-        return [row.audit_id, { id: row.market_id, country_code, language_code }];
+        return [auditId, { id, country_code, language_code }];
       }),
     ),
   };
@@ -333,15 +352,17 @@ export async function getAccuracy(
   db: Database,
   selection: RunSelection,
 ): Promise<AccuracyResponse> {
-  const scoped = await scopedSelection(db, selection);
+  const scoped = await windowSelection(db, selection);
   const [{ answers, factChecked, auditIds }, period] = await Promise.all([
     selectionAnswers(db, scoped, { citations: true }),
     periodTrendSelection(db, scoped),
   ]);
   const summary = accuracySummary(answers, factChecked, settings);
-  const trend = period
-    ? accuracyTrend((await selectionAnswers(db, period, { citations: false })).answers)
-    : summary.trend;
+  if (period === null) return { ...summary, source_audit_ids: auditIds };
+  const periodAnswers = samePeriod({ period, selection: scoped })
+    ? answers
+    : (await selectionAnswers(db, period, { citations: false })).answers;
+  const trend = accuracyTrend(periodAnswers);
   return { ...summary, trend, source_audit_ids: auditIds };
 }
 
@@ -358,22 +379,50 @@ function cursorPosition(cursor: string, fingerprint: Record<string, unknown>) {
   return { observed_at, execution_id, ordinal: offset };
 }
 
-type ClaimFilters = { topic: string | null; verdict: string | null };
+type ClaimFilters = {
+  topic: string | null;
+  verdict: string | null;
+  state: ClaimStateFilter | null;
+};
+
+function inState(status: ClaimRow['status'], state: ClaimStateFilter): boolean {
+  switch (state) {
+    case 'decided':
+      return (
+        status.kind === 'verdict' &&
+        (status.verdict === 'supported' || status.verdict === 'contradicted')
+      );
+    case 'inconclusive':
+    case 'not_covered':
+      return status.kind === 'verdict' && status.verdict === state;
+    case 'low_confidence':
+    case 'pending':
+    case 'unavailable':
+      return status.kind === state;
+    default: {
+      const unreachable: never = state;
+      return unreachable;
+    }
+  }
+}
 
 function claimFilter(filters: ClaimFilters) {
   return (claim: ClaimRow) =>
     (filters.topic === null || claim.topic === filters.topic) &&
     (filters.verdict === null ||
-      (claim.status.kind === 'verdict' && claim.status.verdict === filters.verdict));
+      (claim.status.kind === 'verdict' && claim.status.verdict === filters.verdict)) &&
+    (filters.state === null || inState(claim.status, filters.state));
 }
 
 export async function getAccuracyFacts(
   db: Database,
   selection: RunSelection,
 ): Promise<AccuracyFactList> {
-  const { answers, frozenRevisionIds } = await selectionAnswers(db, selection, {
-    citations: false,
-  });
+  const { answers, frozenRevisionIds } = await selectionAnswers(
+    db,
+    await windowSelection(db, selection),
+    { citations: false },
+  );
   const cited = answers.flatMap((answer) =>
     answer.claims.flatMap((claim) => claim.facts.map((fact) => fact.revision_id)),
   );
@@ -400,7 +449,9 @@ export async function accuracyClaimRows(
   selection: RunSelection,
   filters: ClaimFilters,
 ): Promise<Record<(typeof CLAIM_EXPORT_COLUMNS)[number], string>[]> {
-  const { answers, marketOf } = await selectionAnswers(db, selection, { citations: false });
+  const { answers, marketOf } = await selectionAnswers(db, await windowSelection(db, selection), {
+    citations: false,
+  });
   const keep = claimFilter(filters);
   const claims = answers
     .flatMap((answer) =>
@@ -440,20 +491,18 @@ export async function accuracyClaimRows(
 export async function getAccuracyClaims(
   db: Database,
   selection: RunSelection,
-  filters: {
-    topic: string | null;
-    verdict: string | null;
-    cursor: string | null;
-    limit: number;
-  },
+  filters: ClaimFilters & { cursor: string | null; limit: number },
 ) {
   const fingerprint = {
     selection: JSON.stringify(selection),
     topic: filters.topic,
     verdict: filters.verdict,
+    state: filters.state,
   };
   const after = filters.cursor ? cursorPosition(filters.cursor, fingerprint) : null;
-  const { answers } = await selectionAnswers(db, selection, { citations: false });
+  const { answers } = await selectionAnswers(db, await windowSelection(db, selection), {
+    citations: false,
+  });
   const claims = positionedClaims(answers, claimFilter(filters)).filter(
     (claim) => after === null || claimOrder(claim, after) > 0,
   );
@@ -481,6 +530,8 @@ export async function executionClaims(
   const found = await claimsOf(db, input.workspaceId, [{ analysisId: input.analysisId, frozen }]);
   return (found.get(input.analysisId)?.claims ?? []).map((claim) => ({
     ...claimView(claim),
+    verdict_id: claim.verdictId,
+    edited: claim.edited,
     start: claim.start,
     end: claim.end,
   }));

@@ -2,16 +2,19 @@ import type { BrandFactImportResult } from '@citeladder/contracts/fact-checking'
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { Absence } from '@/components/ui/absence';
 import { Button } from '@/components/ui/button';
-import { CsvImportFileInput, CsvImportPreview, useCsvImportFile } from '@/components/ui/csv-import';
-import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+import {
+  CsvImportFileInput,
+  CsvImportPreview,
+  CsvPreviewTable,
+  CsvRowStatus,
+  useCsvImportFile,
+} from '@/components/ui/csv-import';
 import { Dialog } from '@/components/ui/dialog';
 import { Icon } from '@/components/ui/icon';
 import { Stack } from '@/components/ui/layout';
 import { Notice } from '@/components/ui/notice';
 import { StatusMark } from '@/components/ui/status-mark';
-import { TableCell, TableRow } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { Download } from '@/lib/icons';
 import { humanizeApiError } from '@/lib/api/errors';
@@ -29,13 +32,6 @@ import { useBrandFacts } from '@/lib/project/use-brand-facts';
 import { pluralCount } from '@/lib/format';
 
 type Outcome = BrandFactImportResult['rows'][number];
-
-const PREVIEW_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'line', label: 'Row', width: 'index', kind: 'number' },
-  { key: 'topic', label: 'Topic', width: 'figure' },
-  { key: 'statement', label: 'Statement' },
-  { key: 'status', label: 'Status', width: 'category' },
-];
 
 export function FactsImportDialog({
   open,
@@ -62,7 +58,14 @@ export function FactsImportDialog({
       { rows: ready.map((row) => row.input) },
       {
         onSuccess: (result) => {
-          setOutcomes(new Map(result.rows.map((row) => [ready[row.index]!.line, row])));
+          setOutcomes(
+            new Map(
+              result.rows.flatMap((row): [number, Outcome][] => {
+                const sent = ready[row.index];
+                return sent ? [[sent.line, row]] : [];
+              }),
+            ),
+          );
           const created = result.rows.filter((row) => row.kind === 'created').length;
           notify('Facts imported', `${pluralCount(created, 'draft fact')} added.`);
         },
@@ -83,7 +86,7 @@ export function FactsImportDialog({
           </Button>
         ) : (
           <>
-            <Button variant="secondary" onClick={() => close(false)}>
+            <Button variant="quiet" onClick={() => close(false)}>
               Cancel
             </Button>
             <Button
@@ -98,57 +101,50 @@ export function FactsImportDialog({
         )
       }
     >
-      <Stack gap="workspace">
-        {importing.isError ? (
-          <Notice tone="negative">{humanizeApiError(importing.error).message}</Notice>
-        ) : null}
-        {outcomes ? null : (
-          <Stack gap="compact">
-            <CsvImportFileInput inputRef={inputRef} onSelect={(file) => void selectFile(file)} />
-            <Button
-              variant="secondary"
-              className="justify-self-start"
-              onClick={() =>
-                downloadCsv('facts-sample.csv', FACT_CSV_COLUMNS, FACT_CSV_SAMPLE_ROWS)
-              }
-            >
-              <Icon icon={Download} />
-              Download sample CSV
-            </Button>
-          </Stack>
-        )}
-        {readError ? <Notice tone="negative">{readError}</Notice> : null}
-        {parsed?.errors.length ? <Notice tone="negative">{parsed.errors.join(' ')}</Notice> : null}
-        {parsed?.rows.length ? (
-          <CsvImportPreview
-            errorCount={parsed.rows.length - ready.length}
-            fileName={fileName}
-            rowCount={parsed.rows.length}
+      {importing.isError ? (
+        <Notice tone="negative">
+          {humanizeApiError(importing.error, "Couldn't import the facts. Try again.").message}
+        </Notice>
+      ) : null}
+      {outcomes ? null : (
+        <Stack gap="compact">
+          <CsvImportFileInput inputRef={inputRef} onSelect={(file) => void selectFile(file)} />
+          <Button
+            variant="secondary"
+            box="start"
+            onClick={() => downloadCsv('facts-sample.csv', FACT_CSV_COLUMNS, FACT_CSV_SAMPLE_ROWS)}
           >
-            <DataTable label="Parsed facts" columns={PREVIEW_COLUMNS}>
-              {parsed.rows.map((row) => (
-                <TableRow key={row.line} className={row.errors.length ? 'opacity-60' : undefined}>
-                  <TableCell numeric className="text-ink-2">
-                    {row.line}
-                  </TableCell>
-                  <TableCell>{row.input.topic || <Absence state="not_set" />}</TableCell>
-                  <TableCell>{row.input.statement || <Absence state="not_set" />}</TableCell>
-                  <TableCell>
-                    <RowStatus row={row} outcome={outcomes?.get(row.line)} />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </DataTable>
-          </CsvImportPreview>
+            <Icon icon={Download} />
+            Download sample CSV
+          </Button>
+        </Stack>
+      )}
+      {readError ? <Notice tone="negative">{readError}</Notice> : null}
+      {parsed?.errors.length ? <Notice tone="negative">{parsed.errors.join(' ')}</Notice> : null}
+      <CsvImportPreview
+        counts={
+          parsed?.rows.length
+            ? { rows: parsed.rows.length, skipped: parsed.rows.length - ready.length }
+            : null
+        }
+        fileName={fileName}
+      >
+        {parsed ? (
+          <CsvPreviewTable
+            label="Parsed facts"
+            textLabel="Statement"
+            rows={parsed.rows}
+            text={(row) => row.input.statement}
+            renderStatus={(row) => <RowStatus row={row} outcome={outcomes?.get(row.line)} />}
+          />
         ) : null}
-      </Stack>
+      </CsvImportPreview>
     </Dialog>
   );
 }
 
 function RowStatus({ row, outcome }: Readonly<{ row: ParsedFactRow; outcome?: Outcome }>) {
-  if (row.errors.length) return <StatusMark tone="negative">{row.errors.join(' ')}</StatusMark>;
-  if (!outcome) return <StatusMark tone="positive">Ready</StatusMark>;
+  if (row.errors.length || !outcome) return <CsvRowStatus errors={row.errors} />;
   switch (outcome.kind) {
     case 'created':
       return <StatusMark tone="positive">Added as draft</StatusMark>;

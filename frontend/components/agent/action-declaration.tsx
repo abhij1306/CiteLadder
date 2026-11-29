@@ -2,22 +2,20 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { DeclarationStatus } from '@/components/agent/declaration-status';
-import { ProjectLink } from '@/components/ui/project-link';
+import { TextLink } from '@/components/ui/text-link';
 import { ActionButton } from '@/components/ui/actions';
 import { Button } from '@/components/ui/button';
 import { DateField } from '@/components/ui/date-field';
 import { Dialog } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
-import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
 import { Inline, Stack } from '@/components/ui/layout';
-import { textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 import { ListChecks } from '@/lib/icons';
 import { newIdempotencyKey } from '@/lib/agent/idempotency';
 import { contentGapCheckPreview, measurementLegLabel } from '@/lib/agent/vocabulary';
 import { actionsMutations, actionsQueries, type ActionDetail } from '@/lib/api/actions';
 import { agentMutations, type AgentOutput } from '@/lib/api/agent';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import {
   declarationDays,
   declaredInstant,
@@ -98,7 +96,7 @@ export function useMarkImplemented({
       description={revision ? `Revision ${revision.number}` : undefined}
       footer={
         <>
-          <Button variant="secondary" onClick={() => setOpen(false)}>
+          <Button variant="quiet" onClick={() => setOpen(false)}>
             Cancel
           </Button>
           <Button
@@ -122,7 +120,6 @@ export function useMarkImplemented({
           {(field) => (
             <DateField
               {...field}
-              ariaLabel="Go-live date"
               value={attempt.day}
               min={range.min}
               max={range.max}
@@ -157,23 +154,20 @@ export function useMarkImplemented({
             />
           )}
         </Field>
-        <MeasurementPreview action={action} />
-        {recommendationIds ? (
-          <p className={textRole('body', 'text-ink-2')}>
-            Measures only these {recommendationIds.length} links and the page&apos;s other findings.
-            Declared once.
-          </p>
-        ) : null}
-        {declare.isError ? (
-          <Notice
-            kind="mutation"
-            notice={mutationNoticeForError(declare.error, {
-              action: 'declare this Action implemented',
-            })}
-            onRetry={submit}
-          />
-        ) : null}
       </Stack>
+      <MeasurementPreview action={action} />
+      {recommendationIds ? (
+        <Text as="p" variant="body" tone="ink-2">
+          Measures only these {recommendationIds.length} links and the page&apos;s other findings.
+          Declared once.
+        </Text>
+      ) : null}
+      <Notice
+        kind="mutation"
+        error={declare.error}
+        act="declare this Action implemented"
+        onRetry={submit}
+      />
     </Dialog>
   );
   return { start, dialog };
@@ -206,28 +200,32 @@ function MeasurementPreview({ action }: Readonly<{ action: Declarable }>) {
   if (action.members.length === 0) return null;
   return (
     <Stack gap="compact">
-      <p className={textRole('body', 'text-ink-2')}>What CiteLadder will check</p>
+      <Text as="p" variant="body" tone="ink-2">
+        What CiteLadder will check
+      </Text>
       <Stack as="ul" gap="compact">
         {action.members.map((member) => {
           const leg = action.member_measurement[member.id] ?? null;
           return (
             <Stack as="li" gap="tight" key={member.id}>
-              <span className={textRole('body')}>{member.title}</span>
+              <Text variant="body">{member.title}</Text>
               {leg && member.content_gap_evidence ? (
-                <span className={textRole('caption', 'break-words')}>
+                <Text variant="caption" wrap="words">
                   {contentGapCheckPreview(member.content_gap_evidence)}
-                </span>
+                </Text>
               ) : null}
-              <span className={textRole('caption')}>
+              <Text variant="caption">
                 {leg
                   ? `Measured by ${measurementLegLabel(leg)?.toLowerCase() ?? 'the next reading'}.`
                   : 'No automatic check: no reading isolates this change.'}
-              </span>
+              </Text>
             </Stack>
           );
         })}
       </Stack>
-      <p className={textRole('caption')}>An Action can be declared once.</p>
+      <Text as="p" variant="caption">
+        An Action can be declared once.
+      </Text>
     </Stack>
   );
 }
@@ -269,7 +267,11 @@ export function OutputDeclaration({
   const revision = output.latest_revision;
   if (!revision) return null;
   if (!output.action_id)
-    return <p className={textRole('caption')}>Name a page or topic to declare it implemented.</p>;
+    return (
+      <Text as="p" variant="caption">
+        Name a page or topic to declare it implemented.
+      </Text>
+    );
   if (output.named_target)
     return (
       <TargetChoice
@@ -322,12 +324,12 @@ function TargetChoice({
     choose.isPending && choose.variables?.decision === decision;
   return (
     <Stack gap="tight">
-      <p className={textRole('caption', 'break-words')}>
-        This document names {name}, not the page of this chat&apos;s Action.
-      </p>
-      <Inline className="flex-wrap">
+      <Inline wrap gap="tight">
+        <Text variant="caption" wrap="words">
+          Names {name}, not this Action&apos;s page.
+        </Text>
         <Button
-          variant="secondary"
+          variant="quiet"
           disabled={disabled || pending('keep')}
           pending={pending('link')}
           pendingLabel="Linking…"
@@ -336,23 +338,16 @@ function TargetChoice({
           Link to {name}
         </Button>
         <Button
-          variant="secondary"
+          variant="quiet"
           disabled={disabled || pending('link')}
           pending={pending('keep')}
           pendingLabel="Keeping…"
           onClick={() => submit('keep')}
         >
-          Keep with this Action
+          Keep with Action
         </Button>
       </Inline>
-      {choose.isError ? (
-        <Notice
-          kind="mutation"
-          notice={mutationNoticeForError(choose.error, {
-            action: 'choose where this document belongs',
-          })}
-        />
-      ) : null}
+      <Notice kind="mutation" error={choose.error} act="choose where this document belongs" />
     </Stack>
   );
 }
@@ -415,13 +410,10 @@ const SELECT_IMPLEMENTED_LINKS = {
   icon: ListChecks,
 } as const;
 
-export function ContextualLinkDeclarationRoute({ className }: Readonly<{ className?: string }>) {
+export function ContextualLinkDeclarationRoute() {
   return (
-    <Button asChild variant="secondary" className={className}>
-      <ProjectLink href={SELECT_IMPLEMENTED_LINKS.href}>
-        <Icon icon={SELECT_IMPLEMENTED_LINKS.icon} />
-        {SELECT_IMPLEMENTED_LINKS.label}
-      </ProjectLink>
-    </Button>
+    <TextLink underline="hover" box="go" href={SELECT_IMPLEMENTED_LINKS.href}>
+      {SELECT_IMPLEMENTED_LINKS.label}
+    </TextLink>
   );
 }

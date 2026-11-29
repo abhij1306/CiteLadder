@@ -1,6 +1,7 @@
 import { sql } from 'kysely';
 import { inclusiveDays } from '../calendar-days.ts';
 import {
+  aiTrafficInsightsSchema,
   aiTrafficPagesSchema,
   aiTrafficUrlSchema,
   type trafficLegSchema,
@@ -45,13 +46,13 @@ import { compareText } from '../text-order.ts';
 import { firstOf } from '../lists.ts';
 
 type Leg = z.infer<typeof trafficLegSchema>;
-export async function ga4Mapped(db: Database, scope: CrawlScope) {
+export async function providerMapped(db: Database, scope: CrawlScope, provider: 'ga4' | 'gsc') {
   return !!(await db
     .selectFrom('integration_property_mappings')
     .select('id')
     .where('workspace_id', '=', scope.workspaceId)
     .where('project_id', '=', scope.projectId)
-    .where('provider', '=', 'ga4')
+    .where('provider', '=', provider)
     .where('status', '=', 'active')
     .executeTakeFirst());
 }
@@ -81,10 +82,10 @@ export async function pageContext(db: Database, scope: CrawlScope, input: CrawlR
   const options = await withReportingTimezone(db, scope, input);
   const w = crawlWindow(options),
     bounds = windowBounds(w, options);
-  const [crawl, partitions, mapping, runs, snapshot] = await Promise.all([
+  const [crawl, partitions, mapping, runs, snapshot, searchDays, searchMapped] = await Promise.all([
     crawlSummary(db, scope, options),
     partitionQuality(db, { ...scope, ...w }, 'ga4_landing_daily'),
-    ga4Mapped(db, scope),
+    providerMapped(db, scope, 'ga4'),
     citationRuns(db, scope, bounds).execute(),
     db
       .selectFrom('ai_referrals_snapshots')
@@ -97,7 +98,11 @@ export async function pageContext(db: Database, scope: CrawlScope, input: CrawlR
       .orderBy('created_at', 'desc')
       .orderBy('id', 'desc')
       .executeTakeFirst(),
+    partitionQuality(db, { ...scope, ...w }, 'gsc_page_daily'),
+    providerMapped(db, scope, 'gsc'),
   ]);
+  const reportedSearchDays = searchDays.filter((q) => !q.not_yet_reported);
+  const searchComplete = reportedSearchDays.length > 0 && reportedSearchDays.every(observesZero);
   const saved = record(record(snapshot?.metrics).analytics_quality).ga4_landing_daily;
   const quality = partitions.map((q) => {
     const match = Array.isArray(saved) ? saved.find((v) => record(v).day === q.day) : null;
@@ -115,6 +120,10 @@ export async function pageContext(db: Database, scope: CrawlScope, input: CrawlR
     quality,
     ga4Connected: mapping,
     citations: citationCoverage(runs),
+    searchConnected: searchMapped,
+    searchComplete,
+    searchCoverage:
+      searchComplete && reportedSearchDays.length === searchDays.length ? 'complete' : 'partial',
     ga4Complete: quality.every((q) => observesZero(q) && q.reporting_timezone !== null),
     crawlComplete: ['complete', 'declared_complete'].includes(crawl.coverage),
   };
@@ -153,6 +162,13 @@ function citationLeg(value: number | null, coverage: CitationCoverage): Leg {
       return _exhaustive;
     }
   }
+}
+function searchSignals(r: JoinedPage, searchComplete: boolean, clicks: Leg) {
+  return {
+    search_clicks: clicks,
+    search_impressions: r.impressions ?? (searchComplete ? 0 : null),
+    search_position: r.position,
+  };
 }
 function pageRow(
   r: JoinedPage,
@@ -225,6 +241,19 @@ function pageRow(
     ),
     citations: citationLeg(r.citations, context.citations),
     findings: leg(r.findings, r.findings !== null, hasInventory, null),
+    ...searchSignals(
+      r,
+      context.searchComplete,
+      leg(r.clicks, context.searchComplete, context.searchConnected, context.searchCoverage),
+    ),
+    organic_sessions: leg(
+      r.organic_sessions,
+      context.ga4Complete,
+      context.ga4Connected,
+      context.ga4Complete ? 'complete' : 'partial',
+      flags,
+      comparable,
+    ),
     key_events: keyEvents,
     errors_4xx: r.errors_4xx ?? (context.crawlComplete ? 0 : null),
     errors_5xx: r.errors_5xx ?? (context.crawlComplete ? 0 : null),
@@ -272,16 +301,13 @@ async function patternScope<T extends PageOptions>(
 ): Promise<{ options: T; urlHashes?: string[] }> {
   if (!options.pattern) return { options };
   const saved = await insightSnapshot(db, scope, options);
-  if (!saved && (await ga4Mapped(db, scope)))
+  if (!saved && (await providerMapped(db, scope, 'ga4')))
     throw new ApiError(409, 'Insights are awaiting a persisted refresh. Try again shortly.', {
       retryable: true,
     });
-  const patterns = Array.isArray(saved?.patterns) ? saved.patterns : [];
-  const match = patterns.find(
-    (r) => typeof r === 'object' && r !== null && 'pattern' in r && r.pattern === options.pattern,
-  );
+  const patterns = aiTrafficInsightsSchema.shape.patterns.parse(saved?.patterns ?? []);
   const urlHashes =
-    match && typeof match === 'object' && 'url_hashes' in match ? strings(match.url_hashes) : [];
+    patterns.find((r) => r.pattern === options.pattern)?.pages.map((page) => page.url_hash) ?? [];
   if (!saved) return { options, urlHashes };
   return {
     options: { ...options, range: null, start_date: saved.start, end_date: saved.end },
@@ -382,6 +408,21 @@ export async function pagesExport(db: Database, scope: CrawlScope, input: PageOp
       );
   })();
 }
+async function sitePage(
+  db: Database,
+  scope: CrawlScope,
+  { urlHash, lineage }: Readonly<{ urlHash: string; lineage: string[] }>,
+) {
+  const result = await sql<{
+    crawl_id: string;
+    site_url_id: string;
+  }>`select o.crawl_id,u.id as site_url_id
+    from site_urls u join site_url_observations o on o.site_url_id=u.id and o.workspace_id=u.workspace_id and o.project_id=u.project_id
+    where u.workspace_id=${scope.workspaceId}::uuid and u.project_id=${scope.projectId}::uuid and u.url_hash=${urlHash}
+      and o.crawl_id=any(${lineage}::uuid[])
+    order by array_position(${lineage}::uuid[],o.crawl_id),u.id limit 1`.execute(db);
+  return result.rows[0] ?? null;
+}
 export async function urlRead(
   db: Database,
   scope: CrawlScope,
@@ -409,14 +450,20 @@ export async function urlRead(
       where workspace_id=${scope.workspaceId}::uuid and project_id=${scope.projectId}::uuid and url_hash=${urlHash}
       and reporting_date between ${w.start}::date and ${w.end}::date
       group by ai_source order by sum(sessions) desc,ai_source asc limit ${cap + 1}`.execute(db),
-    sql`select to_char(r.created_at at time zone ${options.reporting_timezone},'YYYY-MM-DD') as date,c.id as citation_id,r.audit_id
+    sql`select to_char(r.created_at at time zone ${options.reporting_timezone},'YYYY-MM-DD') as date,r.audit_id,
+      count(*)::integer as citations,jsonb_agg(c.id order by c.id) as citation_ids
       from (${citationRuns(db, scope, bounds).select('m.owned_citation_pages')}) r
       cross join lateral jsonb_to_recordset(r.owned_citation_pages) as p(url_hash text,citation_ids jsonb)
       cross join lateral jsonb_array_elements_text(p.citation_ids) as c(id)
-      where p.url_hash=${urlHash} order by r.created_at,c.id limit ${cap + 1}`.execute(db),
+      where p.url_hash=${urlHash} group by r.audit_id,r.created_at order by r.created_at,r.audit_id limit ${cap + 1}`.execute(
+      db,
+    ),
   ]);
   return aiTrafficUrlSchema.parse({
     page: data.rows[0] ? pageRow(data.rows[0], context, !!data.crawl) : null,
+    site_page: data.crawl
+      ? await sitePage(db, scope, { urlHash, lineage: inventoryCrawlIds(data.crawl) })
+      : null,
     window_start: w.start,
     window_end: w.end,
     crawls: crawls.rows.slice(0, cap),

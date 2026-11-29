@@ -7,6 +7,7 @@ import { admittedFactCheck } from '../src/perception/admission.ts';
 import { answerPerception } from '../src/perception/executor.ts';
 import { factVerification } from '../src/perception/fact-verification.ts';
 import { ANSWER, factCheckHarness, fakeGateway, perceptionOutput } from './fact-check-support.ts';
+import { prompt, promptSet } from './prompt-fixtures.ts';
 import { TEST_SESSION_COOKIE, sessionToken } from './support.ts';
 import { frozen } from './visibility-read-support.ts';
 import type { Tenant } from './visibility-fixtures.ts';
@@ -32,6 +33,18 @@ describe('brand facts', () => {
       statement: 'Pro costs $59 per month.',
     });
     expect(created.body).toMatchObject({ status: 'draft', revision: 1, source_url: null });
+    const typed = await call(tenant, 'POST', '/brand-facts', {
+      topic: 'plans',
+      statement: 'Teams includes 5 seats.',
+      status: 'confirmed',
+    });
+    expect(typed.body).toMatchObject({ status: 'confirmed', revision: 1 });
+    const born = await call(tenant, 'POST', '/brand-facts', {
+      topic: 'plans',
+      statement: 'Teams includes 6 seats.',
+      status: 'retired',
+    });
+    expect(born.status).toBe(422);
     const id = String(created.body.id);
     const confirmed = await call(tenant, 'PATCH', `/brand-facts/${id}`, {
       expected_revision: 1,
@@ -95,14 +108,54 @@ describe('brand facts', () => {
     expect(forged.status).toBe(404);
   });
 
-  it('freezes only the newest confirmed revisions, and nothing outside the pilot', async () => {
+  it('lists prompts with brand questions checked by default and saves a selection within the project', async () => {
+    const setId = await promptSet(db, tenant.projectId);
+    const branded = await prompt(db, setId, 'Is Acme any good?', {
+      branded: true,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+    });
+    const plain = await prompt(db, setId, 'Best CRM tools?', {
+      createdAt: new Date('2026-01-01T00:00:01Z'),
+    });
+    await prompt(db, setId, 'Old question?', { status: 'archived' });
+    const listed = await call(tenant, 'GET', '/fact-check/prompts');
+    expect(listed.body.prompts).toEqual([
+      { id: branded, text: 'Is Acme any good?', topic: null, checked: true },
+      { id: plain, text: 'Best CRM tools?', topic: null, checked: false },
+    ]);
+    const saved = await call(tenant, 'PUT', '/fact-check/prompts', { prompt_ids: [plain] });
     expect(
-      await admittedFactCheck(db, {
+      (saved.body.prompts as { id: string; checked: boolean }[]).map((row) => [
+        row.id,
+        row.checked,
+      ]),
+    ).toEqual([
+      [branded, false],
+      [plain, true],
+    ]);
+    const other = await fixtures.tenant();
+    const forged = await call(other, 'PUT', '/fact-check/prompts', { prompt_ids: [branded] });
+    expect(forged.status).toBe(404);
+    expect((await call(other, 'GET', '/fact-check/prompts')).body.prompts).toEqual([]);
+  });
+
+  it('freezes the newest confirmed revisions and checked prompts, and nothing outside the pilot', async () => {
+    const setId = await promptSet(db, tenant.projectId);
+    const [branded, plain, chosen, dropped] = await Promise.all([
+      prompt(db, setId, 'Is Acme any good?', { branded: true }),
+      prompt(db, setId, 'Best CRM tools?'),
+      prompt(db, setId, 'Cheapest CRM?', { factCheck: true }),
+      prompt(db, setId, 'Acme vs Rival?', { branded: true, factCheck: false }),
+    ]);
+    const admit = (auditScope: string, panelPromptIds: string[]) =>
+      admittedFactCheck(db, {
         workspaceId: tenant.workspaceId,
         projectId: tenant.projectId,
-        auditScope: 'brand',
-      }),
-    ).toBeNull();
+        auditScope,
+        panelPromptIds,
+      });
+    const panel = [branded, plain, chosen, dropped];
+    expect(await admit('brand', panel)).toBeNull();
     const confirmed = await confirmedFact(tenant, 'pricing', 'Pro costs $59 per month.');
     await call(tenant, 'PATCH', `/brand-facts/${confirmed}`, {
       expected_revision: 2,
@@ -114,11 +167,7 @@ describe('brand facts', () => {
       expected_revision: 2,
       status: 'retired',
     });
-    const frozen = await admittedFactCheck(db, {
-      workspaceId: tenant.workspaceId,
-      projectId: tenant.projectId,
-      auditScope: 'brand',
-    });
+    const frozen = await admit('brand', panel);
     const newest = await db
       .selectFrom('brand_fact_revisions')
       .select('id')
@@ -126,13 +175,9 @@ describe('brand facts', () => {
       .where('revision', '=', 3)
       .executeTakeFirstOrThrow();
     expect(frozen?.facts).toEqual([{ revision_id: newest.id, topic: 'pricing' }]);
-    expect(
-      await admittedFactCheck(db, {
-        workspaceId: tenant.workspaceId,
-        projectId: tenant.projectId,
-        auditScope: 'commerce',
-      }),
-    ).toBeNull();
+    expect(frozen?.prompt_ids).toEqual([branded, chosen].sort());
+    expect(await admit('brand', [plain, dropped])).toBeNull();
+    expect(await admit('commerce', panel)).toBeNull();
   });
 });
 
@@ -222,6 +267,17 @@ describe('claim extraction and verification', () => {
         ['not_covered', []],
       ],
     );
+    const byState = await Promise.all(
+      ['decided', 'not_covered', 'pending'].map(async (state) => {
+        const page = await call(
+          tenant,
+          'GET',
+          `/visibility/accuracy/claims?audit_id=${auditId}&state=${state}`,
+        );
+        return (page.body.items as { verdict: string | null }[]).map((row) => row.verdict);
+      }),
+    );
+    expect(byState).toEqual([['contradicted'], ['not_covered'], []]);
 
     const observedAt = (summary.body.contradicted as { observed_at: string }[])[0]!.observed_at;
     const byFact = await call(tenant, 'GET', `/visibility/accuracy/facts?audit_id=${auditId}`);
@@ -280,7 +336,7 @@ describe('claim extraction and verification', () => {
     expect(forgedCsv.status).toBe(404);
   });
 
-  it('verifies a claim the extractor filed under a neighbouring topic instead of calling it not covered', async () => {
+  it('verifies a claim the extractor filed under a neighbouring topic instead of calling it not covered, and reads brand-question answers where Perception does', async () => {
     await confirmedFact(tenant, 'specs', 'The Pro plan includes 50 projects.');
     const auditId = await fixtures.audit(tenant, {
       configuration: await pilotConfiguration(tenant),
@@ -315,6 +371,26 @@ describe('claim extraction and verification', () => {
         { topic: 'plans', facts: [{ statement: 'The Pro plan includes 50 projects.' }] },
       ],
     });
+    await db
+      .updateTable('response_analyses')
+      .set({ cohort: 'brand_diagnostic' })
+      .where('audit_id', '=', auditId)
+      .execute();
+    const byCohort = await Promise.all(
+      ['core', 'comparison', 'all'].map(async (cohort) => {
+        const read = await call(
+          tenant,
+          'GET',
+          `/visibility/accuracy?audit_id=${auditId}&cohort=${cohort}`,
+        );
+        return [cohort, read.body.state];
+      }),
+    );
+    expect(byCohort).toEqual([
+      ['core', 'no_facts'],
+      ['comparison', 'value'],
+      ['all', 'value'],
+    ]);
   });
 
   it('extracts no claims for an audit admitted without confirmed facts', async () => {
@@ -336,6 +412,27 @@ describe('claim extraction and verification', () => {
     expect([claims.length, (await queued(tenant, 'fact_verification')).length]).toEqual([0, 0]);
     const accuracy = await call(tenant, 'GET', `/visibility/accuracy?audit_id=${auditId}`);
     expect(accuracy.body.state).toBe('no_facts');
+  });
+
+  it('extracts claims only from answers to prompts chosen for fact-checking', async () => {
+    await confirmedFact(tenant, 'pricing', 'Pro costs $59 per month.');
+    const configuration = await pilotConfiguration(tenant);
+    const auditId = await fixtures.audit(tenant, { configuration });
+    const setId = await promptSet(db, tenant.projectId);
+    const unchecked = await prompt(db, setId, 'Best CRM tools?');
+    const checkedTask = await analysed(tenant, auditId);
+    await analysed(tenant, auditId, ANSWER, unchecked);
+    const perception = fakeGateway([perceptionOutput, perceptionOutput]);
+    await drain(tenant, 'answer_perception', answerPerception(perception.factory));
+    const claimed = await db
+      .selectFrom('answer_claims as claim')
+      .innerJoin('answer_perceptions as perception', 'perception.id', 'claim.perception_id')
+      .innerJoin('response_analyses as ra', 'ra.id', 'perception.analysis_id')
+      .select('ra.task_id')
+      .distinct()
+      .where('claim.workspace_id', '=', tenant.workspaceId)
+      .execute();
+    expect(claimed).toEqual([{ task_id: checkedTask }]);
   });
 
   it('ends over the cap or without a gateway as an explained unavailable outcome', async () => {
@@ -503,8 +600,11 @@ describe('accuracy reads', () => {
       `/visibility/accuracy?audit_ids=${pooled}&${window}`,
     );
 
+    const range = await call(tenant, 'GET', `/visibility/accuracy?${window}`);
+
     expect(status).toBe(200);
     expect(body.source_audit_ids).toEqual([pooled]);
+    expect([range.status, range.body.source_audit_ids]).toEqual([200, [pooled, other].sort()]);
     expect(
       (body.trend as { audit_id: string; comparable: boolean }[]).map((point) => [
         point.audit_id,

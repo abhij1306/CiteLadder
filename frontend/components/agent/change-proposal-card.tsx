@@ -2,14 +2,13 @@ import { useMutation } from '@tanstack/react-query';
 import { useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { TextLink } from '@/components/ui/text-link';
 import { DraftSheet } from '@/components/ui/draft-sheet';
 import { FactList, type Fact } from '@/components/ui/facts';
 import { Notice } from '@/components/ui/notice';
-import { ProjectLink } from '@/components/ui/project-link';
-import { textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 import { agentMutations, type AgentMessage } from '@/lib/api/agent';
 import { httpErrorStatus } from '@/lib/api/errors';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
 
 type ChangeProposal = Extract<AgentMessage['proposals'][number], { kind: 'change' }>;
@@ -28,9 +27,9 @@ function facts(proposal: ChangeProposal): Fact[] {
 function OpensLink({ opens }: Readonly<{ opens: ChangeProposal['opens'] }>) {
   if (!opens) return null;
   return (
-    <Button asChild variant="secondary">
-      <ProjectLink href={opens.path}>{opens.label}</ProjectLink>
-    </Button>
+    <TextLink underline="hover" box="go" href={opens.path}>
+      {opens.label}
+    </TextLink>
   );
 }
 
@@ -38,15 +37,13 @@ function Refusal({
   error,
   refusal,
 }: Readonly<{ error: Error | null; refusal: ChangeProposal['refusal'] }>) {
-  if (error)
-    return (
-      <Notice
-        kind="mutation"
-        notice={mutationNoticeForError(error, { action: 'make this change' })}
-      />
-    );
+  if (error) return <Notice kind="mutation" error={error} act="make this change" />;
   if (!refusal) return null;
-  return <p className={textRole('caption')}>The last confirm was refused: {refusal}</p>;
+  return (
+    <Text as="p" variant="caption">
+      The last confirm was refused: {refusal}
+    </Text>
+  );
 }
 
 export function ChangeProposalCard({
@@ -123,7 +120,7 @@ export function ChangeProposalCard({
                   Confirm
                 </Button>
                 <Button
-                  variant="secondary"
+                  variant="quiet"
                   disabled={decide.isPending}
                   pending={pending('dismiss')}
                   pendingLabel="Dismissing…"
@@ -136,7 +133,11 @@ export function ChangeProposalCard({
           }
         >
           {shown}
-          {mayWrite ? null : <p className={textRole('caption')}>Editors only.</p>}
+          {mayWrite ? null : (
+            <Text as="p" variant="caption">
+              Editors only.
+            </Text>
+          )}
           <Refusal error={decide.error} refusal={proposal.refusal} />
         </DraftSheet>
       );

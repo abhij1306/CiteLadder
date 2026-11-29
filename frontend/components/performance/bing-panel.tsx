@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { DimensionTable, useWarmDimensionTable } from './dimension-table';
 import { TabPanel, Tabs } from '@/components/ui/tabs';
-import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
+import { Section, SectionTitle } from '@/components/ui/section';
 import type { PerformanceDashboard, PerformanceDimension } from '@/lib/api/performance';
 import { BING_DIMENSION_TABS } from '@/lib/performance/performance';
 
@@ -39,16 +39,13 @@ export function BingPanel({
   const warm = useWarmDimensionTable(projectId);
 
   return (
-    <Section aria-label="Bing performance" data-testid="bing-panel">
-      <SectionHeader>
-        <SectionTitle>Bing</SectionTitle>
-      </SectionHeader>
+    <Section aria-label="Bing performance" data-testid="bing-panel" tray>
       <Tabs
+        heading={<SectionTitle>Bing</SectionTitle>}
         value={dimension}
         onValueChange={setDimension}
         items={BING_DIMENSION_TABS.map((tab) => ({ value: tab.value, label: tab.label }))}
         ariaLabel="Bing breakdowns"
-        spaced
         onIntent={(next) => warm({ snapshotId, compareSnapshotId }, next)}
       >
         {BING_DIMENSION_TABS.map((tab) => (

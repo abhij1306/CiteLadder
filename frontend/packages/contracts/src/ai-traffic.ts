@@ -102,6 +102,15 @@ export const trafficLegSchema = z.object({
   coverage: z.string().nullable(),
   reason: z.string().nullable(),
 });
+export const pageSignalSchema = z.enum([
+  'search_clicks',
+  'organic_sessions',
+  'referrals',
+  'citations',
+  'findings',
+  'crawl',
+]);
+export type PageSignal = z.infer<typeof pageSignalSchema>;
 const aiTrafficPageSchema = z.object({
   url_hash: z.string(),
   canonical_url: z.string(),
@@ -112,6 +121,10 @@ const aiTrafficPageSchema = z.object({
   referrals: trafficLegSchema,
   citations: trafficLegSchema,
   findings: trafficLegSchema,
+  search_clicks: trafficLegSchema,
+  search_impressions: z.number().nullable(),
+  search_position: z.number().nullable(),
+  organic_sessions: trafficLegSchema,
   key_events: z.number().nullable(),
   last_crawl: z.string().nullable(),
   errors_4xx: z.number().nullable(),
@@ -154,7 +167,15 @@ export const aiTrafficUrlSchema = z.object({
       source_metric_row_ids: z.array(z.string()),
     }),
   ),
-  citations: z.array(z.object({ date: z.string(), citation_id: z.string(), audit_id: z.string() })),
+  citations: z.array(
+    z.object({
+      date: z.string(),
+      audit_id: z.string(),
+      citations: z.number(),
+      citation_ids: z.array(z.string()),
+    }),
+  ),
+  site_page: z.object({ crawl_id: z.string(), site_url_id: z.string() }).nullable(),
   provenance: z.object({
     crawl_id: z.string().nullable(),
     formula_version: z.string(),
@@ -180,7 +201,7 @@ export const aiTrafficInsightsSchema = z.object({
         'key_event_concentration',
       ]),
       copy: z.string(),
-      url_hashes: z.array(z.string()),
+      pages: z.array(z.object({ url_hash: z.string(), path: z.string() })),
       numbers: z.record(z.string(), z.number()),
       coverage: z.record(z.string(), z.string()),
     }),

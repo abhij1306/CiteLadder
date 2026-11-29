@@ -75,10 +75,14 @@ export const TRAFFIC_RANGES = [
   { value: '1y', label: 'Last 12 months' },
 ] as const;
 export const TRAFFIC_PAGE_SORTS = [
+  'clicks_desc',
+  'impressions_desc',
+  'organic_sessions_desc',
   'requests_desc',
   'sessions_desc',
   'key_events_desc',
   'citations_desc',
+  'findings_desc',
   'url_asc',
 ] as const;
 export type TrafficPagesSort = (typeof TRAFFIC_PAGE_SORTS)[number];

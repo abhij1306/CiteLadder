@@ -3,6 +3,7 @@ import { useState, type KeyboardEvent } from 'react';
 import {
   CHART_AXIS_TEXT,
   CHART_DASH,
+  CHART_HEIGHT_CLASS,
   CHART_HEIGHT_PX,
   CHART_PLOT_FRAME,
   chartFill,
@@ -13,8 +14,20 @@ import {
   type ChartHeight,
   type ChartTone,
 } from '@/components/ui/chart';
-import { ChartBreakNote, ChartKey, ChartTable, ChartTipSheet } from '@/components/ui/chart-frame';
-import type { SeriesTone } from '@/components/ui/step-chart-parts';
+import {
+  CHART_MARKER,
+  CHART_OUTLINE,
+  CHART_RULE_DASH,
+  SERIES_WEIGHT,
+} from '@/components/ui/chart-geometry';
+import {
+  ChartBreakNote,
+  ChartKey,
+  ChartReadout,
+  ChartTable,
+  ChartTipSheet,
+} from '@/components/ui/chart-frame';
+import type { SeriesTone } from '@/components/ui/series-palette';
 import {
   breakConnectors,
   isolatedPoints,
@@ -24,12 +37,16 @@ import {
   type TrendScale,
 } from '@/components/ui/trend-geometry';
 import { LineEndLabels } from '@/components/ui/trend-line-labels';
-import { shownWith } from '@/components/ui/series-data';
+import {
+  shownWith,
+  type TrendEvent,
+  type TrendPoint,
+  type TrendSeries,
+} from '@/components/ui/series-data';
 import { formattedText } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
-export type { TrendEvent, TrendPoint, TrendSeries } from '@/components/ui/step-chart';
-import type { TrendEvent, TrendPoint, TrendSeries } from '@/components/ui/step-chart';
+export type { TrendEvent, TrendPoint, TrendSeries } from '@/components/ui/series-data';
 
 type Line = { name: string; values: readonly (number | null)[]; tone: ChartTone };
 
@@ -56,6 +73,7 @@ export function TrendChart({
   legend = true,
   eventsLabel,
   directLabels = false,
+  fallbackWidth,
 }: Readonly<{
   data: readonly TrendPoint[];
   name?: string;
@@ -70,8 +88,9 @@ export function TrendChart({
   legend?: boolean;
   eventsLabel?: string;
   directLabels?: boolean;
+  fallbackWidth?: number;
 }>) {
-  const [plotRef, width] = useChartWidth<HTMLDivElement>();
+  const [plotRef, width] = useChartWidth<HTMLDivElement>(fallbackWidth);
   const [active, setActive] = useState<number | null>(null);
   const height = CHART_HEIGHT_PX[heightRole];
   const plotted: readonly Readonly<{
@@ -100,6 +119,17 @@ export function TrendChart({
     tickWidth: (ticks) => Math.max(...ticks.map((tick) => yFormat(tick).length)),
   });
   const count = data.length;
+  const tip =
+    active === null
+      ? null
+      : {
+          title: data[active]?.label ?? '',
+          rows: lines.map((line) => ({
+            name: line.name,
+            tone: KEY_TONE[line.tone],
+            value: shown(line.values[active]),
+          })),
+        };
   const step = (key: string) => {
     const from = active ?? count - 1;
     return key === 'ArrowRight' ? Math.min(count - 1, from + 1) : Math.max(0, from - 1);
@@ -138,8 +168,7 @@ export function TrendChart({
         }
         onMouseLeave={() => setActive(null)}
         onBlur={() => setActive(null)}
-        className={CHART_PLOT_FRAME}
-        style={{ height }}
+        className={cn(CHART_PLOT_FRAME, CHART_HEIGHT_CLASS[heightRole])}
       >
         <TrendPlot
           data={data}
@@ -152,20 +181,17 @@ export function TrendChart({
           yFormat={yFormat}
           directLabels={directLabels && lines.length > 1}
         />
-        {active === null ? null : (
+        {active === null || !tip ? null : (
           <ChartTipSheet
-            title={data[active]?.label ?? ''}
+            title={tip.title}
             top={scale.padTop}
             x={scale.x(active)}
             frameWidth={width}
-            rows={lines.map((line) => ({
-              name: line.name,
-              tone: KEY_TONE[line.tone],
-              value: shown(line.values[active]),
-            }))}
+            rows={tip.rows}
             note={data[active]?.versionChange?.note}
           />
         )}
+        <ChartReadout tip={tip} />
       </div>
       <ChartBreakNote data={data} lines={lines} />
       <ChartTable
@@ -268,7 +294,7 @@ function TrendPlot({
           x2={Math.round(scale.x(active)) + 0.5}
           y1={scale.padTop}
           y2={bottom}
-          strokeDasharray="3 3"
+          strokeDasharray={CHART_RULE_DASH['plot-cursor']}
           shapeRendering="crispEdges"
           className="stroke-control-line"
         />
@@ -278,7 +304,7 @@ function TrendPlot({
           <path
             d={chartPath(points)}
             fill="none"
-            strokeWidth={line.tone === 1 ? 2.75 : 1.75}
+            strokeWidth={SERIES_WEIGHT[line.tone === 1 ? 'trend-you' : 'trend-series']}
             strokeDasharray={CHART_DASH[line.tone]}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -290,14 +316,20 @@ function TrendPlot({
               data-trend-connector=""
               d={chartPath([from, to])}
               fill="none"
-              strokeWidth={1.5}
-              strokeDasharray="3 4"
+              strokeWidth={SERIES_WEIGHT.series}
+              strokeDasharray={CHART_RULE_DASH.connector}
               strokeLinecap="round"
-              className={cn(chartStroke(line.tone), 'opacity-40')}
+              className={cn(chartStroke(line.tone), 'opacity-[40%]')}
             />
           ))}
           {isolatedPoints(points).map(([x, y]) => (
-            <circle key={`${x}-${y}`} cx={x} cy={y} r={2.5} className={chartFill(line.tone)} />
+            <circle
+              key={`${x}-${y}`}
+              cx={x}
+              cy={y}
+              r={CHART_MARKER.point}
+              className={chartFill(line.tone)}
+            />
           ))}
         </g>
       ))}
@@ -319,7 +351,13 @@ function TrendPlot({
 
 function TrendDot({ x, y, tone }: Readonly<{ x: number; y: number; tone: ChartTone }>) {
   return (
-    <circle cx={x} cy={y} r={4} strokeWidth={2} className={cn('stroke-surface', chartFill(tone))} />
+    <circle
+      cx={x}
+      cy={y}
+      r={CHART_MARKER.active}
+      strokeWidth={CHART_OUTLINE}
+      className={cn('stroke-panel', chartFill(tone))}
+    />
   );
 }
 
@@ -344,10 +382,15 @@ function TrendMarkers({
               x2={scale.x(index)}
               y1={scale.padTop}
               y2={bottom}
-              strokeDasharray="4 3"
+              strokeDasharray={CHART_RULE_DASH.version}
               className="stroke-warning"
             />
-            <circle cx={scale.x(index)} cy={scale.padTop} r={3} className="fill-warning" />
+            <circle
+              cx={scale.x(index)}
+              cy={scale.padTop}
+              r={CHART_MARKER.version}
+              className="fill-warning"
+            />
           </g>
         ) : null,
       )}
@@ -358,10 +401,16 @@ function TrendMarkers({
             x2={x}
             y1={scale.padTop}
             y2={bottom}
-            strokeDasharray="2 3"
+            strokeDasharray={CHART_RULE_DASH.event}
             className="stroke-control-line"
           />
-          <rect x={x - 3} y={bottom - 3} width={6} height={6} className="fill-control-line" />
+          <rect
+            x={x - CHART_MARKER.event}
+            y={bottom - CHART_MARKER.event}
+            width={CHART_MARKER.event * 2}
+            height={CHART_MARKER.event * 2}
+            className="fill-control-line"
+          />
         </g>
       ))}
     </>

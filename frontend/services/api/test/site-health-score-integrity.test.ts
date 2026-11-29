@@ -17,7 +17,7 @@ const facts = (html: string, url: string) =>
 const byRule = (rows: RuleEvaluation[]) => new Map(rows.map((row) => [row.rule_id, row]));
 
 describe('a full score needs every applicable check evaluated and passed', () => {
-  it('treats chrome-only pages that load content from external bundles as unrendered, not as defects', () => {
+  it('fails the checks a client-rendered page cannot meet in its server HTML', () => {
     const links = Array.from({ length: 40 }, (_, i) => `<a href="/c/${i}">Dept ${i} sale</a>`);
     const chrome = (main: string) =>
       analyzePage(
@@ -36,7 +36,11 @@ describe('a full score needs every applicable check evaluated and passed', () =>
       ['technical.title_present', 'technical.h1_present', 'technical.meta_description_present'].map(
         (id) => [shell.get(id)?.outcome, shell.get(id)?.reason_code],
       ),
-    ).toEqual(Array(3).fill(['unknown', 'client_rendering_required']));
+    ).toEqual([
+      ['missing', ''],
+      ['missing', 'client_rendering_required'],
+      ['missing', ''],
+    ]);
     expect(shell.get('aeo.server_rendered_content')?.outcome).toBe('missing');
 
     const thin = byRule(chrome('<h1>Capalaba</h1><p>Open today 9am</p>').evaluations);
@@ -162,6 +166,56 @@ describe('a full score needs every applicable check evaluated and passed', () =>
       { run: 1, total: 2 },
       { run: 3, total: 4 },
     ]);
+  });
+
+  it('weights the headline by each page kind’s share of the site’s known URLs', () => {
+    const row = (outcome: string) => ({
+      ...evaluatePageRules({ has_html: true }).find((item) => item.rule_id === 'technical.https')!,
+      outcome,
+    });
+    const fold = new MeasurementFold([]);
+    for (const [kind, outcome] of [
+      ['local', 'missing'],
+      ['local', 'missing'],
+      ['local', 'missing'],
+      ['product', 'satisfied'],
+    ] as const)
+      fold.add({ page_kind: 'other', url_kind: kind, evaluations: [row(outcome)] });
+    expect(fold.aggregate(new Map()).web_fundamentals_score).toBe(25);
+    expect(fold.weighting(new Map())).toEqual({ kind: 'sample_average' });
+    const known = new Map([
+      ['local', 1],
+      ['product', 9],
+      ['article', 10],
+    ]);
+    expect(fold.aggregate(known).web_fundamentals_score).toBe(90);
+    expect(fold.weighting(known)).toEqual({
+      kind: 'site_share',
+      known_url_count: 20,
+      strata: [
+        {
+          page_kind: 'article',
+          known_url_count: 10,
+          analyzed_count: 0,
+          web_fundamentals_score: null,
+          aeo_readiness_score: null,
+        },
+        {
+          page_kind: 'product',
+          known_url_count: 9,
+          analyzed_count: 1,
+          web_fundamentals_score: 100,
+          aeo_readiness_score: null,
+        },
+        {
+          page_kind: 'local',
+          known_url_count: 1,
+          analyzed_count: 3,
+          web_fundamentals_score: 0,
+          aeo_readiness_score: null,
+        },
+      ],
+    });
   });
 
   it('keeps a crawl below 100 when an applicable page had no check run', () => {

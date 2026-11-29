@@ -7,6 +7,9 @@ const METRIC_LABELS = {
   ownedCitationRate: 'Owned citation rate',
 } as const;
 
+export const POSITION_HINT =
+  'Where the brand was named among the brands you track, averaged over the answers that name it. 1.0 means named first every time; brands you do not track are not counted.';
+
 export const VISIBILITY_METRICS = [
   { value: 'brand_mention_rate', label: METRIC_LABELS.visibility },
   { value: 'sov', label: METRIC_LABELS.shareOfVoice },
@@ -32,9 +35,9 @@ export const MATRIX_DIMENSIONS = [
 ] as const;
 
 export const RANKING_DIMENSIONS = [
-  { value: 'topic', label: 'By topic' },
-  { value: 'engine', label: 'By engine' },
-  { value: 'market', label: 'By market' },
+  { value: 'topic', label: 'Topic' },
+  { value: 'engine', label: 'Engine' },
+  { value: 'market', label: 'Market' },
 ] as const;
 
 export const SHARE_OF_VOICE_HINT =
@@ -48,7 +51,7 @@ export const PERCEPTION_MIN_CLASSIFIED = 20;
 export const PERCEPTION_MIN_THEME_JUDGING = 5;
 
 export const ANSWER_OUTCOMES = [
-  { value: 'all', label: 'All answers' },
+  { value: 'all', label: 'All prompts' },
   { value: 'brand_absent', label: 'Brand absent' },
   { value: 'uncited', label: 'Brand mentioned without owned citation' },
 ] as const;

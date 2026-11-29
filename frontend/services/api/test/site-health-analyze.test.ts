@@ -19,6 +19,7 @@ import { siteWorkerSettings } from '../src/site-health/runtime.ts';
 import { SiteHealthWorker } from '../src/workers/site-health-worker.ts';
 import { testDatabase } from './support.ts';
 import { recordedSite, SiteFixtures, type Served, type SiteSeed } from './site-health-fixtures.ts';
+import { sitemapListing } from './site-health-acquisition-support.ts';
 
 const db = testDatabase();
 const fixtures = new SiteFixtures(db);
@@ -88,32 +89,10 @@ const attempts = (taskId: string) =>
     .execute();
 
 describe('analyze acquisition', () => {
-  it('retains the sitemap observation behind a sitemap-listed noindex finding', async () => {
+  it('retains the sitemap observation and declared kind behind a sitemap-listed page', async () => {
     const seed = await running();
     const page = await fixtures.analyzable(seed, '/sitemap-page');
-    const observationId = crypto.randomUUID();
-    await db
-      .insertInto('site_url_observations')
-      .values({
-        id: observationId,
-        workspace_id: seed.workspaceId,
-        project_id: seed.projectId,
-        crawl_id: seed.crawlId,
-        site_url_id: page.siteUrlId,
-        observed_url: page.url,
-        final_url: page.url,
-        depth: 1,
-        source_kind: 'sitemap',
-        rewrite_reason: '',
-        rewrite_version: '',
-        title: '',
-        content_type: '',
-        value_kind: 'page',
-        value_priority: 0,
-        created_at: new Date(),
-      })
-      .execute();
-    await fixtures.sitemapEntry(seed, page);
+    const observationId = await sitemapListing(db, fixtures, seed, page, 'product');
     await analyze(
       site({
         '/sitemap-page': {
@@ -123,6 +102,7 @@ describe('analyze acquisition', () => {
       page.taskId,
     );
     const [analysis] = await analyses(seed, page.siteUrlId);
+    expect(analysis).toMatchObject({ page_kind: 'product' });
     const evaluations = await db
       .selectFrom('site_rule_evaluations')
       .select(['rule_id', 'evidence', 'outcome', 'extractor_version'])
@@ -254,26 +234,29 @@ describe('analyze acquisition', () => {
     expect((await crawlCounters(db, await crawl(seed))).analyzed).toBe(1);
   });
 
-  it.each(['product', 'category', 'other'])(
+  const catalogPages = {
+    product: {
+      path: '/products/widget',
+      body: () =>
+        readFileSync(new URL('./fixtures/site-health/multi_main_product.html', import.meta.url)),
+    },
+    category: {
+      path: '/collections/widgets',
+      body: () =>
+        readFileSync(
+          new URL('./fixtures/site-health/category_faceted_canonical.html', import.meta.url),
+        ),
+    },
+    other: { path: '/plain', body: () => RICH },
+  };
+  it.each(['product', 'category', 'other'] as const)(
     'hands %s analyses to Commerce only for catalog pages',
     async (kind) => {
       const seed = await running();
       await fixtures.businessProfile(seed, { business_model: 'retail' });
-      const path =
-        kind === 'product'
-          ? '/products/widget'
-          : kind === 'category'
-            ? '/collections/widgets'
-            : '/plain';
+      const { path } = catalogPages[kind];
       const page = await fixtures.analyzable(seed, path);
-      const body =
-        kind === 'product'
-          ? readFileSync(new URL('./fixtures/site-health/multi_main_product.html', import.meta.url))
-          : kind === 'category'
-            ? readFileSync(
-                new URL('./fixtures/site-health/category_faceted_canonical.html', import.meta.url),
-              )
-            : RICH;
+      const body = catalogPages[kind].body();
       await analyze(site({ [path]: { body } }), page.taskId);
       const [analysis] = await analyses(seed, page.siteUrlId);
       expect(analysis!.page_kind).toBe(kind);
@@ -289,6 +272,26 @@ describe('analyze acquisition', () => {
       );
     },
   );
+
+  it('classifies a page by its last sitemap listing while this crawl is still walking the sitemap', async () => {
+    const kindWhile = async (siteFacts: string | null) => {
+      const seed = await running({ site_facts: siteFacts });
+      const page = await fixtures.analyzable(seed, '/plain');
+      await sitemapListing(
+        db,
+        fixtures,
+        { ...seed, crawlId: await fixtures.sibling(seed) },
+        page,
+        'product',
+      );
+      await analyze(site({ '/plain': { body: RICH } }), page.taskId);
+      return (await analyses(seed, page.siteUrlId))[0]!.page_kind;
+    };
+    expect(await kindWhile(JSON.stringify({ sitemap: { fetched: false, pending: true } }))).toBe(
+      'product',
+    );
+    expect(await kindWhile(JSON.stringify({ sitemap: { fetched: true } }))).toBe('other');
+  });
 
   it('waits for in-flight prerequisites without spending an attempt, then acquires past the bound', async () => {
     const seed = await running({ site_facts: null });
@@ -367,32 +370,27 @@ describe('analyze failures', () => {
     expect((await task(page.taskId)).completed_at).not.toBeNull();
   });
 
-  it.each(['45', '3600', 'invalid', '0', 'past-date', 'http-date'])(
-    'persists a bounded retry window from Retry-After %s',
-    async (advice) => {
+  it.each([
+    { advice: '45', offset: null, wait: 45 },
+    { advice: '3600', offset: null, wait: 60 },
+    { advice: 'invalid', offset: null, wait: 2 },
+    { advice: '0', offset: null, wait: 2 },
+    { advice: 'past-date', offset: -45_000, wait: 2 },
+    { advice: 'http-date', offset: 45_000, wait: null },
+  ])(
+    'persists a bounded retry window from Retry-After $advice',
+    async ({ advice, offset, wait }) => {
       const seed = await running();
       const page = await fixtures.analyzable(seed, '/limited');
       const before = Date.now();
-      const header =
-        advice === 'http-date'
-          ? new Date(before + 45_000).toUTCString()
-          : advice === 'past-date'
-            ? new Date(before - 45_000).toUTCString()
-            : advice;
+      const header = offset === null ? advice : new Date(before + offset).toUTCString();
       await analyzeWith(
         { ...siteWorkerSettings({}), concurrency: 1 },
         site({ '/limited': { status: 429, headers: { 'retry-after': header } } }),
         page.taskId,
       );
       const settled = await task(page.taskId);
-      const expected =
-        header === '45'
-          ? 45
-          : header === '3600'
-            ? 60
-            : ['invalid', '0', 'past-date'].includes(advice)
-              ? 2
-              : (Date.parse(header) - before) / 1000;
+      const expected = wait ?? (Date.parse(header) - before) / 1000;
       expect(settled.status).toBe('retry_wait');
       expect(settled.available_at.getTime() - before).toBeGreaterThanOrEqual(
         expected * 1000 - 1000,

@@ -24,6 +24,7 @@ import { useDebounced } from '@/lib/use-debounced';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
 import { Spinner } from '@/components/ui/spinner';
+import { Text } from '@/components/ui/typography';
 
 type TopicChoice = Readonly<{ topic: Topic; prompts: readonly Prompt[] }>;
 
@@ -74,7 +75,7 @@ export function AnalyzePageDialog({ onClose }: Readonly<{ onClose: () => void }>
       title="Analyze a page"
       footer={
         <>
-          <Button onClick={onClose} disabled={analyze.isPending}>
+          <Button variant="quiet" onClick={onClose} disabled={analyze.isPending}>
             Cancel
           </Button>
           <Button
@@ -181,7 +182,6 @@ function PageField({
         <SearchableSelect
           id={control.id}
           aria-describedby={control['aria-describedby']}
-          ariaLabel="Page"
           placeholder="Search by title or address"
           value={page?.site_url_id ?? ''}
           options={pages.map((item) => ({
@@ -225,8 +225,10 @@ function TopicField({
         inline
         message={
           <>
-            <span className="type-emphasis">No topics with prompts</span> Add prompts to a topic on
-            the Prompts page first.
+            <Text variant="label" tone="ink-2">
+              No topics with prompts
+            </Text>{' '}
+            Add prompts to a topic on the Prompts page first.
           </>
         }
       />
@@ -236,7 +238,6 @@ function TopicField({
       {(control) => (
         <Select
           {...control}
-          ariaLabel="Topic"
           placeholder="Choose a topic"
           value={value}
           onValueChange={onPick}

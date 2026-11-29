@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import type { useRangeProjection } from './use-range-projection';
 import { choiceFilter, type FilterDefinition } from '@/components/ui/all-filters';
-import { SegmentedAction, SegmentedControl } from '@/components/ui/tabs';
+import { SegmentedAction } from '@/components/ui/segmented-action';
+import { SegmentedControl } from '@/components/ui/tabs';
 import { ChevronDown, RefreshCw, RotateCcw } from '@/lib/icons';
 import type { PerformanceGranularity } from '@/lib/api/performance';
 import { formatWindowDate } from '@/lib/format';
@@ -92,7 +93,7 @@ export function PerformanceToolbar({
             label={moreLabel}
             labels={MORE_LABELS}
           >
-            <Icon icon={ChevronDown} className="opacity-70" />
+            <Icon icon={ChevronDown} dim />
           </SegmentedAction>
         }
       />

@@ -5,17 +5,17 @@ import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { choiceFilter } from '@/components/ui/all-filters';
 import type { FilterBarProps } from '@/components/ui/filter-bar';
 import { FilterChip } from '@/components/ui/filter-chip';
-import { Inline, Stack } from '@/components/ui/layout';
+import { Inline } from '@/components/ui/layout';
 import { LineDiff } from '@/components/ui/line-diff';
 import { TableCell, TableRow, TableTime } from '@/components/ui/table';
-import { textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 import { FileText } from '@/lib/icons';
 import { diffLines } from '@/lib/agent/diff';
 import { siteHealthQueries } from '@/lib/api/site-health-queries';
 import { useDisplayTimeZone } from '@/lib/display-timezone';
 import { formatDisplayTimestamp, pluralCount } from '@/lib/format';
 import { crawlerPolicyLabels, robotsStatusLabels } from '@/lib/site-health/site-facts';
-import { ROBOTS_HISTORY_PAGE_SIZE } from '@/lib/config/site-health';
+import { ROBOTS_HISTORY_PAGE_SIZES } from '@/lib/config/site-health';
 import { useCursorTableQuery } from '@/lib/table/use-cursor-table-query';
 
 type RobotsHistoryPage = z.infer<typeof robotsHistoryPageSchema>;
@@ -45,7 +45,7 @@ export function RobotsHistory({
       headingLevel: 3,
       heading: 'No robots.txt observations are available',
     }),
-    fixedPageSize: ROBOTS_HISTORY_PAGE_SIZE,
+    pageSizes: ROBOTS_HISTORY_PAGE_SIZES,
   });
   const pageKey = cursor.cursor ?? 'first';
   const [selection, setSelection] = useState<Selection>({ page: pageKey, before: '', after: '' });
@@ -70,7 +70,7 @@ export function RobotsHistory({
   const toolbar: FilterBarProps = {
     view:
       versions.length < 2 ? undefined : (
-        <Inline className="flex-wrap">
+        <Inline wrap>
           {(['before', 'after'] as const).map((side) => (
             <FilterChip
               key={side}
@@ -95,7 +95,7 @@ export function RobotsHistory({
       ),
   };
   return (
-    <Stack>
+    <>
       <DataTable
         label="robots.txt observation sequence"
         columns={COLUMNS}
@@ -129,7 +129,7 @@ export function RobotsHistory({
           after={versions.find((version) => version.value === selected.after)?.snapshot}
         />
       )}
-    </Stack>
+    </>
   );
 }
 
@@ -160,9 +160,9 @@ function RobotsDiff({
       {lines ? (
         <LineDiff lines={lines} label="robots.txt line diff" />
       ) : (
-        <p className={textRole('body', 'text-ink-2')}>
+        <Text as="p" variant="body" tone="ink-2">
           These robots.txt files are too long to compare line by line.
-        </p>
+        </Text>
       )}
     </>
   );

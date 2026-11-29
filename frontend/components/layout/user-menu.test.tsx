@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
@@ -44,7 +44,13 @@ function renderMenu(presenters: readonly ('sidebar' | 'compact')[], path = '/vis
 }
 
 describe('UserMenu', () => {
-  afterEach(() => window.localStorage.clear());
+  afterEach(() => {
+    window.localStorage.clear();
+    document.cookie = 'citeladder_color_theme=; Max-Age=0; Path=/';
+    document.cookie = 'citeladder_theme=; Max-Age=0; Path=/';
+    delete document.documentElement.dataset.colorTheme;
+    delete document.documentElement.dataset.theme;
+  });
 
   it.each([
     ['/settings', 'page'],
@@ -65,10 +71,50 @@ describe('UserMenu', () => {
     await user.click(screen.getByRole('button', { name: /local@citeladder\.local/i }));
 
     const items = within(await screen.findByRole('menu')).getAllByRole('menuitem');
-    expect(items.map((item) => item.textContent)).toEqual(['Settings', 'MCP connections']);
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Settings',
+      'MCP connections',
+      'Appearance',
+    ]);
     // asChild renders the menuitem as the Link anchor itself.
     expect(items[0]).toHaveAttribute('href', `/settings?workspace=${WORKSPACE}`);
     expect(items[1]).toHaveAttribute('href', `/settings?tab=connections&workspace=${WORKSPACE}`);
+  });
+
+  it('switches mode and color theme from the Appearance submenu and stays open', async () => {
+    const user = userEvent.setup();
+    renderMenu(['sidebar']);
+
+    await user.click(screen.getByRole('button', { name: /local@citeladder\.local/i }));
+    const open = async (name: string | RegExp) => {
+      act(() => screen.getByRole('menuitem', { name }).focus());
+      await user.keyboard('{ArrowRight}');
+    };
+    const choose = async (name: string) => {
+      const item = await screen.findByRole('menuitemradio', { name });
+      act(() => item.focus());
+      await user.keyboard('{Enter}');
+      return item;
+    };
+
+    await screen.findByRole('menuitem', { name: 'Appearance' });
+    await open('Appearance');
+    await screen.findByRole('menuitem', { name: 'Color theme: Default' });
+    await open('Color theme: Default');
+    const catppuccin = await choose('Catppuccin');
+
+    expect(document.documentElement).toHaveAttribute('data-color-theme', 'catppuccin');
+    expect(catppuccin).toHaveAttribute('aria-checked', 'true');
+
+    await user.keyboard('{ArrowDown}');
+    expect(document.documentElement).toHaveAttribute('data-color-theme', 'dracula');
+    expect(document.cookie).toContain('citeladder_color_theme=catppuccin');
+
+    await user.keyboard('{ArrowLeft}');
+    await open(/^Mode: /);
+    await choose('Dark');
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    expect(document.documentElement).toHaveAttribute('data-color-theme', 'catppuccin');
   });
 
   it('restores focus to the trigger that opened the menu', async () => {

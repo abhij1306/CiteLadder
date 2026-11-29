@@ -1,26 +1,19 @@
 import type { ReactNode } from 'react';
 
 import { useDocumentTitle } from '@/components/layout/use-route-announcement';
-import { Icon } from '@/components/ui/icon';
-import { SLIP_FACE } from '@/components/ui/slip';
+import { Icon, TitleMark } from '@/components/ui/icon';
+import { Inline, Stack } from '@/components/ui/layout';
+import { Section } from '@/components/ui/section';
 import { StateBlock } from '@/components/ui/state-block';
-import { textRole } from '@/components/ui/typography';
-import { CircleAlert, Info, TriangleAlert, type IconGlyph } from '@/lib/icons';
-import { cn } from '@/lib/utils';
+import { CopyStack, Text } from '@/components/ui/typography';
+import { NOTICE_TONE } from '@/components/ui/notice';
+import type { IconGlyph } from '@/lib/icons';
 
 import { PageFrame } from './page-frame';
 
-export const FLOW_CARD = cn(SLIP_FACE, 'p-6');
-
 type NoticeTone = 'info' | 'warning' | 'negative' | 'loading';
 
-const TONE: Readonly<
-  Record<Exclude<NoticeTone, 'loading'>, readonly [glyph: IconGlyph, ink: string, word: string]>
-> = {
-  info: [Info, 'text-info', 'Notice'],
-  warning: [TriangleAlert, 'text-warning', 'Warning'],
-  negative: [CircleAlert, 'text-negative', 'Error'],
-};
+const PAGE_LABEL: Partial<Record<NoticeTone, string>> = { info: 'Notice' };
 
 type NoticeContent = Readonly<{
   tone: NoticeTone;
@@ -28,6 +21,7 @@ type NoticeContent = Readonly<{
   icon?: IconGlyph;
   label?: string | null;
   children?: ReactNode;
+  panels?: ReactNode;
   actions?: ReactNode;
 }>;
 
@@ -37,36 +31,37 @@ function NoticeBlock({
   icon,
   label,
   children,
+  panels,
   actions,
 }: Omit<NoticeContent, 'heading'> & Readonly<{ heading: string | null }>) {
   if (tone === 'loading')
     return <StateBlock kind="loading" label={heading ?? undefined} shape={{ kind: 'list' }} />;
-  const [glyph, ink, word] = TONE[tone];
-  const mark = <Icon icon={icon ?? glyph} className={ink} />;
+  const { glyph, tone: ink, word } = NOTICE_TONE[tone];
+  const mark = <Icon icon={icon ?? glyph} tone={ink} />;
   return (
-    <section
-      data-notice-tone={tone}
-      className={cn('flex w-full flex-col gap-4', heading && FLOW_CARD)}
-    >
-      {label === null ? null : <p className={textRole('captionStrong')}>{label ?? word}</p>}
-      <div className="flex flex-col gap-2">
-        {heading ? (
-          <div className="flex items-start gap-2">
-            <span className="flex h-7 items-center">{mark}</span>
-            <h1 className={textRole('title', 'min-w-0 text-balance')}>{heading}</h1>
-          </div>
-        ) : null}
-        {children ? (
-          <div className="flex items-start gap-2">
-            {heading ? null : mark}
-            <div className={textRole('body', 'flex max-w-[72ch] min-w-0 flex-col gap-2')}>
-              {children}
-            </div>
-          </div>
-        ) : null}
-      </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
-    </section>
+    <Section data-notice-tone={tone}>
+      {label === null ? null : (
+        <Text as="p" variant="caption-strong">
+          {label ?? PAGE_LABEL[tone] ?? word}
+        </Text>
+      )}
+      {heading ? (
+        <Inline align="start">
+          <TitleMark>{mark}</TitleMark>
+          <Text as="h1" variant="title" box="shrink" wrap="balance">
+            {heading}
+          </Text>
+        </Inline>
+      ) : null}
+      {panels}
+      {children ? (
+        <Inline align="start">
+          {heading ? null : mark}
+          <CopyStack>{children}</CopyStack>
+        </Inline>
+      ) : null}
+      {actions ? <Inline wrap>{actions}</Inline> : null}
+    </Section>
   );
 }
 
@@ -82,8 +77,8 @@ export function NoticePage({ heading, ...notice }: NoticeContent) {
 export function NoticeScreen(notice: NoticeContent) {
   useDocumentTitle(notice.tone === 'loading' ? undefined : notice.heading);
   return (
-    <div className="flex min-w-0 flex-col pt-[var(--flow-gap)]">
+    <Stack gap="none" pad={{ top: 'flow-gap' }} box="shrink">
       <NoticeBlock {...notice} />
-    </div>
+    </Stack>
   );
 }

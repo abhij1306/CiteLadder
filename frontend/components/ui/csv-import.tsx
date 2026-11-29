@@ -1,6 +1,10 @@
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
 
+import { Input } from '@/components/ui/input';
+import { Absence } from '@/components/ui/absence';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { StatusMark } from '@/components/ui/status-mark';
+import { TableCell, TableRow } from '@/components/ui/table';
 import { READ_FAILED_MESSAGE, readCsvFileText } from '@/lib/csv/read-file-text';
 
 export function useCsvImportFile<T>(parse: (text: string) => T) {
@@ -57,8 +61,8 @@ export function CsvImportFileInput({
 }>) {
   return (
     <label className="grid gap-2">
-      <span className="type-body text-ink-2">{label}</span>
-      <input
+      <span className="text-body text-ink-2">{label}</span>
+      <Input
         ref={inputRef}
         type="file"
         accept={accept}
@@ -68,7 +72,6 @@ export function CsvImportFileInput({
           onSelect(file);
           event.currentTarget.value = '';
         }}
-        className="focus-ring bg-surface text-ink file:bg-well file:text-ink type-body type-control-file rounded-control file:rounded-control block w-full border border-transparent px-2 py-2 file:me-2 file:border-0 file:px-2 file:py-1"
       />
     </label>
   );
@@ -76,30 +79,77 @@ export function CsvImportFileInput({
 
 export function CsvImportPreview({
   children,
-  errorCount,
+  counts,
   fileName,
-  rowCount,
 }: Readonly<{
   children: ReactNode;
-  errorCount: number;
+  counts: Readonly<{ rows: number; skipped: number }> | null;
   fileName: string | null;
-  rowCount: number;
 }>) {
   return (
-    <div className="grid gap-2">
-      <div className="type-body text-ink-2 flex items-center gap-3">
-        <span>
-          Parsed <span className="text-ink">{rowCount}</span> row
-          {rowCount === 1 ? '' : 's'}
-          {fileName ? ` from ${fileName}` : ''}.
-        </span>
-        {errorCount > 0 ? (
-          <StatusMark variant="status" value="danger">
-            {errorCount} skipped
-          </StatusMark>
+    <>
+      <output className="text-body text-ink-2 flex items-center gap-3 empty:sr-only">
+        {counts ? (
+          <>
+            <span>
+              Parsed <span className="text-ink">{counts.rows}</span> row
+              {counts.rows === 1 ? '' : 's'}
+              {fileName ? ` from ${fileName}` : ''}.
+            </span>
+            {counts.skipped > 0 ? ' ' : null}
+            {counts.skipped > 0 ? (
+              <StatusMark tone="negative">{counts.skipped} skipped</StatusMark>
+            ) : null}
+          </>
         ) : null}
-      </div>
-      <div className="rounded-control max-h-85 overflow-auto">{children}</div>
-    </div>
+      </output>
+      {counts ? children : null}
+    </>
+  );
+}
+
+type PreviewRow = Readonly<{
+  line: number;
+  errors: readonly string[];
+  input: { topic?: string | null };
+}>;
+
+export function CsvRowStatus({ errors }: Readonly<{ errors: readonly string[] }>) {
+  if (errors.length > 0) return <StatusMark tone="negative">{errors.join(' ')}</StatusMark>;
+  return <StatusMark tone="positive">Ready</StatusMark>;
+}
+
+export function CsvPreviewTable<R extends PreviewRow>({
+  label,
+  textLabel,
+  rows,
+  text,
+  renderStatus = (row) => <CsvRowStatus errors={row.errors} />,
+}: Readonly<{
+  label: string;
+  textLabel: string;
+  rows: readonly R[];
+  text: (row: R) => string;
+  renderStatus?: (row: R) => ReactNode;
+}>) {
+  const columns: readonly DataTableColumn[] = [
+    { key: 'line', label: 'Row', width: 'index', kind: 'number' },
+    { key: 'topic', label: 'Topic', width: 'name' },
+    { key: 'text', label: textLabel },
+    { key: 'status', label: 'Status', width: 'category' },
+  ];
+  return (
+    <DataTable label={label} columns={columns}>
+      {rows.map((row) => (
+        <TableRow key={row.line} dimmed={row.errors.length > 0}>
+          <TableCell numeric tone="ink-2">
+            {row.line}
+          </TableCell>
+          <TableCell>{row.input.topic || <Absence state="not_set" />}</TableCell>
+          <TableCell>{text(row) || <Absence state="not_set" />}</TableCell>
+          <TableCell>{renderStatus(row)}</TableCell>
+        </TableRow>
+      ))}
+    </DataTable>
   );
 }

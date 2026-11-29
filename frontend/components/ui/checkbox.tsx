@@ -10,11 +10,11 @@ type AccessibleCheckbox =
   | { label: VisibleCheckboxLabel; description?: ReactNode; 'aria-label'?: never }
   | { label?: never; description?: never; 'aria-label': string };
 
-export type CheckboxProps = AccessibleCheckbox & {
+type CheckboxProps = AccessibleCheckbox & {
   checked: boolean | 'indeterminate';
   onCheckedChange: (checked: boolean | 'indeterminate') => void;
   disabled?: boolean;
-  className?: string;
+  box?: keyof typeof BOX;
   nested?: boolean;
   id?: string;
   name?: string;
@@ -22,10 +22,13 @@ export type CheckboxProps = AccessibleCheckbox & {
   'aria-describedby'?: string;
 };
 
-const CHECK_BOX =
-  'check-box press [--press:0.92] isolate focus-ring bg-panel border-control-line text-on-primary data-[state=checked]:border-primary data-[state=indeterminate]:border-primary hit-area grid size-4 shrink-0 place-items-center rounded-mark border disabled:cursor-not-allowed';
+const BOX = { wide: 'desktop:col-span-2', shrink: 'min-w-0', fill: 'min-w-0 flex-1' } as const;
 
-const CHECK_DRAW = 'stroke-dashoffset 150ms linear 15ms';
+const CHECK_BOX =
+  'check-box press press-check isolate focus-ring bg-panel border-control-edge text-on-primary data-[state=checked]:border-primary data-[state=indeterminate]:border-primary hit-area grid size-check shrink-0 place-items-center rounded-mark border disabled:cursor-not-allowed';
+
+const CHECK_STROKE = 3;
+const DRAWN_LENGTH = 1;
 
 function CheckMark({ on }: Readonly<{ on: boolean }>) {
   return (
@@ -33,23 +36,24 @@ function CheckMark({ on }: Readonly<{ on: boolean }>) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={3}
+      strokeWidth={CHECK_STROKE}
       strokeLinecap="round"
       strokeLinejoin="round"
       className="size-3"
       aria-hidden
     >
       <path
-        pathLength={1}
-        strokeDasharray={1}
-        style={{ strokeDashoffset: on ? 0 : 1, transition: CHECK_DRAW }}
+        pathLength={DRAWN_LENGTH}
+        strokeDasharray={DRAWN_LENGTH}
+        data-drawn={on || undefined}
+        className="check-draw"
         d="M5 12l5 5l10 -10"
       />
     </svg>
   );
 }
 
-const CHECK_TARGET = 'inline-flex size-[var(--target-min)] shrink-0 items-center justify-center';
+const CHECK_TARGET = 'inline-flex size-target shrink-0 items-center justify-center';
 
 function Box({
   checked,
@@ -84,7 +88,7 @@ function Box({
     >
       <CheckboxPrimitive.Indicator forceMount className="grid place-items-center">
         {checked === 'indeterminate' ? (
-          <Minus className="size-3 [stroke-width:3]" aria-hidden />
+          <Minus className="size-3 stroke-3" aria-hidden />
         ) : (
           <CheckMark on={checked === true} />
         )}
@@ -99,7 +103,7 @@ export function Checkbox({
   label,
   description,
   disabled,
-  className,
+  box,
   nested = false,
   id,
   name,
@@ -111,7 +115,8 @@ export function Checkbox({
     throw new Error('Checkbox requires a visible label or aria-label.');
   }
 
-  const box = (
+  const className = box && BOX[box];
+  const control = (
     <Box
       checked={checked}
       onCheckedChange={onCheckedChange}
@@ -125,22 +130,22 @@ export function Checkbox({
   );
 
   if (label == null || typeof label === 'boolean') {
-    return <span className={cn(CHECK_TARGET, className)}>{box}</span>;
+    return <span className={cn(CHECK_TARGET, className)}>{control}</span>;
   }
 
   return (
     <label
       className={cn(
-        'text-ink inline-flex cursor-pointer items-start gap-2',
-        disabled && 'cursor-not-allowed opacity-60',
+        'text-ink inline-flex cursor-pointer items-start gap-2 app:gap-3',
+        disabled && 'cursor-not-allowed opacity-disabled',
         nested && 'ms-6',
         className,
       )}
     >
-      <span className={cn(CHECK_TARGET, '-my-0.5 [--target-hit:var(--target-min)]')}>{box}</span>
+      <span className={cn(CHECK_TARGET, '-my-0.5 target-hit-fine')}>{control}</span>
       <span className="flex min-w-0 flex-col">
-        <span className="type-body">{label}</span>
-        {description != null ? <span className="type-body text-ink-2">{description}</span> : null}
+        <span className="text-body text-ink">{label}</span>
+        {description != null ? <span className="text-body text-ink-2">{description}</span> : null}
       </span>
     </label>
   );

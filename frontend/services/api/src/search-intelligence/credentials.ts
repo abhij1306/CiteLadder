@@ -48,11 +48,13 @@ export async function reviewConnection(
   return connection;
 }
 
-export function runConnection(db: Database, run: Run) {
-  return db
+export async function runConnection(db: Database, run: Run) {
+  const connectionId = run.connection_id;
+  if (!connectionId) return undefined;
+  return await db
     .selectFrom('provider_connections')
     .selectAll()
-    .where('id', '=', run.connection_id)
+    .where('id', '=', connectionId)
     .where('workspace_id', '=', run.workspace_id)
     .where('transport_provider', '=', si.transport_provider)
     .where('credential_source', '=', run.credential_source)

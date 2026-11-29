@@ -56,7 +56,13 @@ describe('persisted audit reads and immutable repair', () => {
       { logical_engine: 'chatgpt', retrieval_enabled: true },
     ]);
     expect(run).not.toHaveProperty('configuration');
-    expect(await listAudits(db, t.workspaceId, foreign.projectId)).toEqual([]);
+    expect(run).not.toHaveProperty('funding_account_id');
+    expect(await listAudits(db, { workspaceId: t.workspaceId, projectId: t.projectId })).toEqual([
+      run,
+    ]);
+    expect(
+      await listAudits(db, { workspaceId: t.workspaceId, projectId: foreign.projectId }),
+    ).toEqual([]);
     await expect(readAuditMetrics(db, t.workspaceId, t.auditId)).rejects.toMatchObject({
       status: 404,
     });
@@ -75,6 +81,7 @@ describe('persisted audit reads and immutable repair', () => {
     expect(executions[0]).toEqual({
       id: task.id,
       prompt_index: task.prompt_index,
+      repetition: task.repetition,
       logical_engine: 'chatgpt',
       transport_provider: task.transport_provider,
       status: 'capacity_wait',

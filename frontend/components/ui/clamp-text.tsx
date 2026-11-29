@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { isTextCut, Tooltip } from '@/components/ui/tooltip';
+import {
+  textRoleClass,
+  TEXT_TONE_CLASS,
+  type TextRole,
+  type TextTone,
+} from '@/components/ui/text-role';
+import { urlCut } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 const cutWatchers = new WeakMap<Element, () => void>();
@@ -37,20 +44,61 @@ export function useCut(
   return cut;
 }
 
+function clampClasses({
+  lines,
+  phoneWrap,
+  grow,
+}: Readonly<{ lines: 1 | 2; phoneWrap: boolean; grow: boolean }>) {
+  return cn(
+    'block min-w-0',
+    lines === 1 ? 'truncate' : 'line-clamp-2',
+    phoneWrap && 'phone:whitespace-normal phone:break-words',
+    grow && 'grow basis-60',
+  );
+}
+
+const BOX = {
+  flex: 'flex-1',
+  fill: 'min-w-0 flex-1',
+  'fill-desktop': 'phone:hidden min-w-0 flex-1',
+  shrink: 'min-w-0',
+  'fixed-full': 'max-w-full shrink-0',
+  'phone-row': 'phone:basis-full min-w-0',
+  wrap: 'whitespace-normal',
+  measure: 'max-w-56!',
+  'fact-row': 'min-h-row flex items-center justify-between gap-2',
+  'ledger-row': 'flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1',
+  'list-title': 'phone:flex-wrap phone:gap-y-1 phone:py-2 flex min-w-0 flex-1 items-center gap-3',
+  'cell-title': 'flex min-w-0 items-baseline gap-2',
+  'ledger-label': 'basis-[15rem] grow',
+} as const;
+
 export function ClampText({
   children,
   lines = 1,
   tooltip,
-  className,
+  tone,
+  text,
+  emphasis = false,
+  numeric = false,
+  box,
   rowTitle = false,
   phoneWrap = false,
+  grow = false,
+  wrapOnPublic = false,
 }: Readonly<{
   children: ReactNode;
   lines?: 1 | 2;
   tooltip?: ReactNode;
-  className?: string;
+  tone?: TextTone;
+  text?: TextRole;
+  emphasis?: boolean;
+  numeric?: boolean;
+  box?: keyof typeof BOX;
   rowTitle?: boolean;
   phoneWrap?: boolean;
+  grow?: boolean;
+  wrapOnPublic?: boolean;
 }>) {
   const ref = useRef<HTMLSpanElement>(null);
   const cut = useCut(ref);
@@ -69,11 +117,14 @@ export function ClampText({
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={cut ? 0 : undefined}
         className={cn(
-          'block min-w-0',
-          lines === 1 ? 'truncate' : 'line-clamp-2',
-          phoneWrap && 'phone:whitespace-normal phone:break-words',
+          clampClasses({ lines, phoneWrap, grow }),
           cut && 'rounded-mark',
-          className,
+          text && textRoleClass(text),
+          emphasis && 'font-emphasis',
+          numeric && 'tabular-nums',
+          tone && TEXT_TONE_CLASS[tone],
+          box && BOX[box],
+          wrapOnPublic && 'site:overflow-visible site:whitespace-normal site:wrap-anywhere',
         )}
       >
         {children}
@@ -83,21 +134,11 @@ export function ClampText({
 }
 
 export function UrlCutParts({ text }: Readonly<{ text: string }>) {
-  const { head, tail } = splitUrlTail(text);
+  const { head, tail } = urlCut(text);
   return (
     <>
-      {head ? <span className="min-w-0 truncate">{head}</span> : null}
+      {head ? <span className="min-w-4 truncate">{head}</span> : null}
       <span className={cn('max-w-full min-w-0 truncate', head && 'shrink-0')}>{tail}</span>
     </>
   );
 }
-
-function splitUrlTail(text: string): { head: string; tail: string } {
-  const cut = text.replace(/\/$/u, '').lastIndexOf('/');
-  if (cut <= 0) return { head: '', tail: text };
-  const tail = text.slice(cut);
-  if (tail.length > URL_TAIL_MAX) return { head: '', tail: text };
-  return { head: text.slice(0, cut), tail };
-}
-
-const URL_TAIL_MAX = 32;

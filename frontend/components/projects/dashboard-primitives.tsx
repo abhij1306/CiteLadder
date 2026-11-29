@@ -1,6 +1,7 @@
 import { AppGrid } from '@/components/ui/app-grid';
 import { ChartFrame } from '@/components/ui/chart-frame';
 import { ClampText } from '@/components/ui/clamp-text';
+import { UrlText } from '@/components/ui/table';
 import { StatusMark } from '@/components/ui/status-mark';
 import { Delta } from '@/components/ui/delta';
 import { Inline, Stack } from '@/components/ui/layout';
@@ -9,10 +10,10 @@ import type { ReorderItem } from '@/components/ui/reorder-list';
 import { TextLink } from '@/components/ui/text-link';
 import { Absence } from '@/components/ui/absence';
 import type { CommandCenter, Opportunity } from '@citeladder/contracts';
-import { percentText, pluralCount, readableUrl } from '@/lib/format';
+import { percentText, pluralCount } from '@/lib/format';
 import { useEngineCatalog } from '@/lib/providers/engines';
 import { severityLabel, severityPriority } from '@/lib/site-health/issues';
-import { textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 
 export const VS_PREVIOUS_RUN = {
   spokenContext: 'compared with the previous run',
@@ -33,9 +34,9 @@ export function MovementChart({ movements }: Readonly<{ movements: CommandCenter
     <ChartFrame summary={`Mention rate by engine, previous to current run. ${summary}.`}>
       <AppGrid layout="halves">
         {movements.map((row) => (
-          <Stack key={row.label} gap="compact" className="min-w-0">
-            <Inline className="justify-between">
-              <span className={textRole('label')}>{engines.label(row.label)}</span>
+          <Stack key={row.label} gap="compact" box="shrink">
+            <Inline justify="between">
+              <Text variant="label">{engines.label(row.label)}</Text>
               <Delta value={row.delta} unit=" pp" {...VS_PREVIOUS_RUN} />
             </Inline>
             <MovementMeter
@@ -79,12 +80,31 @@ function MovementMeter({
   );
 }
 
-function actionScope(action: Opportunity): string {
+function ActionScope({ action, row }: Readonly<{ action: Opportunity; row: boolean }>) {
   const label = action.target_label;
   const echoes = label?.toLowerCase().startsWith(action.title.toLowerCase());
-  const target = label && !echoes ? readableUrl(label) : null;
   const evidence = pluralCount(action.evidence_summary.count, 'evidence item');
-  return target ? `${target} · ${evidence}` : evidence;
+  if (!label || echoes)
+    return row ? (
+      <ClampText text="body" tone="ink-2" box="fill-desktop">
+        {evidence}
+      </ClampText>
+    ) : (
+      <ClampText text="caption" box="fill">
+        {evidence}
+      </ClampText>
+    );
+  const face = row
+    ? ({ variant: 'body', tone: 'ink-2' } as const)
+    : ({ variant: 'caption' } as const);
+  return (
+    <Text {...face} box="fill-row" hideOnPhone={row}>
+      <UrlText url={label} />
+      <Text {...face} box="trail" wrap="truncate">
+        · {evidence}
+      </Text>
+    </Text>
+  );
 }
 
 function ActionPriority({ action }: Readonly<{ action: Opportunity }>) {
@@ -99,7 +119,7 @@ export function ActionFacts({ action }: Readonly<{ action: Opportunity }>) {
   return (
     <Inline>
       <ActionPriority action={action} />
-      <ClampText className={textRole('caption', 'min-w-0 flex-1')}>{actionScope(action)}</ClampText>
+      <ActionScope action={action} row={false} />
     </Inline>
   );
 }
@@ -109,18 +129,16 @@ export function actionItem(action: Opportunity): ReorderItem {
     key: action.id,
     name: action.title,
     content: (
-      <Inline gap="item" className="min-w-0">
+      <Inline gap="item" wrap="phone">
         <TextLink
           text="body"
           underline="hover"
-          className="flex min-w-0"
+          box="row"
           href={action.action_id ? `/actions/${action.action_id}` : '/actions'}
         >
           <ClampText phoneWrap>{action.title}</ClampText>
         </TextLink>
-        <ClampText className={textRole('body', 'text-ink-2 phone:hidden min-w-0 flex-1')}>
-          {actionScope(action)}
-        </ClampText>
+        <ActionScope action={action} row />
         <ActionPriority action={action} />
       </Inline>
     ),

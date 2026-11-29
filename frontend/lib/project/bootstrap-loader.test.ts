@@ -251,7 +251,7 @@ describe('bootstrapPrivateRoutes', () => {
         ],
       ],
       [
-        `/ai-traffic?project=${PROJECT}&tab=pages`,
+        `/ai-traffic?project=${PROJECT}&tab=crawlers`,
         [`/api/v1/projects/${PROJECT}/crawl-logs/sources`],
       ],
       [

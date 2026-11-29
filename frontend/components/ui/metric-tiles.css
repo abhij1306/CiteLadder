@@ -1,0 +1,60 @@
+.metric-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  min-width: 0;
+  @media (max-width: 767px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.metric-tile {
+  --metric: var(--color-mark-ink-2);
+  --metric-ink: var(--text-color-metric-ink);
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: calc(var(--spacing) * 1);
+  min-width: 0;
+  padding: calc(var(--spacing) * 3) var(--spacing-panel-inset);
+  border-inline-end: var(--rule-width) solid var(--color-rule);
+  background: var(--color-panel);
+  color: var(--text-color-ink-2);
+  & :is(label, .text-body, .text-caption, .text-figure) {
+    color: inherit;
+  }
+  &:last-child {
+    border-inline-end: 0;
+  }
+  & label > :first-child {
+    margin-inline-start: calc(var(--spacing) * -1);
+  }
+  & label::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    cursor: pointer;
+  }
+  & [data-metric-value] {
+    display: grid;
+    align-content: end;
+    gap: calc(var(--spacing) * 1);
+    min-width: 0;
+  }
+  & [data-metric-help] {
+    position: relative;
+    z-index: var(--z-index-base);
+  }
+  &[data-on] {
+    border-color: var(--metric);
+    background: var(--metric);
+    color: var(--metric-ink);
+    & .check-box {
+      background: transparent;
+      border-color: currentColor;
+      color: currentColor;
+      &::after {
+        background: transparent;
+      }
+    }
+  }
+}

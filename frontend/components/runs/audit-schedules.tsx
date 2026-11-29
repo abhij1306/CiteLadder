@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { SettingRow } from '@/components/ui/setting-row';
+import { SettingRow, SettingRows } from '@/components/ui/setting-row';
 import { Select } from '@/components/ui/select';
 import { Absence } from '@/components/ui/absence';
 import { CalendarPlus, Play } from '@/lib/icons';
@@ -20,23 +20,22 @@ import type {
   PromptSet,
 } from '@citeladder/contracts';
 import { auditScheduleCadenceSchema } from '@citeladder/contracts';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import { DisplayTime } from '@/components/ui/display-time';
-import { textRole } from '@/components/ui/typography';
-import { Inline, Stack } from '@/components/ui/layout';
-import { LedgerItem, LedgerList } from '@/components/ui/ledger-list';
+import { Text } from '@/components/ui/typography';
+import { Inline, Stack, Columns } from '@/components/ui/layout';
+import { ClampText } from '@/components/ui/clamp-text';
 import { StatusMark } from '@/components/ui/status-mark';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
 import { useProjectMarkets } from '@/lib/project/use-project-markets';
-import { useEngineCatalog } from '@/lib/providers/engines';
+import { EngineLabel, EngineStack } from '@/components/ui/engine-mark';
 import { useConfiguredEngines } from '@/lib/runs/use-configured-engines';
 import { schedulePauseReason } from '@/lib/runs/status';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
 import {
   Section,
-  SectionContent,
+  SectionBleed,
   SectionHeader,
   SectionTitle,
   TitledSection,
@@ -85,41 +84,37 @@ function WorkspaceSchedules({
   return (
     <>
       <TitledSection title="Scheduled audits">
-        <SectionContent>
-          <Stack>
-            {schedulesQuery.isError ? (
-              <Notice
-                kind="read"
-                {...readErrorProps(schedulesQuery)}
-                title="Couldn't load the scheduled runs"
-                fallback="The request failed or timed out."
+        {schedulesQuery.isError ? (
+          <Notice
+            kind="read"
+            {...readErrorProps(schedulesQuery)}
+            title="Couldn't load the scheduled runs"
+            fallback="The request failed or timed out."
+          />
+        ) : null}
+        {schedulesQuery.data?.length ? (
+          <SectionBleed as="ul" rows>
+            {schedulesQuery.data.map((schedule) => (
+              <ScheduleRow
+                key={schedule.id}
+                schedule={schedule}
+                promptSets={promptSets}
+                markets={markets}
+                resuming={resumeMutation.isPending}
+                onResume={canWrite ? () => resumeMutation.mutate(schedule.id) : undefined}
               />
-            ) : null}
-            {schedulesQuery.data?.length ? (
-              <LedgerList>
-                {schedulesQuery.data.map((schedule) => (
-                  <ScheduleRow
-                    key={schedule.id}
-                    schedule={schedule}
-                    promptSets={promptSets}
-                    markets={markets}
-                    resuming={resumeMutation.isPending}
-                    onResume={canWrite ? () => resumeMutation.mutate(schedule.id) : undefined}
-                  />
-                ))}
-              </LedgerList>
-            ) : null}
-            {schedulesQuery.isSuccess && schedulesQuery.data.length === 0 ? (
-              <StateBlock kind="empty" inline message="No scheduled audits yet." />
-            ) : null}
-            <ResumeNotice
-              error={resumeMutation.error}
-              onRetry={() => {
-                if (resumeMutation.variables) resumeMutation.mutate(resumeMutation.variables);
-              }}
-            />
-          </Stack>
-        </SectionContent>
+            ))}
+          </SectionBleed>
+        ) : null}
+        {schedulesQuery.isSuccess && schedulesQuery.data.length === 0 ? (
+          <StateBlock kind="empty" inline message="No scheduled audits yet." />
+        ) : null}
+        <ResumeNotice
+          error={resumeMutation.error}
+          onRetry={() => {
+            if (resumeMutation.variables) resumeMutation.mutate(resumeMutation.variables);
+          }}
+        />
       </TitledSection>
       {canWrite ? <ScheduleForm scope={scope} promptSets={promptSets} markets={markets} /> : null}
     </>
@@ -139,7 +134,7 @@ function ScheduleForm({
   promptSets: PromptSet[];
   markets: readonly ProjectMarket[];
 }>) {
-  const [promptSetId, setPromptSetId] = useState(mainPromptSet(promptSets)?.id ?? '');
+  const [promptSetId, setPromptSetId] = useState(() => mainPromptSet(promptSets)?.id ?? '');
   const [auditScope, setAuditScope] = useState<'brand' | 'commerce'>('brand');
   const [cadence, setCadence] = useState<AuditScheduleCadence>('weekly');
   const [intervalMinutes, setIntervalMinutes] = useState('60');
@@ -174,7 +169,16 @@ function ScheduleForm({
       <SectionHeader>
         <SectionTitle id="new-schedule-title">New schedule</SectionTitle>
       </SectionHeader>
-      <Stack gap="item">
+      <SettingRows
+        density="roomy"
+        label="New schedule"
+        foot={
+          <Button variant="secondary" onClick={createSchedule} disabled={!canCreate}>
+            <Icon icon={CalendarPlus} />
+            {createMutation.isPending ? 'Scheduling…' : 'Schedule audit'}
+          </Button>
+        }
+      >
         <FormRow label="Prompt set">
           <Select
             ariaLabel="Prompt set"
@@ -215,22 +219,17 @@ function ScheduleForm({
           </FormRow>
         ) : null}
         <FormRow label="Engines">
-          <Stack
-            as="fieldset"
-            aria-label="Engines"
-            gap="item"
-            className="grid-cols-[auto_auto] justify-start gap-x-4"
-          >
+          <Columns as="fieldset" aria-label="Engines" template="choices" gap="choices">
             {enginesReady && configuredEngines.length === 0 ? (
-              <p className="type-body">
+              <Text variant="body" as="p">
                 No configured engines. Connect a provider in Settings, Providers to schedule an
                 audit.
-              </p>
+              </Text>
             ) : (
               configuredEngines.map((engine) => (
                 <Checkbox
                   key={engine}
-                  label={catalog.label(engine)}
+                  label={<EngineLabel engine={engine} />}
                   checked={engines.includes(engine)}
                   onCheckedChange={() =>
                     setPicked(
@@ -242,25 +241,16 @@ function ScheduleForm({
                 />
               ))
             )}
-          </Stack>
+          </Columns>
         </FormRow>
         <MarketChecklist markets={markets} marketIds={marketIds} onToggle={setMarketIds} />
-        <div className="flex justify-end">
-          <Button variant="secondary" onClick={createSchedule} disabled={!canCreate}>
-            <Icon icon={CalendarPlus} />
-            {createMutation.isPending ? 'Scheduling…' : 'Schedule audit'}
-          </Button>
-        </div>
-        {createMutation.isError ? (
-          <Notice
-            kind="mutation"
-            notice={mutationNoticeForError(createMutation.error, {
-              action: 'schedule the audit',
-            })}
-            onRetry={createSchedule}
-          />
-        ) : null}
-      </Stack>
+      </SettingRows>
+      <Notice
+        kind="mutation"
+        error={createMutation.error}
+        act="schedule the audit"
+        onRetry={createSchedule}
+      />
     </Section>
   );
 }
@@ -283,7 +273,7 @@ function MarketChecklist({
   if (markets.length < 2) return null;
   return (
     <FormRow label="Markets">
-      <Inline as="fieldset" aria-label="Markets" className="flex-wrap">
+      <Inline as="fieldset" aria-label="Markets" wrap>
         {markets.map((market) => (
           <Checkbox
             key={market.id ?? 'default'}
@@ -351,40 +341,33 @@ function ScheduleRow({
   resuming: boolean;
   onResume?: () => void;
 }>) {
-  const catalog = useEngineCatalog();
   const resumable = !schedule.enabled && !finishedOnce(schedule) && onResume;
   const promptSet =
     promptSets.find((set) => set.id === schedule.prompt_set_id)?.name ?? 'Removed prompt set';
   return (
-    <LedgerItem
-      title={
-        <>
-          <span className={textRole('emphasis')}>{cadenceLabel(schedule)}</span>
+    <Inline as="li" gap="loose">
+      <Stack gap="tight" box="fill">
+        <ClampText phoneWrap text="body">
+          <Text variant="label">{cadenceLabel(schedule)}</Text>
           {` · ${promptSet} · ${SCOPE_LABELS[schedule.audit_scope]} · `}
-          {schedule.engines.map(catalog.label).join(', ')}
+          <EngineStack engines={schedule.engines} />
           {marketSummary(schedule, markets)}
-        </>
-      }
-      caption={<ScheduleStatus schedule={schedule} />}
-      action={
-        resumable ? (
-          <Button variant="secondary" disabled={resuming} onClick={onResume}>
-            <Icon icon={Play} />
-            Resume
-          </Button>
-        ) : undefined
-      }
-    />
+        </ClampText>
+        <ClampText phoneWrap text="caption">
+          <ScheduleStatus schedule={schedule} />
+        </ClampText>
+      </Stack>
+      {resumable ? (
+        <Button variant="secondary" disabled={resuming} onClick={onResume}>
+          <Icon icon={Play} />
+          Resume
+        </Button>
+      ) : null}
+    </Inline>
   );
 }
 
 function ResumeNotice({ error, onRetry }: Readonly<{ error: Error | null; onRetry: () => void }>) {
   if (!error) return null;
-  return (
-    <Notice
-      kind="mutation"
-      notice={mutationNoticeForError(error, { action: 'resume the schedule' })}
-      onRetry={onRetry}
-    />
-  );
+  return <Notice kind="mutation" error={error} act="resume the schedule" onRetry={onRetry} />;
 }

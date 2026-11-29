@@ -3,15 +3,10 @@ import { useMutation, useQuery, type UseQueryResult } from '@tanstack/react-quer
 
 import type { ReactNode } from 'react';
 
-import {
-  DemandActions,
-  DemandPanel,
-  demandControls,
-  useDemand,
-} from '@/components/demand/demand-projection';
+import { DemandPanel, demandControls, useDemand } from '@/components/demand/demand-projection';
 import { RESERVED_CONTROLS } from '@/components/layout/page-shell';
 import { ReportPage } from '@/components/templates/report-page';
-import { FilterBar } from '@/components/ui/filter-bar';
+import type { FilterBarProps } from '@/components/ui/filter-bar';
 import { SearchIntelligenceCitationMatcher } from '@/components/search-intelligence/search-intelligence-citation-matcher';
 import { SearchIntelligenceCollection } from './search-intelligence-collection';
 import { useSearchCollection, type SearchCollection } from './search-intelligence-collection-state';
@@ -20,16 +15,15 @@ import { SearchIntelligenceOverview } from '@/components/search-intelligence/sea
 import { referringLists } from './search-intelligence-format';
 import { NoAnalysisYet, NotConnected, UnavailableNotice } from './search-intelligence-availability';
 import { Icon } from '@/components/ui/icon';
-import { Section } from '@/components/ui/section';
+import { Section, SectionStack } from '@/components/ui/section';
 import { Skeleton } from '@/components/ui/skeleton';
-import { CostDetails, RunNotice } from './search-intelligence-runs';
+import { RunNotice } from './search-intelligence-runs';
 import { Button } from '@/components/ui/button';
 import { MastheadPrimary } from '@/components/ui/masthead-actions';
 import { Drawer } from '@/components/ui/drawer';
 import { TextLink } from '@/components/ui/text-link';
 import type { FilterDefinition } from '@/components/ui/all-filters';
 import { savedViewFilters, scopeControls } from './search-intelligence-scope';
-import { Stack } from '@/components/ui/layout';
 import { TabPanel, TabRow, TabsRoot } from '@/components/ui/tabs';
 import {
   searchIntelligenceMutations,
@@ -38,7 +32,7 @@ import {
   type SearchIntelligenceReadiness,
 } from '@/lib/api/search-intelligence';
 import type { SearchReviewAction } from '@citeladder/contracts/search-intelligence-requests';
-import { Layers, Play, Receipt, RefreshCw, Settings2 } from '@/lib/icons';
+import { Layers, Play, RefreshCw, Settings2 } from '@/lib/icons';
 import { searchMarketLabel } from '@/lib/config/search-intelligence';
 import { pollSearchRun } from '@/lib/search-intelligence/status';
 import { SEARCH_INTELLIGENCE_TABS } from '@/lib/search-intelligence/tabs';
@@ -91,7 +85,10 @@ function selectDatasets(
       (item.location_code === null ||
         `${item.location_code}:${item.language_code}` === activeMarket),
   );
-  return { scopes, activeScope, markets, activeMarket, datasets };
+  const backlinkFigures = (readiness?.backlink_figures ?? []).filter(
+    (item) => item.research_scope === activeScope,
+  );
+  return { scopes, activeScope, markets, activeMarket, datasets, backlinkFigures };
 }
 
 export function SearchIntelligencePage() {
@@ -101,18 +98,14 @@ export function SearchIntelligencePage() {
   return (
     <TabsRoot value={tab} onValueChange={setTab}>
       <ReportPage
-        actions={
-          <PageActions {...research.actions}>
-            <DemandActions demand={demand} />
-          </PageActions>
-        }
+        actions={<PageActions {...research.actions} />}
         tabs={<TabRow items={SEARCH_INTELLIGENCE_TABS} ariaLabel="Keyword research views" />}
         filters={tab === 'demand' ? demandControls(demand) : research.filters}
       >
-        <TabPanel value="demand" className="min-w-0">
-          <Stack gap="section">
+        <TabPanel value="demand" box="shrink">
+          <SectionStack>
             <DemandPanel demand={demand} />
-          </Stack>
+          </SectionStack>
         </TabPanel>
         {tab === 'demand' ? null : research.body}
         {research.overlays}
@@ -123,7 +116,7 @@ export function SearchIntelligencePage() {
 
 function statePanels(render: (tab: Tab) => ReactNode) {
   return RESEARCH_TABS.map((value) => (
-    <TabPanel key={value} value={value} className="min-w-0">
+    <TabPanel key={value} value={value} box="shrink">
       {render(value)}
     </TabPanel>
   ));
@@ -135,10 +128,8 @@ function useKeywordResearch({
 }: Readonly<{ tab: PageTab; setTab: (tab: PageTab) => void }>) {
   const { workspaceId, projectId } = useProjectScope();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [costOpen, setCostOpen] = useState(false);
   const [citationOpen, setCitationOpen] = useState(false);
   const [citationOrigin, setCitationOrigin] = useState<string>();
-  const [comparison, setComparison] = useState<SearchIntelligenceDataset | null>(null);
   const [market, setMarket] = useState('');
   const [scope, setScope] = useState('');
   const [action, setAction] = useState<SearchReviewAction>('analysis');
@@ -146,10 +137,6 @@ function useKeywordResearch({
   const readiness = useQuery({
     ...searchIntelligenceQueries.readiness(requestScope),
     refetchInterval: (query) => pollSearchRun(query.state.data?.latest_run?.status),
-  });
-  const runsQuery = useQuery({
-    ...searchIntelligenceQueries.runs(requestScope),
-    enabled: costOpen,
   });
   const cancelMutation = useMutation(searchIntelligenceMutations.cancel(requestScope));
   const reviewMutation = useMutation(searchIntelligenceMutations.review(requestScope));
@@ -166,17 +153,16 @@ function useKeywordResearch({
       setCitationOpen(true);
     },
   });
-  const { scopes, activeScope, markets, activeMarket, datasets } = selectDatasets(
+  const { scopes, activeScope, markets, activeMarket, datasets, backlinkFigures } = selectDatasets(
     readiness.data,
     scope,
     market,
   );
-  const collection = useSearchCollection({
+  const { collection, openComparison } = useSearchCollection({
     tab: tab === 'overview' || tab === 'demand' ? null : tab,
     datasets,
     competitors: readiness.data?.competitors ?? [],
-    selected: comparison,
-    onSelect: setComparison,
+    ownedOrigins: (readiness.data?.owned_targets ?? []).map((target) => target.origin),
   });
   const data = readiness.data;
   const overlays = (
@@ -189,14 +175,6 @@ function useKeywordResearch({
           onDerived={() => setCitationOpen(false)}
         />
       </Drawer>
-      <CostDetails
-        open={costOpen}
-        onOpenChange={setCostOpen}
-        runs={runsQuery.data}
-        pending={runsQuery.isPending}
-        error={runsQuery.error}
-        onRetry={() => void runsQuery.refetch()}
-      />
       {data ? (
         <SearchIntelligenceReviewDrawer
           key={`${workspaceId}:${projectId}:${action}:${drawerOpen}`}
@@ -218,7 +196,6 @@ function useKeywordResearch({
   const pageActions = {
     hasDatasets: !empty && Boolean(data?.owned_targets.length),
     onReview: actions.review,
-    onCost: () => setCostOpen(true),
   };
   return {
     actions: pageActions,
@@ -228,6 +205,7 @@ function useKeywordResearch({
       tab,
       empty,
       datasets,
+      backlinkFigures,
       collection,
       actions,
       cancelling: cancelMutation.isPending,
@@ -238,20 +216,13 @@ function useKeywordResearch({
           markets,
           market: activeMarket,
           tab: researchTab,
-          onScope: (value) => {
-            setScope(value);
-            setComparison(null);
-          },
-          onMarket: (value) => {
-            setMarket(value);
-            setComparison(null);
-          },
+          onScope: setScope,
+          onMarket: setMarket,
         }),
       onOpen: (dataset) => {
-        setComparison(dataset);
-        setTab('competitors');
+        openComparison(dataset);
+        setTab('keywords');
       },
-      onSelect: setComparison,
     }),
   };
 }
@@ -261,27 +232,27 @@ function researchView({
   tab,
   empty,
   datasets,
+  backlinkFigures,
   collection,
   actions,
   cancelling,
   savedView,
   onOpen,
-  onSelect,
 }: Readonly<{
   readiness: UseQueryResult<SearchIntelligenceReadiness>;
   tab: PageTab;
   empty: boolean;
   datasets: SearchIntelligenceDataset[];
+  backlinkFigures: SearchIntelligenceReadiness['backlink_figures'];
   collection: SearchCollection | null;
   actions: ReturnType<typeof useRoleActions>;
   cancelling: boolean;
   savedView: (tab: Tab) => FilterDefinition[];
   onOpen: (dataset: SearchIntelligenceDataset) => void;
-  onSelect: (dataset: SearchIntelligenceDataset | null) => void;
-}>): Readonly<{ filters?: ReactNode; body: ReactNode }> {
+}>): Readonly<{ filters?: FilterBarProps; body: ReactNode }> {
   if (readiness.isPending)
     return {
-      filters: <FilterBar {...RESERVED_CONTROLS} />,
+      filters: tab === 'overview' ? undefined : RESERVED_CONTROLS,
       body: statePanels((value) => <ResearchLoading tab={value} />),
     };
   if (readiness.isError)
@@ -319,20 +290,18 @@ function researchView({
   ) : undefined;
   return {
     filters:
-      tab === 'demand' ? undefined : (
-        <FilterBar
-          {...pageControls({
+      tab === 'demand'
+        ? undefined
+        : pageControls({
             datasets,
             collection: empty ? null : collection,
             onSeed: actions.onSeed,
             onMatch: actions.onMatch,
             onExpand: actions.onExpand,
             savedView: savedView(tab),
-          })}
-        />
-      ),
+          }),
     body: (
-      <Stack gap="workspace" className="min-w-0">
+      <SectionStack>
         <UnavailableNotice data={loaded} />
         <RunNotice
           run={loaded.latest_run}
@@ -346,12 +315,12 @@ function researchView({
           <ResearchPanels
             data={loaded}
             datasets={datasets}
+            backlinkFigures={backlinkFigures}
             collection={collection}
             onOpen={onOpen}
-            onSelect={onSelect}
           />
         )}
-      </Stack>
+      </SectionStack>
     ),
   };
 }
@@ -401,34 +370,34 @@ function ResearchLoading({ tab }: Readonly<{ tab: Tab }>) {
 function ResearchPanels({
   data,
   datasets,
+  backlinkFigures,
   collection,
   onOpen,
-  onSelect,
 }: Readonly<{
   data: SearchIntelligenceReadiness;
   datasets: SearchIntelligenceDataset[];
-  collection: ReturnType<typeof useSearchCollection>;
+  backlinkFigures: SearchIntelligenceReadiness['backlink_figures'];
+  collection: SearchCollection | null;
   onOpen: (dataset: SearchIntelligenceDataset) => void;
-  onSelect: (dataset: SearchIntelligenceDataset | null) => void;
 }>) {
   return (
     <>
-      <TabPanel value="overview" className="min-w-0">
+      <TabPanel value="overview" box="shrink">
         <SearchIntelligenceOverview
           datasets={datasets}
+          backlinkFigures={backlinkFigures}
           competitors={data.competitors}
           ownedHostname={data.owned_targets[0]?.hostname ?? ''}
           onOpen={onOpen}
         />
       </TabPanel>
       {RESEARCH_TABS.filter((value) => value !== 'overview').map((value) => (
-        <TabPanel key={value} value={value} className="min-w-0">
+        <TabPanel key={value} value={value} box="shrink">
           {collection?.tab === value ? (
             <SearchIntelligenceCollection
               collection={collection}
               datasets={datasets}
-              competitors={data.competitors}
-              onSelect={onSelect}
+              backlinkFigures={backlinkFigures}
             />
           ) : null}
         </TabPanel>
@@ -440,22 +409,13 @@ function ResearchPanels({
 function PageActions({
   hasDatasets,
   onReview,
-  onCost,
-  children,
 }: Readonly<{
   hasDatasets: boolean;
   /** Opens a review of paid provider work; omitted for a role that may not run one. */
   onReview?: (action: SearchReviewAction) => void;
-  onCost: () => void;
-  children: ReactNode;
 }>) {
   return (
     <>
-      <Button variant="quiet" onClick={onCost}>
-        <Icon icon={Receipt} />
-        Cost details
-      </Button>
-      {children}
       {onReview && hasDatasets ? (
         <>
           <Button variant="secondary" onClick={() => onReview('refresh')}>
@@ -485,6 +445,7 @@ function pageControls({
     savedView: FilterDefinition[];
   } & CollectionActions
 >) {
+  if (!collection && !savedView.length) return undefined;
   return scopeControls({
     savedView,
     collection: collection ?? undefined,
@@ -515,7 +476,7 @@ function CollectionAction({
   const matchable =
     collection.tab === 'backlinks' &&
     referringLists(datasets).some((dataset) => dataset.target_origin === collection.target);
-  const expandable = !collection.listingCompetitors && Boolean(collection.dataset);
+  const expandable = Boolean(collection.dataset);
   return (
     <>
       {collection.tab === 'keywords' && onSeed ? (

@@ -94,7 +94,7 @@ function ProjectSetupBlocked({
       <FlowBlock title={title} sub={children}>
         <AuthActions>
           {onRetry && (
-            <Button variant="primary" onClick={onRetry}>
+            <Button variant="secondary" onClick={onRetry}>
               Retry
             </Button>
           )}

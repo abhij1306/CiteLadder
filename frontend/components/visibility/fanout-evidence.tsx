@@ -5,7 +5,7 @@ import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { choiceFilter, type FilterDefinition } from '@/components/ui/all-filters';
 import { Icon } from '@/components/ui/icon';
 import { Inline } from '@/components/ui/layout';
-import { pageNumberControls, useTablePage } from '@/components/ui/pager';
+import { pageNumberControls, useResizableTablePage } from '@/components/ui/pager';
 import { SearchField } from '@/components/ui/search-field';
 import { ClampText } from '@/components/ui/clamp-text';
 import { TableCell, TableRow } from '@/components/ui/table';
@@ -19,7 +19,7 @@ import { ArrowRight, Inbox, Search } from '@/lib/icons';
 import { retainPreviousDataForScope } from '@/lib/api/query-client';
 import { visibilityQueries } from '@/lib/api/visibility-queries';
 import { useProjectScope } from '@/lib/project/active-project-scope';
-import { useEngineCatalog } from '@/lib/providers/engines';
+import { EngineStack } from '@/components/ui/engine-mark';
 import {
   normalizeSearch,
   SEARCH_MAX_LENGTH,
@@ -29,7 +29,6 @@ import {
   type SearchGroup,
 } from '@/lib/visibility/fanout-grouping';
 import { optionalStringUrlCodec, stringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
-import { textRole } from '@/components/ui/typography';
 import { TABLE_SEARCH_DEBOUNCE_MS } from '@/lib/config/operational';
 import { useDebounced } from '@/lib/use-debounced';
 import {
@@ -49,9 +48,7 @@ import {
 } from '@/components/visibility/fanout-query-metrics';
 import { SegmentedControl } from '@/components/ui/tabs';
 
-const TITLE = 'Query fanouts';
-
-const PAGE_SIZE = 10;
+const TITLE = 'Query fan-outs';
 
 const COLUMNS: readonly DataTableColumn[] = [
   { key: 'search', label: 'Search' },
@@ -112,7 +109,7 @@ function FanoutEmpty({
     <StateBlock
       kind="empty"
       icon={Inbox}
-      heading={isFiltered ? 'No answers match these filters' : 'No searches recorded yet'}
+      heading={isFiltered ? 'No answers match these filters' : 'No query fan-outs recorded yet'}
       action={
         isFiltered ? undefined : (
           <Button asChild>
@@ -155,6 +152,7 @@ export function FanoutEvidence({
     page,
     setPage,
     pageCount,
+    pageSizeControl,
     from,
     to,
   } = useSearchTable(query, runId);
@@ -191,7 +189,7 @@ export function FanoutEvidence({
       toolbar={{
         view: (
           <SegmentedControl
-            ariaLabel="Query fanouts view"
+            ariaLabel="Query fan-outs view"
             value={view}
             onChange={setView}
             options={FANOUT_VIEWS}
@@ -201,16 +199,26 @@ export function FanoutEvidence({
           <SearchField
             value={search ?? ''}
             onValueChange={(value) => setSearch(value || null)}
-            placeholder="Search queries…"
-            aria-label="Filter searches by text"
+            placeholder="Search query fan-outs…"
+            aria-label="Filter query fan-outs by text"
             maxLength={SEARCH_MAX_LENGTH}
           />
         ),
         status: <SearchScopeNote search={needle} matched={matched} />,
       }}
       columns={COLUMNS}
-      state={tableState({ view, rows: visible.length, needle, matched, queries })}
-      pager={tablePager({ view, unit, from, to, grouping, page, pageCount, setPage })}
+      {...tableState({ view, rows: visible.length, needle, matched, queries })}
+      pager={tablePager({
+        view,
+        unit,
+        from,
+        to,
+        grouping,
+        page,
+        pageCount,
+        setPage,
+        pageSizeControl,
+      })}
       footer={query.data?.truncated ? `Newest ${limit} shown` : null}
     >
       <FanoutRows view={view} groups={paged} queries={queries} />
@@ -252,12 +260,13 @@ function FanoutRows({
 function tablePager(
   input: Pick<
     ReturnType<typeof useSearchTable>,
-    'unit' | 'from' | 'to' | 'grouping' | 'page' | 'pageCount' | 'setPage'
+    'unit' | 'from' | 'to' | 'grouping' | 'page' | 'pageCount' | 'setPage' | 'pageSizeControl'
   > & { view: FanoutView },
 ) {
-  if (input.view !== 'top' || input.unit <= PAGE_SIZE) return undefined;
+  if (input.view !== 'top') return undefined;
   return {
     range: { from: input.from, to: input.to, total: input.unit, noun: GROUP_NOUNS[input.grouping] },
+    pageSize: input.pageSizeControl,
     ...pageNumberControls(input.page, input.pageCount, input.setPage),
   };
 }
@@ -270,7 +279,7 @@ function tableState(input: {
   queries: ReturnType<typeof useFanoutQueries>;
 }) {
   if (input.view !== 'top') return movedState(input.view, input.queries);
-  return input.rows === 0 ? noSearchMatchState(input.needle, input.matched) : undefined;
+  return { state: input.rows === 0 ? noSearchMatchState(input.needle, input.matched) : undefined };
 }
 
 function useSearchTable(query: EvidenceTabProps['query'], runId: string | null) {
@@ -296,8 +305,7 @@ function useSearchTable(query: EvidenceTabProps['query'], runId: string | null) 
   }, [groups, needle]);
   const grouped = grouping !== 'none';
   const unit = grouped ? visible.length : (visible[0]?.rows.length ?? 0);
-  const { page, setPage, pageCount, from, to } = useTablePage(unit, {
-    pageSize: PAGE_SIZE,
+  const { page, setPage, pageCount, pageSizeControl, from, to } = useResizableTablePage(unit, {
     resetKey: `${grouping}\u0000${needle}`,
     urlKey: 'fanout_page',
   });
@@ -319,6 +327,7 @@ function useSearchTable(query: EvidenceTabProps['query'], runId: string | null) 
     page,
     setPage,
     pageCount,
+    pageSizeControl,
     from,
     to,
   };
@@ -353,7 +362,7 @@ function SearchGroupRows({
       {group.label ? (
         <TableRow>
           <TableCell colSpan={COLUMNS.length}>
-            <ClampText className={textRole('captionStrong')}>{group.label}</ClampText>
+            <ClampText text="caption-strong">{group.label}</ClampText>
           </TableCell>
         </TableRow>
       ) : null}
@@ -370,7 +379,7 @@ function SearchGroupRows({
       ))}
       {note ? (
         <TableRow>
-          <TableCell colSpan={COLUMNS.length} className={textRole('caption', 'text-ink-2')}>
+          <TableCell colSpan={COLUMNS.length} tone="ink-2">
             {note}
           </TableCell>
         </TableRow>
@@ -392,16 +401,17 @@ function QueryRow({
   nested: boolean;
   children: ReactNode;
 }>) {
-  const { label: engineLabel } = useEngineCatalog();
   return (
     <TableRow>
       <TableCell nested={nested}>
-        <Inline as="span" className="items-start">
-          <Icon icon={Search} className="text-ink-2" />
+        <Inline as="span" align="start">
+          <Icon icon={Search} tone="ink-2" />
           <ClampText>{query}</ClampText>
         </Inline>
       </TableCell>
-      <TableCell>{engines.map(engineLabel).join(', ')}</TableCell>
+      <TableCell>
+        <EngineStack engines={engines} />
+      </TableCell>
       <TableCell numeric>{occurrences}</TableCell>
       {children}
     </TableRow>

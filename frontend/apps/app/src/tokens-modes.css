@@ -1,0 +1,211 @@
+:root[data-theme='dark']:not([data-public-surface]) {
+  --color-image-edge: var(--ramp-white-a10);
+  color-scheme: dark;
+  --color-ground: var(--ramp-grey-19_1);
+  --color-panel: var(--ramp-grey-21_8);
+  --color-raised-2: var(--ramp-grey-24_4);
+  --color-thumb: var(--color-mark-ink-2);
+  --color-rule: var(--ramp-grey-26_9);
+  --color-control-line: var(--ramp-white-a22);
+  --color-control-edge-hover: var(--ramp-neutral-56);
+  --color-page: var(--ramp-grey-20_9);
+  --text-color-ink: var(--ramp-grey-94_6);
+  --text-color-ink-2: var(--ramp-grey-68_6);
+  --color-accent: var(--ramp-orange-70_3-h39);
+  --text-color-ink-placeholder: var(--ramp-grey-63_3);
+  --text-color-accent-text: var(--ramp-orange-75_3);
+  --color-accent-wash: var(--ramp-orange-27);
+  --color-positive: var(--ramp-green-81_4);
+  --color-positive-wash: var(--ramp-green-27);
+  --color-negative: var(--ramp-red-74_8);
+  --color-negative-wash: var(--ramp-red-28);
+  --color-warning: var(--ramp-amber-81_4);
+  --color-warning-wash: var(--ramp-amber-27);
+  --color-info: var(--ramp-blue-76_6);
+  --color-info-wash: var(--ramp-blue-27);
+  --color-data-rival-2: var(--ramp-blue-74_2);
+  --color-data-rival-3: var(--ramp-violet-66_3);
+  --color-data-rival-4: var(--ramp-teal-75);
+  --color-data-other: var(--ramp-neutral-65);
+  --color-state-hover: var(--ramp-white-a4);
+  --color-state-selected: var(--ramp-white-a7-srgb);
+  --color-state-fill: var(--ramp-white-a7-srgb);
+  --color-state-fill-hover: var(--ramp-white-a10);
+  --color-nav-current: var(--ramp-grey-26);
+  --color-scrim: var(--ramp-black-a60);
+  --shadow-pop: inset 0 0 1px var(--ramp-white-a30);
+  --color-well: var(--ramp-grey-18_2);
+  --color-well-hover: var(--ramp-grey-23_5);
+  --color-field-hover: var(--ramp-grey-23_5);
+  --color-link: var(--ramp-neutral-69_9-a50);
+  --scrollbar-thumb: var(--ramp-neutral-52_1);
+  --shadow-thumb: none;
+  --color-field: var(--ramp-grey-18_2);
+  --color-edge-card: var(--ramp-grey-27_7);
+  --color-edge-cell: var(--ramp-grey-25_6);
+  --color-edge-field: var(--ramp-grey-28_5);
+  --color-edge-control: var(--ramp-grey-30_1);
+  --color-control: var(--ramp-grey-22_2);
+  --color-tray: var(--ramp-grey-23_9);
+  --text-color-ink-soft: var(--ramp-grey-77);
+}
+
+:root:not([data-public-surface]) {
+  text-wrap: pretty;
+  -webkit-tap-highlight-color: transparent;
+  --color-table-head: var(--color-panel);
+  --table-ground: var(--color-panel);
+  --color-ground: var(--ramp-grey-97_6);
+  --color-panel: var(--ramp-white);
+  --color-raised: var(--color-panel);
+  --color-raised-2: var(--ramp-grey-97);
+  --color-well: var(--ramp-grey-97);
+  --color-page: var(--ramp-white);
+  --color-rule: var(--ramp-grey-92_5);
+  --color-field-hover: var(--ramp-grey-98_5);
+  --color-well-hover: var(--ramp-grey-94_3);
+  --spacing-control-x: 12px;
+  --color-control-line: var(--ramp-black-a22);
+  --color-control-edge: var(--ramp-neutral-61_7);
+  --color-control-edge-hover: var(--color-mark-ink-2);
+  --color-focus: var(--color-accent);
+  --text-color-ink: var(--ramp-grey-19_6);
+  --text-color-ink-2: var(--ramp-grey-48_2);
+  --text-color-ink-placeholder: var(--ramp-grey-52_8);
+  --text-color-on-ink: var(--color-panel);
+  --color-accent: var(--ramp-orange-63_4-h38);
+  --text-color-accent-text: var(--ramp-orange-53_1);
+  --color-accent-wash: var(--ramp-orange-95);
+  --color-positive: var(--ramp-green-47_1);
+  --color-positive-wash: var(--ramp-green-95_2);
+  --color-negative: var(--ramp-red-53_3);
+  --color-negative-wash: var(--ramp-red-94_8);
+  --color-warning: var(--ramp-amber-50_8);
+  --color-warning-wash: var(--ramp-amber-95_9-h85);
+  --color-info: var(--ramp-blue-49_7);
+  --color-info-wash: var(--ramp-blue-94_3);
+  --color-data-rival-2: var(--ramp-blue-53_2);
+  --color-data-rival-3: var(--ramp-violet-43_6);
+  --color-data-rival-4: var(--ramp-teal-54_3);
+  --color-data-other: var(--ramp-slate-61);
+  --color-state-hover: var(--ramp-black-a4);
+  --color-state-selected: var(--ramp-black-a6);
+  --color-state-pressed: var(--color-state-selected);
+  --color-state-fill: var(--ramp-black-a8);
+  --color-state-fill-hover: var(--ramp-black-a11);
+  --color-link: var(--ramp-zinc-47-a50);
+  --scrollbar-thumb: var(--ramp-zinc-21-a15);
+  --color-scrim: var(--ramp-black-a50);
+  --color-chart-grid: var(--color-rule);
+  --color-rule-strong: var(--color-control-line);
+  --radius-mark: 5px;
+  --radius-control: 4px;
+  --radius-track: 8px;
+  --radius-card: 10px;
+  --radius-overlay: 14px;
+  --radius-popup-item: calc(var(--radius-card) - var(--spacing-popup-inset));
+  --spacing-tray-inset: 4px;
+  --spacing-popup-inset: 6px;
+  --shadow-card: 0 0 0 var(--rule-width) var(--color-edge-card);
+  --shadow-field: var(--shadow-field-look);
+  --shadow-pop:
+    0 2px 8px var(--ramp-black-a6), 0 -6px 12px var(--ramp-black-a3),
+    0 14px 28px var(--ramp-black-a8);
+  --shadow-sheet: var(--shadow-pop);
+  --shadow-thumb:
+    0 0 5px var(--ramp-black-a2), 0 2px 10px var(--ramp-black-a6), 0 0 1px var(--ramp-black-a30);
+  --spacing-control-sm: 24px;
+  --spacing-control-md: 32px;
+  --spacing-control-lg: 40px;
+  --spacing-control-coarse: 44px;
+  --button-hit: 40px;
+  --spacing-sidebar: 240px;
+  --spacing-sidebar-rail: 56px;
+  --spacing-page-tabs: 40px;
+  --sticky-header-offset: calc(
+    var(--masthead-block-size, var(--spacing-masthead)) + var(--strips-block-size, 0px)
+  );
+  --color-nav-current: var(--color-panel);
+  --spacing-tag: 20px;
+  --spacing-card: 16px;
+  --spacing-gutter: var(--spacing-card);
+  --spacing-compact: 8px;
+  --spacing-section: var(--spacing-card);
+  --color-field: var(--ramp-white);
+  --color-edge-card: var(--ramp-grey-91_6);
+  --color-edge-cell: var(--ramp-grey-94_3);
+  --color-edge-field: var(--ramp-grey-90_1);
+  --color-edge-control: var(--ramp-grey-89_4);
+  --color-control: var(--ramp-white);
+  --color-tray: var(--ramp-grey-97_3);
+  --text-color-ink-soft: var(--ramp-grey-36);
+  --shadow-field-look: 0 0 0 var(--rule-width) var(--color-edge-field);
+  --shadow-well: 0 0 0 var(--rule-width) var(--color-edge-cell);
+  --shadow-raised-primary: 0 0 0 0 var(--ramp-black-a4);
+  --shadow-nav-current: 0 0 0 0 var(--ramp-black-a4);
+  --shadow-segment-thumb: 0 0 0 var(--rule-width) var(--color-edge-card);
+  --spacing-sidebar-pad: 12px;
+  --spacing-nav-row-x: 10px;
+  --spacing-nav-icon: 16px;
+  --spacing-cell-x: 14px;
+  --spacing-tray-frame: 5px;
+  --spacing-tray-head-top: 12px;
+  --spacing-tray-head-bottom: 11px;
+  --spacing-tray-head-start: 8px;
+  --spacing-tray-head-end: 6px;
+  --radius-tray: 14px;
+  --radius-tray-inner: calc(var(--radius-tray) - var(--spacing-tray-frame));
+}
+
+@media (min-width: 768px) {
+  :root:not([data-public-surface]) {
+    --spacing-page-inline: var(--spacing-page-block);
+  }
+}
+
+@media (min-width: 900px) and (pointer: fine), (min-width: 900px) and (pointer: none) {
+  :root:not([data-public-surface]) {
+    --spacing-masthead: 56px;
+    --spacing-control-sm: 28px;
+  }
+}
+
+@media (min-resolution: 2dppx) {
+  :root:not([data-public-surface]) {
+    --rule-width: 0.5px;
+  }
+}
+
+:root:not([data-public-surface])
+  :is([data-app-surface] > aside, [data-steps-nav], [role='tablist'][aria-orientation='vertical']) {
+  --color-nav-current: var(--ramp-grey-94_3);
+  --shadow-card: var(--shadow-nav-current);
+}
+:root[data-theme='dark']:not([data-public-surface])
+  :is([data-app-surface] > aside, [data-steps-nav], [role='tablist'][aria-orientation='vertical']) {
+  --color-nav-current: var(--ramp-grey-24_4);
+}
+
+:root:not([data-public-surface]):not([data-theme='dark']) {
+  --grey-dim: 1.2;
+  --color-ground: oklch(from var(--ramp-grey-97_6) calc(1 - (1 - l) * var(--grey-dim)) c h);
+  --color-raised-2: oklch(from var(--ramp-grey-97) calc(1 - (1 - l) * var(--grey-dim)) c h);
+  --color-well: oklch(from var(--ramp-grey-97) calc(1 - (1 - l) * var(--grey-dim)) c h);
+  --color-rule: oklch(from var(--ramp-grey-92_5) calc(1 - (1 - l) * var(--grey-dim)) c h);
+  --color-rule-strong: oklch(from var(--ramp-neutral-87) calc(1 - (1 - l) * var(--grey-dim)) c h);
+  --color-field-hover: oklch(from var(--ramp-grey-98_5) calc(1 - (1 - l) * var(--grey-dim)) c h);
+  --color-well-hover: oklch(from var(--ramp-grey-94_3) calc(1 - (1 - l) * var(--grey-dim)) c h);
+  --color-edge-card: oklch(from var(--ramp-grey-91_6) calc(1 - (1 - l) * var(--grey-dim)) c h);
+  --color-edge-cell: oklch(from var(--ramp-grey-94_3) calc(1 - (1 - l) * var(--grey-dim)) c h);
+  --color-edge-field: oklch(from var(--ramp-grey-90_1) calc(1 - (1 - l) * var(--grey-dim)) c h);
+  --color-edge-control: oklch(from var(--ramp-grey-89_4) calc(1 - (1 - l) * var(--grey-dim)) c h);
+  --color-tray: oklch(from var(--ramp-grey-97_3) calc(1 - (1 - l) * var(--grey-dim)) c h);
+  --color-chart-grid: oklch(from var(--ramp-neutral-94_3) calc(1 - (1 - l) * var(--grey-dim)) c h);
+  --color-data-other: oklch(from var(--ramp-neutral-81_4) calc(1 - (1 - l) * var(--grey-dim)) c h);
+  --color-button-edge: oklch(from var(--ramp-stone-87_3) calc(1 - (1 - l) * var(--grey-dim)) c h);
+  --color-control-edge: oklch(
+    from var(--ramp-neutral-61_7) calc(1 - (1 - l) * var(--grey-dim)) c h
+  );
+  --text-color-ink-2: oklch(from var(--ramp-neutral-43_9) calc(1 - (1 - l) * var(--grey-dim)) c h);
+  --text-color-ink-soft: oklch(from var(--ramp-grey-36) calc(1 - (1 - l) * var(--grey-dim)) c h);
+}

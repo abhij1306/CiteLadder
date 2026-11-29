@@ -1,15 +1,12 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 
-import { Tag } from '@/components/ui/tag';
 import { Button } from '@/components/ui/button';
 import { Disclosure } from '@/components/ui/disclosure';
 import { Textarea } from '@/components/ui/textarea';
-import { Stack } from '@/components/ui/layout';
 import { LedgerItem, LedgerList } from '@/components/ui/ledger-list';
 import { MessageSquare } from '@/lib/icons';
 import { commerceMutations } from '@/lib/api/commerce';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import type { CommerceTarget } from '@citeladder/contracts/commerce-suite';
 import { LaunchDialog } from '@/components/runs/launch-dialog';
 import { ProjectLink } from '@/components/ui/project-link';
@@ -22,13 +19,8 @@ import type { CommerceQueries } from './commerce-queries';
 import { useActiveWorkspaceId, useWorkspaceCapability } from '@/lib/project/project-context';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
-import {
-  Section,
-  SectionContent,
-  SectionDescription,
-  SectionHeader,
-  SectionTitle,
-} from '@/components/ui/section';
+import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
+import { PromptApproval } from './prompt-approval';
 
 const HERO_COUNT = 3;
 
@@ -95,64 +87,50 @@ export function SetupPrompts({
         }
       >
         <SectionTitle level={level}>Prompts that measure it</SectionTitle>
-        {approvedIds.length ? null : (
-          <SectionDescription>Approve a prompt to launch.</SectionDescription>
-        )}
       </SectionHeader>
-      <SectionContent>
-        <Stack>
-          {generate.isError ? (
-            <Notice
-              kind="mutation"
-              notice={mutationNoticeForError(generate.error, { action: 'generate the prompts' })}
-            />
-          ) : null}
-          {failed ? (
-            <Notice tone="negative">The buyer-prompt update failed. Please try again.</Notice>
-          ) : null}
-          {shortfall !== null ? (
-            <Notice tone="info">
-              {shortfall} of {HERO_COUNT} generated prompts were usable. Generate again for more.
-            </Notice>
-          ) : null}
-          {launchedAuditId ? (
-            <Notice tone="info">
-              Audit launched. The metrics update when it finishes.{' '}
-              <ProjectLink href={`/runs/${launchedAuditId}`}>View the run</ProjectLink>
-            </Notice>
-          ) : null}
-          {target.kind === 'category' ? (
-            <CategoryMatrixSheet
-              projectId={projectId}
-              categoryId={target.id}
-              categoryLabel={targetLabel}
-              rows={rows}
-              open={matrixOpen}
-              onOpenChange={setMatrixOpen}
-            />
-          ) : null}
-          {canRun ? (
-            <LaunchDialog
-              open={launchOpen}
-              onOpenChange={setLaunchOpen}
-              projectId={projectId}
-              fixedPromptIds={approvedIds}
-              promptSelectionLabel={`${approvedIds.length} approved prompts for ${targetLabel}`}
-              auditScope="commerce"
-              onLaunched={(audit) => setLaunchedAuditId(audit.id)}
-            />
-          ) : null}
-          <PromptRows
-            query={query}
-            rows={rows}
-            pending={busy}
-            onToggle={canWrite ? (id, approved) => decide.mutate({ id, approved }) : undefined}
-          />
-          {canWrite ? (
-            <ManualPrompt text={text} onText={setText} busy={busy} onAdd={addPrompt} />
-          ) : null}
-        </Stack>
-      </SectionContent>
+      <Notice kind="mutation" error={generate.error} act="generate the prompts" />
+      {failed ? <Notice tone="negative">The buyer-prompt update failed. Try again.</Notice> : null}
+      {shortfall !== null ? (
+        <Notice tone="info">
+          {shortfall} of {HERO_COUNT} generated prompts were usable. Generate again for more.
+        </Notice>
+      ) : null}
+      {launchedAuditId ? (
+        <Notice tone="info">
+          Audit launched. The metrics update when it finishes.{' '}
+          <ProjectLink href={`/runs/${launchedAuditId}`}>View the run</ProjectLink>
+        </Notice>
+      ) : null}
+      {target.kind === 'category' ? (
+        <CategoryMatrixSheet
+          projectId={projectId}
+          categoryId={target.id}
+          categoryLabel={targetLabel}
+          rows={rows}
+          open={matrixOpen}
+          onOpenChange={setMatrixOpen}
+        />
+      ) : null}
+      {canRun ? (
+        <LaunchDialog
+          open={launchOpen}
+          onOpenChange={setLaunchOpen}
+          projectId={projectId}
+          fixedPromptIds={approvedIds}
+          promptSelectionLabel={`${approvedIds.length} approved prompts for ${targetLabel}`}
+          auditScope="commerce"
+          onLaunched={(audit) => setLaunchedAuditId(audit.id)}
+        />
+      ) : null}
+      <PromptRows
+        query={query}
+        rows={rows}
+        pending={busy}
+        onToggle={canWrite ? (id, approved) => decide.mutate({ id, approved }) : undefined}
+      />
+      {canWrite ? (
+        <ManualPrompt text={text} onText={setText} busy={busy} onAdd={addPrompt} />
+      ) : null}
     </Section>
   );
 }
@@ -262,17 +240,11 @@ function PromptRows({
           key={row.id}
           title={row.text}
           meta={
-            onToggle ? (
-              <Button
-                variant="secondary"
-                disabled={pending}
-                onClick={() => onToggle(row.id, !row.enabled)}
-              >
-                {row.enabled ? 'Disable' : 'Approve'}
-              </Button>
-            ) : (
-              <Tag>{row.enabled ? 'Approved' : 'Not approved'}</Tag>
-            )
+            <PromptApproval
+              enabled={row.enabled}
+              disabled={pending}
+              onDecide={onToggle ? (approved) => onToggle(row.id, approved) : undefined}
+            />
           }
         />
       ))}

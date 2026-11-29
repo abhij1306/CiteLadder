@@ -1,11 +1,11 @@
 import { useLocation } from 'react-router-dom';
 
-import { SidebarNavGroup, SidebarScrollList } from '@/components/ui/sidebar';
+import { SidebarFootList, SidebarNavGroup, SidebarScrollList } from '@/components/ui/sidebar';
 import { scopedNavigationDestination } from '@/lib/navigation/project-destination';
 import { useUrlSearch } from '@/lib/navigation/url-params';
 import { setGroupFolded, useGroupFolded } from '@/lib/navigation/sidebar-folds';
 import { useRouteIntent } from '@/lib/navigation/use-route-intent';
-import { useProjectContext } from '@/lib/project/project-context';
+import { useNavScope } from '@/lib/project/project-context';
 
 import { NavLink } from './nav-link';
 import {
@@ -20,7 +20,7 @@ import { RailGroupMenu, RailLink } from './sidebar-rail';
 export function useDestinations() {
   const { pathname = '', search = '' } = useLocation();
   const searchParams = useUrlSearch();
-  const { activeProjectId, activeWorkspaceId } = useProjectContext();
+  const { activeProjectId, activeWorkspaceId } = useNavScope();
   const isActive = (item: Pick<NavItem, 'href'>) => isNavItemActive(pathname, searchParams, item);
   const href = (item: NavItem) =>
     scopedNavigationDestination(item.href, item.scope, activeProjectId, activeWorkspaceId);
@@ -81,7 +81,7 @@ export function SidebarFootNav({ rail }: Readonly<{ rail: boolean }>) {
   const { isActive, href } = useDestinations();
   return (
     <nav aria-label="Workspace">
-      <ul className={rail ? 'flex flex-col items-center' : 'flex flex-col gap-0.5'}>
+      <SidebarFootList rail={rail}>
         {rail ? (
           FOOT_NAV_ITEMS.map((item) => (
             <li key={item.href}>
@@ -91,7 +91,7 @@ export function SidebarFootNav({ rail }: Readonly<{ rail: boolean }>) {
         ) : (
           <DestinationRows items={FOOT_NAV_ITEMS} />
         )}
-      </ul>
+      </SidebarFootList>
     </nav>
   );
 }

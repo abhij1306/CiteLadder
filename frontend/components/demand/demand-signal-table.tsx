@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ClampText } from '@/components/ui/clamp-text';
 import { Icon } from '@/components/ui/icon';
 import { Pressable } from '@/components/ui/pressable';
@@ -13,7 +14,6 @@ import {
   numericMetric,
   signalPage,
   signalSubject,
-  signalTarget,
   signalTypeMeta,
   type RankedSignal,
 } from '@/lib/demand/signals';
@@ -41,7 +41,9 @@ export function DemandSignalTable({
   filterKey,
   onInspect,
   onClearFilters,
+  search,
 }: Readonly<{
+  search: ReactNode;
   rows: readonly RankedSignal[];
   filterKey: string;
   onInspect: (signal: DemandSignal) => void;
@@ -57,12 +59,12 @@ export function DemandSignalTable({
     <DataTable
       title="Demand signals"
       columns={COLUMNS}
+      toolbar={{ search }}
       state={
         rows.length === 0
           ? { kind: 'filtered', heading: 'No signals match your filter', onClear: onClearFilters }
           : undefined
       }
-      rowCount={pageRows.length}
       pageSize={pageCount > 1 ? pageSize : undefined}
       pager={{
         range: { from, to, total: rows.length, noun: 'signals' },
@@ -89,30 +91,13 @@ function SignalRow({
     inspect();
   };
   return (
-    <TableRow
-      tabIndex={0}
-      aria-label={`Inspect evidence for ${signalTarget(signal)}`}
-      onClick={inspectFromRow}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        if (event.target !== event.currentTarget) return;
-        event.preventDefault();
-        inspect();
-      }}
-      className="focus-ring cursor-pointer"
-    >
+    <TableRow onOpen={inspectFromRow}>
       <TableCell>
         <TableCellLines
           title
           primary={
             <TextLink asChild text="body" underline="hover">
-              <Pressable
-                className="flex w-auto max-w-full min-w-0 text-left"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  inspect();
-                }}
-              >
+              <Pressable box="row" onClick={inspect}>
                 <ClampText>{subject.primary}</ClampText>
               </Pressable>
             </TextLink>
@@ -121,7 +106,7 @@ function SignalRow({
           secondaryTooltip={signalPage(signal)}
         />
       </TableCell>
-      <TableCell className="whitespace-nowrap">
+      <TableCell wrap="nowrap">
         <SignalChip signalType={signal.signal_type} />
       </TableCell>
       <TableCell numeric>
@@ -138,7 +123,7 @@ function SignalRow({
       </TableCell>
       <TableCell numeric>{rank}</TableCell>
       <TableActionsCell>
-        <Icon icon={ChevronRight} className="text-ink-2" />
+        <Icon icon={ChevronRight} tone="ink-2" />
       </TableActionsCell>
     </TableRow>
   );

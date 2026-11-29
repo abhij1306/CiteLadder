@@ -13,10 +13,11 @@ import { Disclosure } from '@/components/ui/disclosure';
 import { Field } from '@/components/ui/field';
 import { FigureStrip } from '@/components/ui/figure-strip';
 import { Input } from '@/components/ui/input';
-import { Inline, Stack } from '@/components/ui/layout';
+import { Inline, Stack, Columns } from '@/components/ui/layout';
 import { Select } from '@/components/ui/select';
-import { textRole } from '@/components/ui/typography';
-import { ledgerClasses, ledgerItemClasses } from '@/components/ui/workspace';
+import { TabPanel, TabRail, TabsRoot } from '@/components/ui/tabs';
+import { Text } from '@/components/ui/typography';
+import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { formatCount, formattedText, pluralCount } from '@/lib/format';
 import { isRecord } from '@/lib/utils';
 import type { SearchDatasetSelectionRequest } from '@citeladder/contracts/search-intelligence-requests';
@@ -25,15 +26,13 @@ import type {
   SearchIntelligenceReadiness,
   SearchIntelligenceRun,
 } from '@/lib/api/search-intelligence';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   availableSelections,
   historyScopeConflict,
-  reviewCompetitors,
   selectionKey,
 } from './search-intelligence-review-selection';
 import { Notice } from '@/components/ui/notice';
-import { wellClasses } from '@/components/ui/slip';
 
 export type Advanced = {
   researchScope: ResearchScope;
@@ -53,98 +52,95 @@ export function marketOptions(location: string, markets: SearchIntelligenceReadi
     : options;
 }
 
-export function DatasetChoices({
-  readiness,
-  isSelected,
-  onToggle,
-  depthOf,
-  onDepth,
-}: Readonly<{
-  readiness: SearchIntelligenceReadiness;
+type DatasetPicks = Readonly<{
   isSelected: (option: SearchDatasetSelectionRequest) => boolean;
   onToggle: (option: SearchDatasetSelectionRequest) => void;
   depthOf: (option: SearchDatasetSelectionRequest) => string;
   onDepth: (option: SearchDatasetSelectionRequest, text: string) => void;
-}>) {
-  const { entries, firstCompetitor } = useMemo(() => {
+}>;
+
+const OWNED = 'owned';
+
+export function DatasetChoices({
+  readiness,
+  ...picks
+}: DatasetPicks & Readonly<{ readiness: SearchIntelligenceReadiness }>) {
+  const targets = useMemo(() => {
     const groups = new Map<string, SearchDatasetSelectionRequest[]>();
     for (const selection of availableSelections(readiness)) {
-      const key = selection.competitor_id ?? 'owned';
-      const group = groups.get(key);
-      if (group) group.push(selection);
-      else groups.set(key, [selection]);
+      const key = selection.competitor_id ?? OWNED;
+      groups.set(key, [...(groups.get(key) ?? []), selection]);
     }
-    return { entries: [...groups.entries()], firstCompetitor: reviewCompetitors(readiness)[0] };
-  }, [readiness]);
-  const group = ([owner, options]: [string, SearchDatasetSelectionRequest[]]) => (
-    <DatasetGroup
-      key={owner}
-      legend={
-        owner === 'owned'
+    return [...groups.entries()].map(([value, options]) => ({
+      value,
+      options,
+      label:
+        value === OWNED
           ? 'Your website'
-          : (readiness.competitors.find((item) => item.identity === owner)?.label ?? 'Competitor')
-      }
-      options={options}
-      isSelected={isSelected}
-      onToggle={onToggle}
-      depthOf={depthOf}
-      onDepth={onDepth}
-    />
-  );
-  const others = entries.filter(([owner]) => owner !== 'owned' && owner !== firstCompetitor);
+          : (readiness.competitors.find((item) => item.identity === value)?.label ?? 'Competitor'),
+    }));
+  }, [readiness]);
+  const [current, setCurrent] = useState(OWNED);
+  const items = targets.map(({ value, label, options }) => ({
+    value,
+    label,
+    count: options.filter(picks.isSelected).length,
+  }));
   return (
-    <>
-      {entries.filter(([owner]) => owner === 'owned' || owner === firstCompetitor).map(group)}
-      {others.length ? (
-        <Disclosure title={`Other competitors (${others.length})`}>{others.map(group)}</Disclosure>
-      ) : null}
-    </>
+    <TabsRoot value={current} onValueChange={setCurrent} orientation="vertical">
+      <Columns template="rail-panel" gap="card">
+        <div className="desktop:block hidden min-w-0">
+          <TabRail items={items} ariaLabel="Datasets for" />
+        </div>
+        <div className="desktop:hidden min-w-0">
+          <Select
+            ariaLabel="Datasets for"
+            value={current}
+            onValueChange={setCurrent}
+            options={items.map((item) => ({
+              value: item.value,
+              label: `${item.label} (${formatCount(item.count)})`,
+            }))}
+          />
+        </div>
+        {targets.map(({ value, options }) => (
+          <TabPanel key={value} value={value}>
+            <DatasetRows options={options} {...picks} />
+          </TabPanel>
+        ))}
+      </Columns>
+    </TabsRoot>
   );
 }
 
-function DatasetGroup({
-  legend,
+function DatasetRows({
   options,
   isSelected,
   onToggle,
   depthOf,
   onDepth,
-}: Readonly<{
-  legend: string;
-  options: SearchDatasetSelectionRequest[];
-  isSelected: (option: SearchDatasetSelectionRequest) => boolean;
-  onToggle: (option: SearchDatasetSelectionRequest) => void;
-  depthOf: (option: SearchDatasetSelectionRequest) => string;
-  onDepth: (option: SearchDatasetSelectionRequest, text: string) => void;
-}>) {
+}: DatasetPicks & Readonly<{ options: SearchDatasetSelectionRequest[] }>) {
   return (
-    <fieldset className={wellClasses()}>
-      <legend className={textRole('body', 'text-ink-2')}>{legend}</legend>
-      <Stack gap="compact">
-        {options.map((option) => {
-          const checked = isSelected(option);
-          const label = SEARCH_DATASET_LABELS[option.kind] ?? option.kind;
-          return (
-            <Stack
-              key={selectionKey(option)}
-              gap="compact"
-              className="grid-cols-[1fr_6rem] items-center"
-            >
-              <Checkbox checked={checked} onCheckedChange={() => onToggle(option)} label={label} />
-              {SEARCH_DATASET_KINDS[option.kind].fixedDepth ? null : (
-                <Input
-                  aria-label={`${label}: number of results`}
-                  disabled={!checked}
-                  inputMode="numeric"
-                  value={depthOf(option)}
-                  onChange={(event) => onDepth(option, event.target.value)}
-                />
-              )}
-            </Stack>
-          );
-        })}
-      </Stack>
-    </fieldset>
+    <Stack gap="compact">
+      {options.map((option) => {
+        const checked = isSelected(option);
+        const label = SEARCH_DATASET_LABELS[option.kind] ?? option.kind;
+        return (
+          <Columns key={selectionKey(option)} template="body-field" align="center">
+            <Checkbox checked={checked} onCheckedChange={() => onToggle(option)} label={label} />
+            {SEARCH_DATASET_KINDS[option.kind].fixedDepth ? null : (
+              <Input
+                aria-label={`${label}: number of results`}
+                disabled={!checked}
+                inputMode="numeric"
+                value={depthOf(option)}
+                onChange={(event) => onDepth(option, event.target.value)}
+              />
+            )}
+          </Columns>
+        );
+      })}
+    </Stack>
   );
 }
 
@@ -163,7 +159,6 @@ export function AdvancedOptions({
         {(field) => (
           <Select
             {...field}
-            ariaLabel="Research scope"
             value={values.researchScope}
             onValueChange={set.researchScope}
             options={[
@@ -178,7 +173,6 @@ export function AdvancedOptions({
           {(field) => (
             <Select
               {...field}
-              ariaLabel="Website"
               value={values.ownedTarget}
               onValueChange={set.ownedTarget}
               options={targets.map((target) => ({ value: target.identity, label: target.label }))}
@@ -199,7 +193,6 @@ export function AdvancedOptions({
         {(field) => (
           <Select
             {...field}
-            ariaLabel="Keyword order"
             value={values.rankingOrder}
             onValueChange={set.rankingOrder}
             options={[
@@ -232,7 +225,6 @@ export function AdvancedOptions({
         {(field) => (
           <Select
             {...field}
-            ariaLabel="Backlink grouping"
             value={values.grouping}
             onValueChange={set.grouping}
             options={[
@@ -275,8 +267,8 @@ export function ReviewFooter({
 }>) {
   if (review)
     return (
-      <Inline className="justify-end">
-        <Button variant="secondary" onClick={onBack}>
+      <Inline justify="end">
+        <Button variant="quiet" onClick={onBack}>
           Back
         </Button>
         <Button variant="primary" pending={busy} pendingLabel="Starting…" onClick={onConfirm}>
@@ -285,8 +277,8 @@ export function ReviewFooter({
       </Inline>
     );
   return (
-    <Inline gap="compact" className="justify-between">
-      <span className={textRole('caption')}>{pluralCount(selected, 'dataset')} selected</span>
+    <Inline gap="compact" justify="between">
+      <Text variant="caption">{pluralCount(selected, 'dataset')} selected</Text>
       <Button
         variant="primary"
         disabled={!canReview}
@@ -294,7 +286,7 @@ export function ReviewFooter({
         pendingLabel="Estimating…"
         onClick={onReview}
       >
-        Review cost
+        Review AI credits
       </Button>
     </Inline>
   );
@@ -325,28 +317,36 @@ function hostOf(target: unknown): string {
 export function ReviewSummary({ review }: Readonly<{ review: SearchIntelligenceRun }>) {
   const scope = review.frozen_scope.research_scope;
   return (
-    <Stack gap="workspace">
-      <Stack as="section" gap="compact">
-        <h3 className={textRole('heading')}>What will be fetched</h3>
+    <>
+      <Section>
+        <SectionHeader>
+          <SectionTitle level={3}>What will be fetched</SectionTitle>
+        </SectionHeader>
         <FigureStrip
           segments={[
             { key: 'requests', label: 'Requests', value: formatCount(review.planned_calls) },
             { key: 'results', label: 'Results, at most', value: formatCount(review.planned_rows) },
-            { key: 'cost', label: 'Estimated cost', value: runEstimate(review) },
+            {
+              key: 'estimate',
+              label: 'DataForSEO estimate',
+              value: runEstimate(review),
+            },
           ]}
         />
-        <p className={textRole('body', 'text-ink-2')}>
+        <Text as="p" variant="body" tone="ink-2">
           Scope: {searchScopeLabel(typeof scope === 'string' ? scope : undefined)}
-        </p>
-        <p className={textRole('caption')}>
+        </Text>
+        <Text as="p" variant="caption">
           The estimate is a ceiling: a request that could take the cost past it is not sent.
           DataForSEO bills your own account.
-        </p>
-      </Stack>
+        </Text>
+      </Section>
       {review.call_plan.length ? (
-        <Stack as="section" gap="compact">
-          <h3 className={textRole('heading')}>Requests</h3>
-          <ul className={ledgerClasses('type-body text-ink-2')}>
+        <Section>
+          <SectionHeader>
+            <SectionTitle level={3}>Requests</SectionTitle>
+          </SectionHeader>
+          <SectionBleed as="ul" rows>
             {review.call_plan.map((call) => {
               const target = hostOf(call.target),
                 comparison = hostOf(call.comparison);
@@ -354,30 +354,31 @@ export function ReviewSummary({ review }: Readonly<{ review: SearchIntelligenceR
                 <Inline
                   as="li"
                   gap="compact"
-                  className={ledgerItemClasses('justify-between')}
+                  justify="between"
                   key={`${String(call.dataset_key)}:${String(call.page)}`}
                 >
-                  <span>
+                  <Text variant="body" tone="ink-2">
                     {SEARCH_DATASET_LABELS[String(call.dataset_kind)] ?? String(call.dataset_kind)}
                     {target ? ` · ${target}` : ''}
                     {comparison ? ` vs ${comparison}` : ''}
-                  </span>
+                  </Text>
                   {call.estimated_cost_usd === undefined ? null : (
-                    <span className="text-ink-2">
+                    <Text variant="body" tone="ink-2">
                       ${estimateUsd(String(call.estimated_cost_usd))}
-                    </span>
+                    </Text>
                   )}
                 </Inline>
               );
             })}
-          </ul>
-        </Stack>
+          </SectionBleed>
+        </Section>
       ) : null}
       {review.reused_datasets.length ? (
-        <p className="type-body text-ink-2">
-          {pluralCount(review.reused_datasets.length, 'recent result')} will be reused at no cost.
-        </p>
+        <Text as="p" variant="body" tone="ink-2">
+          {pluralCount(review.reused_datasets.length, 'recent result')} will be reused without AI
+          credits.
+        </Text>
       ) : null}
-    </Stack>
+    </>
   );
 }

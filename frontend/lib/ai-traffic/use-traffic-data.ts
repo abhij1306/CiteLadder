@@ -4,18 +4,13 @@ import { useProjectScope } from '@/lib/project/active-project-scope';
 import { aiTrafficApi, aiTrafficQueries } from '@/lib/api/ai-traffic';
 import { stringUrlCodec, optionalStringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
 import { saveBlob } from '@/lib/download';
-import {
-  TRAFFIC_PAGE_SORTS,
-  TRAFFIC_RANGES,
-  VERIFICATION_OPTIONS,
-  type TrafficPagesSort,
-} from '@/lib/config/crawl-logs';
-export type TrafficDataTab = 'overview' | 'crawlers' | 'activity' | 'pages';
-const rangeCodec = stringUrlCodec(
+import { TRAFFIC_RANGES, VERIFICATION_OPTIONS } from '@/lib/config/crawl-logs';
+export type TrafficDataTab = 'overview' | 'crawlers' | 'activity';
+export const rangeCodec = stringUrlCodec(
   TRAFFIC_RANGES.map((t) => t.value),
   TRAFFIC_RANGES[0].value,
 );
-const verificationCodec = stringUrlCodec(
+export const verificationCodec = stringUrlCodec(
   VERIFICATION_OPTIONS.map((t) => t.value),
   'default',
 );
@@ -27,11 +22,6 @@ function useTrafficSelection() {
   const [status, setStatus] = useUrlState('status', optionalStringUrlCodec),
     [folder, setFolder] = useUrlState('folder', optionalStringUrlCodec);
   const [resource, setResource] = useUrlState('resource', optionalStringUrlCodec);
-  const [pattern, setPattern] = useUrlState('pattern', optionalStringUrlCodec);
-  const [sort, setSort] = useUrlState(
-    'sort',
-    stringUrlCodec<TrafficPagesSort>(TRAFFIC_PAGE_SORTS, TRAFFIC_PAGE_SORTS[0]),
-  );
   return {
     range,
     setRange,
@@ -47,10 +37,6 @@ function useTrafficSelection() {
     setFolder,
     resource,
     setResource,
-    sort,
-    setSort,
-    pattern,
-    setPattern,
   };
 }
 function selectedFilters(tab: TrafficDataTab, selection: ReturnType<typeof useTrafficSelection>) {
@@ -65,7 +51,6 @@ function selectedFilters(tab: TrafficDataTab, selection: ReturnType<typeof useTr
 }
 function viewFilters(tab: TrafficDataTab, selection: ReturnType<typeof useTrafficSelection>) {
   if (tab === 'crawlers') return { purpose: selection.purpose };
-  if (tab === 'pages') return { sort: selection.sort, pattern: selection.pattern };
   if (tab === 'activity')
     return { bot_id: selection.bot, status: trafficStatusCode(selection.status) };
   return {};

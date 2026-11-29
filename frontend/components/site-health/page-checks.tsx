@@ -1,7 +1,5 @@
 import { DataTable } from '@/components/ui/data-table';
 import type { DataTableColumn } from '@/components/ui/data-table';
-import { Stack } from '@/components/ui/layout';
-import { SectionContent, TitledSection } from '@/components/ui/section';
 import { StateBlock } from '@/components/ui/state-block';
 import { StatusMark } from '@/components/ui/status-mark';
 import { TableCell, TableCellLines, TableRow } from '@/components/ui/table';
@@ -85,17 +83,9 @@ function checkGroups(evaluations: readonly Evaluation[]) {
 function ResultMark({ result }: Readonly<{ result: CheckResult }>) {
   switch (result) {
     case 'passed':
-      return (
-        <StatusMark variant="status" value="success">
-          Passed
-        </StatusMark>
-      );
+      return <StatusMark tone="positive">Passed</StatusMark>;
     case 'failed':
-      return (
-        <StatusMark variant="status" value="danger">
-          Failed
-        </StatusMark>
-      );
+      return <StatusMark tone="negative">Failed</StatusMark>;
     case 'not_checked':
       return <StatusMark tone="neutral">Not checked</StatusMark>;
     case 'not_applicable':
@@ -109,34 +99,28 @@ function ResultMark({ result }: Readonly<{ result: CheckResult }>) {
 
 export function PageChecks({ evaluations }: Readonly<{ evaluations: readonly Evaluation[] }>) {
   const groups = checkGroups(evaluations);
-  return (
-    <TitledSection title="Checks">
-      <SectionContent>
-        {groups.length === 0 ? (
-          <StateBlock kind="empty" inline message="No checks." />
-        ) : (
-          <Stack gap="workspace">
-            {groups.map((group) => (
-              <DataTable
-                key={group.title}
-                title={`${group.title} (${group.rows.length})`}
-                columns={COLUMNS}
-              >
-                {group.rows.map((evaluation) => (
-                  <TableRow key={evaluation.id}>
-                    <TableCell>
-                      <TableCellLines title primary={evaluation.title || evaluation.rule_id} />
-                    </TableCell>
-                    <TableCell>
-                      <ResultMark result={checkResult(evaluation.outcome)} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </DataTable>
-            ))}
-          </Stack>
-        )}
-      </SectionContent>
-    </TitledSection>
+  return groups.length === 0 ? (
+    <StateBlock kind="empty" inline message="No checks." />
+  ) : (
+    <>
+      {groups.map((group) => (
+        <DataTable
+          key={group.title}
+          title={`${group.title} (${group.rows.length})`}
+          columns={COLUMNS}
+        >
+          {group.rows.map((evaluation) => (
+            <TableRow key={evaluation.id}>
+              <TableCell>
+                <TableCellLines title primary={evaluation.title || evaluation.rule_id} />
+              </TableCell>
+              <TableCell>
+                <ResultMark result={checkResult(evaluation.outcome)} />
+              </TableCell>
+            </TableRow>
+          ))}
+        </DataTable>
+      ))}
+    </>
   );
 }

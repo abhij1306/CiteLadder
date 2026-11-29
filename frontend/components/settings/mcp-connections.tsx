@@ -1,23 +1,22 @@
 import { CopyButton } from '@/components/ui/copy-button';
 import { Inline, Stack } from '@/components/ui/layout';
-import { wellClasses } from '@/components/ui/slip';
-import { CodeToken, textRole } from '@/components/ui/typography';
-import { EditorialSectionHeader } from '@/components/ui/workspace';
+import { SectionDescription, SectionHeader, SectionTitle } from '@/components/ui/section';
+import { CodeToken, Text } from '@/components/ui/typography';
+import { CodeWell } from '@/components/ui/well';
 import { claudeCodeCommand, MCP_SERVER_URL, mcpServersJson } from '@/lib/config/mcp-clients';
 
 function Snippet({ label, value }: Readonly<{ label: string; value: string }>) {
   return (
     <Stack as="section" gap="compact">
-      <Inline className="flex-wrap justify-between">
-        <h3 className={textRole('subheading')}>{label}</h3>
+      <Inline wrap>
+        <Text as="h3" variant="label">
+          {label}
+        </Text>
         <CopyButton value={value} variant="quiet" copiedLabel={`${label} copied`}>
           Copy
         </CopyButton>
       </Inline>
-      <pre className={wellClasses('type-code overflow-x-auto border-0 whitespace-pre')}>
-        {/* Block, so the first line sits on the well's inset, not a line-height below it. */}
-        <code className="block">{value}</code>
-      </pre>
+      <CodeWell>{value}</CodeWell>
     </Stack>
   );
 }
@@ -32,22 +31,27 @@ export function McpConnections() {
   return (
     <Stack gap="section">
       <Stack as="section" gap="compact">
-        <EditorialSectionHeader
-          title="Connect an AI assistant"
-          description="Read your CiteLadder data from Claude Code, Claude Desktop, Cursor or any MCP client that speaks streamable HTTP, and make the changes you confirm."
-        />
+        <SectionHeader>
+          <SectionTitle>Connect an AI assistant</SectionTitle>
+          <SectionDescription>
+            Read your CiteLadder data from Claude Code, Claude Desktop, Cursor or any MCP client
+            that speaks streamable HTTP, and make the changes you confirm.
+          </SectionDescription>
+        </SectionHeader>
         <Inline>
-          <span className={textRole('label', 'shrink-0')}>MCP URL</span>
+          <Text variant="label" wrap="nowrap">
+            MCP URL
+          </Text>
           <CodeToken>{MCP_SERVER_URL}</CodeToken>
           <CopyButton value={MCP_SERVER_URL} variant="quiet" copiedLabel="MCP URL copied">
             Copy
           </CopyButton>
         </Inline>
-        <p className={textRole('body')}>
+        <Text as="p" variant="body">
           Clients authenticate with the bearer token set in the server&apos;s <code>MCP_TOKEN</code>{' '}
           environment variable; replace <code>&lt;MCP_TOKEN&gt;</code> below with that value. MCP is
           off while <code>MCP_TOKEN</code> is unset.
-        </p>
+        </Text>
       </Stack>
       <Snippet label="Claude Code" value={claudeCodeCommand()} />
       <Snippet label="MCP client configuration" value={mcpServersJson()} />

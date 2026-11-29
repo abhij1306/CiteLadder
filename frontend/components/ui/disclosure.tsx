@@ -1,6 +1,7 @@
 import { ChevronDown } from '@/lib/icons';
 import type { ReactNode } from 'react';
-import { textRole } from './typography';
+import { Icon } from '@/components/ui/icon';
+import './disclosure.css';
 
 export function Disclosure({
   title,
@@ -16,14 +17,9 @@ export function Disclosure({
       className="disclosure grid min-w-0 gap-3"
       onToggle={(event) => onOpenChange?.(event.currentTarget.open)}
     >
-      <summary
-        className={textRole(
-          'body',
-          'text-ink-2 focus-ring hover:text-ink hover:overlay-hover flex min-h-[var(--target-min)] w-fit cursor-pointer items-center gap-2 rounded-control px-2 transition-colors duration-[var(--motion-fast)] [&::-webkit-details-marker]:hidden',
-        )}
-      >
+      <summary className="text-body text-ink-2 focus-ring hover:text-ink min-h-target rounded-control duration-fast flex w-fit cursor-pointer items-center gap-2 transition-colors [&::-webkit-details-marker]:hidden">
         {title}
-        <ChevronDown className="size-3.5 shrink-0" aria-hidden />
+        <Icon icon={ChevronDown} size="flush" />
       </summary>
       <div className="grid min-w-0 gap-3 pt-3">{children}</div>
     </details>

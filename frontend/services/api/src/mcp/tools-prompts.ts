@@ -34,7 +34,7 @@ export const promptTools = {
   read_prompt_portfolio: projectTool({
     title: 'Read prompts',
     description:
-      'List the prompts the project tracks, so you know what is measured before reading results or changing prompts. Each row has the prompt id, text, topic, intent, buyer stage, cohort (core prompts are scored; comparison prompts name a competitor and are reported separately), status and whether audits measure it now, plus its prompt set and topic_id. topics lists every project topic (id, name, description), including topics with no prompts yet; topics_truncated says the list is partial. Rows come oldest first, in pages; pass next_cursor for more. To find one prompt by its wording use search; to see what engines answered for a prompt use read_visibility_results with its prompt_id. Prompt ids feed the update_prompt_text, update_prompts and launch_audit change kinds. view sets lists every prompt set, empty ones included; view candidates lists suggested prompts waiting for review, with their ids.',
+      'List the prompts the project tracks, so you know what is measured before reading results or changing prompts. Each row has the prompt id, text, topic, intent, buyer stage, cohort (core prompts are scored; comparison prompts name a competitor and are reported separately), status and whether audits measure it now, plus its prompt set and topic_id. The first page (no cursor) also has topics: every project topic (id, name, description), including topics with no prompts yet; topics_truncated says the list is partial. Rows come oldest first, in pages; pass next_cursor for more. To find one prompt by its wording use search; to see what engines answered for a prompt use read_visibility_results with its prompt_id. Prompt ids feed the update_prompt_text, update_prompts and launch_audit change kinds. view sets lists every prompt set, empty ones included; view candidates lists suggested prompts waiting for review, with their ids.',
     schema: z.strictObject({
       ...project,
       prompt_set_id: optional(
@@ -72,15 +72,17 @@ export const promptTools = {
           return promptSets(read, args);
         case 'candidates':
           return promptCandidates(read, args);
-        default:
+        case 'prompts':
           return promptPortfolio(read, args);
+        default:
+          return args.view satisfies never;
       }
     },
   }),
   read_prompt_metrics: projectTool({
     title: 'Read prompt metrics',
     description:
-      "Find which prompts the brand wins or loses. view list ranks one run's prompts by score, each with its visibility and citation rates, share of voice, average position, win rate, net sentiment, web search share, the brands its answers named and its change against the previous run, paged (pass next_cursor). view history is one prompt's score per run with the Actions implemented along the way; view answers lists that prompt's answers across runs, newest first, with the brands named, your position, whether you were cited and whether the engine searched, each with a citeladder:// id for fetch. Null rates, win rate or sentiment are unavailable or not applicable, never zero. list defaults to the latest completed run; unavailable no_completed_run means none has finished. Use read_prompt_portfolio for the wording and topic of every tracked prompt, and read_visibility_results for every answer of one run.",
+      "Find which prompts the brand wins or loses. view list ranks one run's prompts by score, each with its visibility and citation rates, share of voice, average position among the tracked brands, win rate, net sentiment, web search share, the brands its answers named and its change against the previous run, paged (pass next_cursor). view history is one prompt's score per run with the Actions implemented along the way; view answers lists that prompt's answers across runs, newest first, with the brands named, your position, whether you were cited and whether the engine searched, each with a citeladder:// id for fetch. Null rates, win rate or sentiment are unavailable or not applicable, never zero. list defaults to the latest completed run; unavailable no_completed_run means none has finished. Use read_prompt_portfolio for the wording and topic of every tracked prompt, and read_visibility_results for every answer of one run.",
     schema: z.strictObject({
       ...project,
       market_id,

@@ -5,13 +5,11 @@ import { ANSWER_FORMAT_LABELS } from '@/components/runs/answer-formats';
 import { choiceFilter } from '@/components/ui/all-filters';
 import { ClampText } from '@/components/ui/clamp-text';
 import { Dialog } from '@/components/ui/dialog';
-import { EngineMark, engineMarkKey } from '@/components/ui/engine-mark';
+import { EngineBrandMark } from '@/components/ui/engine-mark';
 import { FilterControls } from '@/components/ui/filter-bar';
 import { Icon } from '@/components/ui/icon';
 import { IslandUnavailable, LazyIsland } from '@/components/ui/lazy-island';
-import { Stack } from '@/components/ui/layout';
 import { Notice, readErrorProps } from '@/components/ui/notice';
-import { Skeleton } from '@/components/ui/skeleton';
 import { StateBlock } from '@/components/ui/state-block';
 import { StatusMark } from '@/components/ui/status-mark';
 import { Tag } from '@/components/ui/tag';
@@ -24,7 +22,7 @@ import { useProjectScope } from '@/lib/project/active-project-scope';
 import { promptHistoryHref } from '@/lib/prompts/history';
 import { useEngineCatalog } from '@/lib/providers/engines';
 import { EXECUTION_STATES, executionStatusLabel } from '@/lib/runs/status';
-import { usePromptEngineAnswers } from '@/lib/runs/use-prompt-engine-answers';
+import { usePromptEngineAnswers, type AnswerFilters } from '@/lib/runs/use-prompt-engine-answers';
 
 const loadAnswerEvidence = () => import('@/components/runs/answer-evidence');
 const AnswerEvidence = lazy(() =>
@@ -45,13 +43,7 @@ function answerTitle(subject: EvidenceSubject | null): ReactNode {
 }
 
 function AnswerLoading() {
-  return (
-    <Stack gap="workspace" aria-label="Loading the answer">
-      <Skeleton lines={1} />
-      <Skeleton lines={3} />
-      <Skeleton variant="facts" />
-    </Stack>
-  );
+  return <StateBlock kind="loading" label="Loading the answer" shape={{ kind: 'facts' }} />;
 }
 
 function flagOf(code: string): string | null {
@@ -78,10 +70,9 @@ function MarketChip({ auditId }: Readonly<{ auditId: string }>) {
 
 function EngineChip({ engine }: Readonly<{ engine: string }>) {
   const label = useEngineCatalog().label(engine);
-  const key = engineMarkKey(engine);
   return (
     <Tag>
-      {key ? <EngineMark engine={key} placement="inline" /> : null}
+      <EngineBrandMark engine={engine} />
       {label}
     </Tag>
   );
@@ -123,11 +114,7 @@ function FeatureFlags({ evidence }: Readonly<{ evidence: ExecutionEvidence }>) {
 
 function StatusChip({ status, engine }: Readonly<{ status: ExecutionStatus; engine: string }>) {
   const label = executionStatusLabel(status, useEngineCatalog().label(engine));
-  return (
-    <StatusMark variant="status" value={EXECUTION_STATES[status].badge}>
-      {label}
-    </StatusMark>
-  );
+  return <StatusMark tone={EXECUTION_STATES[status].badge}>{label}</StatusMark>;
 }
 
 function AnswerBody({
@@ -193,22 +180,23 @@ function AnswerToolbar({
           <FeatureFlags evidence={evidence} />
         </>
       ) : null}
-      {engines.options.length > 1 && engines.activeId !== null ? (
+      {engines.filters.map((filter) => (
         <FilterControls
+          key={filter.id}
           filters={[
             choiceFilter({
-              id: 'engine',
-              label: 'Engine',
-              value: engines.activeId,
-              defaultValue: engines.activeId,
-              groups: [{ options: engines.options }],
-              onChange: engines.select,
+              id: filter.id,
+              label: filter.label,
+              value: filter.value,
+              defaultValue: filter.value,
+              groups: [{ options: filter.options }],
+              onChange: filter.select,
             }),
           ]}
         />
-      ) : null}
+      ))}
       {promptId ? (
-        <TextLink href={promptHistoryHref(promptId)} text="caption" className="ms-auto">
+        <TextLink href={promptHistoryHref(promptId)} text="caption" box="end">
           Prompt history
         </TextLink>
       ) : null}
@@ -222,18 +210,21 @@ export function AnswerDialog({
   onOpenChange,
   unavailable,
   attributes,
+  filters,
 }: Readonly<{
   execution: EvidenceSubject | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   unavailable?: string;
   attributes?: boolean;
+  filters?: AnswerFilters;
 }>) {
   const { workspaceId } = useProjectScope();
   const engines = usePromptEngineAnswers({
     workspaceId,
     executionId: execution?.id ?? null,
     enabled: open,
+    filters,
   });
   const evidenceQuery = useQuery({
     ...runsQueries.execution(workspaceId, engines.activeId),

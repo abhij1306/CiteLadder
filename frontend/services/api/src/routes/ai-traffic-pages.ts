@@ -22,6 +22,7 @@ const query = {
   resource_class: { scalar: { kind: 'str', maxLength: 24 } },
   verification: { scalar: { kind: 'str', maxLength: 128 } },
   sort: { scalar: { kind: 'str', maxLength: 32 } },
+  signal: { scalar: { kind: 'str', maxLength: 32 } },
   cursor: { scalar: { kind: 'str', maxLength: 4096 } },
   limit: { scalar: { kind: 'int', ge: 1, le: crawlLogs.max_page_size } },
 } as const;
@@ -60,6 +61,10 @@ export const trafficPageRoutes = [
             tracked_citations: r.citations.value,
             findings_state: r.findings.state,
             open_findings: r.findings.value,
+            search_state: r.search_clicks.state,
+            search_clicks: r.search_clicks.value,
+            organic_state: r.organic_sessions.state,
+            organic_sessions: r.organic_sessions.value,
           }));
       })();
       return csvDownload(
@@ -69,6 +74,12 @@ export const trafficPageRoutes = [
           'url_hash',
           'folder',
           'resource_class',
+          'search_state',
+          'search_clicks',
+          'search_impressions',
+          'search_position',
+          'organic_state',
+          'organic_sessions',
           'crawl_state',
           'requests',
           'last_crawl',

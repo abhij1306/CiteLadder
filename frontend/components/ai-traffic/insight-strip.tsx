@@ -2,12 +2,19 @@ import { useQuery } from '@tanstack/react-query';
 import { aiTrafficQueries } from '@/lib/api/ai-traffic';
 import { projectDestination } from '@/lib/navigation/project-destination';
 import { TextLink } from '@/components/ui/text-link';
-import { LedgerItem, LedgerList } from '@/components/ui/ledger-list';
-import { TrafficUrlButton } from './url-panel';
+import { ClampText } from '@/components/ui/clamp-text';
+import { TrafficUrlButton } from './traffic-page-drawer';
 import { patternLabel } from '@/lib/ai-traffic/vocabulary';
 import { readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
-import { Section, SectionDescription, SectionHeader, SectionTitle } from '@/components/ui/section';
+import {
+  Section,
+  SectionBleed,
+  SectionDescription,
+  SectionHeader,
+  SectionTitle,
+} from '@/components/ui/section';
+import { Inline, Stack } from '@/components/ui/layout';
 
 export function InsightStrip({
   projectId,
@@ -42,47 +49,45 @@ export function InsightStrip({
         <SectionDescription>{data.coverage.notice}</SectionDescription>
       ) : null}
       {data?.patterns.length ? (
-        <LedgerList>
+        <SectionBleed as="ul" rows>
           {data.patterns.map((r) => (
-            <LedgerItem
-              key={r.pattern}
-              title={r.copy}
-              links={
-                <>
-                  <TextLink
-                    className="inline-flex min-h-6 items-center"
-                    aria-label={`Inspect pages: ${patternLabel(r.pattern)}`}
-                    href={projectDestination(
-                      '/ai-traffic',
-                      new URLSearchParams({
-                        tab: 'pages',
-                        range,
-                        sort:
-                          r.pattern === 'key_event_concentration'
-                            ? 'key_events_desc'
-                            : 'requests_desc',
-                        pattern: r.pattern,
-                      }),
-                      projectId,
-                    )}
+            <Stack as="li" key={r.pattern} gap="tight" box="shrink">
+              <ClampText phoneWrap text="body">
+                {patternLabel(r.pattern)}
+              </ClampText>
+              <Inline gap="meta">
+                <TextLink
+                  box="target"
+                  aria-label={`Inspect pages: ${patternLabel(r.pattern)}`}
+                  href={projectDestination(
+                    '/pages',
+                    new URLSearchParams({
+                      range,
+                      sort:
+                        r.pattern === 'key_event_concentration'
+                          ? 'key_events_desc'
+                          : 'requests_desc',
+                      pattern: r.pattern,
+                    }),
+                    projectId,
+                  )}
+                >
+                  Inspect pages
+                </TextLink>
+                {r.pages.slice(0, 3).map((page) => (
+                  <TrafficUrlButton
+                    key={page.url_hash}
+                    urlHash={page.url_hash}
+                    label={`Inspect ${page.path}`}
+                    filters={{ start_date: data.window_start, end_date: data.window_end }}
                   >
-                    Inspect pages
-                  </TextLink>
-                  {r.url_hashes.slice(0, 3).map((hash, index) => (
-                    <TrafficUrlButton
-                      key={hash}
-                      urlHash={hash}
-                      label={`Inspect page ${index + 1}: ${patternLabel(r.pattern)}`}
-                      filters={{ start_date: data.window_start, end_date: data.window_end }}
-                    >
-                      Page {index + 1}
-                    </TrafficUrlButton>
-                  ))}
-                </>
-              }
-            />
+                    <ClampText lines={1}>{page.path}</ClampText>
+                  </TrafficUrlButton>
+                ))}
+              </Inline>
+            </Stack>
           ))}
-        </LedgerList>
+        </SectionBleed>
       ) : null}
     </Section>
   );

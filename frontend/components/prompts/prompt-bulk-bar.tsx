@@ -130,6 +130,7 @@ export function PromptBulkBar({
         Activate
       </HeldButton>
       <HeldButton
+        variant="danger"
         hold={held ?? archiveHold(selected)}
         onClick={() => onChange({ kind: 'status', status: 'archived' })}
       >
@@ -139,7 +140,7 @@ export function PromptBulkBar({
         <MenuTrigger asChild disabled={held !== null}>
           <Button>
             Assign topic
-            <Icon icon={ChevronDown} className="opacity-80" />
+            <Icon icon={ChevronDown} muted />
           </Button>
         </MenuTrigger>
         <MenuContent align="end">

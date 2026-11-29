@@ -1,0 +1,165 @@
+:root {
+  --markdown-underline-offset: 2px;
+  --markdown-cell-min: 8rem;
+  --markdown-cell-max: 28rem;
+}
+
+@layer components {
+  .prose-content {
+    font-family: var(--font-sans);
+    font-size: var(--text-prose);
+    line-height: var(--text-prose--line-height);
+    font-weight: var(--weight-regular);
+    color: var(--text-color-ink);
+  }
+  .prose-content > :last-child {
+    margin-bottom: 0;
+  }
+  .prose-content :where(h2, h3, h4, h5, h6) {
+    font-family: var(--font-sans);
+    font-weight: var(--weight-medium);
+    letter-spacing: 0;
+    color: var(--text-color-ink);
+    margin: calc(var(--spacing) * 6) 0 calc(var(--spacing) * 3);
+  }
+  .prose-content > :where(h2, h3, h4, h5, h6):first-child {
+    margin-top: 0;
+  }
+  .prose-content h2 {
+    font-size: var(--markdown-prose-h2);
+    line-height: var(--markdown-prose-h2--line-height);
+  }
+  .prose-content h3,
+  .prose-content :where(h4, h5, h6) {
+    font-size: var(--markdown-prose-h3);
+    line-height: var(--markdown-prose-h3--line-height);
+  }
+  .prose-content :where(p, ul, ol, pre, table, blockquote) {
+    margin: 0 0 calc(var(--spacing) * 4);
+  }
+  .prose-content :where(ul, ol) {
+    margin-left: calc(var(--spacing) * 6);
+  }
+  .prose-content ul {
+    list-style: disc;
+  }
+  .prose-content ol {
+    list-style: decimal;
+  }
+  .prose-content li + li {
+    margin-top: calc(var(--spacing) * 2);
+  }
+  .prose-content strong {
+    font-weight: var(--weight-medium);
+    color: var(--text-color-ink);
+  }
+  .prose-content a {
+    color: var(--text-color-ink);
+    text-decoration: underline;
+    text-decoration-color: var(--color-control-line);
+    text-underline-offset: var(--markdown-underline-offset);
+  }
+  .prose-content a:hover {
+    text-decoration-color: currentColor;
+  }
+  .prose-content blockquote {
+    padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+    border-radius: var(--radius-control);
+    background: var(--color-well);
+    color: var(--text-color-ink-2);
+  }
+  .prose-content code {
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
+    padding: calc(var(--spacing) * 0.5) var(--spacing);
+    border-radius: var(--radius-mark);
+    background: var(--color-well);
+  }
+  .prose-content pre {
+    max-width: 100%;
+    overflow-x: auto;
+    white-space: pre;
+    padding: calc(var(--spacing) * 4);
+    border-radius: var(--radius-control);
+    background: var(--color-well);
+    font-family: var(--font-mono);
+    font-size: var(--text-code);
+    line-height: var(--text-code--line-height);
+  }
+  .prose-content pre code {
+    padding: 0;
+    background: transparent;
+    font-size: inherit;
+    line-height: inherit;
+  }
+  .prose-content .prose-table-frame {
+    container-type: inline-size;
+    max-width: 100%;
+    margin: 0 0 calc(var(--spacing) * 4);
+    border: var(--rule-width) solid var(--color-rule);
+    border-radius: var(--radius-control);
+  }
+  .prose-content .prose-table-frame table {
+    margin: 0;
+  }
+  :root:not([data-public-surface]) [data-turn-rail] .prose-table-frame {
+    border-radius: var(--radius-card);
+  }
+  .prose-content table {
+    width: max-content;
+    min-width: 100%;
+    table-layout: auto;
+    border-collapse: collapse;
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+  }
+  .prose-content th {
+    padding: var(--spacing-cell-y) var(--spacing-cell-x);
+    text-align: left;
+    font-family: var(--font-sans);
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
+    font-weight: var(--weight-medium);
+    color: var(--text-color-ink-2);
+    border-bottom: var(--rule-width) solid var(--color-rule);
+  }
+  .prose-content td {
+    padding: var(--spacing-cell-y) var(--spacing-cell-x);
+    color: var(--text-color-ink);
+    border-bottom: var(--rule-width) solid var(--color-rule);
+  }
+  .prose-content tr:last-child td {
+    border-bottom: 0;
+  }
+  .prose-content :is(th, td) {
+    min-width: var(--markdown-cell-min);
+    max-width: min(var(--markdown-cell-max), 75cqi);
+    overflow-wrap: normal;
+    vertical-align: top;
+  }
+  .prose-compact {
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+  }
+  .prose-compact :where(h2, h3, h4, h5, h6) {
+    margin: calc(var(--spacing) * 4) 0 calc(var(--spacing) * 2);
+  }
+  .prose-compact h2 {
+    font-size: var(--text-heading);
+    line-height: var(--text-heading--line-height);
+  }
+  .prose-compact :is(h3, h4, h5, h6) {
+    font-size: var(--text-label);
+    line-height: var(--text-label--line-height);
+  }
+  .prose-compact :where(p, ul, ol, pre, table, blockquote) {
+    margin-bottom: calc(var(--spacing) * 3);
+  }
+  .prose-compact pre {
+    padding: calc(var(--spacing) * 3);
+  }
+  .prose-compact :is(th, td) {
+    padding: var(--spacing-cell-y) var(--spacing-cell-x);
+  }
+}

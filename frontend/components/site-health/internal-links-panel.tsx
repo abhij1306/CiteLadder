@@ -6,12 +6,11 @@ import { isOneOf } from '@/lib/utils';
 
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
-import { Section } from '@/components/ui/section';
+import { Section, SectionStack } from '@/components/ui/section';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
-import { Stack } from '@/components/ui/layout';
 import { pageNumberControls, useResizableTablePage } from '@/components/ui/pager';
 import { TableCell, TableCellLines, TableRow, UrlText } from '@/components/ui/table';
-import { TextLink } from '@/components/ui/text-link';
+import { PageLink } from '@/components/site-health/page-link';
 import { ICONS, PanelRightOpen } from '@/lib/icons';
 import { actionStatusSchema } from '@citeladder/contracts/action-status';
 import { mutationNoticeForError } from '@/lib/api/mutation-notice';
@@ -27,6 +26,10 @@ import {
 } from './internal-links-panel-bands';
 import { Notice } from '@/components/ui/notice';
 import { READ_FAILED, StateBlock } from '@/components/ui/state-block';
+import { SearchField } from '@/components/ui/search-field';
+import { ExportAction } from '@/components/ui/export-action';
+import { downloadInternalLinksCsv } from '@/lib/site-health/internal-link-csv';
+import { Text } from '@/components/ui/typography';
 
 export function InternalLinksPanel({
   read,
@@ -41,7 +44,7 @@ export function InternalLinksPanel({
   );
   const selected = analysis?.recommendations.find((link) => link.id === params.link);
   return (
-    <Stack gap="workspace" className="min-w-0">
+    <SectionStack>
       <Notices read={read} />
       {analysis ? (
         <LinksResult analysis={analysis} links={links} onSelect={(id) => update('link', id)} />
@@ -58,7 +61,7 @@ export function InternalLinksPanel({
           onClose={() => update('link', '')}
         />
       ) : null}
-    </Stack>
+    </SectionStack>
   );
 }
 
@@ -136,11 +139,11 @@ function LinksResult({
   if (isRunning(analysis.state) && !analysis.recommendations.length)
     return (
       <Section>
-        <output className="type-body text-ink-2">
+        <Text as="output" variant="body" tone="ink-2">
           {summary
             ? `Checking related pages… ${formatCount(summary.candidates - summary.pending)} of ${formatCount(summary.candidates)} page pairs done.`
             : 'Checking related pages…'}
-        </output>
+        </Text>
       </Section>
     );
   return (
@@ -168,10 +171,10 @@ function LinksBody({
   return (
     <>
       {isRunning(analysis.state) && summary ? (
-        <output className="type-caption">
+        <Text as="output" variant="caption">
           {formatCount(summary.candidates - summary.pending)} of {formatCount(summary.candidates)}{' '}
           page pairs checked
-        </output>
+        </Text>
       ) : null}
       <LinksTable
         links={links}
@@ -209,6 +212,7 @@ function LinksTable({
   emptyReason: string;
   onSelect: (id: string) => void;
 }>) {
+  const { params, update } = useLinkParams();
   const pagination = useResizableTablePage(links.length, { urlKey: 'links_page' });
   const { pageSize } = pagination;
   const paged = links.slice(pagination.from - 1, pagination.to);
@@ -216,8 +220,25 @@ function LinksTable({
     <DataTable
       label="Internal link suggestions"
       columns={LINK_COLUMNS}
+      toolbar={{
+        search: (
+          <SearchField
+            value={params.links_q ?? ''}
+            onValueChange={(value) => update('links_q', value, 'replace')}
+            placeholder="Search pages and anchors"
+            aria-label="Search pages and anchors"
+          />
+        ),
+        actions: (
+          <ExportAction
+            scope="table"
+            formats={['csv']}
+            disabled={!links.length}
+            onExport={async () => downloadInternalLinksCsv(links)}
+          />
+        ),
+      }}
       pageSize={links.length > pageSize ? pageSize : undefined}
-      rowCount={paged.length}
       state={
         links.length
           ? undefined
@@ -241,21 +262,18 @@ function LinksTable({
       {paged.map((link) => (
         <TableRow key={link.id}>
           <TableCell>
-            <PageCell
-              page={link.source}
-              href={`/site/crawls/${crawlId}/pages/${link.source.site_url_id}`}
-            />
+            <PageCell page={link.source} crawlId={crawlId} siteUrlId={link.source.site_url_id} />
           </TableCell>
           <TableCell>
             <PageCell page={link.target} />
           </TableCell>
           <TableCell>{link.anchor}</TableCell>
-          <TableCell className="whitespace-nowrap">
+          <TableCell wrap="nowrap">
             <LinkActionStatus status={link.action_status} />
           </TableCell>
           <TableCell>
             <Button
-              variant="secondary"
+              variant="quiet"
               onClick={() => onSelect(link.id)}
               aria-label={`Review link from ${link.source.title || link.source.url} to ${link.target.title || link.target.url}`}
             >
@@ -281,16 +299,21 @@ function NoAction() {
 
 function PageCell({
   page,
-  href,
-}: Readonly<{ page: Pick<InternalLink['source'], 'title' | 'url'>; href?: string }>) {
+  crawlId,
+  siteUrlId,
+}: Readonly<{
+  page: Pick<InternalLink['source'], 'title' | 'url'>;
+  crawlId?: string;
+  siteUrlId?: string;
+}>) {
   const name = page.title || readableUrl(new URL(page.url).pathname);
   return (
     <TableCellLines
       primary={
-        href ? (
-          <TextLink text="inherit" underline="hover" href={href}>
+        crawlId && siteUrlId ? (
+          <PageLink text="inherit" underline="hover" crawlId={crawlId} siteUrlId={siteUrlId}>
             {name}
-          </TextLink>
+          </PageLink>
         ) : (
           name
         )

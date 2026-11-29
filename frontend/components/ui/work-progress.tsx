@@ -5,27 +5,35 @@ import { ProgressMeter } from '@/components/ui/progress-meter';
 import { Section } from '@/components/ui/section';
 import { Spinner } from '@/components/ui/spinner';
 
-export type WorkMeter = Readonly<{ label: string; value: number }>;
+type WorkMeter = Readonly<{ label: string; value: number }>;
 
 export function WorkProgress({
   label,
   narration,
   meter,
   action,
-}: Readonly<{ label: string; narration: string; meter?: WorkMeter | null; action?: ReactNode }>) {
+  children,
+}: Readonly<{
+  label: string;
+  narration: string;
+  meter?: WorkMeter | null;
+  action?: ReactNode;
+  children?: ReactNode;
+}>) {
   return (
-    <Section variant="framed" aria-label={label}>
+    <Section aria-label={label}>
       <Stack gap="item">
-        <Inline className="flex-wrap justify-between">
+        <Inline wrap justify="between">
           <Inline>
             <Spinner />
-            <span className="type-body min-w-0" aria-live="polite">
+            <span className="text-body text-ink min-w-0" aria-live="polite">
               {narration}
             </span>
           </Inline>
           {action}
         </Inline>
         {meter ? <ProgressMeter label={meter.label} value={meter.value} /> : null}
+        {children}
       </Stack>
     </Section>
   );

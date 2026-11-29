@@ -13,7 +13,6 @@ import { choiceFilter, rangeFilter, singleFilter, type FilterIcon } from './all-
 import { FilterBar } from './filter-bar';
 import { DataTable } from './data-table';
 import { Meter } from './meter';
-import { Pager, pageNumberControls } from './pager';
 import { StateBlock } from './state-block';
 import { SearchField } from './search-field';
 import { FigureStrip } from './figure-strip';
@@ -23,9 +22,18 @@ import { SegmentedControl } from './tabs';
 import { focusByKeyboard } from '@/test/keyboard-focus';
 import { renderWithProviders } from '@/test/render';
 
-import { ArrowLink, TextLink } from './text-link';
+import { TextLink } from './text-link';
 import { TooltipProvider } from './tooltip';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
+
+function measuredRow(available: number) {
+  const chip = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
+  const row = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(available);
+  return () => {
+    chip.mockRestore();
+    row.mockRestore();
+  };
+}
 
 describe('SectionHeader actions', () => {
   it('keeps the actions in the header beside the title', () => {
@@ -165,7 +173,7 @@ describe('DataTable', () => {
 
   it('draws only the rows a short page has and gives way to one empty state, head included', () => {
     const { container, rerender } = render(
-      <DataTable title="Runs" columns={columns} pageSize={5} rowCount={2}>
+      <DataTable title="Runs" columns={columns} pageSize={5}>
         <TableRow>
           <TableCell>Alpha</TableCell>
           <TableCell numeric>1</TableCell>
@@ -298,58 +306,51 @@ describe('TextLink', () => {
   });
 });
 
-describe('ArrowLink', () => {
-  it('links to a route under its label, and is plain text inside a linked card', () => {
-    const { unmount } = renderWithProviders(<ArrowLink href="/runs">View all runs</ArrowLink>, {
-      projectSelection: null,
-    });
-    expect(screen.getByRole('link', { name: 'View all runs' })).toHaveAttribute('href', '/runs');
-    unmount();
-
-    render(<ArrowLink>Open the report</ArrowLink>);
-    expect(screen.queryByRole('link')).toBeNull();
-    expect(screen.getByText('Open the report')).toBeInTheDocument();
-  });
-});
-
-describe('FilterBar and FilterTrigger', () => {
-  it('lays every row out in one order: view, search, All filters, count, action', () => {
+describe('Table head', () => {
+  it('puts the search first, then filters, view, count and action', () => {
     render(
-      <FilterBar
-        actions={<Button>Export</Button>}
-        status="12 pages"
-        filters={[
-          choiceFilter({
-            id: 'kind',
-            label: 'Page kind',
-            value: 'faq',
-            defaultValue: 'all',
-            groups: [
-              {
-                options: [
-                  { value: 'all', label: 'All page kinds' },
-                  { value: 'faq', label: 'FAQ' },
-                ],
-              },
-            ],
-            onChange: () => undefined,
-          }),
-        ]}
-        search={<SearchField value="" onValueChange={() => undefined} aria-label="Search pages" />}
-        view={
-          <SegmentedControl
-            ariaLabel="Pages shown"
-            value="all"
-            onChange={() => undefined}
-            options={[{ value: 'all', label: 'All' }]}
-          />
-        }
+      <DataTable
+        title="Pages"
+        columns={[{ key: 'url', label: 'URL' }]}
+        toolbar={{
+          actions: <Button>Export</Button>,
+          status: '12 pages',
+          filters: [
+            choiceFilter({
+              id: 'kind',
+              label: 'Page kind',
+              value: 'faq',
+              defaultValue: 'all',
+              groups: [
+                {
+                  options: [
+                    { value: 'all', label: 'All page kinds' },
+                    { value: 'faq', label: 'FAQ' },
+                  ],
+                },
+              ],
+              onChange: () => undefined,
+            }),
+          ],
+          search: (
+            <SearchField value="" onValueChange={() => undefined} aria-label="Search pages" />
+          ),
+          view: (
+            <SegmentedControl
+              ariaLabel="Pages shown"
+              value="all"
+              onChange={() => undefined}
+              options={[{ value: 'all', label: 'All' }]}
+            />
+          ),
+        }}
       />,
     );
     const order = [
-      screen.getByRole('radiogroup', { name: 'Pages shown' }),
+      screen.getByRole('heading', { name: 'Pages' }),
       screen.getByRole('searchbox', { name: 'Search pages' }),
       screen.getByRole('button', { name: 'Page kind: FAQ' }),
+      screen.getByRole('radiogroup', { name: 'Pages shown' }),
       screen.getByText('12 pages'),
       screen.getByRole('button', { name: 'Export' }),
     ];
@@ -358,9 +359,24 @@ describe('FilterBar and FilterTrigger', () => {
       .map((node, index) =>
         Boolean(order[index]!.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING),
       );
-    expect(follows).toEqual([true, true, true, true]);
+    expect(follows).toEqual([true, true, true, true, true]);
   });
-  it('keeps at most four icon filters in the row and the rest in Filters, a lone other one as its own chip', () => {
+  it('starts an untitled head at its search row, with no empty heading above it', () => {
+    const { container } = render(
+      <DataTable
+        columns={[{ key: 'url', label: 'URL' }]}
+        toolbar={{
+          search: (
+            <SearchField value="" onValueChange={() => undefined} aria-label="Search pages" />
+          ),
+        }}
+      />,
+    );
+    const head = container.querySelector('[data-data-table-header]');
+    expect(head?.firstElementChild).toHaveAttribute('data-section-search-row');
+    expect(head?.querySelector('[data-section-heading]')).toBeNull();
+  });
+  it('keeps every filter inline while they fit and folds the overflow into All filters with its set values beside it', () => {
     const filter = (id: string, value = 'all', icon?: FilterIcon) =>
       choiceFilter({
         id,
@@ -384,20 +400,21 @@ describe('FilterBar and FilterTrigger', () => {
       filter('Market', 'all', 'market'),
       filter('Topic', 'one', 'topic'),
     ];
-    const { rerender } = render(
-      <FilterBar
-        filters={[filter('Kind', 'one'), ...icons, filter('Prompts', 'all', 'prompts')]}
-      />,
-    );
-    for (const name of ['Period: All', 'Engines: All', 'Market: All', 'Topic: One'])
+    const row = <FilterBar filters={[filter('Kind', 'one'), ...icons]} />;
+    const { unmount } = render(row);
+    for (const name of ['Period: All', 'Engines: All', 'Market: All', 'Topic: One', 'Kind: One'])
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Filters (1)' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Prompts: All' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Remove Kind filter' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^All filters/ })).toBeNull();
+    unmount();
 
-    rerender(<FilterBar filters={[...icons, filter('Status')]} />);
-    expect(screen.getByRole('button', { name: 'Status: All' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
+    const restore = measuredRow(600);
+    render(row);
+    restore();
+    expect(screen.getByRole('button', { name: 'Period: All' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Engines: All' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'All filters (2)' })).toBeInTheDocument();
+    for (const name of ['Remove Topic filter', 'Remove Kind filter'])
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
   });
   it('clears every set filter at once, and a value chip resets its own', async () => {
     function Row() {
@@ -438,7 +455,9 @@ describe('FilterBar and FilterTrigger', () => {
       );
     }
     const user = userEvent.setup();
+    const restore = measuredRow(150);
     render(<Row />);
+    restore();
     await user.click(screen.getByRole('button', { name: 'Remove Kind filter' }));
     expect(screen.getByTestId('state')).toHaveTextContent('30d null open');
     await user.click(screen.getByRole('button', { name: 'Clear' }));
@@ -478,33 +497,6 @@ describe('FilterBar and FilterTrigger', () => {
     );
     expect(screen.getAllByText(/Last 7 days/)).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Status: Open' })).toHaveAttribute('data-active');
-  });
-});
-
-describe('Pager', () => {
-  it('steps page numbers and hides when there is nowhere to go', () => {
-    const onPageChange = vi.fn();
-    const { rerender } = render(
-      <Pager
-        range={{ from: 1, to: 10, total: 12, noun: 'prompts' }}
-        {...pageNumberControls(1, 2, onPageChange)}
-      />,
-    );
-    expect(screen.getByRole('status')).toHaveTextContent('1–10 of 12 prompts');
-    expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
-    expect(onPageChange).toHaveBeenCalledWith(2);
-
-    rerender(
-      <Pager
-        hideWhenSinglePage
-        canPrev={false}
-        canNext={false}
-        onPrev={vi.fn()}
-        onNext={vi.fn()}
-      />,
-    );
-    expect(screen.queryByRole('button')).toBeNull();
   });
 });
 

@@ -120,6 +120,23 @@ export const pageKindScoreSummarySchema = responseObject({
   aeo_readiness_checks: checksRunSchema.nullable(),
 });
 
+export const scoreWeightingSchema = z.discriminatedUnion('kind', [
+  responseObject({ kind: z.literal('sample_average') }),
+  responseObject({
+    kind: z.literal('site_share'),
+    known_url_count: z.number().int().nonnegative(),
+    strata: z.array(
+      responseObject({
+        page_kind: pageKindSchema,
+        known_url_count: z.number().int().nonnegative(),
+        analyzed_count: z.number().int().nonnegative(),
+        web_fundamentals_score: z.number().nullable(),
+        aeo_readiness_score: z.number().nullable(),
+      }),
+    ),
+  }),
+]);
+
 export const siteScoreSummarySchema = responseObject({
   web_fundamentals_score: z.number().nullable(),
   web_fundamentals_coverage: z.number().nullable(),
@@ -136,6 +153,7 @@ export const siteScoreSummarySchema = responseObject({
   issue_count: z.number().int(),
   scoring_version: z.string(),
   by_page_kind: z.record(z.string(), pageKindScoreSummarySchema),
+  score_weighting: scoreWeightingSchema,
 });
 
 export const crawlCountersSchema = responseObject({
@@ -231,6 +249,7 @@ export const crawlScheduleOutcomeSchema = z.enum([
   'created',
   'crawl_already_active',
   'site_health_fetches_exhausted',
+  'site_health_crawl_budget_exhausted',
   'failed',
 ]);
 export const crawlScheduleSchema = responseObject({
@@ -243,6 +262,18 @@ export const crawlScheduleSchema = responseObject({
   last_crawl_id: uuid().nullable(),
 });
 
+const crawlBudgetSchema = z.object({
+  limit: z.number().int(),
+  used: z.number().int(),
+  remaining: z.number().int(),
+  resets_at: z.string(),
+});
+export const crawlBudgetsSchema = responseObject({
+  full_crawls: crawlBudgetSchema,
+  page_crawls: crawlBudgetSchema,
+});
+
+export type CrawlBudgets = z.infer<typeof crawlBudgetsSchema>;
 export type CrawlScheduleCadence = z.infer<typeof crawlScheduleCadenceSchema>;
 export type CrawlSchedule = z.infer<typeof crawlScheduleSchema>;
 export type CrawlOverallStatus = z.infer<typeof crawlOverallStatusSchema>;

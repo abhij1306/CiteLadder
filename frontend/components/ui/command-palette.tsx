@@ -11,12 +11,14 @@ import {
   useSelectProject,
 } from '@/lib/navigation/project-destination';
 import { PALETTE_LAUNCHER } from '@/components/ui/command-palette-launcher';
-import { returnTargetFor, SCRIM } from '@/components/ui/dialog';
+import { SCRIM } from '@/components/ui/dialog';
+import { returnTargetFor } from '@/components/ui/return-focus';
 import { pluralCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { OPEN_COMMAND_PALETTE_EVENT } from '@/lib/navigation/shell-events';
 import { useRouteIntent } from '@/lib/navigation/use-route-intent';
 import { SHEET_FACE } from '@/components/ui/slip';
+import { Icon } from '@/components/ui/icon';
 
 type PaletteGroup = Readonly<{
   title: string;
@@ -206,6 +208,7 @@ export function CommandPalette({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className={cn('dialog-overlay', SCRIM)} />
         <DialogPrimitive.Content
+          data-overlay=""
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
@@ -217,12 +220,12 @@ export function CommandPalette({
           }}
           className={cn(
             SHEET_FACE,
-            'dialog-panel z-modal fixed top-16 left-1/2 flex max-h-[calc(100dvh-8rem)] w-[calc(100vw-3rem)] max-w-160 -translate-x-1/2 flex-col overflow-hidden overscroll-contain rounded-overlay',
+            'dialog-panel z-modal fixed top-16 left-1/2 flex max-h-dialog-max w-dialog-fit max-w-160 -translate-x-1/2 flex-col overflow-hidden overscroll-contain rounded-overlay',
           )}
         >
           <DialogPrimitive.Title className="sr-only">Command palette</DialogPrimitive.Title>
-          <div className="palette-field border-rule text-ink-2 flex min-h-[var(--control-lg)] shrink-0 items-center gap-3 border-b px-4">
-            <Search className="size-3.5 shrink-0" aria-hidden />
+          <div className="palette-field border-rule text-ink-2 min-h-control-lg flex shrink-0 items-center gap-3 border-b px-4">
+            <Icon icon={Search} size="flush" />
             <input
               ref={inputRef}
               value={query}
@@ -237,7 +240,7 @@ export function CommandPalette({
               aria-activedescendant={
                 results[activeIndex] ? `${listboxId}-${results[activeIndex].id}` : undefined
               }
-              className="type-body text-ink placeholder:text-ink-3 min-w-0 flex-1 self-stretch bg-transparent"
+              className="text-body text-ink placeholder:text-ink-placeholder min-w-0 flex-1 self-stretch bg-transparent"
             />
             <Kbd>Esc</Kbd>
           </div>
@@ -247,10 +250,10 @@ export function CommandPalette({
 
           <div
             ref={listRef}
-            className="content-scroll max-h-100 min-h-0 flex-1 overflow-y-auto overscroll-contain p-2"
+            className="max-h-100 min-h-0 flex-1 overflow-y-auto overscroll-contain p-[calc(var(--radius-overlay)_-_var(--radius-popup-item))]"
           >
             {results.length === 0 ? (
-              <p className="type-body text-ink-2 px-4 py-[var(--page-section-gap)] text-center">
+              <p className="text-body text-ink-2 py-section px-4 text-center">
                 {`No matches for “${query}”`}
               </p>
             ) : null}
@@ -270,12 +273,12 @@ export function CommandPalette({
                     aria-labelledby={headingId}
                     className="[&+&]:mt-2"
                   >
-                    <p id={headingId} className="type-caption-strong px-2 py-1">
+                    <p id={headingId} className="text-caption-strong text-ink-2 px-2 py-1">
                       {section.group}
                     </p>
                     {section.rows.map(({ command, index }) => {
                       const isActive = index === activeIndex;
-                      const Icon = command.icon;
+                      const Glyph = command.icon;
                       return (
                         <button
                           key={command.id}
@@ -289,12 +292,12 @@ export function CommandPalette({
                           onMouseMove={() => highlight(index)}
                           onClick={() => runCommand(command)}
                           className={cn(
-                            'press [--press:0.98] type-body text-ink flex min-h-[var(--control-md)] w-full items-center gap-2 rounded-mark px-2 text-left',
+                            'press press-soft text-body text-ink flex min-h-control-md w-full items-center gap-2 rounded-popup-item px-2.5 text-left',
                             isActive && 'overlay-hover',
                           )}
                         >
-                          {Icon ? (
-                            <Icon className="text-ink-2 size-3.5 shrink-0" aria-hidden />
+                          {Glyph ? (
+                            <Icon icon={Glyph} size="flush" tone="ink-2" />
                           ) : (
                             <BrandMark
                               name={command.label}
@@ -305,7 +308,7 @@ export function CommandPalette({
                           )}
                           <span className="min-w-0 flex-1 truncate">{command.label}</span>
                           {command.hint ? (
-                            <span className="type-caption text-ink-2 shrink-0 whitespace-nowrap">
+                            <span className="text-caption text-ink-2 shrink-0 whitespace-nowrap">
                               {command.hint}
                             </span>
                           ) : null}
@@ -318,7 +321,7 @@ export function CommandPalette({
             </div>
           </div>
 
-          <div className="border-rule type-caption text-ink-2 flex shrink-0 items-center gap-4 border-t px-4 py-2">
+          <div className="border-rule text-caption text-ink-2 flex shrink-0 items-center gap-4 border-t px-4 py-2">
             <span className="inline-flex items-center gap-2">
               <Kbd keys={['↑', '↓']} />
               {'navigate'}

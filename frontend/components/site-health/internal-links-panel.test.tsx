@@ -10,7 +10,6 @@ import { renderWithProviders } from '@/test/render';
 import { makeProject } from '@/test/fixtures/project';
 import { downloadCsv } from '@/lib/csv/download';
 import { ReportPage } from '@/components/templates/report-page';
-import { FilterBar } from '@/components/ui/filter-bar';
 import { InternalLinksPanel } from './internal-links-panel';
 import { useInternalLinksBands } from './internal-links-panel-bands';
 
@@ -87,21 +86,7 @@ function LinksTab({ canAnalyze }: Readonly<{ canAnalyze?: boolean }>) {
   });
   const controls = links.controls;
   return (
-    <ReportPage
-      filters={
-        controls ? (
-          <FilterBar
-            {...controls}
-            actions={
-              <>
-                {links.actions}
-                {controls.actions}
-              </>
-            }
-          />
-        ) : undefined
-      }
-    >
+    <ReportPage filters={controls ? { ...controls, actions: links.actions } : undefined}>
       <InternalLinksPanel read={links.read} workspaceId={project.workspace_id} />
     </ReportPage>
   );
@@ -324,30 +309,20 @@ describe('Internal links', () => {
       'data-absence',
       'not_set',
     );
-    const header = screen.getByRole('banner');
-    expect(within(header).queryByRole('button', { name: 'Analyze again' })).not.toBeInTheDocument();
-    const controls = screen.getByRole('group', { name: 'Search and filters' });
-    expect(within(controls).getByRole('button', { name: 'Analyze again' })).toBeInTheDocument();
-    await userEvent.click(within(controls).getByRole('button', { name: 'Export CSV' }));
+    const band = screen.getByRole('group', { name: 'Filters' });
+    expect(screen.getAllByRole('button', { name: 'Analyze again' })).toEqual([
+      within(band).getByRole('button', { name: 'Analyze again' }),
+    ]);
+    expect(within(band).queryByRole('searchbox')).not.toBeInTheDocument();
+    const table = screen.getByRole('table');
+    const head = table.closest('section')!.querySelector('header')!;
+    expect(within(head).getByRole('searchbox', { name: 'Search pages and anchors' })).toBeVisible();
+    await userEvent.click(within(head).getByRole('button', { name: 'Export CSV' }));
     expect(downloadCsv).toHaveBeenCalledWith(
       'internal-links',
+      ['Source page', 'Destination', 'Anchor text', 'Source passage'],
       expect.arrayContaining([
-        'Source analysis ID',
-        'Source artifact ID',
-        'Source site URL ID',
-        'Source extractor version',
-      ]),
-      expect.arrayContaining([
-        [
-          links[0]!.source.url,
-          links[0]!.target.url,
-          links[0]!.anchor,
-          links[0]!.placement.text,
-          links[0]!.source.analysis_id,
-          links[0]!.source.artifact_id,
-          links[0]!.source.site_url_id,
-          links[0]!.source.extractor_version,
-        ],
+        [links[0]!.source.url, links[0]!.target.url, links[0]!.anchor, links[0]!.placement.text],
       ]),
     );
     expect(screen.queryByText('Anchor 11')).not.toBeInTheDocument();
@@ -379,8 +354,8 @@ describe('Internal links', () => {
     mswServer.use(http.get(endpoint, () => HttpResponse.json(read(current))));
     renderPanel();
     const source = await screen.findByRole('link', { name: 'Source' });
-    expect(new URL(source.getAttribute('href')!, 'http://x').pathname).toBe(
-      `/site/crawls/${current.crawl_id}/pages/${link.source.site_url_id}`,
+    expect(new URL(source.getAttribute('href')!, 'http://x').searchParams.get('site_page')).toBe(
+      `${current.crawl_id}_${link.source.site_url_id}`,
     );
     expect(screen.queryByRole('link', { name: 'Destination' })).toBeNull();
     await userEvent.click(

@@ -4,12 +4,13 @@ import { Stack } from '@/components/ui/layout';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AreaChart } from '@/components/ui/area-chart';
 import { type TrendPoint } from '@/components/ui/series-data';
-import { textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 import {
   searchIntelligenceQueries,
   type SearchIntelligenceDataset,
 } from '@/lib/api/search-intelligence';
 import { formatCount, formatMonth, formatWindowDate } from '@/lib/format';
+import { isIsoDay } from '@/lib/iso-day';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { Notice, readErrorProps } from '@/components/ui/notice';
@@ -31,17 +32,43 @@ export function SearchIntelligenceHistory({
   dataset,
 }: Readonly<{ dataset: SearchIntelligenceDataset }>) {
   const query = useHistory(dataset.id);
+  const observations = query.isSuccess ? historyObservations(query.data.rows) : [];
+  const [first] = observations;
+  const last = observations.at(-1);
+  const range =
+    first && last && observations.length >= 2 ? (
+      <Text as="p" variant="caption">
+        {formatWindowDate(first.date)} to {formatWindowDate(last.date)}
+      </Text>
+    ) : undefined;
   return (
     <Section aria-labelledby="backlink-history">
-      <SectionHeader>
+      <SectionHeader actions={range}>
         <SectionTitle id="backlink-history">Backlink history</SectionTitle>
       </SectionHeader>
-      <HistoryBody query={query} />
+      <HistoryBody query={query} observations={observations} />
     </Section>
   );
 }
 
-function HistoryBody({ query }: Readonly<{ query: ReturnType<typeof useHistory> }>) {
+type HistoryRows = NonNullable<ReturnType<typeof useHistory>['data']>['rows'];
+
+function historyObservations(rows: HistoryRows): HistoryRow[] {
+  return rows
+    .map((row) => ({
+      date: String(row.auxiliary.date ?? '').slice(0, 10),
+      backlinks: row.backlinks,
+      new: numeric(row.auxiliary.new_backlinks),
+      lost: numeric(row.auxiliary.lost_backlinks),
+    }))
+    .filter(({ date }) => isIsoDay(date))
+    .sort((left, right) => left.date.localeCompare(right.date));
+}
+
+function HistoryBody({
+  query,
+  observations,
+}: Readonly<{ query: ReturnType<typeof useHistory>; observations: readonly HistoryRow[] }>) {
   if (query.isError)
     return (
       <Notice
@@ -52,16 +79,6 @@ function HistoryBody({ query }: Readonly<{ query: ReturnType<typeof useHistory> 
       />
     );
   if (query.isPending) return <Skeleton variant="chart" />;
-  const rows = query.data.rows;
-  const observations = rows
-    .map((row) => ({
-      date: String(row.auxiliary.date ?? '').slice(0, 10),
-      backlinks: row.backlinks,
-      new: numeric(row.auxiliary.new_backlinks),
-      lost: numeric(row.auxiliary.lost_backlinks),
-    }))
-    .filter(({ date }) => validHistoryDate(date))
-    .sort((left, right) => left.date.localeCompare(right.date));
   const [first] = observations;
   const last = observations.at(-1);
   if (!first || !last || observations.length < 2)
@@ -80,11 +97,10 @@ function HistoryBody({ query }: Readonly<{ query: ReturnType<typeof useHistory> 
     }));
   return (
     <AppGrid layout="halves">
-      <p className={textRole('caption', 'shell:col-span-2')}>
-        {formatWindowDate(first.date)} to {formatWindowDate(last.date)}
-      </p>
-      <Stack gap="compact" className="min-w-0 content-start">
-        <h3 className={textRole('subheading', 'min-h-6')}>Total backlinks</h3>
+      <Stack gap="compact" box="shrink" content="start">
+        <SectionHeader>
+          <SectionTitle level={3}>Total backlinks</SectionTitle>
+        </SectionHeader>
         <AreaChart
           label="Saved monthly backlink totals"
           name="Backlinks"
@@ -94,8 +110,10 @@ function HistoryBody({ query }: Readonly<{ query: ReturnType<typeof useHistory> 
           you={false}
         />
       </Stack>
-      <Stack gap="compact" className="min-w-0 content-start">
-        <h3 className={textRole('subheading', 'min-h-6')}>Monthly changes</h3>
+      <Stack gap="compact" box="shrink" content="start">
+        <SectionHeader>
+          <SectionTitle level={3}>Monthly changes</SectionTitle>
+        </SectionHeader>
         <AreaChart
           label="Saved monthly new and lost backlinks"
           name="New backlinks"
@@ -118,13 +136,11 @@ function numeric(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-function validHistoryDate(date: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
-  const parsed = new Date(`${date}T00:00:00Z`);
-  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
-}
-
-function fillMonths(rows: HistoryRow[], firstDate: string, lastDate: string): HistoryRow[] {
+function fillMonths(
+  rows: readonly HistoryRow[],
+  firstDate: string,
+  lastDate: string,
+): HistoryRow[] {
   const byMonth = new Map(rows.map((row) => [row.date.slice(0, 7), row]));
   const start = new Date(`${firstDate.slice(0, 7)}-01T00:00:00Z`);
   const end = lastDate.slice(0, 7);

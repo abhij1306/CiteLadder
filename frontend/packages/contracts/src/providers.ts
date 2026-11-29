@@ -94,6 +94,7 @@ export const providerConnectionStateEntrySchema = z.object({
   label: z.string(),
   state: providerConnectionStateSchema,
   safe_reason: z.string().nullable(),
+  pause: z.object({ until: z.string().nullable() }).nullable().optional(),
   grant_key: z.string(),
   latest_probe: providerProbeSchema.nullable(),
 });

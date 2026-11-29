@@ -14,10 +14,11 @@ import remarkGfm from 'remark-gfm';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { Stack } from '@/components/ui/layout';
 import { useScrollFrame } from '@/components/ui/scroll-edges';
-import { InlineFigure } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 import { cn } from '@/lib/utils';
 
 import { highlightPlugin, type Highlight } from './highlight';
+import './prose.css';
 import { phraseChipsPlugin } from './phrase-chips';
 import { leavesForUnknownHost, safeUrlTransform } from './safe-url';
 
@@ -34,12 +35,18 @@ export type LinkChip = (href: string, children: ReactNode) => ReactNode | null;
 
 const LinkChipContext = createContext<LinkChip | null>(null);
 
+type FootnoteMarks = { 'data-footnote-ref'?: boolean; 'data-footnote-backref'?: string };
+
 function MarkdownLink({
-  node: _node,
   children,
   href,
-  ...props
-}: Readonly<ComponentPropsWithoutRef<'a'> & ExtraProps>) {
+  title,
+  id,
+  'aria-describedby': describedBy,
+  'aria-label': label,
+  'data-footnote-ref': footnoteRef,
+  'data-footnote-backref': footnoteBackref,
+}: Readonly<ComponentPropsWithoutRef<'a'> & ExtraProps & FootnoteMarks>) {
   const guard = useContext(LeaveGuardContext);
   const chip = useContext(LinkChipContext)?.(href ?? '', children) ?? null;
   const confirm =
@@ -52,8 +59,13 @@ function MarkdownLink({
   if (chip !== null) return <>{chip}</>;
   return (
     <a
-      {...props}
       href={href}
+      title={title}
+      id={id}
+      aria-describedby={describedBy}
+      aria-label={label}
+      data-footnote-ref={footnoteRef}
+      data-footnote-backref={footnoteBackref}
       target="_blank"
       rel="noopener noreferrer"
       onClick={confirm ? intercept : undefined}
@@ -69,14 +81,13 @@ export type PhraseChip = Readonly<{ text: string; node: ReactNode }>;
 const ChipsContext = createContext<readonly PhraseChip[]>([]);
 
 function MarkdownSpan({
-  node: _node,
   children,
-  ...props
+  'data-chip': chipIndex,
 }: Readonly<ComponentPropsWithoutRef<'span'> & ExtraProps & { 'data-chip'?: string }>) {
   const chips = useContext(ChipsContext);
-  const chip = props['data-chip'] === undefined ? undefined : chips[Number(props['data-chip'])];
+  const chip = chipIndex === undefined ? undefined : chips[Number(chipIndex)];
   if (chip) return <>{chip.node}</>;
-  return <span {...props}>{children}</span>;
+  return <span data-chip={chipIndex}>{children}</span>;
 }
 
 type HastNode = Readonly<{ type: string; tagName?: string; value?: string; children?: HastNode[] }>;
@@ -98,29 +109,53 @@ function tableName(node: HastNode | undefined): string {
   return `Table: ${shown}${heads.length > 3 ? ', …' : ''}`;
 }
 
+function demoted(Tag: 'h2' | 'h3' | 'h4' | 'h5' | 'h6') {
+  return function DemotedHeading({
+    id,
+    className,
+    children,
+  }: Readonly<ComponentPropsWithoutRef<'h1'>>) {
+    return (
+      <Tag id={id} className={className === 'sr-only' ? 'sr-only' : undefined}>
+        {children}
+      </Tag>
+    );
+  };
+}
+
 const MARKDOWN_COMPONENTS: Components = {
-  h1: ({ node: _node, children, ...props }) => <h2 {...props}>{children}</h2>,
-  h2: ({ node: _node, children, ...props }) => <h3 {...props}>{children}</h3>,
-  h3: ({ node: _node, children, ...props }) => <h4 {...props}>{children}</h4>,
-  h4: ({ node: _node, children, ...props }) => <h5 {...props}>{children}</h5>,
-  h5: ({ node: _node, children, ...props }) => <h6 {...props}>{children}</h6>,
-  h6: ({ node: _node, children, ...props }) => <h6 {...props}>{children}</h6>,
+  h1: demoted('h2'),
+  h2: demoted('h3'),
+  h3: demoted('h4'),
+  h4: demoted('h5'),
+  h5: demoted('h6'),
+  h6: demoted('h6'),
   img: () => null,
-  table: ({ node, ...props }) => <MarkdownTable name={tableName(node)} {...props} />,
-  th: ({ node: _node, ...props }) => <th {...props} scope="col" />,
+  table: ({ node, children }) => <MarkdownTable name={tableName(node)}>{children}</MarkdownTable>,
+  th: ({ style, children }) => (
+    <th
+      scope="col"
+      className={
+        CELL_ALIGN[
+          style?.textAlign === 'center' || style?.textAlign === 'right' ? style.textAlign : 'start'
+        ]
+      }
+    >
+      {children}
+    </th>
+  ),
   a: MarkdownLink,
   span: MarkdownSpan,
 };
 
-function MarkdownTable({
-  name,
-  ...props
-}: Readonly<{ name: string } & ComponentPropsWithoutRef<'table'>>) {
+const CELL_ALIGN = { start: undefined, center: 'text-center', right: 'text-right' } as const;
+
+function MarkdownTable({ name, children }: Readonly<{ name: string; children: ReactNode }>) {
   const { ref, region, frame } = useScrollFrame({ label: name });
   return (
     <div {...frame} className="prose-table-frame grid min-w-0">
       <div ref={ref} {...region} className="overflow-x-auto">
-        <table {...props} aria-label={name} />
+        <table aria-label={name}>{children}</table>
       </div>
     </div>
   );
@@ -161,7 +196,7 @@ const MarkdownBody = memo(function MarkdownBody({
   return (
     <div
       className={cn(
-        'prose-content min-w-0 w-full max-w-full [overflow-wrap:anywhere]',
+        'prose-content min-w-0 w-full max-w-full wrap-anywhere',
         density === 'compact' && 'prose-compact',
       )}
     >
@@ -228,16 +263,18 @@ export function ContentMarkdown({
           leaving === null
             ? null
             : {
-                title: 'You’re leaving CiteLadder',
+                question: 'Leave CiteLadder',
                 body: (
                   <Stack gap="tight">
                     <p>
                       This link goes to an address that is not your project’s site or a cited
                       source. Check the full address before you open it.
                     </p>
-                    <p className="text-ink [overflow-wrap:anywhere]">
-                      <InlineFigure>{leaving}</InlineFigure>
-                    </p>
+                    <Text as="p" variant="body" wrap="anywhere">
+                      <Text variant="body" numeric>
+                        {leaving}
+                      </Text>
+                    </Text>
                   </Stack>
                 ),
                 confirmLabel: 'Open link',

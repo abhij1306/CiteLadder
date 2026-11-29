@@ -69,6 +69,7 @@ const readiness: SearchIntelligenceReadiness = {
   latest_run: null,
   datasets: [],
   markets: [{ country_code: 'US', location_code: 2840 }],
+  backlink_figures: [],
   max_depth: 1_000_000,
 };
 
@@ -96,7 +97,6 @@ function renderPage(data: SearchIntelligenceReadiness, role: TestRole = 'owner')
 it('lets a viewer read an analysis in progress without offering to start or cancel one', async () => {
   renderPage({ ...readiness, latest_run: run }, 'viewer');
   expect(await screen.findByText(/1 of 4 requests complete/)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Cost details' })).toBeVisible();
   for (const name of ['Cancel', 'Review first analysis', 'New analysis', 'Refresh'])
     expect(screen.queryByRole('button', { name })).toBeNull();
 });
@@ -109,7 +109,7 @@ it('offers the first analysis from the empty overview', async () => {
     }),
   ).toBeInTheDocument();
   await userEvent.click(screen.getAllByRole('button', { name: 'Review first analysis' })[0]!);
-  expect(await screen.findByRole('dialog', { name: 'Review analysis cost' })).toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: 'Review analysis' })).toBeInTheDocument();
 });
 
 function dataset(
@@ -213,7 +213,7 @@ it('moves between Demand and the research tabs on one tab row, keeping focus and
   const demand = await screen.findByRole('tab', { name: 'Demand' });
   await within(pageActions()).findByRole('button', { name: 'New analysis' });
   const onDemand = actionNames();
-  expect(onDemand).toEqual(expect.arrayContaining(['Cost details', 'Refresh', 'New analysis']));
+  expect(onDemand).toEqual(expect.arrayContaining(['Refresh', 'New analysis']));
   demand.focus();
   await userEvent.keyboard('{ArrowRight}');
   const overview = screen.getByRole('tab', { name: 'Overview' });
@@ -262,5 +262,5 @@ it('offers a stopped analysis its recovery: review and run it again', async () =
   ).toBeVisible();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Review again' }));
-  expect(await screen.findByRole('dialog', { name: 'Review analysis cost' })).toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: 'Review analysis' })).toBeInTheDocument();
 });

@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vite-plus/test';
 import { ReportPage } from '@/components/templates/report-page';
 import { WorkbenchPage } from '@/components/templates/workbench-page';
 import { choiceFilter } from '@/components/ui/all-filters';
-import { FilterBar } from '@/components/ui/filter-bar';
 import { TabRow, TabsRoot } from '@/components/ui/tabs';
 import { CONTEXT_TABS } from '@/lib/agent/context-tabs';
 import { TRAFFIC_TABS } from '@/lib/ai-traffic/tabs';
@@ -54,16 +53,15 @@ describe('RouteLoadingScreen', () => {
     const { container } = renderAt('/agent/chats/1');
     expect(screen.getByRole('heading', { level: 1, name: 'Chat' })).toBeInTheDocument();
     expect(container.querySelector('[data-thread] [data-skeleton="thread"]')).not.toBeNull();
-    expect(container.querySelector('.shadow-pop')).not.toBeNull();
     expect(container.querySelector('[data-loading-shape]')).toBeNull();
   });
 
-  it('draws Issues as its summary, then the table under its one control row', () => {
+  it('draws Issues as one table under its one control row, with no summary above it', () => {
     const { container } = renderAt('/issues');
     expect(container.querySelector('[data-page-band="filters"]')).toBeNull();
+    expect(container.querySelector('[data-skeleton="summary"]')).toBeNull();
     const order = [
-      container.querySelector('[data-skeleton="summary"]'),
-      container.querySelector('[data-filter-bar]'),
+      container.querySelector('[data-section-search-row]'),
       container.querySelector('[data-loading-shape="table"]'),
     ];
     expect(order).not.toContain(null);
@@ -100,12 +98,19 @@ describe('RouteLoadingScreen', () => {
       shapes: ['table'],
     },
     {
-      path: '/ai-traffic?tab=pages',
+      path: '/ai-traffic?tab=crawlers',
       title: 'AI traffic',
       tabs: labels(TRAFFIC_TABS),
-      selected: 'Pages',
+      selected: 'Crawlers',
       filters: true,
       shapes: ['figures', 'chart'],
+    },
+    {
+      path: '/pages',
+      title: 'Page explorer',
+      tabs: [],
+      filters: true,
+      shapes: ['table'],
     },
     {
       path: '/perception',
@@ -187,11 +192,33 @@ describe('PageFrame', () => {
     };
     const report = <ReportPage>body</ReportPage>;
     expect([
+      widthAt('/runs', report),
       widthAt('/actions/a1', report),
+      widthAt('/actions', report),
       widthAt('/site', report),
       widthAt('/agent/chats/c1', <WorkbenchPage>body</WorkbenchPage>),
       widthAt('/issues', <RouteLoadingScreen />),
-    ]).toEqual(['narrow', 'full', 'fill', 'narrow']);
+    ]).toEqual(['reading', 'detail', 'narrow', 'full', 'fill', 'narrow']);
+  });
+
+  it('caps a rail page’s section at the reading width, except the Business map', () => {
+    const sectionAt = (path: string) => {
+      const { container, unmount } = render(
+        <MemoryRouter initialEntries={[path]}>
+          <RouteLoadingScreen />
+        </MemoryRouter>,
+      );
+      const section = container
+        .querySelector('[data-rail-section]')
+        ?.getAttribute('data-rail-section');
+      unmount();
+      return section;
+    };
+    expect([
+      sectionAt('/settings'),
+      sectionAt('/agent/context'),
+      sectionAt('/agent/context?tab=map'),
+    ]).toEqual(['reading', 'reading', 'fill']);
   });
 
   it('stacks the masthead, the page tabs band, the filter bar band, then the content', () => {
@@ -209,7 +236,7 @@ describe('PageFrame', () => {
         <TabsRoot value="a" onValueChange={() => undefined}>
           <ReportPage
             tabs={<TabRow items={[{ value: 'a', label: 'A' }]} ariaLabel="Views" />}
-            filters={<FilterBar filters={[choice('Period'), choice('Engine')]} />}
+            filters={{ filters: [choice('Period'), choice('Engine')] }}
           >
             <p>Table</p>
           </ReportPage>
@@ -219,7 +246,7 @@ describe('PageFrame', () => {
     const order = [
       screen.getByRole('heading', { level: 1, name: 'Sources' }),
       screen.getByRole('tablist', { name: 'Views' }).closest('[data-page-band]'),
-      screen.getByRole('button', { name: 'Filters' }).closest('[data-page-band]'),
+      screen.getByRole('button', { name: /^Period/ }).closest('[data-page-band]'),
       screen.getByText('Table'),
     ];
     expect(order.map((node) => node?.getAttribute('data-page-band') ?? node?.tagName)).toEqual([

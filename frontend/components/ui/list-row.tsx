@@ -3,27 +3,51 @@ import {
   useState,
   type ComponentPropsWithoutRef,
   type FormEvent,
+  type KeyboardEvent,
   type ReactNode,
 } from 'react';
 
 import { Checkbox } from '@/components/ui/checkbox';
-import { Icon } from '@/components/ui/icon';
-import { Pressable } from '@/components/ui/pressable';
+import { Icon, LineMark } from '@/components/ui/icon';
+import { Pressable, ROW_FACE } from '@/components/ui/pressable';
+import { ProjectLink } from '@/components/ui/project-link';
 import { Spinner } from '@/components/ui/spinner';
 import { ClampText } from '@/components/ui/clamp-text';
-import { pressableRowClasses } from '@/components/ui/open-row-skeleton';
-import { textRole } from '@/components/ui/typography';
-import { Check, ChevronDown } from '@/lib/icons';
+
+import { Check, ChevronDown, ChevronRight, type IconGlyph } from '@/lib/icons';
 import { formatCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
-function listRowClasses({ selected = false }: Readonly<{ selected?: boolean }> = {}) {
-  return cn(
-    'relative rounded-control transition-[background-color,color] duration-[var(--motion-fast)] ease-[var(--ease-standard)]',
-    selected
-      ? 'overlay-selected text-ink'
-      : 'text-ink-2 hover:overlay-hover hover:text-ink active:overlay-pressed',
+function listRowClasses() {
+  return cn(ROW_FACE.base, ROW_FACE.rest);
+}
+
+const OPTION_KEY: Record<string, (at: number, count: number) => number> = {
+  ArrowDown: (at, count) => (at + 1) % count,
+  ArrowRight: (at, count) => (at + 1) % count,
+  ArrowUp: (at, count) => (at - 1 + count) % count,
+  ArrowLeft: (at, count) => (at - 1 + count) % count,
+  Home: () => 0,
+  End: (_, count) => count - 1,
+};
+
+export function OptionGroup({ label, children }: Readonly<{ label: string; children: ReactNode }>) {
+  return (
+    <div role="radiogroup" aria-label={label} className="gap-tight flex min-w-0 flex-col">
+      {children}
+    </div>
   );
+}
+
+function moveAmongRadios(event: KeyboardEvent<HTMLButtonElement>) {
+  const next = OPTION_KEY[event.key];
+  const group = event.currentTarget.closest('[role="radiogroup"]');
+  if (!next || !group) return;
+  const radios = [...group.querySelectorAll<HTMLElement>('[role="radio"]:not(:disabled)')];
+  const at = radios.indexOf(event.currentTarget);
+  if (at === -1) return;
+  event.preventDefault();
+  radios[next(at, radios.length)]?.focus();
 }
 
 export function OptionRow({
@@ -31,34 +55,58 @@ export function OptionRow({
   caption,
   selected,
   pending = false,
+  busy = false,
   disabled,
+  tabStop,
   onSelect,
 }: Readonly<{
   title: ReactNode;
   caption?: ReactNode;
   selected: boolean;
   pending?: boolean;
+  busy?: boolean;
   disabled?: boolean;
+  tabStop: boolean;
   onSelect: () => void;
 }>) {
   return (
     <Pressable
       type="button"
-      onClick={onSelect}
+      onClick={() => {
+        if (!busy) onSelect();
+      }}
       disabled={disabled}
-      aria-pressed={selected}
-      className={cn(
-        listRowClasses({ selected }),
-        pressableRowClasses,
-        'disabled:pointer-events-none disabled:[&_.type-body]:text-ink-2',
-      )}
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+      role="radio"
+      aria-checked={selected}
+      aria-disabled={busy || undefined}
+      tabIndex={tabStop ? 0 : -1}
+      onKeyDown={moveAmongRadios}
+      look="option"
+      selected={selected}
     >
-      <span className="min-w-0 flex-1">
-        <ClampText className={textRole('body')}>{title}</ClampText>
-        {caption ? <ClampText className="type-caption tabular-nums">{caption}</ClampText> : null}
+      <span className="flex min-w-0 flex-1 items-start gap-3">
+        <span className="min-w-0 flex-1">
+          <ClampText text="body" tone={disabled ? 'ink-2' : undefined}>
+            {title}
+          </ClampText>
+          {caption ? (
+            <ClampText text="caption" numeric>
+              {caption}
+            </ClampText>
+          ) : null}
+        </span>
+        {pending ? (
+          <LineMark>
+            <Spinner />
+          </LineMark>
+        ) : null}
+        {selected && !pending ? (
+          <LineMark>
+            <Icon icon={Check} tone="ink" />
+          </LineMark>
+        ) : null}
       </span>
-      {pending ? <Spinner className="text-ink-2" /> : null}
-      {selected && !pending ? <Icon icon={Check} className="text-ink" /> : null}
     </Pressable>
   );
 }
@@ -84,20 +132,15 @@ export function DisclosureRow({
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen(!open)}
-        className={cn(listRowClasses(), pressableRowClasses, 'min-h-10')}
+        look="disclosure"
       >
         <span className="phone:flex-wrap phone:gap-y-1 phone:py-2 flex min-w-0 flex-1 items-center gap-3">
-          <ClampText phoneWrap className={textRole('label', 'text-ink phone:basis-full min-w-0')}>
+          <ClampText phoneWrap text="label" box="phone-row">
             {title}
           </ClampText>
-          <span className={textRole('caption', 'text-ink-2 flex shrink-0 items-center gap-3')}>
-            {meta}
-          </span>
+          <span className="text-caption text-ink-2 flex shrink-0 items-center gap-3">{meta}</span>
         </span>
-        <Icon
-          icon={ChevronDown}
-          className={cn('text-ink-2 shrink-0 transition-transform', open && 'rotate-180')}
-        />
+        <Icon icon={ChevronDown} tone="ink-2" flip={open} />
       </Pressable>
       <div
         id={panelId}
@@ -133,14 +176,16 @@ export function TreeItem({
     <li
       data-tree-item=""
       className={cn(
-        'text-ink flex min-h-[var(--control-md)] min-w-0 items-center gap-2 ps-3 pe-0.5',
+        'text-ink flex min-h-control-md min-w-0 items-center gap-2 ps-3 pe-0.5',
         nested && 'ms-3',
         listRowClasses(),
       )}
     >
-      <ClampText className="type-body flex-1">{label}</ClampText>
+      <ClampText text="body" box="flex">
+        {label}
+      </ClampText>
       {typeof count === 'number' ? (
-        <span className="type-caption shrink-0 tabular-nums">{formatCount(count)}</span>
+        <span className="text-caption text-ink-2 shrink-0 tabular-nums">{formatCount(count)}</span>
       ) : null}
       {actions}
     </li>
@@ -166,9 +211,7 @@ export function TreeCheckOption({
   onCheckedChange: (checked: boolean) => void;
 }>) {
   return (
-    <li
-      className={cn('flex min-h-[var(--control-md)] min-w-0 items-center gap-2', treeIndent(depth))}
-    >
+    <li className={cn('flex min-h-control-md min-w-0 items-center gap-2', treeIndent(depth))}>
       <Checkbox
         label={label}
         checked={checked}
@@ -217,34 +260,78 @@ export function ItemRow({
   }
 >) {
   return (
-    <li
-      {...props}
-      className="phone:grid-cols-[20px_minmax(0,1fr)] grid grid-cols-[20px_minmax(0,1fr)_fit-content(40%)] items-center gap-3 py-3 @[640px]:grid-cols-[20px_minmax(0,1fr)_fit-content(40%)_auto]"
-    >
-      <span className="flex size-5 items-center justify-center self-start">{icon}</span>
-      <div className="grid min-w-0 gap-0.5">
-        <p className={textRole('label', 'text-ink')}>{title}</p>
-        <div
-          data-item-caption=""
-          className={textRole(
-            'caption',
-            'text-ink-2 phone:flex-wrap flex min-w-0 items-baseline gap-1',
-          )}
-        >
-          {caption}
+    <li {...props} className="@container min-w-0">
+      <div className="phone:grid-cols-[20px_minmax(0,1fr)] @row-wide:grid-cols-[20px_minmax(0,1fr)_fit-content(40%)_auto] grid grid-cols-[20px_minmax(0,1fr)_fit-content(40%)] items-start gap-3">
+        <span className="flex size-5 items-center justify-center self-start">{icon}</span>
+        <div className="grid min-w-0 gap-0.5">
+          <p className="text-label text-ink">{title}</p>
+          <div
+            data-item-caption=""
+            className="text-caption text-ink-2 flex min-w-0 flex-wrap items-baseline gap-x-1 gap-y-0.5"
+          >
+            {caption}
+          </div>
+        </div>
+        <div className="text-caption text-ink-2 phone:col-start-2 @row-wide:self-center flex min-h-5 min-w-0 items-center gap-2">
+          {status}
+        </div>
+        <div className="@row-wide:col-auto @row-wide:self-center col-start-2 -col-end-1 flex flex-wrap items-center gap-2">
+          {actions}
         </div>
       </div>
-      <div
-        className={textRole(
-          'caption',
-          'text-ink-2 phone:col-start-2 flex min-w-0 items-center gap-2',
-        )}
-      >
-        {status}
-      </div>
-      <div className="col-[2/-1] flex flex-wrap items-center gap-2 @[640px]:col-auto">
-        {actions}
-      </div>
+    </li>
+  );
+}
+
+export function LinkListRow({
+  icon,
+  href,
+  label,
+  linkLabel,
+  description,
+  end,
+}: Readonly<{
+  icon: IconGlyph;
+  href: string;
+  label: ReactNode;
+  linkLabel: string;
+  description: ReactNode;
+  end?: ReactNode;
+}>) {
+  const detailId = useId();
+  return (
+    <li className="hover:overlay-hover min-h-row relative flex min-w-0 items-center">
+      <span className="flex min-w-0 flex-1 items-start gap-3">
+        <LineMark>
+          <Icon icon={icon} tone="ink-2" />
+        </LineMark>
+        <span className="text-body text-ink flex min-w-0 flex-1 flex-col gap-0.5">
+          <ProjectLink
+            href={href}
+            aria-label={linkLabel}
+            aria-describedby={end ? `${detailId} ${detailId}-end` : detailId}
+            look="row-title"
+          >
+            {label}
+          </ProjectLink>
+          <span id={detailId} className="text-ink-2 phone:sr-only line-clamp-2 min-w-0">
+            {description}
+          </span>
+        </span>
+        {end ? (
+          <LineMark>
+            <span
+              id={`${detailId}-end`}
+              className="text-caption text-ink-2 shrink-0 whitespace-nowrap"
+            >
+              {end}
+            </span>
+          </LineMark>
+        ) : null}
+        <LineMark>
+          <Icon icon={ChevronRight} tone="ink-2" />
+        </LineMark>
+      </span>
     </li>
   );
 }

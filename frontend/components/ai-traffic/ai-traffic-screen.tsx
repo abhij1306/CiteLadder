@@ -8,17 +8,13 @@ import {
   type TrafficDataTab,
 } from '@/lib/ai-traffic/use-traffic-data';
 import { ReportPage } from '@/components/templates/report-page';
-import { FilterBar } from '@/components/ui/filter-bar';
-import { TabsRoot, TabPanel, TabRow, type TabRowProps } from '@/components/ui/tabs';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
+import { TabsRoot, TabRow, type TabRowProps } from '@/components/ui/tabs';
 import { AiReferralsScreen } from './referrals-screen';
 import { clearTrafficFilters, TrafficExport, trafficFilters } from './traffic-controls';
 import { TrafficOverview, TrafficCrawlers, TrafficActivity } from './traffic-views';
 import { overviewStarted } from './overview-signals';
 import { TrafficSetupState } from './traffic-setup';
 import { useSourceStep, type SourceStep } from '@/components/integrations/data-sources';
-import { Stack } from '@/components/ui/layout';
-import { TrafficPages } from './pages-view';
 import { CrawlLogAvailabilityNotice } from './crawl-log-availability';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
@@ -91,12 +87,8 @@ function TrafficDataView({
   const idle = trafficIdle({ tab, ga4, sources: sources.data, overview: summary.data });
   const frame = {
     tabs: <TabRow {...tabs} />,
-    filters: idle ? undefined : (
-      <FilterBar
-        filters={trafficFilters({ model, crawlAvailable })}
-        actions={tab === 'overview' ? undefined : <TrafficExport model={model} />}
-      />
-    ),
+    actions: idle || tab === 'overview' ? undefined : <TrafficExport model={model} />,
+    filters: idle ? undefined : { filters: trafficFilters({ model, crawlAvailable }) },
   };
   if (idle)
     return (
@@ -107,10 +99,8 @@ function TrafficDataView({
   if (tab === 'overview' && summary.isLoading)
     return (
       <ReportPage {...frame}>
-        <Stack gap="workspace" className="min-w-0">
-          <StateBlock kind="loading" label="Loading AI traffic…" shape={{ kind: 'figures' }} />
-          <StateBlock kind="loading" label="Loading AI traffic…" shape={{ kind: 'chart' }} />
-        </Stack>
+        <StateBlock kind="loading" label="Loading AI traffic…" shape={{ kind: 'figures' }} />
+        <StateBlock kind="loading" label="Loading AI traffic…" shape={{ kind: 'chart' }} />
       </ReportPage>
     );
   if (tab === 'overview' && summary.isError)
@@ -148,8 +138,6 @@ function trafficIdle({
     case 'crawlers':
     case 'activity':
       return sources?.items.length === 0;
-    case 'pages':
-      return false;
     default: {
       const exhaustive: never = tab;
       return exhaustive;
@@ -186,11 +174,6 @@ function TrafficTabContent({
       ) : null}
       {tab === 'crawlers' ? <TrafficCrawlers {...crawlScope} /> : null}
       {tab === 'activity' ? <TrafficActivity {...crawlScope} /> : null}
-      {tab === 'pages' ? (
-        <TabPanel value="pages">
-          <TrafficPages {...scope} sort={model.selection.sort} onSort={model.selection.setSort} />
-        </TabPanel>
-      ) : null}
     </>
   );
 }
@@ -199,7 +182,8 @@ function TrafficStatus({ model }: Readonly<{ model: ReturnType<typeof useTraffic
   return exporting.isError ? (
     <Notice
       kind="mutation"
-      notice={mutationNoticeForError(exporting.error, { action: 'export AI traffic' })}
+      error={exporting.error}
+      act="export AI traffic"
       onRetry={() => exporting.mutate()}
     />
   ) : null;

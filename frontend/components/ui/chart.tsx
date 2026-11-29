@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { SERIES_FILL, SERIES_STROKE, type SeriesTone } from '@/components/ui/step-chart-parts';
+import { SERIES_FILL, SERIES_STROKE, type SeriesTone } from '@/components/ui/series-palette';
+import { SERIES_WEIGHT } from '@/components/ui/chart-geometry';
 import { percentText } from '@/lib/format';
 
 export type ChartTone = 1 | 2 | 3 | 4 | 5;
@@ -23,6 +24,10 @@ const CHART_SERIES = {
 export const chartStroke = (tone: ChartTone) => SERIES_STROKE[CHART_SERIES[tone]];
 
 export const chartFill = (tone: ChartTone) => SERIES_FILL[CHART_SERIES[tone]];
+
+export const seriesWeight = (you: boolean) => SERIES_WEIGHT[you ? 'you' : 'series'];
+
+export const SERIES_FILL_OPACITY = { you: 0.28, faint: 0.12 } as const;
 
 export const CHART_AXIS_TEXT = 'fill-ink-2 text-caption tabular-nums';
 
@@ -93,6 +98,12 @@ export function useChartWidth<T extends HTMLElement>(fallback = 640) {
 }
 
 export type ChartHeight = 'sm' | 'md' | 'lg';
+
+export const CHART_HEIGHT_CLASS = {
+  sm: 'h-chart-sm',
+  md: 'h-chart-md',
+  lg: 'h-chart-lg',
+} as const satisfies Record<ChartHeight, string>;
 
 export const CHART_HEIGHT_PX = { sm: 160, md: 240, lg: 320 } as const satisfies Record<
   ChartHeight,

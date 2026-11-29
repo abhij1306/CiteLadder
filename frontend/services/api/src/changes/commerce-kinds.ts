@@ -15,7 +15,14 @@ import { decideBuyerPrompt, decideCandidate } from '../commerce/decisions.ts';
 import { discoveryInput, enqueueDiscoveries } from '../commerce/discovery.ts';
 import { editProduct, productEditInput, setProductLifecycle } from '../commerce/edits.ts';
 import { commerceMissing, type CommerceScope } from '../commerce/reads.ts';
-import { changeKind, MEMBER_RUN, MEMBER_WRITE, plural, type PreviewContext } from './kind.ts';
+import {
+  changeKind,
+  MEMBER_RUN,
+  MEMBER_WRITE,
+  plural,
+  shownValue,
+  type PreviewContext,
+} from './kind.ts';
 
 type Target = Readonly<{ kind: 'product' | 'category'; id: string }>;
 
@@ -54,12 +61,6 @@ async function product(context: PreviewContext, id: string) {
     .executeTakeFirst();
   if (!row) commerceMissing('Product not found');
   return row;
-}
-
-function shown(value: unknown) {
-  if (value === null || value === undefined || value === '') return 'empty';
-  if (Array.isArray(value)) return value.join(', ') || 'none';
-  return String(value);
 }
 
 async function buyerPromptText(context: PreviewContext, id: string) {
@@ -174,8 +175,8 @@ export const commerceKinds = {
             label: field.replaceAll('_', ' '),
             value:
               field === 'categories'
-                ? `Replaced by ${shown(value)}`
-                : `${shown(current[field])} → ${shown(value)}`,
+                ? `Replaced by ${shownValue(value)}`
+                : `${shownValue(current[field])} → ${shownValue(value)}`,
           })),
         ],
         spend: null,

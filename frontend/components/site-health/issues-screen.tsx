@@ -109,7 +109,7 @@ function IssuesLoadedRegion({
         <StateBlock
           kind="empty"
           icon={ICONS.issues}
-          heading="No Site health crawl yet"
+          heading="No site crawl yet"
           action={
             <Button asChild>
               <ProjectLink href="/site">Go to Site health</ProjectLink>
@@ -136,7 +136,7 @@ function IssuesRunNotice({ crawl }: Readonly<{ crawl: SiteCrawl }>) {
   if (!message) return null;
   return (
     <Notice tone="info">
-      <Inline className="flex-wrap">
+      <Inline wrap>
         <CrawlStatusBadge crawl={crawl} />
         <span>{message}</span>
       </Inline>

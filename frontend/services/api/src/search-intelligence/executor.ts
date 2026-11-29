@@ -104,7 +104,7 @@ async function runStep(
     attempt: sequence * (si.rate_limit_retries + 1) + prepared.ordinal,
     engine: 'search_intelligence',
     transport: 'dataforseo',
-    connectionId: prepared.run.connection_id,
+    connectionId: prepared.connection.id,
     accountPoolIdentity: prepared.run.account_identity,
   };
   const decision = await acquireCapacity(context.db, capacity, c.runtime);

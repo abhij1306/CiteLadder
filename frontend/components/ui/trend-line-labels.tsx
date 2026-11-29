@@ -1,9 +1,9 @@
-import type { TrendScale } from '@/components/ui/trend-geometry';
+import { CHART_HALO } from '@/components/ui/chart-geometry';
+import { LABEL_CHAR_WIDTH, type TrendScale } from '@/components/ui/trend-geometry';
 
 type LabelledLine = Readonly<{ name: string; values: readonly (number | null)[] }>;
 
 const END_LABEL_GAP = 14;
-const LABEL_CHAR_WIDTH = 7.4;
 
 export function LineEndLabels({
   lines,
@@ -22,7 +22,8 @@ export function LineEndLabels({
     .sort((a, b) => a.y - b.y);
   const placed = ends.reduce<typeof ends>((above, end) => {
     const floor = (above.at(-1)?.y ?? scale.padTop + 6 - END_LABEL_GAP) + END_LABEL_GAP;
-    return [...above, { ...end, y: Math.min(bottom - 4, Math.max(end.y, floor)) }];
+    above.push({ ...end, y: Math.min(bottom - 4, Math.max(end.y, floor)) });
+    return above;
   }, []);
   return (
     <g data-line-labels="">
@@ -36,8 +37,8 @@ export function LineEndLabels({
             textAnchor={fitsBefore ? 'end' : 'start'}
             dominantBaseline="middle"
             paintOrder="stroke"
-            strokeWidth={3}
-            className="fill-ink-2 stroke-surface text-caption"
+            strokeWidth={CHART_HALO}
+            className="fill-ink-2 stroke-panel text-caption"
           >
             {line.name}
           </text>

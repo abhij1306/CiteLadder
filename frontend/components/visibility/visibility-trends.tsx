@@ -1,16 +1,15 @@
 import { useId } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { FilterChoice } from '@/components/ui/filter-bar';
-import { SegmentedControl } from '@/components/ui/tabs';
 import { useDisplayTimeZone } from '@/lib/display-timezone';
 import { Delta } from '@/components/ui/delta';
-import { Stack } from '@/components/ui/layout';
+import { Inline, Stack } from '@/components/ui/layout';
 import { InfoHint } from '@/components/ui/info-hint';
 import { StateBlock } from '@/components/ui/state-block';
 import { AreaChart } from '@/components/ui/area-chart';
 import { type TrendSeries } from '@/components/ui/series-data';
 import { RankedBrandMark } from '@/components/visibility/ranked-brand-mark';
-import { textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 import type {
   NetSentiment,
   RankingRow,
@@ -34,10 +33,10 @@ import {
   trendAxis,
 } from '@/lib/visibility/trends';
 import { noObservations } from '@/lib/visibility/vocabulary';
-import { selectionBasis } from '@/lib/visibility/coverage';
 import { type Absent, formatCount } from '@/lib/format';
 import {
   PERCEPTION_MIN_CLASSIFIED,
+  POSITION_HINT,
   SHARE_OF_VOICE_HINT,
   VISIBILITY_METRICS,
   WIN_RATE_HINT,
@@ -46,6 +45,7 @@ import { optionalStringUrlCodec, stringUrlCodec, useUrlState } from '@/lib/navig
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { Section, SectionContent, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { FigureStrip, type FigureSegment } from '@/components/ui/figure-strip';
+import './visibility-trends.css';
 
 export type Metric = (typeof VISIBILITY_METRICS)[number]['value'];
 
@@ -57,21 +57,23 @@ export const metricCodec = stringUrlCodec(
 const ALL_BRANDS = '__all__';
 
 export function InsightsLede({ selected }: Readonly<{ selected: Visibility }>) {
-  const shortfall = selectionBasis(selected);
   const { headline, sub } = standingHeadline(brandStanding(selected.rankings));
   return (
     <Section aria-labelledby="insights-headline">
       <SectionHeader>
-        {shortfall ? <p className={textRole('caption')}>{shortfall}</p> : null}
-        <h2 id="insights-headline" className={textRole('title')}>
-          {headline}
-        </h2>
-        {sub ? <p className={textRole('body', 'text-ink-2')}>{sub}</p> : null}
+        <Inline align="baseline" wrap>
+          <Text as="h2" variant="heading" id="insights-headline">
+            {headline}
+          </Text>
+          {sub ? (
+            <Text as="p" variant="body" tone="ink-2">
+              {sub}
+            </Text>
+          ) : null}
+        </Inline>
       </SectionHeader>
-      <Stack>
-        <PooledSelectionNote selected={selected} />
-        <HeadlineMetrics selected={selected} />
-      </Stack>
+      <PooledSelectionNote selected={selected} />
+      <HeadlineMetrics selected={selected} />
     </Section>
   );
 }
@@ -115,12 +117,7 @@ function HeadlineMetrics({ selected }: Readonly<{ selected: Visibility }>) {
           {
             key: 'avg_position',
             label: 'Position',
-            marker: (
-              <InfoHint label="Position">
-                Where your brand tends to appear among the brands you track, averaged over the
-                answers that name you. A brand an answer names that you do not track is not counted.
-              </InfoHint>
-            ),
+            marker: <InfoHint label="Position">{POSITION_HINT}</InfoHint>,
             value: formatPositionExact(position),
           },
         ]),
@@ -161,9 +158,9 @@ function winRateSegment(brand: RankingRow | undefined, unmeasured: Absent | null
     missingState: winRateAbsence(brand),
     delta:
       answers && wins !== null ? (
-        <span className={textRole('caption')}>
+        <Text variant="caption">
           {`Named first in ${formatCount(wins)} of ${formatCount(answers)}`}
-        </span>
+        </Text>
       ) : null,
   };
 }
@@ -223,8 +220,8 @@ export function BrandTrendPanel({
       <SectionHeader
         actions={
           <>
-            <SegmentedControl
-              ariaLabel="Plotted metric"
+            <FilterChoice
+              label="Metric"
               value={metric}
               options={VISIBILITY_METRICS}
               onChange={onMetric}
@@ -282,10 +279,10 @@ export function TrendSection({ query, keyed, ...chart }: TrendSectionProps) {
     );
   if (!query.data.length)
     return <StateBlock kind="empty" inline message="No runs in this period." />;
-  return <TrendChart points={query.data} busy={query.isFetching} {...chart} />;
+  return <VisibilityTrendChart points={query.data} busy={query.isFetching} {...chart} />;
 }
 
-function TrendChart({
+function VisibilityTrendChart({
   points,
   metric,
   lines,
@@ -321,6 +318,7 @@ function TrendChart({
           mark: <RankedBrandMark rows={points.at(-1)?.rankings} name={line.label} />,
           values: line.values.map(axis.plot),
         }))}
+        legend={false}
         events={events}
         eventLegend
         yMin={axis.yMin}

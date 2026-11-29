@@ -1,13 +1,22 @@
-import { useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
+import {
+  Children,
+  Fragment,
+  isValidElement,
+  useContext,
+  useLayoutEffect,
+  type ReactNode,
+} from 'react';
 
-import { Button } from '@/components/ui/button';
+import { Button, ButtonEmphasis, PROMOTE } from '@/components/ui/button';
 import { usePageEmptyOfferRegister } from '@/components/ui/masthead-actions';
 import { Notice, readErrorProps, type RetryableRead } from '@/components/ui/notice';
+import { Section, useOnPage } from '@/components/ui/section';
 import { ShapeBlocks, SkeletonFrame, type LoadingShape } from '@/components/ui/skeleton-block';
 import { StateHeadingLevelContext, type HeadingLevel } from '@/components/ui/state-heading-level';
-import { textRole } from '@/components/ui/typography';
+
 import { CircleDashed, Inbox, type IconGlyph } from '@/lib/icons';
 import { cn } from '@/lib/utils';
+import { Icon } from '@/components/ui/icon';
 
 const HEADING_TAG = { 1: 'h1', 2: 'h2', 3: 'h3' } as const satisfies Record<HeadingLevel, string>;
 
@@ -126,42 +135,90 @@ export function screenState<T, M extends T>(
   return { kind: 'state', state: { kind: 'not_measured', ...options.notMeasured } };
 }
 
-export function StateBlock(props: StateBlockProps) {
-  if (props.kind === 'empty' && props.inline) return <InlineEmptyView {...props} />;
-  return <FramedState {...props} />;
+export type TableRead<T> = RetryableRead &
+  Readonly<{
+    isError: boolean;
+    data: T | undefined;
+  }>;
+
+export type RefreshError = Readonly<{
+  error: unknown;
+  fallback: string;
+  onRetry: () => void;
+  pending?: boolean;
+  title: string;
+}>;
+
+type TableState = Exclude<StateBlockProps, { inline: true }>;
+
+export type QueryTableState<S extends StateBlockProps = TableState> = Readonly<{
+  state?: S | TableState;
+  refreshError?: RefreshError;
+}>;
+
+export function queryTableState<T, S extends StateBlockProps = TableState>(
+  read: TableRead<T>,
+  {
+    subject,
+    loading = `Loading ${subject}…`,
+    empty,
+  }: Readonly<{
+    subject: string;
+    loading?: string;
+    empty?: (data: T) => S | undefined;
+  }>,
+): QueryTableState<S> {
+  const failure = read.isError
+    ? { title: `Couldn't load ${subject}`, fallback: READ_FAILED, ...readErrorProps(read) }
+    : undefined;
+  if (read.data === undefined) {
+    if (failure) return { state: { kind: 'error', ...failure } };
+    return { state: { kind: 'loading', label: loading } };
+  }
+  return { state: empty?.(read.data), refreshError: failure };
 }
 
-function FramedState(props: Exclude<StateBlockProps, InlineEmpty>) {
-  const ref = useRef<HTMLDivElement>(null);
-  usePageOffer(ref, (props.kind === 'empty' || props.kind === 'not_measured') && !!props.action);
-  const framed = props.kind !== 'error' && !(props.kind === 'loading' && isFigures(props.shape));
+export function StateBlock(props: StateBlockProps) {
+  const onPage = useOnPage();
+  const level = useContext(StateHeadingLevelContext);
+  const block =
+    props.kind === 'empty' && props.inline ? (
+      <InlineEmptyView {...props} />
+    ) : (
+      <FramedState {...props} onPage={onPage} />
+    );
+  if (!onPage || !framedKind(props)) return block;
   return (
-    <div
-      ref={ref}
-      data-state-block={props.kind}
-      data-state-frame={framed ? '' : undefined}
-      className="state-block min-w-0"
-    >
-      <BlockBody {...props} />
-    </div>
+    <Section>
+      <StateHeadingLevelContext value={level}>{block}</StateHeadingLevelContext>
+    </Section>
   );
 }
 
-const STATE_CONTAINERS =
-  ".surface-card, .surface-slip, .surface-well, [data-section='framed'], [role='dialog'], [data-data-table]";
+const framedKind = (props: StateBlockProps) =>
+  props.kind !== 'error' && !(props.kind === 'loading' && isFigures(props.shape));
 
-function usePageOffer(ref: Readonly<{ current: HTMLElement | null }>, offers: boolean) {
+function FramedState({
+  onPage,
+  ...props
+}: Exclude<StateBlockProps, InlineEmpty> & Readonly<{ onPage: boolean }>) {
+  const offers =
+    onPage && (props.kind === 'empty' || props.kind === 'not_measured') && !!props.action;
   const register = usePageEmptyOfferRegister();
   useLayoutEffect(() => {
-    const node = ref.current;
-    if (!offers || !node || node.closest(STATE_CONTAINERS)) return;
-    node.dataset.stateOffer = '';
-    const release = register?.();
-    return () => {
-      delete node.dataset.stateOffer;
-      release?.();
-    };
-  }, [ref, offers, register]);
+    if (!offers) return;
+    return register?.();
+  }, [offers, register]);
+  const framed = framedKind(props);
+  return (
+    <div
+      data-state-block={props.kind}
+      data-state-frame={framed ? '' : undefined}
+      className="min-w-0"
+    >
+      <BlockBody {...props} offers={offers} />
+    </div>
+  );
 }
 
 const isFigures = (shape: LoadingShape | undefined) => shape?.kind === 'figures';
@@ -171,12 +228,9 @@ function InlineEmptyView({ message, icon: Glyph, action, compact = false }: Inli
     <div
       data-state-block="empty"
       data-state-block-inline=""
-      className={cn(
-        textRole('body', 'text-ink-2 flex min-w-0 items-center gap-2'),
-        !compact && 'bg-well rounded-control px-3 py-2',
-      )}
+      className={cn('text-body text-ink-2 flex min-w-0 items-center gap-2')}
     >
-      {Glyph ? <Glyph className="size-3.5 shrink-0" aria-hidden /> : null}
+      {Glyph ? <Icon icon={Glyph} size="flush" /> : null}
       <p className={cn('min-w-0 flex-1', compact && 'truncate')}>{message}</p>
       {action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}
     </div>
@@ -198,7 +252,10 @@ function FilteredBody({
   );
 }
 
-function BlockBody(props: Exclude<StateBlockProps, InlineEmpty>) {
+function BlockBody({
+  offers,
+  ...props
+}: Exclude<StateBlockProps, InlineEmpty> & Readonly<{ offers: boolean }>) {
   const containerLevel = useContext(StateHeadingLevelContext);
   switch (props.kind) {
     case 'loading': {
@@ -227,6 +284,7 @@ function BlockBody(props: Exclude<StateBlockProps, InlineEmpty>) {
           heading="No measurements yet"
           description={props.description}
           action={props.action}
+          offers={offers}
           headingLevel={props.headingLevel ?? containerLevel}
         />
       );
@@ -237,6 +295,7 @@ function BlockBody(props: Exclude<StateBlockProps, InlineEmpty>) {
           heading={props.heading}
           description={props.description}
           action={props.action}
+          offers={offers}
           actionNote={props.actionNote}
           headingLevel={props.headingLevel ?? containerLevel}
         />
@@ -255,6 +314,7 @@ function EmptyBody({
   heading,
   description,
   action,
+  offers,
   actionNote,
   headingLevel,
 }: Readonly<{
@@ -262,34 +322,32 @@ function EmptyBody({
   heading: string;
   description?: ReactNode;
   action?: ReactNode;
+  offers?: boolean;
   actionNote?: ActionNote;
   headingLevel: HeadingLevel;
 }>) {
   const Heading = HEADING_TAG[headingLevel];
+  const group = isValidElement<{ children?: ReactNode }>(action) && action.type === Fragment;
+  const [lead, ...rest] = Children.toArray(group ? action.props.children : action);
   return (
     <div className="flex flex-col items-center text-center">
-      <span
-        aria-hidden
-        data-icon-tile=""
-        className="bg-well rounded-control text-ink-2 grid size-8 place-items-center"
-      >
+      <span aria-hidden data-icon-tile="" className="text-ink-2">
         <Glyph className="size-4" />
       </span>
-      <Heading className={textRole('subheading', 'mt-[var(--state-title-gap,16px)] text-balance')}>
+      <Heading className="text-label text-ink mt-[var(--state-title-gap,var(--spacing-loose))] text-balance">
         {heading}
       </Heading>
       {description ? (
-        <p className={textRole('body', 'text-ink-2 mt-1 max-w-[500px] text-balance')}>
-          {description}
-        </p>
+        <p className="text-body text-ink-2 mt-1 max-w-125 text-balance">{description}</p>
       ) : null}
       {action ? (
-        <div className="mt-[var(--state-action-gap,16px)] flex flex-wrap items-center justify-center gap-2">
-          {action}
+        <div className="mt-[var(--state-action-gap,var(--spacing-loose))] flex flex-wrap items-center justify-center gap-2">
+          <ButtonEmphasis value={offers ? PROMOTE : null}>{lead}</ButtonEmphasis>
+          {rest}
         </div>
       ) : null}
       {actionNote ? (
-        <p id={actionNote.id} className={textRole('caption', 'text-ink-2 mt-2')}>
+        <p id={actionNote.id} className="text-caption text-ink-2 mt-2">
           {actionNote.text}
         </p>
       ) : null}

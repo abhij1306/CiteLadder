@@ -368,7 +368,7 @@ describe('Competitors', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Edit competitors' }));
-    expect(await screen.findByRole('dialog', { name: 'Edit Acme' })).toBeVisible();
+    expect(await screen.findByRole('dialog', { name: 'Edit project' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Remove Northstar' })).toBeEnabled();
   });
 });
@@ -537,7 +537,10 @@ describe('Agent instruction drafts', () => {
       fireEvent.change(field, { target: { value: 'Submitted' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save instructions' }));
       await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'Save instructions' })).toBeDisabled(),
+        expect(screen.getByRole('button', { name: 'Save instructions' })).toHaveAttribute(
+          'aria-busy',
+          'true',
+        ),
       );
       fireEvent.change(field, { target: { value: later } });
       release();

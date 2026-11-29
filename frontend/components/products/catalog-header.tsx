@@ -10,7 +10,6 @@ import { MastheadPrimary } from '@/components/ui/masthead-actions';
 import { CrawlStatusBadge } from '@/components/site-health/crawl-status-badge';
 import { RefreshCw } from '@/lib/icons';
 import { followCatalogAnalysis } from '@/lib/api/commerce';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import { siteHealthMutations, siteHealthQueries } from '@/lib/api/site-health-queries';
 import { formatCount, pluralCount } from '@/lib/format';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
@@ -72,14 +71,10 @@ function crawlSegments(read: CrawlRead): FigureSegment[] {
 function projectionBadge(projection: CommerceProjection | undefined) {
   if (!projection) return null;
   if (projection.in_flight)
-    return (
-      <StatusMark variant="status" value="info">
-        {projection.in_flight} projecting
-      </StatusMark>
-    );
+    return <StatusMark tone="info">{projection.in_flight} projecting</StatusMark>;
   if (projection.failed)
     return (
-      <StatusMark variant="status" value="danger">
+      <StatusMark tone="negative">
         {pluralCount(projection.failed, 'page')} not projected
       </StatusMark>
     );
@@ -245,9 +240,8 @@ function CatalogNotices({
   return (
     <Notice
       kind="mutation"
-      notice={mutationNoticeForError(refreshError, {
-        action: 'refresh Site health progress',
-      })}
+      error={refreshError}
+      act="refresh Site health progress"
       recovery={
         <Button type="button" variant="secondary" onClick={onRefresh}>
           Refresh again

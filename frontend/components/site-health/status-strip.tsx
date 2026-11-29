@@ -16,9 +16,12 @@ import {
   isDiscoveryTerminal,
   type SiteHealthPhase,
 } from '@/lib/site-health/status';
+import { PageTabEnd } from '@/components/templates/page-tab-end';
 import { Notice } from '@/components/ui/notice';
 import { Section } from '@/components/ui/section';
 import { StateBlock } from '@/components/ui/state-block';
+import { Text } from '@/components/ui/typography';
+import { ClampText } from '@/components/ui/clamp-text';
 
 /**
  * Always-mounted status row of the canonical Site Health screen.
@@ -128,18 +131,26 @@ function DashboardNotice({ crawl }: Readonly<{ crawl: SiteCrawl }>) {
   const timeZone = useDisplayTimeZone();
   const notice = dashboardRunNotice(crawl);
   const ranAt = crawl.completed_at ?? crawl.started_at ?? crawl.created_at;
+  if (notice)
+    return (
+      <Notice tone={notice.tone}>
+        <RunNotice crawl={crawl} message={notice.message} />
+      </Notice>
+    );
+  const narration = `Latest crawl · ${formatDisplayTimestamp(ranAt, timeZone)}`;
   return (
-    <ProgressRow
-      crawl={crawl}
-      narration={notice?.message ?? `Latest crawl · ${formatDisplayTimestamp(ranAt, timeZone)}`}
-      counts={[]}
-    />
+    <PageTabEnd fallback={<ProgressRow crawl={crawl} narration={narration} counts={[]} />}>
+      <Inline as="span">
+        <CrawlStatusBadge crawl={crawl} />
+        <ClampText>{narration}</ClampText>
+      </Inline>
+    </PageTabEnd>
   );
 }
 
 function RunNotice({ crawl, message }: Readonly<{ crawl: SiteCrawl; message: string }>) {
   return (
-    <Inline className="flex-wrap">
+    <Inline wrap>
       <CrawlStatusBadge crawl={crawl} />
       <span>{message}</span>
     </Inline>
@@ -167,29 +178,31 @@ function ProgressRow({
   return (
     <Section aria-label="Crawl status">
       <Stack>
-        <Inline gap="meta" className="justify-between">
-          <Inline gap="item" className="min-w-0">
+        <Inline gap="meta" justify="between">
+          <Inline gap="item">
             <CrawlStatusBadge crawl={crawl} />
             {active ? (
               <span data-testid="activity-pulse" className="inline-flex">
                 <Spinner />
               </span>
             ) : null}
-            <span className="type-body min-w-0" aria-live="polite">
+            <Text variant="body" box="shrink" aria-live="polite">
               {narration}
-            </span>
+            </Text>
           </Inline>
-          <Inline as="dl" gap="meta" className="empty:hidden">
+          <Inline as="dl" gap="meta" hideEmpty>
             {counts.map((count) => (
               <Inline key={count.label} gap="item">
-                <dt className="type-body text-ink-2">{count.label}</dt>
-                <dd className="type-body text-ink tabular-nums">
+                <Text as="dt" variant="body" tone="ink-2">
+                  {count.label}
+                </Text>
+                <Text as="dd" variant="body" numeric>
                   {count.value === null ? (
                     <Absence state="not_measured" />
                   ) : (
                     formatCount(count.value)
                   )}
-                </dd>
+                </Text>
               </Inline>
             ))}
           </Inline>

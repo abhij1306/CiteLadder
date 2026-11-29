@@ -5,31 +5,51 @@
  * rows; the site-health lane fetches after the admission commits.
  */
 import { randomBytes } from 'node:crypto';
-import { sql } from 'kysely';
 import { crawlScheduleCadenceSchema } from '@citeladder/contracts/site-health';
 import { policy } from '../config.ts';
 import { settingValues, type SettingSource } from '../config/settings.ts';
 import type { Database } from '../db/database.ts';
-import { ApiError } from '../errors.ts';
 import { getLogger } from '../logging.ts';
+import {
+  claimDueLeased,
+  planLeasedClaim,
+  runLeasedOnce,
+  type LeasedClaim,
+  type LeasedPolicy,
+  type LeaseWriter,
+  type LeaseValues,
+} from '../schedules/leased.ts';
 import { createCrawl } from '../site-health/planner.ts';
+import { withCrawlStart } from '../site-health/crawl-budgets.ts';
 import { crawlRequest } from '../site-health/crawl-request.ts';
-import { claimDueCrawlSchedules, nextOccurrence } from '../site-health/schedules.ts';
+import { nextOccurrence } from '../site-health/schedules.ts';
 
 export function crawlSchedulerSettings(env: SettingSource = process.env) {
   return settingValues(policy.crawl_schedules.settings, env);
 }
 
-const SKIPPED = new Set(['crawl_already_active']);
+const SKIPPED = new Set([
+  'crawl_already_active',
+  'site_health_fetches_exhausted',
+  'site_health_crawl_budget_exhausted',
+]);
 
-type ScheduleClaim = Awaited<ReturnType<typeof claimDueCrawlSchedules>>[number];
 const logger = getLogger('workers.crawl_scheduler');
+
+const writeLease: LeaseWriter<LeaseValues> = (trx, target, values) =>
+  trx
+    .updateTable('crawl_schedules')
+    .set(values)
+    .where('workspace_id', 'in', target.workspaceIds)
+    .where('id', 'in', target.ids)
+    .execute();
 
 export class CrawlScheduler {
   readonly db: Database;
   readonly settings: ReturnType<typeof crawlSchedulerSettings>;
   readonly owner: string;
   readonly now: () => Date;
+  readonly policy: LeasedPolicy;
   constructor(
     db: Database,
     settings = crawlSchedulerSettings(),
@@ -39,104 +59,69 @@ export class CrawlScheduler {
     this.settings = settings;
     this.owner = options.owner ?? `crawl-scheduler-${randomBytes(6).toString('hex')}`;
     this.now = options.now ?? (() => new Date());
+    this.policy = {
+      activeCode: 'crawl_already_active',
+      skipped: SKIPPED,
+      activeRetrySeconds: settings.active_crawl_retry_seconds,
+      failureRetrySeconds: settings.failure_retry_seconds,
+      maxConsecutiveFailures: settings.max_consecutive_failures,
+      fallbackError: 'crawl_planning_failed',
+      event: 'crawl',
+      log: logger,
+    };
   }
 
   claimDue(at: Date, limit = this.settings.claim_batch_size) {
-    return claimDueCrawlSchedules(this.db, {
-      owner: this.owner,
-      at,
-      limit,
-      leaseSeconds: this.settings.lease_ttl_seconds,
-    });
-  }
-
-  planClaim(claim: ScheduleClaim, at = this.now()) {
-    return this.db.transaction().execute(async (trx) => {
-      const schedule = await trx
-        .selectFrom('crawl_schedules')
-        .selectAll()
-        .where('workspace_id', '=', claim.workspaceId)
-        .where('id', '=', claim.id)
-        .where('lease_owner', '=', this.owner)
-        .where('lease_expires_at', '>', sql<Date>`clock_timestamp()`)
-        .forUpdate()
-        .executeTakeFirst();
-      if (!schedule) return false;
-      const release = { lease_owner: null, lease_expires_at: null, updated_at: at };
-      const scoped = trx
-        .updateTable('crawl_schedules')
-        .where('id', '=', schedule.id)
-        .where('workspace_id', '=', claim.workspaceId);
-      if (!schedule.enabled || schedule.next_run_at?.getTime() !== claim.scheduledFor.getTime()) {
-        await scoped.set(release).execute();
-        return false;
-      }
-      const next = nextOccurrence(
-        crawlScheduleCadenceSchema.parse(schedule.cadence),
-        claim.scheduledFor,
+    return claimDueLeased(
+      this.db,
+      { table: 'crawl_schedules', write: writeLease },
+      {
+        owner: this.owner,
         at,
-      );
-      await sql`savepoint crawl_schedule_planning`.execute(trx);
-      try {
-        const crawl = await createCrawl(
+        limit,
+        leaseSeconds: this.settings.lease_ttl_seconds,
+      },
+    );
+  }
+
+  planClaim(claim: LeasedClaim, at = this.now()) {
+    return planLeasedClaim(this.db, {
+      table: 'crawl_schedules',
+      write: writeLease,
+      owner: this.owner,
+      claim,
+      at,
+      policy: this.policy,
+      next: (cadence) =>
+        nextOccurrence(crawlScheduleCadenceSchema.parse(cadence), claim.scheduledFor, at),
+      start: async (trx, schedule) => {
+        const crawl = await withCrawlStart(
           trx,
-          schedule.workspace_id,
-          await crawlRequest(trx, schedule.workspace_id, schedule.project_id),
+          { workspaceId: schedule.workspace_id, kind: 'full' },
+          async () =>
+            createCrawl(
+              trx,
+              schedule.workspace_id,
+              await crawlRequest(trx, schedule.workspace_id, schedule.project_id),
+            ),
         );
-        await sql`release savepoint crawl_schedule_planning`.execute(trx);
-        await scoped
-          .set({
-            ...release,
-            next_run_at: next,
-            last_run_at: at,
-            last_outcome: 'created',
-            last_crawl_id: crawl.id,
-            failure_count: 0,
-            last_error: '',
-            last_failure_at: null,
-          })
+        await trx
+          .updateTable('crawl_schedules')
+          .set({ last_crawl_id: crawl.id })
+          .where('workspace_id', '=', schedule.workspace_id)
+          .where('id', '=', schedule.id)
           .execute();
-        logger.info('scheduled_crawl_created', { schedule_id: schedule.id, crawl_id: crawl.id });
-        return true;
-      } catch (error) {
-        await sql`rollback to savepoint crawl_schedule_planning`.execute(trx);
-        await sql`release savepoint crawl_schedule_planning`.execute(trx);
-        const code = error instanceof ApiError ? error.code : null;
-        if (code && SKIPPED.has(code)) {
-          await scoped.set({ ...release, next_run_at: next, last_outcome: code }).execute();
-          logger.info('scheduled_crawl_skipped', { schedule_id: schedule.id, reason: code });
-          return false;
-        }
-        // The admission reason (invalid root, limit change) is what the owner can act on.
-        const reason = code ?? 'crawl_planning_failed';
-        const failures = schedule.failure_count + 1;
-        const retrying = failures < this.settings.max_consecutive_failures;
-        await scoped
-          .set({
-            ...release,
-            failure_count: failures,
-            last_outcome: 'failed',
-            last_error: reason,
-            last_failure_at: at,
-            enabled: retrying,
-            next_run_at: retrying
-              ? new Date(at.getTime() + this.settings.failure_retry_seconds * 1000)
-              : null,
-          })
-          .execute();
-        logger.warning('scheduled_crawl_failed', { schedule_id: schedule.id, error: reason });
-        return false;
-      }
+        return { crawl_id: crawl.id };
+      },
     });
   }
 
-  async runOnce(at = this.now(), canAdmit: () => boolean = () => true) {
-    let created = 0;
-    for (let count = 0; count < this.settings.claim_batch_size && canAdmit(); count++) {
-      const [claim] = await this.claimDue(at, 1); // NOSONAR
-      if (!claim) break;
-      if (await this.planClaim(claim, this.now())) created++; // NOSONAR
-    }
-    return created;
+  runOnce(at = this.now(), canAdmit: () => boolean = () => true) {
+    return runLeasedOnce({
+      batch: this.settings.claim_batch_size,
+      canAdmit,
+      claim: () => this.claimDue(at, 1),
+      plan: (claim) => this.planClaim(claim, this.now()),
+    });
   }
 }

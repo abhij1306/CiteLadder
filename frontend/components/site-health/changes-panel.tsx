@@ -1,24 +1,25 @@
 import { z } from 'zod';
+import { SectionStack } from '@/components/ui/section';
 import { useState } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 
 import { StatusMark, type StatusTone } from '@/components/ui/status-mark';
 import { ActionButton } from '@/components/ui/actions';
 import { DataTable, type DataTableColumn, type DataTableState } from '@/components/ui/data-table';
-import { Inline, Stack } from '@/components/ui/layout';
+import { Inline } from '@/components/ui/layout';
 import { TableCell, TableRow, UrlText } from '@/components/ui/table';
 import { GitCompare } from '@/lib/icons';
 import { readableUrl, sharedOrigin } from '@/lib/format';
-import { TextLink } from '@/components/ui/text-link';
+import { PageLink } from '@/components/site-health/page-link';
 import { siteHealthQueries } from '@/lib/api/site-health-queries';
 import type { ChangeObservation, ChangeSummary } from '@citeladder/contracts';
 import { useCursorTableQuery } from '@/lib/table/use-cursor-table-query';
 import { changeFieldLabel } from '@/lib/site-health/change-fields';
 import { ChangeEvidenceDrawer } from './changes-panel-evidence';
 import { CrawlHistory } from './crawl-history';
-import { readErrorProps } from '@/components/ui/notice';
-import { READ_FAILED, StateBlock } from '@/components/ui/state-block';
+import { queryTableState, StateBlock } from '@/components/ui/state-block';
 import { FigureStrip } from '@/components/ui/figure-strip';
+import { Text } from '@/components/ui/typography';
 
 const classCountsSchema = z.record(z.string(), z.number());
 
@@ -74,10 +75,11 @@ export function ChangesPanel({
     summary.data?.state === 'available'
       ? classCountsSchema.safeParse(summary.data.summary.counts_by_class).data
       : undefined;
-  const summaryState = comparisonState(summary, pairAvailable);
+  const summaryTable = comparisonState(summary, pairAvailable);
+  const summaryState = summaryTable.state;
   const origin = sharedOrigin(page?.items.map((row) => row.normalized_url) ?? []);
   return (
-    <Stack gap="workspace" className="min-w-0" data-testid="website-changes">
+    <SectionStack data-testid="website-changes">
       <CrawlHistory workspaceId={workspaceId} projectId={projectId} />
       {summary.isPending ? (
         <StateBlock
@@ -101,6 +103,7 @@ export function ChangesPanel({
         columns={CHANGE_COLUMNS}
         {...table}
         state={summaryState ?? table.state}
+        refreshError={summaryTable.refreshError ?? table.refreshError}
         pager={summaryState ? undefined : table.pager}
       >
         {page?.items.map((row) => (
@@ -119,7 +122,7 @@ export function ChangesPanel({
         crawlBId={summary.data?.crawl_b_id ?? null}
         onClose={() => setSelected(undefined)}
       />
-    </Stack>
+    </SectionStack>
   );
 }
 
@@ -139,23 +142,24 @@ function ChangeRow({
   return (
     <TableRow>
       <TableCell>
-        <TextLink
-          text="emphasis"
+        <PageLink
+          text="inherit"
           underline="hover"
-          className="flex min-w-0"
-          href={`/site/crawls/${crawlBId}/pages/${row.site_url_id}`}
+          box="row"
+          crawlId={crawlBId ?? ''}
+          siteUrlId={row.site_url_id}
           aria-label={url}
         >
           <UrlText url={row.normalized_url} origin={origin} />
-        </TextLink>
+        </PageLink>
       </TableCell>
       <TableCell>{field}</TableCell>
       <TableCell>
-        <Inline className="whitespace-nowrap">
+        <Inline nowrap>
           <StatusMark tone={CLASS_TONES[row.change_class]}>
             {CLASS_LABELS[row.change_class]}
           </StatusMark>
-          {row.expected ? <span className="type-caption">Expected</span> : null}
+          {row.expected ? <Text variant="caption">Expected</Text> : null}
         </Inline>
       </TableCell>
       <TableCell>
@@ -169,32 +173,29 @@ function ChangeRow({
   );
 }
 
-function comparisonState(
-  summary: UseQueryResult<ChangeSummary>,
-  pairAvailable: boolean,
-): DataTableState | undefined {
-  if (summary.isPending) return { kind: 'loading', label: 'Loading persisted website changes…' };
-  if (summary.isError)
-    return {
-      kind: 'error',
-      ...readErrorProps(summary),
-      fallback: READ_FAILED,
-      title: "Couldn't load the website changes",
-    };
-  if (summary.data.state === 'unavailable')
+function comparisonState(summary: UseQueryResult<ChangeSummary>, pairAvailable: boolean) {
+  return queryTableState(summary, {
+    subject: 'the website changes',
+    loading: 'Loading persisted website changes…',
+    empty: (data) => comparisonEmpty(data, pairAvailable),
+  });
+}
+
+function comparisonEmpty(data: ChangeSummary, pairAvailable: boolean): DataTableState | undefined {
+  if (data.state === 'unavailable')
     return {
       kind: 'empty',
       icon: GitCompare,
       headingLevel: 3,
       heading: 'Changes need two completed crawls',
     };
-  if (summary.data.state === 'non_comparable')
+  if (data.state === 'non_comparable')
     return {
       kind: 'empty',
       icon: GitCompare,
       headingLevel: 3,
       heading: 'These crawls are not comparable',
-      description: `Reason: ${summary.data.reason_code?.replaceAll('_', ' ') ?? 'unknown'}.`,
+      description: `Reason: ${data.reason_code?.replaceAll('_', ' ') ?? 'unknown'}.`,
     };
   if (!pairAvailable)
     return {

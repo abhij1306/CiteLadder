@@ -224,11 +224,7 @@ describe('DashboardScreen', () => {
       </TooltipProvider>,
     );
     expect(screen.queryByRole('heading', { name: 'Acme' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /^acme\.com/ })).toHaveAttribute(
-      'href',
-      'https://acme.com/',
-    );
-    expect(screen.getByText(/^Tracked .*· ChatGPT API, Gemini API$/u)).toBeVisible();
+    expect(screen.queryByRole('link', { name: /^acme\.com/ })).not.toBeInTheDocument();
     const state = within(screen.getByRole('region', { name: 'Project state' }));
     expect(state.getByText('Visibility')).toBeVisible();
     expect(state.getByText('72.5%')).toBeVisible();
@@ -286,7 +282,8 @@ describe('DashboardScreen', () => {
       'href',
       '/actions/00000000-0000-4000-8000-0000000000d1?project=00000000-0000-4000-8000-000000000001',
     );
-    expect(ranked.getByText('/pricing · 3 evidence items')).toBeVisible();
+    expect(ranked.getByText('/pricing')).toBeVisible();
+    expect(ranked.getByText('· 3 evidence items')).toBeVisible();
     expect(ranked.getByText('High')).toBeVisible();
     expect(ranked.queryByText('7.5')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'No open actions' })).not.toBeInTheDocument();
@@ -363,11 +360,7 @@ describe('DashboardScreen', () => {
       expect.stringContaining('/insights?metric=owned_citation_rate'),
     );
     const movement = within(screen.getByRole('region', { name: 'Movement' }));
-    expect(
-      movement.getByText(
-        '8 of 12 answers comparable; per-engine movement needs a fully comparable run.',
-      ),
-    ).toBeVisible();
+    expect(movement.getByText('8 of 12 answers comparable')).toBeVisible();
     expect(movement.queryByRole('button', { name: 'Launch run' })).not.toBeInTheDocument();
   });
   it('says a comparable run produced no change, without offering another run', () => {
@@ -410,7 +403,8 @@ describe('DashboardScreen', () => {
     );
     const next = within(screen.getByRole('region', { name: 'Next action' }));
     expect(next.getByText('Publish a comparison page')).toBeVisible();
-    expect(next.getByText('/pricing · 3 evidence items')).toBeVisible();
+    expect(next.getByText('/pricing')).toBeVisible();
+    expect(next.getByText('· 3 evidence items')).toBeVisible();
     expect(next.getByText('High')).toBeVisible();
     expect(next.getByRole('link', { name: 'Open Action' })).toHaveAttribute(
       'href',

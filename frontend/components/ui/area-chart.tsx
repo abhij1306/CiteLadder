@@ -9,6 +9,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { cn } from '@/lib/utils';
 
 import {
   breakBridges,
@@ -21,8 +22,20 @@ import {
   pointXs,
   type ChartRow,
 } from '@/components/ui/area-chart-data';
-import { CHART_HEIGHT_PX, useChartWidth, type ChartHeight } from '@/components/ui/chart';
+import {
+  seriesWeight,
+  CHART_HEIGHT_CLASS,
+  CHART_HEIGHT_PX,
+  useChartWidth,
+  type ChartHeight,
+} from '@/components/ui/chart';
 import { ChartBreakNote, ChartFrame, ChartKey } from '@/components/ui/chart-frame';
+import {
+  CHART_MARKER,
+  CHART_OUTLINE,
+  CHART_RULE_DASH,
+  CHART_TEXT_SIZE,
+} from '@/components/ui/chart-geometry';
 import {
   AXIS_PROPS,
   ChartTooltipCard,
@@ -51,7 +64,7 @@ import {
   useSeriesTones,
   type MarkerShape,
   type SeriesTone,
-} from '@/components/ui/step-chart-parts';
+} from '@/components/ui/series-palette';
 
 type Line = Readonly<{
   name: string;
@@ -62,7 +75,7 @@ type Line = Readonly<{
 }>;
 
 const EVENT_COLOR = {
-  panel: 'var(--color-ink-2)',
+  panel: 'var(--color-mark-ink-2)',
   model: 'var(--color-warning)',
   action: 'var(--color-positive)',
 } as const;
@@ -145,34 +158,42 @@ export function AreaChart({
     return asOf && !isAbsent(value) ? `${value} · as of ${asOf.axisLabel ?? asOf.label}` : value;
   };
   const placed = eventsInSpan(data, events);
+  const note = legend ? breakNote : 'caption';
   return (
     <ChartFrame height={heightRole} summary={summarise(label, data, lines, shown)}>
       <div className="flex min-w-0 flex-col gap-4">
         {legend ? (
-          <ChartKey
-            eventsLabel={placed.length ? eventsLabel : undefined}
-            entries={lines.map((line) => ({
-              name: line.name,
-              mark: line.mark,
-              tone: line.tone,
-              shape: line.shape,
-              value: latestText(line),
-            }))}
-          />
+          <div className="flex min-w-0 items-start justify-between gap-4">
+            <ChartKey
+              eventsLabel={placed.length ? eventsLabel : undefined}
+              entries={lines.map((line) => ({
+                name: line.name,
+                mark: line.mark,
+                tone: line.tone,
+                shape: line.shape,
+                value: latestText(line),
+              }))}
+            />
+            {note === 'hint' ? (
+              <ChartBreakNote data={data} lines={lines} placement="hint" bridged />
+            ) : null}
+          </div>
         ) : null}
         <AreaPlot
           label={label}
           data={data}
           lines={lines}
           events={placed}
-          height={CHART_HEIGHT_PX[heightRole]}
+          heightRole={heightRole}
           yMin={yMin}
           yMax={yMax}
           yFormat={yFormat}
           shown={shown}
         />
-        <ChartBreakNote data={data} lines={lines} placement={breakNote} bridged />
-        <EventLegend events={placed.map((event) => ({ ...event, x: 0 }))} shown={eventLegend} />
+        {note === 'caption' ? (
+          <ChartBreakNote data={data} lines={lines} placement="caption" bridged />
+        ) : null}
+        <EventLegend events={placed} shown={eventLegend} />
       </div>
       {table}
     </ChartFrame>
@@ -184,7 +205,7 @@ function AreaPlot({
   data,
   lines,
   events,
-  height,
+  heightRole,
   yMin,
   yMax,
   yFormat,
@@ -194,13 +215,14 @@ function AreaPlot({
   data: readonly TrendPoint[];
   lines: readonly Line[];
   events: readonly TrendEvent[];
-  height: number;
+  heightRole: ChartHeight;
   yMin?: number;
   yMax?: number;
   yFormat: (value: number) => string;
   shown: Shown;
 }>) {
   const id = useId().replaceAll(':', '');
+  const height = CHART_HEIGHT_PX[heightRole];
   const [plotRef, width] = useChartWidth<HTMLDivElement>();
   const xs = pointXs(data);
   const rows = chartRows(data, lines);
@@ -219,9 +241,8 @@ function AreaPlot({
       ref={plotRef}
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
       role="group"
-      aria-label={`${label}. Focus the chart and use the arrow keys to read each point.`}
-      className="w-full"
-      style={{ height }}
+      aria-label={label}
+      className={cn('w-full', CHART_HEIGHT_CLASS[heightRole])}
     >
       <RechartsAreaChart
         width={width}
@@ -273,8 +294,8 @@ function AreaPlot({
                 ? {
                     value: 'No reading',
                     position: 'insideTop',
-                    fill: 'var(--color-ink-2)',
-                    fontSize: 12,
+                    fill: 'var(--text-color-ink-2)',
+                    fontSize: CHART_TEXT_SIZE,
                   }
                 : undefined
             }
@@ -286,7 +307,7 @@ function AreaPlot({
               key={`version-${point.label}`}
               x={xs[index]}
               stroke="var(--color-warning)"
-              strokeDasharray="4 3"
+              strokeDasharray={CHART_RULE_DASH.version}
             />
           ) : null,
         )}
@@ -295,7 +316,7 @@ function AreaPlot({
             key={event.key}
             x={event.timestamp}
             stroke={EVENT_COLOR[event.kind ?? 'action']}
-            strokeDasharray="2 3"
+            strokeDasharray={CHART_RULE_DASH.event}
           />
         ))}
         {lines.flatMap((line, at) =>
@@ -304,8 +325,8 @@ function AreaPlot({
               key={`bridge-${at}-${bridge.from.x}`}
               segment={[bridge.from, bridge.to]}
               stroke={seriesColor(line.tone)}
-              strokeWidth={line.tone === 'you' ? 2 : 1.5}
-              strokeDasharray="4 4"
+              strokeWidth={seriesWeight(line.tone === 'you')}
+              strokeDasharray={CHART_RULE_DASH.bridge}
               ifOverflow="visible"
             />
           )),
@@ -313,15 +334,7 @@ function AreaPlot({
         <Tooltip
           cursor={LINE_CURSOR}
           isAnimationActive={false}
-          content={({ active, payload }) => (
-            <AreaTip
-              active={active}
-              row={payload?.[0]?.payload}
-              data={data}
-              lines={lines}
-              shown={shown}
-            />
-          )}
+          content={<AreaTip data={data} lines={lines} shown={shown} />}
         />
         {[...lines.keys()].reverse().map((at) => {
           const line = lines[at];
@@ -336,17 +349,15 @@ function AreaPlot({
               connectNulls={false}
               isAnimationActive={false}
               stroke={color}
-              strokeWidth={line.tone === 'you' ? 2 : 1.5}
+              strokeWidth={seriesWeight(line.tone === 'you')}
               fill={`url(#${id}-${at})`}
-              activeDot={{ r: 4, fill: color, stroke: 'var(--color-surface)', strokeWidth: 2 }}
-              dot={(props: { cx?: number; cy?: number; payload?: ChartRow }) => (
-                <LineDot
-                  key={`${line.name}-${props.payload?.x}`}
-                  {...props}
-                  line={line}
-                  data={data}
-                />
-              )}
+              activeDot={{
+                r: CHART_MARKER.active,
+                fill: color,
+                stroke: 'var(--color-panel)',
+                strokeWidth: CHART_OUTLINE,
+              }}
+              dot={<LineDot line={line} data={data} />}
             />
           );
         })}
@@ -377,7 +388,7 @@ function LineDot({
       <ShapeMark
         x={cx}
         y={cy}
-        r={3}
+        r={CHART_MARKER.marker}
         shape={line.shape ?? 'circle'}
         color={seriesColor(line.tone)}
         outline
@@ -388,17 +399,18 @@ function LineDot({
 
 function AreaTip({
   active,
-  row,
+  payload,
   data,
   lines,
   shown,
 }: Readonly<{
   active?: boolean;
-  row: ChartRow | undefined;
+  payload?: readonly { payload?: ChartRow }[];
   data: readonly TrendPoint[];
   lines: readonly Line[];
   shown: Shown;
 }>) {
+  const row = payload?.[0]?.payload;
   if (!active || !row || row.break) return null;
   const point = data[row.index];
   if (!point) return null;

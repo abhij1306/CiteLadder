@@ -2,7 +2,6 @@ export const TRAFFIC_TABS = [
   { value: 'overview', label: 'Overview', crawlOnly: false },
   { value: 'crawlers', label: 'Crawlers', crawlOnly: true },
   { value: 'referrals', label: 'Referrals', crawlOnly: false },
-  { value: 'pages', label: 'Pages', crawlOnly: false },
   { value: 'activity', label: 'Activity', crawlOnly: true },
 ] as const;
 export const CRAWL_ONLY_TABS: ReadonlySet<string> = new Set(

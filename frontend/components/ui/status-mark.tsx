@@ -5,9 +5,13 @@ import { cn } from '@/lib/utils';
 
 export type StatusTone = 'neutral' | 'positive' | 'negative' | 'warning' | 'info' | 'you';
 
+const MARK_STROKE = 1.5;
+const MARK_RADIUS = 6;
+const RING_RADIUS = 4.25;
+
 const INNER_STROKE = {
   fill: 'none',
-  strokeWidth: 1.5,
+  strokeWidth: MARK_STROKE,
   strokeLinecap: 'round',
   strokeLinejoin: 'round',
 } as const;
@@ -31,16 +35,25 @@ const TONE_FILL: Record<StatusTone, string> = {
 };
 
 const TONE_SHAPE: Record<StatusTone, ReactNode> = {
-  neutral: <circle cx={6} cy={6} r={4.25} fill="none" stroke="currentColor" strokeWidth={1.5} />,
+  neutral: (
+    <circle
+      cx={MARK_RADIUS}
+      cy={MARK_RADIUS}
+      r={RING_RADIUS}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={MARK_STROKE}
+    />
+  ),
   positive: (
     <>
-      <circle cx={6} cy={6} r={6} fill="currentColor" />
+      <circle cx={MARK_RADIUS} cy={MARK_RADIUS} r={MARK_RADIUS} fill="currentColor" />
       <path d="M3.4 6.2 5.2 8l3.4-3.8" className="stroke-panel" {...INNER_STROKE} />
     </>
   ),
   negative: (
     <>
-      <circle cx={6} cy={6} r={6} fill="currentColor" />
+      <circle cx={MARK_RADIUS} cy={MARK_RADIUS} r={MARK_RADIUS} fill="currentColor" />
       <path d="m4 4 4 4m0-4-4 4" className="stroke-panel" {...INNER_STROKE} />
     </>
   ),
@@ -57,7 +70,7 @@ const TONE_SHAPE: Record<StatusTone, ReactNode> = {
   ),
   info: (
     <>
-      <circle cx={6} cy={6} r={6} fill="currentColor" />
+      <circle cx={MARK_RADIUS} cy={MARK_RADIUS} r={MARK_RADIUS} fill="currentColor" />
       <path d="M6 5.6v3.2m0-5.5v.1" className="stroke-panel" {...INNER_STROKE} />
     </>
   ),
@@ -68,13 +81,6 @@ type Glyph = 'dot' | 'live' | Readonly<{ bars: 1 | 2 | 3 }>;
 
 type Mark = Readonly<{ tone: StatusTone; glyph: Glyph }>;
 const mark = (tone: StatusTone, glyph: Glyph = 'dot'): Mark => ({ tone, glyph });
-
-const statusMarks = {
-  success: mark('positive'),
-  warning: mark('warning'),
-  danger: mark('negative'),
-  info: mark('info'),
-} as const satisfies Record<string, Mark>;
 
 const sentimentMarks = {
   positive: mark('positive'),
@@ -113,7 +119,6 @@ const severityMarks = {
   info: mark('neutral'),
 } as const satisfies Record<string, Mark>;
 
-export type StatusValue = keyof typeof statusMarks;
 export type PriorityValue = keyof typeof priorityMarks;
 export type SentimentValue = keyof typeof sentimentMarks;
 export type ClassificationValue = keyof typeof classificationMarks;
@@ -122,9 +127,8 @@ type SeverityValue = keyof typeof severityMarks;
 
 export type StatusMarkProps = {
   children: ReactNode;
-  className?: string;
+  full?: boolean;
 } & (
-  | { variant: 'status'; value: StatusValue }
   | { variant: 'severity'; value: SeverityValue }
   | { variant: 'sentiment'; value: SentimentValue }
   | { variant: 'classification'; value: ClassificationValue }
@@ -132,12 +136,10 @@ export type StatusMarkProps = {
   | { variant: 'priority'; value: PriorityValue }
   | { variant?: undefined; value?: undefined; tone?: StatusTone }
 ) &
-  Omit<HTMLAttributes<HTMLSpanElement>, 'children'>;
+  Omit<HTMLAttributes<HTMLSpanElement>, 'children' | 'className' | 'style'>;
 
 function markOf(props: StatusMarkProps): Mark {
   switch (props.variant) {
-    case 'status':
-      return statusMarks[props.value];
     case 'severity':
       return severityMarks[props.value];
     case 'sentiment':
@@ -157,14 +159,50 @@ function markOf(props: StatusMarkProps): Mark {
   }
 }
 
+const progressMarks = {
+  open: { tone: 'neutral', fill: 0 },
+  active: { tone: 'warning', fill: 0 },
+  done: { tone: 'positive', fill: 1 },
+  declined: { tone: 'negative', fill: 0.15 },
+} as const satisfies Record<string, Readonly<{ tone: StatusTone; fill: number }>>;
+
+export type ProgressValue = keyof typeof progressMarks;
+
+const PROGRESS_RADIUS = 5.25;
+
+export function ProgressGlyph({ value }: Readonly<{ value: ProgressValue }>) {
+  const { tone, fill } = progressMarks[value];
+  return (
+    <svg aria-hidden viewBox="0 0 12 12" className={cn('size-3 shrink-0', TONE_INK[tone])}>
+      <circle
+        cx={MARK_RADIUS}
+        cy={MARK_RADIUS}
+        r={PROGRESS_RADIUS}
+        fill="currentColor"
+        fillOpacity={fill}
+        stroke="currentColor"
+        strokeWidth={MARK_STROKE}
+      />
+      {value === 'active' ? <path d="M6 .75a5.25 5.25 0 0 1 0 10.5z" fill="currentColor" /> : null}
+    </svg>
+  );
+}
+
+function ToneGlyph({ tone, size = 'sm' }: Readonly<{ tone: StatusTone; size?: 'sm' | 'md' }>) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 12 12"
+      className={cn(size === 'md' ? 'size-4' : 'size-3', 'shrink-0', TONE_INK[tone])}
+    >
+      {TONE_SHAPE[tone]}
+    </svg>
+  );
+}
+
 function MarkGlyph({ tone, glyph }: Mark) {
   if (glyph === 'live') return <Spinner />;
-  if (glyph === 'dot')
-    return (
-      <svg aria-hidden viewBox="0 0 12 12" className={cn('size-3 shrink-0', TONE_INK[tone])}>
-        {TONE_SHAPE[tone]}
-      </svg>
-    );
+  if (glyph === 'dot') return <ToneGlyph tone={tone} />;
   return <PriorityBars filled={glyph.bars} tone={tone} />;
 }
 
@@ -201,7 +239,7 @@ function PriorityBars({ filled, tone }: Readonly<{ filled: 1 | 2 | 3; tone: Stat
 export function StatusMark(props: Readonly<StatusMarkProps>) {
   const {
     children,
-    className,
+    full = false,
     variant: _variant,
     value: _value,
     tone: _tone,
@@ -213,9 +251,9 @@ export function StatusMark(props: Readonly<StatusMarkProps>) {
       {...attributes}
       data-status-tone={statusMark.tone}
       className={cn(
-        'type-caption text-ink inline-flex h-5 shrink-0 items-center gap-1 rounded-full ps-1.5 pe-2 align-middle font-medium whitespace-nowrap',
+        'text-caption text-ink inline-flex h-5 shrink-0 items-center gap-1 rounded-full ps-1.5 pe-2 align-middle font-emphasis whitespace-nowrap',
         TONE_FILL[statusMark.tone],
-        className,
+        full && 'max-w-full',
       )}
     >
       <MarkGlyph {...statusMark} />

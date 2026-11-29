@@ -4,8 +4,9 @@ import { FigureStrip } from '@/components/ui/figure-strip';
 import { Inline, Stack } from '@/components/ui/layout';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { BusyRung } from '@/components/ui/rung-meter';
-import { Section, SectionContent, SectionHeader, SectionTitle } from '@/components/ui/section';
+import { Section, SectionHeader, SectionStack, SectionTitle } from '@/components/ui/section';
 import { Skeleton } from '@/components/ui/skeleton';
+import { UrlText } from '@/components/ui/table';
 import { TextLink } from '@/components/ui/text-link';
 import { UsageCard } from '@/components/visibility/source-charts';
 import { SourcePrompts } from '@/components/visibility/source-prompts';
@@ -36,22 +37,20 @@ export function SourceUrlDetail({
   const title = data?.title?.trim() || pathOf(url);
 
   return (
-    <Stack gap="workspace">
-      <Section className="relative" aria-busy={query.isFetching}>
+    <SectionStack>
+      <Section aria-busy={query.isFetching} tray>
         <BusyRung active={query.isFetching} label="Updating source" />
         <PageIdentity title={title} url={url} />
-        <SectionContent>
-          {query.isError ? (
-            <Notice
-              kind="read"
-              {...readErrorProps(query)}
-              title="Couldn't load this source"
-              fallback="The request failed or timed out."
-            />
-          ) : null}
-          {pending ? <Skeleton variant="facts" /> : null}
-          {data ? <Overview data={data} /> : null}
-        </SectionContent>
+        {query.isError ? (
+          <Notice
+            kind="read"
+            {...readErrorProps(query)}
+            title="Couldn't load this source"
+            fallback="The request failed or timed out."
+          />
+        ) : null}
+        {pending ? <Skeleton variant="facts" /> : null}
+        {data ? <Overview data={data} /> : null}
       </Section>
 
       <UsageCard dimension="url" query={usage} heading="Retrievals over time" />
@@ -64,7 +63,7 @@ export function SourceUrlDetail({
       <SourceUrlPageCard url={url} page={data?.page} loading={pending} />
 
       <SourcePrompts filters={filters} queries={queries} url={url} />
-    </Stack>
+    </SectionStack>
   );
 }
 
@@ -72,17 +71,17 @@ function PageIdentity({ title, url }: Readonly<{ title: string; url: string }>) 
   const host = hostOf(url);
   return (
     <SectionHeader>
-      <Inline gap="compact" className="items-start">
+      <Inline gap="compact" align="start">
         <BrandMark
           name={host ?? url}
           websiteUrl={host ? `https://${host}` : null}
           placement="header"
           entity="site"
         />
-        <Stack gap="tight" className="min-w-0">
-          <SectionTitle className="truncate">{title}</SectionTitle>
-          <TextLink variant="external" text="caption" href={url} className="min-w-0">
-            <span className="truncate">{url}</span>
+        <Stack gap="tight" box="shrink">
+          <SectionTitle truncate>{title}</SectionTitle>
+          <TextLink variant="external" text="caption" href={url} box="row">
+            <UrlText url={url} />
           </TextLink>
         </Stack>
       </Inline>

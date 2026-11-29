@@ -23,6 +23,7 @@
     "check:duplicates": "node scripts/check-jscpd.mjs --scope frontend",
     "check:duplicates:api": "node scripts/check-jscpd.mjs --scope api",
     "report:duplicates:tests": "node scripts/check-jscpd.mjs --tests",
+    "gen:merge-roles": "node scripts/design-system-merge-roles.mjs && vp fmt lib/merge-roles.gen.ts",
     "check:policy": "node scripts/check-design-system.mjs && node scripts/check-frontend-architecture.mjs && node scripts/check-source-comments.mjs",
     "check:compat": "node scripts/check-browser-compat.mjs",
     "check:contract": "pnpm --filter @citeladder/api check:routes",
@@ -66,6 +67,7 @@
   "devDependencies": {
     "@mdn/browser-compat-data": "8.1.10",
     "@playwright/test": "^1.65.1",
+    "@shadcn/lint": "0.2.5",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",

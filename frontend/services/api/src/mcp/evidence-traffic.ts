@@ -10,7 +10,7 @@ import {
 import { insightsRead } from '../ai-traffic/insights.ts';
 import { pageContext, pagesRead, urlRead } from '../ai-traffic/pages.ts';
 import { readAiReferrals } from '../analytics/ai-referrals.ts';
-import { queryEvidencePage } from '../demand/reads.ts';
+import { queryEvidencePage, queryEvidenceTotals } from '../demand/reads.ts';
 import { WorkspaceScope } from '../db/workspace-scope.ts';
 import { ApiError } from '../errors.ts';
 import { readProjectReadiness } from '../integrations/readiness.ts';
@@ -18,6 +18,7 @@ import { getPerformance, getPerformanceTable } from '../traffic/performance.ts';
 import { canonicalPage, pathIdentity } from '../page-identity.ts';
 import { mcpPolicy } from './config.ts';
 import { pagination, reference, unavailable } from './data.ts';
+import { latestDemandSnapshot } from './evidence.ts';
 import { McpInputError, type Evidence, type ProjectRead } from './types.ts';
 
 type Window = { range?: string | null; start_date?: string | null; end_date?: string | null };
@@ -99,50 +100,79 @@ export async function performanceRead(
   };
 }
 
+async function queryEvidenceDays(...read: Parameters<typeof queryEvidencePage>) {
+  const page = await queryEvidencePage(...read);
+  return {
+    ...page,
+    items: page.items.map((row) => ({
+      ...row,
+      record_uri: `citeladder://query_row/${row.id}`,
+    })),
+  };
+}
+
+async function savedWindow(read: ProjectRead, start?: string | null, end?: string | null) {
+  if (start && end) {
+    if (end < start) throw new McpInputError('window_end must not precede window_start');
+    return { start, end };
+  }
+  if (start || end) throw new McpInputError('Pass both window_start and window_end, or neither');
+  const latest = await latestDemandSnapshot(read);
+  return latest ? { start: latest.start, end: latest.end } : null;
+}
+
 export async function queryEvidence(
-  { db, scope }: ProjectRead,
+  read: ProjectRead,
   args: {
-    window_start: string;
-    window_end: string;
+    window_start?: string | null;
+    window_end?: string | null;
     query?: string | null;
     site_url_id?: string | null;
     resolution_outcome?: string | null;
     cursor?: string | null;
     limit?: number | null;
+    granularity?: 'window' | 'day' | null;
   },
 ): Promise<Evidence> {
-  if (args.window_end < args.window_start)
-    throw new McpInputError('window_end must not precede window_start');
+  const { db, scope } = read;
+  const saved = await savedWindow(read, args.window_start, args.window_end);
+  if (!saved) return unavailable('exact_query_evidence_window_not_projected');
+  const window = { ...scope, windowStart: saved.start, windowEnd: saved.end };
+  const options = {
+    limit: args.limit ?? mcpPolicy.default_list_limit,
+    cursor: args.cursor ?? null,
+    query: args.query ?? null,
+    site_url_id: args.site_url_id ?? null,
+    resolution_outcome: args.resolution_outcome ?? null,
+  };
   try {
-    const page = await queryEvidencePage(
-      db,
-      { ...scope, windowStart: args.window_start, windowEnd: args.window_end },
-      {
-        limit: args.limit ?? mcpPolicy.default_list_limit,
-        cursor: args.cursor ?? null,
-        query: args.query ?? null,
-        site_url_id: args.site_url_id ?? null,
-        resolution_outcome: args.resolution_outcome ?? null,
-      },
-    );
+    const page =
+      args.granularity === 'day'
+        ? await queryEvidenceDays(db, window, options)
+        : await queryEvidenceTotals(db, window, options);
     const items = page.items.map(({ normalized_query, ...row }) => ({
       ...row,
       query: normalized_query,
-      record_uri: `citeladder://query_row/${row.id}`,
     }));
+    const { source_metric_row_ids, source_artifact_ids, ...snapshot } = page.snapshot;
     return {
-      state: page.snapshot.state,
-      snapshot: page.snapshot,
+      state: snapshot.state,
+      snapshot: {
+        ...snapshot,
+        source_metric_row_count: source_metric_row_ids.length,
+        source_artifact_count: source_artifact_ids.length,
+      },
       unsupported_dimensions: ['country', 'device', 'search_type'],
+      granularity: args.granularity ?? 'window',
       items,
       pagination: pagination(items, page.next_cursor),
-      artifact_refs: [reference('query_snapshot', page.snapshot.id)],
+      artifact_refs: [reference('query_snapshot', snapshot.id)],
     };
   } catch (error) {
     if (error instanceof ApiError && error.status === 404)
       return {
         ...unavailable('exact_query_evidence_window_not_projected'),
-        window: { start: args.window_start, end: args.window_end },
+        window: saved,
       };
     throw error;
   }
@@ -169,7 +199,11 @@ export async function referrals({ db, scope }: ProjectRead, args: Window): Promi
     reporting_timezone: result.reporting_timezone,
     currency_code: result.currency_code,
     source_measures: result.source_measures,
-    landing_pages: result.landing_pages,
+    landing_pages: result.landing_pages
+      .toSorted((a, b) => (b.sessions ?? -1) - (a.sessions ?? -1))
+      .slice(0, mcpPolicy.referral_landing_pages)
+      .map(({ url_hash: _hash, ...page }) => page),
+    landing_page_count: result.landing_pages.length,
     analytics_quality: result.analytics_quality,
     channel_comparison: result.channel_comparison,
     unattributed_landing: result.unattributed_landing,
@@ -248,7 +282,20 @@ export async function aiTrafficInsights(
   args: Window,
 ): Promise<Evidence> {
   const result = await insightsRead(db, scope, crawlOptions(args));
-  return { state: result.snapshot_id ? 'available' : 'unavailable', ...result };
+  return {
+    state: result.snapshot_id ? 'available' : 'unavailable',
+    ...result,
+    patterns: result.patterns.map((pattern) => {
+      const pages = pattern.pages
+        .slice(0, mcpPolicy.insight_pattern_paths)
+        .map((page) => page.path);
+      return {
+        ...pattern,
+        pages,
+        pages_omitted: (pattern.numbers.page_count ?? pattern.pages.length) - pages.length,
+      };
+    }),
+  };
 }
 
 export async function aiTrafficUrl(

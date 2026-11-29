@@ -1,6 +1,8 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 
+import { fieldLabelId } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import type { ControlName } from '@/components/ui/select';
 import { MENU_PANEL, menuItemClasses } from '@/components/ui/menu';
 import { ChevronDown } from '@/lib/icons';
 import { cn } from '@/lib/utils';
@@ -8,6 +10,9 @@ import { cn } from '@/lib/utils';
 export type SearchableSelectOption = { value: string; label: string; detail?: string };
 
 type SelectOptionRenderer = (option: SearchableSelectOption) => ReactNode;
+
+const labelledBy = ({ ariaLabel, id }: Readonly<{ ariaLabel?: string; id?: string }>) =>
+  ariaLabel === undefined && id ? fieldLabelId(id) : undefined;
 
 export function SearchableSelect({
   id,
@@ -24,22 +29,22 @@ export function SearchableSelect({
   'aria-describedby': ariaDescribedBy,
   'aria-invalid': ariaInvalid,
   'aria-required': ariaRequired,
-}: Readonly<{
-  id?: string;
-  ariaLabel: string;
-  value: string;
-  options: readonly SearchableSelectOption[];
-  placeholder?: string;
-  disabled?: boolean;
-  onBlur?: () => void;
-  onSearchChange?: (query: string) => void;
-  onChange: (value: string) => void;
-  renderLeading?: SelectOptionRenderer;
-  renderOptionEnd?: SelectOptionRenderer;
-  'aria-describedby'?: string;
-  'aria-invalid'?: boolean;
-  'aria-required'?: boolean;
-}>) {
+}: Readonly<
+  ControlName & {
+    value: string;
+    options: readonly SearchableSelectOption[];
+    placeholder?: string;
+    disabled?: boolean;
+    onBlur?: () => void;
+    onSearchChange?: (query: string) => void;
+    onChange: (value: string) => void;
+    renderLeading?: SelectOptionRenderer;
+    renderOptionEnd?: SelectOptionRenderer;
+    'aria-describedby'?: string;
+    'aria-invalid'?: boolean;
+    'aria-required'?: boolean;
+  }
+>) {
   const listId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -78,10 +83,10 @@ export function SearchableSelect({
     <div ref={containerRef} className="relative">
       <ChevronDown
         aria-hidden
-        className="text-ink-2 pointer-events-none absolute top-1/2 right-3 z-1 size-3.5 -translate-y-1/2"
+        className="text-ink-2 z-base pointer-events-none absolute top-1/2 right-3 size-3.5 -translate-y-1/2"
       />
       {renderLeading && selected ? (
-        <span className="pointer-events-none absolute top-1/2 left-3 z-1 -translate-y-1/2">
+        <span className="z-base pointer-events-none absolute top-1/2 left-3 -translate-y-1/2">
           {renderLeading(selected)}
         </span>
       ) : null}
@@ -101,7 +106,7 @@ export function SearchableSelect({
         value={text}
         disabled={disabled}
         placeholder={placeholder}
-        className={cn('pe-9', renderLeading && selected && 'pl-10')}
+        room={renderLeading && selected ? 'both' : 'end'}
         onFocus={() => {
           setOpen(true);
           setQuery('');
@@ -132,10 +137,8 @@ export function SearchableSelect({
             close();
           }
         }}
-        onBlur={() => {
-          setTimeout(() => {
-            if (!containerRef.current?.contains(document.activeElement)) close({ blurred: true });
-          }, 0);
+        onBlur={(event) => {
+          if (!containerRef.current?.contains(event.relatedTarget)) close({ blurred: true });
         }}
       />
       {showList ? (
@@ -144,10 +147,11 @@ export function SearchableSelect({
           // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role
           role="listbox"
           aria-label={ariaLabel}
+          aria-labelledby={labelledBy({ ariaLabel, id })}
           data-open="true"
           className={cn(
             MENU_PANEL,
-            'absolute mt-1 max-h-74 w-full min-w-60 overflow-auto [--popup-origin:top]',
+            'absolute mt-1 max-h-74 w-full min-w-60 overflow-auto popup-from-top',
           )}
         >
           {filtered.map((option, index) => (
@@ -199,10 +203,10 @@ function exactOption(options: readonly SearchableSelectOption[], query: string) 
 }
 
 function optionGridClass(hasLeading: boolean, hasEnd: boolean) {
-  if (hasLeading && hasEnd) return 'grid-cols-[auto_minmax(0,1fr)_auto]';
+  if (hasLeading && hasEnd) return 'grid-cols-lead-body-end';
   if (hasLeading) return 'grid-cols-[auto_minmax(0,1fr)]';
   if (hasEnd) return 'grid-cols-[minmax(0,1fr)_auto]';
-  return 'grid-cols-[minmax(0,1fr)]';
+  return 'grid-cols-1';
 }
 
 function inputText(query: string | null, selectedLabel: string | undefined, value: string) {

@@ -1,5 +1,10 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
-import { FIXTURE_PROJECT, fixtureProjectPath, stubAuthedShell } from './helpers/app-fixture';
+import {
+  auditPageBody,
+  FIXTURE_PROJECT,
+  fixtureProjectPath,
+  stubAuthedShell,
+} from './helpers/app-fixture';
 
 /**
  * Visibility workspace e2e.
@@ -346,7 +351,10 @@ async function setup(page: Page, bodies: RouteBodies = {}) {
   await stubAuthedShell(page);
   await page.route('**/api/v1/audits**', (route) =>
     route.fulfill({
-      json: [audit, { ...audit, id: AUDIT_EARLIER, completed_at: '2026-07-08T00:00:00Z' }],
+      json: auditPageBody([
+        audit,
+        { ...audit, id: AUDIT_EARLIER, completed_at: '2026-07-08T00:00:00Z' },
+      ]),
     }),
   );
 
@@ -457,7 +465,7 @@ test('pointer navigation switches panels and syncs ?tab=', async ({ page, baseUR
   await expect(page.getByText('Gemini API: Not applicable')).toBeVisible();
   await expect(page.getByRole('tabpanel')).toHaveCount(1);
 
-  await page.getByRole('tab', { name: 'Query fanouts' }).click();
+  await page.getByRole('tab', { name: 'Query fan-outs' }).click();
   await expect(page).toHaveURL(/[?&]tab=query-fanout/);
   await expect(page.getByText('affordable family clothing Australia 2026')).toBeVisible();
   await expect(page.getByRole('tabpanel')).toHaveCount(1);
@@ -497,9 +505,7 @@ test('mobile viewport keeps the visibility tabs and one active panel usable', as
   await expect(gemini).toBeInViewport({ ratio: 1 });
   await gemini.click();
   await expect(page).toHaveURL(/[?&]engine=gemini/);
-  await expect(page.getByRole('button', { name: 'Engines: Gemini API' })).toHaveAttribute(
-    'data-active',
-  );
+  await expect(page.locator('[data-filter-bar]').first()).toContainText('Gemini API');
 });
 
 for (const width of [1280, 375]) {

@@ -4,15 +4,14 @@ import { useState } from 'react';
 import { MARKET_COUNTRIES, MARKET_LANGUAGES } from '@citeladder/contracts/markets';
 
 import { Button, IconButton } from '@/components/ui/button';
-import { Inline, Stack } from '@/components/ui/layout';
+import { Columns, Inline } from '@/components/ui/layout';
 import { MarketSelect } from '@/components/ui/market-select';
-import { textRole } from '@/components/ui/typography';
-import { ledgerClasses, ledgerItemClasses } from '@/components/ui/workspace';
+import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { X } from '@/lib/icons';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import { projectMutations } from '@/lib/api/projects';
 import { useProjectMarkets } from '@/lib/project/use-project-markets';
 import { Notice } from '@/components/ui/notice';
+import { Text } from '@/components/ui/typography';
 
 export function ProjectMarkets({
   projectId,
@@ -37,28 +36,31 @@ export function ProjectMarkets({
   const extra = markets.filter((market) => !market.is_default);
   const failed = add.error ?? remove.error;
   return (
-    <Stack as="section" gap="compact" aria-label="Additional markets">
-      <p className={textRole('body', 'text-ink-2')}>Additional markets</p>
+    <Section aria-labelledby="additional-markets">
+      <SectionHeader>
+        <SectionTitle id="additional-markets" level={3}>
+          Additional markets
+        </SectionTitle>
+      </SectionHeader>
       {extra.length ? (
-        <ul className={ledgerClasses()}>
+        <SectionBleed as="ul" rows>
           {extra.map((market) => (
-            <Inline
-              as="li"
-              key={market.id}
-              className={ledgerItemClasses('type-body text-ink-2 justify-between')}
-            >
-              <span>{market.label}</span>
+            <Inline as="li" key={market.id} justify="between">
+              <Text variant="body" tone="ink-2">
+                {market.label}
+              </Text>
               <IconButton
                 icon={X}
+                variant="danger"
                 label={`Remove ${market.label}`}
                 disabled={remove.isPending}
                 onClick={() => market.id && remove.mutate(market.id)}
               />
             </Inline>
           ))}
-        </ul>
+        </SectionBleed>
       ) : null}
-      <Stack gap="item" className="grid-cols-[1fr_1fr_auto] items-end">
+      <Columns template="fields-action" gap="item" align="end">
         <MarketSelect
           ariaLabel="Market country"
           value={country}
@@ -78,15 +80,14 @@ export function ProjectMarkets({
         >
           {add.isPending ? 'Adding…' : 'Add market'}
         </Button>
-      </Stack>
+      </Columns>
       {failed ? (
         <Notice
           kind="mutation"
-          notice={mutationNoticeForError(failed, {
-            action: add.error ? 'add the market' : 'remove the market',
-          })}
+          error={failed}
+          act={add.error ? 'add the market' : 'remove the market'}
         />
       ) : null}
-    </Stack>
+    </Section>
   );
 }

@@ -4,12 +4,11 @@ import { useState } from 'react';
 import {
   DEFAULT_EXPIRY,
   EXPIRY_PRESET_DAYS,
-  addDays,
   dayInZone,
-  presetLabelDate,
   resolveExpiry,
   type ExpiryChoice,
 } from '@/components/settings/api-key-expiry';
+import { addIsoDays, formatWeekdayDate } from '@/lib/iso-day';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { CopyButton } from '@/components/ui/copy-button';
@@ -21,14 +20,13 @@ import { Stack } from '@/components/ui/layout';
 import { Notice } from '@/components/ui/notice';
 import { RadioGroup } from '@/components/ui/radio-group';
 import { Select } from '@/components/ui/select';
-import { textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 import {
   apiKeyScopeSchema,
   type ApiKeyCreated,
   type ApiKeyScope,
 } from '@citeladder/contracts/api-keys';
 import { apiKeyMutations } from '@/lib/api/api-keys';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import { useDisplayTimeZone } from '@/lib/display-timezone';
 import { useProjectContext, useWorkspaceCapability } from '@/lib/project/project-context';
 
@@ -46,12 +44,21 @@ function expiryOptions(today: string) {
       label: (
         <>
           {days === 1 ? '1 day' : `${days} days`}{' '}
-          <span className="text-ink-2">({presetLabelDate(addDays(today, days), today)})</span>
+          <Text variant="body" tone="ink-2">
+            ({formatWeekdayDate({ isoDay: addIsoDays(today, days), weekday: 'short', today })})
+          </Text>
         </>
       ),
     })),
     { value: 'custom' as const, label: 'Custom' },
-    { value: 'never' as const, label: <span className="text-negative">Never</span> },
+    {
+      value: 'never' as const,
+      label: (
+        <Text variant="body" tone="negative">
+          Never
+        </Text>
+      ),
+    },
   ];
 }
 
@@ -70,7 +77,9 @@ function ProjectsField({
   };
   return (
     <Stack as="fieldset" gap="tight">
-      <legend className={textRole('label')}>Projects</legend>
+      <Text as="legend" variant="label">
+        Projects
+      </Text>
       <RadioGroup
         ariaLabel="Projects the key can reach"
         value={value === null ? 'all' : 'chosen'}
@@ -96,13 +105,15 @@ function ProjectsField({
 
 function CreatedKey({ secret }: Readonly<{ secret: string }>) {
   return (
-    <Stack gap="compact">
+    <>
       <Notice tone="warning">Shown once.</Notice>
-      <code className="type-code break-all">{secret}</code>
-      <div>
+      <Stack gap="compact" align="start">
+        <Text as="code" variant="code" wrap="all">
+          {secret}
+        </Text>
         <CopyButton value={secret}>Copy key</CopyButton>
-      </div>
-    </Stack>
+      </Stack>
+    </>
   );
 }
 
@@ -121,7 +132,9 @@ function AccessField({
       };
   return (
     <Stack as="fieldset" gap="tight">
-      <legend className={textRole('label')}>Access</legend>
+      <Text as="legend" variant="label">
+        Access
+      </Text>
       <RadioGroup
         ariaLabel="What the key can do"
         value={value}
@@ -156,8 +169,7 @@ function ExpiryFields({
           <Select
             id={props.id}
             aria-describedby={props['aria-describedby']}
-            ariaLabel="Expires"
-            className="w-full"
+            box="fill"
             value={choice}
             onValueChange={onChoice}
             options={expiryOptions(today)}
@@ -171,7 +183,6 @@ function ExpiryFields({
               id={props.id}
               aria-describedby={props['aria-describedby']}
               aria-invalid={props['aria-invalid']}
-              ariaLabel="Expiry date"
               min={today}
               value={customDay}
               onChange={onCustomDay}
@@ -250,35 +261,32 @@ export function CreateKeyDialog({
       {created ? (
         <CreatedKey secret={created.secret} />
       ) : (
-        <Stack gap="compact">
-          <Field label="Name" required>
-            {(props) => (
-              <Input
-                {...props}
-                value={name}
-                maxLength={80}
-                onChange={(event) => setName(event.target.value)}
-              />
-            )}
-          </Field>
-          <AccessField value={access} onChange={setAccess} mayWrite={mayWrite} />
-          <ProjectsField value={projectIds} onChange={setProjectIds} />
-          <ExpiryFields
-            today={today}
-            timeZone={timeZone}
-            choice={expiryChoice}
-            onChoice={setExpiryChoice}
-            customDay={customDay}
-            onCustomDay={setCustomDay}
-            error={expiry.kind === 'invalid' ? expiry.message : undefined}
-          />
-          {create.isError ? (
-            <Notice
-              kind="mutation"
-              notice={mutationNoticeForError(create.error, { action: 'create the API key' })}
+        <>
+          <Stack gap="workspace">
+            <Field label="Name" required>
+              {(props) => (
+                <Input
+                  {...props}
+                  value={name}
+                  maxLength={80}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              )}
+            </Field>
+            <AccessField value={access} onChange={setAccess} mayWrite={mayWrite} />
+            <ProjectsField value={projectIds} onChange={setProjectIds} />
+            <ExpiryFields
+              today={today}
+              timeZone={timeZone}
+              choice={expiryChoice}
+              onChoice={setExpiryChoice}
+              customDay={customDay}
+              onCustomDay={setCustomDay}
+              error={expiry.kind === 'invalid' ? expiry.message : undefined}
             />
-          ) : null}
-        </Stack>
+          </Stack>
+          <Notice kind="mutation" error={create.error} act="create the API key" />
+        </>
       )}
     </Dialog>
   );

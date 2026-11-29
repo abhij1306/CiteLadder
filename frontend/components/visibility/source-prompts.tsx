@@ -1,19 +1,16 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
 
-import { BrandMark } from '@/components/ui/brand-mark';
 import { Button } from '@/components/ui/button';
-import { EngineMark, engineMarkKey } from '@/components/ui/engine-mark';
+import { EngineBrandMark } from '@/components/ui/engine-mark';
 import { Icon } from '@/components/ui/icon';
 import type { EvidenceSubject } from '@/components/runs/answer-dialog';
 import { useAnswerDialog } from '@/components/runs/answer-link';
-import { DataTable, type DataTableColumn, type DataTableState } from '@/components/ui/data-table';
-import { readErrorProps } from '@/components/ui/notice';
-import { TitledSection } from '@/components/ui/section';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+import { queryTableState } from '@/components/ui/state-block';
 import { Inline } from '@/components/ui/layout';
 import { TableCell, TableCellLines, TableRow } from '@/components/ui/table';
-import { Tooltip } from '@/components/ui/tooltip';
-import { textRole } from '@/components/ui/typography';
+import { MarkStack, type StackedMark } from '@/components/ui/mark-stack';
+import { Text } from '@/components/ui/typography';
 import { Absence } from '@/components/ui/absence';
 import type {
   VisibilityEvidenceResponse,
@@ -28,7 +25,11 @@ import type { SourceQueries } from '@/lib/visibility/use-source-analysis';
 import { EVIDENCE_LIMIT } from '@/lib/visibility/use-visibility-dashboard';
 
 function ObservedNone() {
-  return <span className={textRole('caption', 'tabular-nums')}>0</span>;
+  return (
+    <Text variant="caption" numeric>
+      0
+    </Text>
+  );
 }
 
 const MAX_CHIPS = 3;
@@ -62,19 +63,17 @@ export function SourcePrompts({
 
   return (
     <>
-      <TitledSection title="Prompts">
-        <DataTable
-          label="Prompts"
-          columns={COLUMNS}
-          state={promptsState(query)}
-          busy={{ active: query.isFetching, label: 'Updating prompts' }}
-          footer={query.data?.truncated ? `Newest ${EVIDENCE_LIMIT} shown` : null}
-        >
-          {(query.data?.items ?? []).map((item) => (
-            <PromptRow key={item.analysis_id} item={item} onOpenAnswer={answerDialog.open} />
-          ))}
-        </DataTable>
-      </TitledSection>
+      <DataTable
+        title="Prompts"
+        columns={COLUMNS}
+        {...promptsState(query)}
+        busy={{ active: query.isFetching, label: 'Updating prompts' }}
+        footer={query.data?.truncated ? `Newest ${EVIDENCE_LIMIT} shown` : null}
+      >
+        {(query.data?.items ?? []).map((item) => (
+          <PromptRow key={item.analysis_id} item={item} onOpenAnswer={answerDialog.open} />
+        ))}
+      </DataTable>
       {answerDialog.dialog}
     </>
   );
@@ -89,30 +88,19 @@ const COLUMNS: readonly DataTableColumn[] = [
   { key: 'open', label: 'Open', width: 'status', hideLabel: true },
 ];
 
-function promptsState(
-  query: UseQueryResult<VisibilityEvidenceResponse, unknown>,
-): DataTableState | undefined {
-  if (query.isError) {
-    return {
-      kind: 'error',
-      ...readErrorProps(query),
-      title: "Couldn't load the tracked answers",
-      fallback: 'The request failed or timed out.',
-    };
-  }
-  if (!query.data) return { kind: 'loading', label: 'Loading prompts…' };
-  if (query.data.items.length) return undefined;
-  return {
-    kind: 'empty',
-    headingLevel: 3,
-    icon: MessageSquare,
-    heading: 'No tracked answers in this selection used this source',
-  };
-}
-
-function EngineLogo({ engine }: Readonly<{ engine: string }>) {
-  const key = engineMarkKey(engine);
-  return key ? <EngineMark engine={key} className="shrink-0" /> : null;
+function promptsState(query: UseQueryResult<VisibilityEvidenceResponse, unknown>) {
+  return queryTableState(query, {
+    subject: 'the tracked prompts',
+    empty: (data) =>
+      data.items.length
+        ? undefined
+        : {
+            kind: 'empty',
+            headingLevel: 3,
+            icon: MessageSquare,
+            heading: 'No tracked prompts in this selection used this source',
+          },
+  });
 }
 
 function PromptRow({
@@ -127,7 +115,7 @@ function PromptRow({
     <TableRow>
       <TableCell>
         <Inline as="span">
-          <EngineLogo engine={item.logical_engine} />
+          <EngineBrandMark placement="row" engine={item.logical_engine} />
           <TableCellLines
             primary={item.prompt_text || 'Untitled prompt'}
             secondary={engines.label(item.logical_engine)}
@@ -168,20 +156,18 @@ function MentionChips({ item }: Readonly<{ item: VisibilityExecutionEvidence }>)
   const named = [...new Map(item.mentions.map((one) => [one.name, one])).values()];
   if (!named.length) return <ObservedNone />;
   return (
-    <ChipRow overflow={named.length - MAX_CHIPS}>
-      {named.slice(0, MAX_CHIPS).map((mention) => (
-        <Tooltip key={`${mention.kind}:${mention.name}`} content={mention.name}>
-          <span className="inline-flex">
-            <BrandMark
-              name={mention.name || 'Brand'}
-              logoUrl={mention.logo_url}
-              websiteUrl={mention.website_url}
-              placement="inline"
-            />
-          </span>
-        </Tooltip>
-      ))}
-    </ChipRow>
+    <MarkStack
+      marks={named.slice(0, MAX_CHIPS).map((mention) => ({
+        key: `${mention.kind}:${mention.name}`,
+        tip: mention.name,
+        mark: {
+          name: mention.name || 'Brand',
+          logoUrl: mention.logo_url,
+          websiteUrl: mention.website_url,
+        },
+      }))}
+      more={named.length - MAX_CHIPS}
+    />
   );
 }
 
@@ -189,30 +175,13 @@ function SourceChips({ item }: Readonly<{ item: VisibilityExecutionEvidence }>) 
   const hosts = [...new Set(item.citations.flatMap((citation) => hostOf(citation.url) || []))];
   if (!hosts.length) return <ObservedNone />;
   return (
-    <ChipRow overflow={hosts.length - MAX_CHIPS}>
-      {hosts.slice(0, MAX_CHIPS).map((host) => (
-        <Tooltip key={host} content={host}>
-          <span className="inline-flex">
-            <BrandMark
-              name={host}
-              websiteUrl={`https://${host}`}
-              placement="inline"
-              entity="site"
-            />
-          </span>
-        </Tooltip>
-      ))}
-    </ChipRow>
-  );
-}
-
-function ChipRow({ children, overflow }: Readonly<{ children: ReactNode; overflow: number }>) {
-  return (
-    <Inline as="span" gap="tight">
-      {children}
-      {overflow > 0 ? (
-        <span className={textRole('caption', 'text-ink-2 tabular-nums')}>+{overflow}</span>
-      ) : null}
-    </Inline>
+    <MarkStack
+      marks={hosts.slice(0, MAX_CHIPS).map((host): StackedMark => ({
+        key: host,
+        tip: host,
+        mark: { name: host, websiteUrl: `https://${host}`, entity: 'site' },
+      }))}
+      more={hosts.length - MAX_CHIPS}
+    />
   );
 }

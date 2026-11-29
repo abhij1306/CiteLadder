@@ -13,7 +13,12 @@ import { InterpretationTimeoutError, parseSitemapAsync } from './analysis/off-th
 import { candidate, crawlScope, type Candidate } from './frontier.ts';
 import type { Crawl, SiteTaskContext } from './site-task.ts';
 import { trackedOrder } from './tracked-set.ts';
-import { classifyUrlAdmission } from './url-admission.ts';
+import {
+  classifyUrlAdmission,
+  listedAdmission,
+  type Admission,
+  type Scope,
+} from './url-admission.ts';
 
 const crawlPolicy = policy.site_health.crawl;
 const { evidence_urls: evidenceUrls, signal_detail_chars: evidenceChars } =
@@ -159,7 +164,7 @@ export async function walkSitemaps(
     unread: walk.unread,
     invalidCount: walk.invalid.length,
     invalid: walk.invalid.slice(0, evidenceUrls),
-    ...admittedUrls(walk.collector, crawl),
+    ...admittedUrls(walk.collector, crawlScope(crawl)),
   };
 }
 export type SitemapWalk = Awaited<ReturnType<typeof walkSitemaps>>;
@@ -263,26 +268,37 @@ function collectRefetch(walk: Walk, entry: Entry, stale: IndexRead, read: Sitema
   queueChildren(walk, indexRead(entry.url, entry.depth), read.document);
 }
 
-export type SitemapUrl = { item: Candidate; lastmod: string | null };
+export type SitemapUrl = { item: Candidate; lastmod: string | null; declaredKind: string | null };
 
-function admittedUrls(collector: SitemapCollector, crawl: Crawl) {
-  const scope = crawlScope(crawl);
-  const found = new Map<string, SitemapUrl>();
+export function admittedUrls(collector: SitemapCollector, scope: Scope) {
+  const found = new Map<
+    string,
+    { admission: Admission; url: string; raw: string; sources: string[] }
+  >();
   for (const raw of collector.urls) {
+    const sources = collector.listedIn.get(raw) ?? [];
     const admission = classifyUrlAdmission(raw, scope);
-    if (!admission.accepted || !admission.url || found.has(admission.hash)) continue;
-    found.set(admission.hash, {
-      item: candidate(admission, {
-        url: admission.url,
-        hash: admission.hash,
-        depth: 1,
-        sourceKind: 'sitemap',
-        parentPosition: 0,
-        linkOrdinal: found.size,
-      }),
-      lastmod: collector.lastmod.get(raw) ?? null,
-    });
+    if (!admission.accepted || !admission.url) continue;
+    const first = found.get(admission.hash);
+    if (first) first.sources.push(...sources);
+    else found.set(admission.hash, { admission, url: admission.url, raw, sources: [...sources] });
   }
-  const listed = [...found.values()].toSorted((a, b) => trackedOrder(a.item, b.item));
+  const listed = [...found.values()]
+    .map(({ admission, url, raw, sources }, linkOrdinal): SitemapUrl => {
+      const listed = listedAdmission(admission, sources);
+      return {
+        item: candidate(listed.admission, {
+          url,
+          hash: admission.hash,
+          depth: 1,
+          sourceKind: 'sitemap',
+          parentPosition: 0,
+          linkOrdinal,
+        }),
+        lastmod: collector.lastmod.get(raw) ?? null,
+        declaredKind: listed.declaredKind,
+      };
+    })
+    .toSorted((a, b) => trackedOrder(a.item, b.item));
   return { discovered: found.size, listed };
 }

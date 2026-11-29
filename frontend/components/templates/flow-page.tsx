@@ -1,26 +1,13 @@
 import { useId, type ReactNode } from 'react';
 
 import { useDocumentTitle } from '@/components/layout/use-route-announcement';
+import { FlowBar, FlowFooter } from '@/components/ui/flow-chrome';
+import { FlowMain, PageGround } from '@/components/ui/flow-frame';
 import { Icon } from '@/components/ui/icon';
-import { LogoMark } from '@/components/ui/logo-mark';
-import { ThemeSwitch } from '@/components/ui/theme-switch';
-import { textRole } from '@/components/ui/typography';
+import { Stack } from '@/components/ui/layout';
+import { Section } from '@/components/ui/section';
+import { Text } from '@/components/ui/typography';
 import type { IconGlyph } from '@/lib/icons';
-import { cn } from '@/lib/utils';
-
-import { FLOW_CARD } from './notice-page';
-
-export function FlowLogo() {
-  return (
-    <a
-      href="/"
-      aria-label="CiteLadder home"
-      className="focus-ring text-ink rounded-control -ms-1 inline-flex p-1"
-    >
-      <LogoMark size={22} />
-    </a>
-  );
-}
 
 export function FlowPage({
   label,
@@ -38,44 +25,44 @@ export function FlowPage({
   children: ReactNode;
 }>) {
   return (
-    <div
-      className={cn(
-        'text-ink grid min-h-dvh antialiased',
-        aside ? 'bg-surface desktop:grid-cols-2' : 'bg-ground',
-      )}
-    >
+    <PageGround layout="grid" split={Boolean(aside)}>
       <div className="flex min-h-dvh min-w-0 flex-col">
-        <header className="flex min-h-[var(--masthead-height)] shrink-0 items-center justify-between gap-[var(--card-padding)] px-[var(--content-gutter)]">
-          <span className="inline-flex">
-            <FlowLogo />
-          </span>
-          <div className="flex items-center gap-2">
-            {barEnd}
-            <ThemeSwitch />
-          </div>
-        </header>
-        <main
-          id="main"
-          aria-label={label}
-          className="max-w-flow mx-auto flex w-full flex-1 flex-col px-[var(--content-gutter)] pt-[max(var(--flow-gap),calc(20dvh-var(--masthead-height)))] pb-[var(--flow-gap)] [--control-md:var(--control-lg)]"
-        >
-          <div className={cn(!aside && FLOW_CARD, 'flex flex-col gap-4')}>
-            {kicker === null ? null : <p className={textRole('captionStrong')}>{kicker}</p>}
-            <div className="flex flex-col">{children}</div>
-          </div>
-        </main>
-        {footer ? (
-          <footer className={textRole('caption', 'px-[var(--content-gutter)] py-4 text-center')}>
-            {footer}
-          </footer>
-        ) : null}
+        <FlowBar end={barEnd} />
+        <FlowMain id="main" aria-label={label} variant="page">
+          {aside ? (
+            <Stack gap="loose">
+              <FlowCardBody kicker={kicker}>{children}</FlowCardBody>
+            </Stack>
+          ) : (
+            <Section>
+              <FlowCardBody kicker={kicker}>{children}</FlowCardBody>
+            </Section>
+          )}
+        </FlowMain>
+        {footer ? <FlowFooter>{footer}</FlowFooter> : null}
       </div>
       {aside}
-    </div>
+    </PageGround>
   );
 }
 
-function FlowHead({
+function FlowCardBody({
+  kicker,
+  children,
+}: Readonly<{ kicker: string | null; children: ReactNode }>) {
+  return (
+    <>
+      {kicker === null ? null : (
+        <Text as="p" variant="caption-strong">
+          {kicker}
+        </Text>
+      )}
+      <div className="flex flex-col">{children}</div>
+    </>
+  );
+}
+
+export function FlowHead({
   id,
   title,
   sub,
@@ -90,13 +77,24 @@ function FlowHead({
 }>) {
   useDocumentTitle(typeof title === 'string' ? title : undefined);
   return (
-    <header className={cn('flex flex-col gap-2', centered && 'items-center text-center')}>
-      {icon ? <Icon icon={icon} className="text-ink-2" /> : null}
-      <h1 id={id} tabIndex={-1} className={textRole('title', 'text-balance')}>
+    <Stack as="header" gap="item" align={centered ? 'center' : 'stretch'}>
+      {icon ? <Icon icon={icon} tone="ink-2" /> : null}
+      <Text
+        as="h1"
+        variant="title"
+        wrap="balance"
+        align={centered ? 'center' : 'start'}
+        id={id}
+        tabIndex={-1}
+      >
         {title}
-      </h1>
-      {sub ? <p className={textRole('body', 'text-ink-2')}>{sub}</p> : null}
-    </header>
+      </Text>
+      {sub ? (
+        <Text as="p" variant="body" tone="ink-2" align={centered ? 'center' : 'start'}>
+          {sub}
+        </Text>
+      ) : null}
+    </Stack>
   );
 }
 
@@ -120,14 +118,12 @@ export function FlowBlock({
   const generatedId = useId();
   const headingId = titleId ?? generatedId;
   return (
-    <div className="flex flex-col gap-[var(--page-top-gap)]">
-      <section aria-labelledby={headingId} className="flex flex-col gap-[var(--page-top-gap)]">
+    <Stack gap="page-top">
+      <Stack as="section" gap="page-top" aria-labelledby={headingId}>
         <FlowHead id={headingId} title={title} sub={sub} icon={icon} centered={centered} />
         {children}
-      </section>
-      {after ? (
-        <div className={textRole('body', 'flex flex-col gap-4 text-ink-2')}>{after}</div>
-      ) : null}
-    </div>
+      </Stack>
+      {after ? <Stack gap="loose">{after}</Stack> : null}
+    </Stack>
   );
 }

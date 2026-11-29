@@ -6,13 +6,14 @@ import { gcpSetupCommands } from '@/lib/ai-traffic/gcp-commands';
 import { verificationFailureLabel } from '@/lib/ai-traffic/vocabulary';
 import { GCP_PULL_SETUP } from '@/lib/config/crawl-logs';
 import { Button } from '@/components/ui/button';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import { CopyButton } from '@/components/ui/copy-button';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Stack } from '@/components/ui/layout';
+import { Section } from '@/components/ui/section';
 import { Notice } from '@/components/ui/notice';
-import { wellClasses } from '@/components/ui/slip';
+import { CodeWell } from '@/components/ui/well';
+import { Text } from '@/components/ui/typography';
 
 type Source = z.infer<typeof crawlSourceSchema>;
 type GcpPull = z.infer<typeof crawlSourceListSchema>['gcp_pull'];
@@ -20,10 +21,8 @@ type GcpPull = z.infer<typeof crawlSourceListSchema>['gcp_pull'];
 function CodeText({ value, label }: Readonly<{ value: string; label: string }>) {
   return (
     <Stack>
-      <pre className={wellClasses('type-code overflow-x-auto break-all whitespace-pre-wrap')}>
-        {value}
-      </pre>
-      <CopyButton value={value} className="w-fit">
+      <CodeWell>{value}</CodeWell>
+      <CopyButton value={value} box="fit">
         {label}
       </CopyButton>
     </Stack>
@@ -34,7 +33,7 @@ export function GcpFields({ model }: Readonly<{ model: ReturnType<typeof useCraw
   const { subscription, setSubscription, sampleRate, setSampleRate } = model;
   return (
     <>
-      <Field label="Pub/Sub subscription" hint="Full path" className="desktop:col-span-2">
+      <Field label="Pub/Sub subscription" hint="Full path" wide>
         {(field) => (
           <Input
             {...field}
@@ -61,14 +60,6 @@ export function GcpFields({ model }: Readonly<{ model: ReturnType<typeof useCraw
   );
 }
 
-export function GcpSteps() {
-  return (
-    <p className="type-body text-ink-2">
-      Create the source first to get its setup commands. You pay Google for log routing and Pub/Sub.
-    </p>
-  );
-}
-
 export function GcpSourceSetup({
   source,
   gcp,
@@ -81,9 +72,9 @@ export function GcpSourceSetup({
   const outcome = verify.data;
   return (
     <Stack>
-      <p className="type-body text-ink-2">
+      <Text as="p" variant="body" tone="ink-2">
         Run these in Cloud Shell, then enable logging on each load balancer backend service.
-      </p>
+      </Text>
       <CodeText
         label="Copy commands"
         value={gcpSetupCommands({
@@ -96,7 +87,7 @@ export function GcpSourceSetup({
       />
       <Button
         variant="secondary"
-        className="w-fit"
+        box="fit"
         pending={verify.isPending}
         pendingLabel="Checking…"
         onClick={() => verify.mutate(source.id)}
@@ -112,7 +103,8 @@ export function GcpSourceSetup({
       {verify.isError ? (
         <Notice
           kind="mutation"
-          notice={mutationNoticeForError(verify.error, { action: 'verify the subscription' })}
+          error={verify.error}
+          act="verify the subscription"
           onRetry={() => verify.mutate(source.id)}
         />
       ) : null}
@@ -160,13 +152,13 @@ function SinkFilterUpdate({
 }>) {
   const { confirmFilter } = useGcpPullActions(projectId, workspaceId);
   return (
-    <Stack as="section" aria-label={`Sink filter update for ${source.host}`}>
+    <Section aria-label={`Sink filter update for ${source.host}`}>
       <Notice tone="warning">Update your sink filter. Until then, coverage stays partial.</Notice>
       <CodeText label="Copy filter" value={gcp.log_filter} />
       {canManage ? (
         <Button
           variant="secondary"
-          className="w-fit"
+          box="fit"
           pending={confirmFilter.isPending}
           onClick={() => confirmFilter.mutate(source.id)}
         >
@@ -176,12 +168,11 @@ function SinkFilterUpdate({
       {confirmFilter.isError ? (
         <Notice
           kind="mutation"
-          notice={mutationNoticeForError(confirmFilter.error, {
-            action: 'confirm the sink filter',
-          })}
+          error={confirmFilter.error}
+          act="confirm the sink filter"
           onRetry={() => confirmFilter.mutate(source.id)}
         />
       ) : null}
-    </Stack>
+    </Section>
   );
 }

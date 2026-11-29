@@ -1,0 +1,164 @@
+@utility page-start-full {
+  --page-start: max(0px, calc((100cqw - var(--container-app)) / 2));
+}
+@utility page-start-narrow {
+  --page-start: max(0px, calc((100cqw - var(--container-page)) / 2));
+}
+@utility page-start-detail {
+  --page-start: max(0px, calc((100cqw - var(--container-detail)) / 2));
+}
+@utility page-start-reading {
+  --page-start: max(0px, calc((100cqw - var(--container-reading)) / 2));
+}
+@utility image-edge {
+  border-radius: inherit;
+  outline: var(--rule-width) solid var(--color-image-edge);
+  outline-offset: calc(-1 * var(--rule-width));
+}
+@utility turn {
+  transition: rotate var(--transition-duration-turn) var(--ease-standard);
+}
+@utility controls-lg {
+  --spacing-control-md: var(--spacing-control-lg);
+}
+@utility shadow-pop {
+  box-shadow: var(--shadow-pop);
+}
+@utility shadow-sheet {
+  box-shadow: var(--shadow-sheet);
+}
+@utility shadow-card {
+  box-shadow: var(--shadow-card, none);
+}
+
+@layer utilities {
+  .edge-draft {
+    position: relative;
+    border: var(--rule-width) dashed var(--color-control-line);
+  }
+  .edge-draft::after {
+    content: '';
+    position: absolute;
+    inset: calc(-1 * var(--rule-width));
+    border: var(--rule-width) solid var(--color-control-line);
+    border-radius: inherit;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--transition-duration-open) var(--ease-standard);
+  }
+  .edge-draft[data-draft='false']::after {
+    opacity: 1;
+  }
+}
+
+@utility bg-heat {
+  background: color-mix(in oklch, var(--color-accent) var(--heat-share), var(--color-panel));
+}
+@utility bg-heat-scale {
+  background: linear-gradient(
+    90deg,
+    color-mix(in oklch, var(--color-accent) 4%, var(--color-panel)),
+    color-mix(in oklch, var(--color-accent) 50%, var(--color-panel))
+  );
+}
+@utility bg-hatch {
+  background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--color-rule) 6px 7px);
+}
+
+@utility overlay-hover {
+  background-image: linear-gradient(var(--color-state-hover), var(--color-state-hover));
+}
+@utility overlay-pressed {
+  background-image: linear-gradient(var(--color-state-pressed), var(--color-state-pressed));
+}
+@utility overlay-selected {
+  background-image: linear-gradient(var(--color-state-selected), var(--color-state-selected));
+}
+@utility link-rule {
+  text-decoration-thickness: 1.5px;
+}
+@utility scrollbar-none {
+  scrollbar-width: none;
+}
+@utility appearance-textfield {
+  appearance: textfield;
+}
+@utility align-glyph {
+  vertical-align: -2px;
+}
+@utility align-glyph-sm {
+  vertical-align: -1px;
+}
+@utility shrink-last {
+  flex-shrink: 0.001;
+}
+@utility press-firm {
+  --press: 0.93;
+}
+@utility press-soft {
+  --press: 0.98;
+}
+@utility press-mark {
+  --press: 0.95;
+}
+@utility press-check {
+  --press: 0.92;
+}
+@utility target-hit-fine {
+  --target-hit: var(--spacing-target);
+}
+@utility panel-inset-card {
+  --spacing-panel-inset: var(--spacing-card);
+}
+@utility panel-inset-modal {
+  --spacing-panel-inset: var(--spacing-modal);
+}
+@utility popup-from-top {
+  --popup-origin: top;
+}
+@utility popup-from-bottom {
+  --popup-origin: bottom;
+}
+@utility cell-indent {
+  --cell-indent: var(--spacing-indent);
+}
+@utility cell-indent-2 {
+  --cell-indent: var(--spacing-indent-2);
+}
+@utility table-ground-well {
+  --table-ground: var(--color-well);
+}
+@utility check-draw {
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 150ms linear 15ms;
+}
+@layer utilities {
+  .check-draw[data-drawn] {
+    stroke-dashoffset: 0;
+  }
+}
+@utility fill-share {
+  width: 100%;
+  transform-origin: left;
+  scale: var(--share) 1;
+}
+@utility transition-meter {
+  transition:
+    scale var(--transition-duration-slide) var(--ease-standard),
+    background-color var(--transition-duration-open) var(--ease-standard);
+}
+
+@layer components {
+  .hit-area {
+    position: relative;
+  }
+  .hit-area::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, var(--target-hit));
+    height: max(100%, var(--target-hit));
+    translate: -50% -50%;
+  }
+}

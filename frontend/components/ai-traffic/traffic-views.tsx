@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import type { z } from 'zod';
 import type {
   aiTrafficOverviewSchema,
-  crawlCatalogSchema,
   crawlCoverageResponseSchema,
 } from '@citeladder/contracts/ai-traffic';
 import {
@@ -30,8 +29,8 @@ import { CrawlerPages } from './crawler-pages';
 import { ClampText } from '@/components/ui/clamp-text';
 import { StatusMark } from '@/components/ui/status-mark';
 import { DataTable, type DataTableColumn, type DataTableState } from '@/components/ui/data-table';
-import { readErrorProps } from '@/components/ui/notice';
-import { SectionStack, TitledSection } from '@/components/ui/section';
+import { queryTableState } from '@/components/ui/state-block';
+import { SectionStack } from '@/components/ui/section';
 
 const CRAWLER_COLUMNS: readonly DataTableColumn[] = [
   { key: 'crawler', label: 'Crawler', width: 'name' },
@@ -152,7 +151,8 @@ export function TrafficCrawlers(scope: CrawlTableScope) {
                 ) : (
                   <TextLink asChild text="inherit">
                     <Pressable
-                      className="w-auto tabular-nums"
+                      numeric
+                      box="auto"
                       onClick={() => setBotId(b.bot_id)}
                       aria-label={`View paths requested by ${b.label}`}
                     >
@@ -168,7 +168,7 @@ export function TrafficCrawlers(scope: CrawlTableScope) {
                 <ClampText>{entries(b.status_codes)}</ClampText>
               </TableCell>
               <TableCell>
-                <ClampText className="max-w-56!">
+                <ClampText box="measure">
                   {[entries(b.verification), reasonEntries(b.verification_reasons)]
                     .filter(Boolean)
                     .join(' · ')}
@@ -192,22 +192,10 @@ export function TrafficCrawlers(scope: CrawlTableScope) {
     </TabPanel>
   );
 }
-function catalogState(
-  catalog: UseQueryResult<z.infer<typeof crawlCatalogSchema>>,
-): DataTableState | undefined {
-  if (catalog.isError && !catalog.data)
-    return {
-      kind: 'error',
-      ...readErrorProps(catalog),
-      title: "Couldn't load the crawler catalog",
-      fallback: 'Without it the bots in this table cannot be named.',
-    };
-  if (catalog.isPending) return { kind: 'loading', label: 'Loading the crawler catalog…' };
-  return undefined;
-}
 export function TrafficActivity(scope: CrawlTableScope) {
   const { workspaceId, projectId, filters } = scope;
   const catalog = useQuery(aiTrafficQueries.catalog({ workspaceId, projectId }));
+  const catalogTable = queryTableState(catalog, { subject: 'the crawler catalog' });
   const website = useProjectScope().project.website_url;
   const { page, table } = useCursorTableQuery({
     workspaceId,
@@ -227,7 +215,8 @@ export function TrafficActivity(scope: CrawlTableScope) {
           label="Retained automated request activity"
           columns={ACTIVITY_COLUMNS}
           {...table}
-          state={catalogState(catalog) ?? table.state}
+          state={catalogTable.state ?? table.state}
+          refreshError={catalogTable.refreshError ?? table.refreshError}
         >
           {page?.items.map((r) => (
             <TableRow key={r.id}>
@@ -326,26 +315,24 @@ function CoverageTable({
     }),
   });
   return (
-    <TitledSection title="Coverage by source and reporting day">
-      <DataTable label="Coverage by source and reporting day" columns={COVERAGE_COLUMNS} {...table}>
-        {data?.items.map((r) => (
-          <TableRow key={r.source_id + r.reporting_date + r.reporting_timezone}>
-            <TableCell>
-              <CellLines lines={[formatWindowDate(r.reporting_date), r.reporting_timezone]} />
-            </TableCell>
-            <TableCell>
-              <SourceLines source={data.sources.find((s) => s.id === r.source_id)} />
-            </TableCell>
-            <TableCell>
-              <CellLines lines={[coverageLabel(r.coverage), reasonLabel(r.reason)]} />
-            </TableCell>
-            <TableCell numeric>
-              {formatCount(r.batch_count)} / {formatCount(r.heartbeat_count)}
-            </TableCell>
-            <TableCell numeric>{formatMean(r.max_gap_minutes)} minutes</TableCell>
-          </TableRow>
-        ))}
-      </DataTable>
-    </TitledSection>
+    <DataTable title="Coverage by source and reporting day" columns={COVERAGE_COLUMNS} {...table}>
+      {data?.items.map((r) => (
+        <TableRow key={r.source_id + r.reporting_date + r.reporting_timezone}>
+          <TableCell>
+            <CellLines lines={[formatWindowDate(r.reporting_date), r.reporting_timezone]} />
+          </TableCell>
+          <TableCell>
+            <SourceLines source={data.sources.find((s) => s.id === r.source_id)} />
+          </TableCell>
+          <TableCell>
+            <CellLines lines={[coverageLabel(r.coverage), reasonLabel(r.reason)]} />
+          </TableCell>
+          <TableCell numeric>
+            {formatCount(r.batch_count)} / {formatCount(r.heartbeat_count)}
+          </TableCell>
+          <TableCell numeric>{formatMean(r.max_gap_minutes)} minutes</TableCell>
+        </TableRow>
+      ))}
+    </DataTable>
   );
 }

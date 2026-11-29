@@ -4,10 +4,10 @@ import { useParams } from 'react-router-dom';
 
 import { NotFoundScreen } from '@/components/templates/not-found-screen';
 import { RecordPage } from '@/components/templates/record-page';
-import { FilterBar } from '@/components/ui/filter-bar';
 import type { FilterDefinition } from '@/components/ui/all-filters';
+import { AppGrid } from '@/components/ui/app-grid';
 import { InfoHint } from '@/components/ui/info-hint';
-import { Inline, Stack } from '@/components/ui/layout';
+import { Inline } from '@/components/ui/layout';
 import { ProductImage } from '@/components/ui/product-image';
 import { UrlText } from '@/components/ui/table';
 import { TextLink } from '@/components/ui/text-link';
@@ -19,6 +19,7 @@ import { promptsQueries } from '@/lib/api/prompts';
 import { formatCount } from '@/lib/format';
 import { useCompetitorDiscovery } from '@/lib/products/competitor-discovery';
 import { holderCaption, PRODUCT_COLUMNS, productCell } from '@/lib/products/product-columns';
+import { productPromptOutcomes } from '@/lib/products/prompt-outcomes';
 import {
   productScopeSearch,
   useProductScopeFilters,
@@ -32,23 +33,17 @@ import type { CommerceQueries } from './commerce-queries';
 import { ProductActions } from './product-actions';
 import { productScopeFilters } from './product-scope-filters';
 import { AddToTracking, ProductCatalogControls } from './product-catalog-controls';
-import {
-  Answers,
-  CompetingProducts,
-  FanOutQueries,
-  Merchants,
-  PromptMetrics,
-  SeenIn,
-  Sources,
-} from './product-sections';
+import { EngineOutcomes, ProductPrompts } from './product-prompts';
+import { CompetingProducts, FanOutQueries, Merchants, SeenIn, Sources } from './product-sections';
 import { MissingValue } from './products-table';
 import { SetupCompetitors } from './setup-competitors';
 import { SetupPrompts } from './setup-prompts';
 import { readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
-import { Section, SectionHeader, SectionStack, SectionTitle } from '@/components/ui/section';
+import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { FigureStrip } from '@/components/ui/figure-strip';
 import type { LoadingShape } from '@/components/ui/skeleton-block';
+import { Text } from '@/components/ui/typography';
 
 const PRODUCT_IDENTITY = { kind: 'facts', rows: 1 } satisfies LoadingShape;
 
@@ -184,36 +179,42 @@ function HolderDetail({
     );
   const data = detail.data;
   const named = data.answer_total > 0;
+  const outcomes = productPromptOutcomes(data);
   const page = (notices: ReactNode, actions: ReactNode) => (
     <RecordPage
       title={data.product.name}
       trail={trail}
       busy={detail.isFetching}
       actions={actions}
-      filters={<FilterBar filters={filters} />}
+      filters={{ filters: filters }}
       identity={<ProductIdentity detail={data} notices={notices} />}
     >
       <ProductKpis detail={data} />
       {named ? (
         <>
-          <CompetingProducts detail={data} scope={scopeFilters} />
-          <Merchants detail={data} />
-          <SeenIn detail={data} scope={scopeFilters} />
-          <Sources detail={data} />
-          <FanOutQueries detail={data} />
+          <AppGrid layout="pair">
+            <EngineOutcomes outcomes={outcomes} />
+            <CompetingProducts detail={data} scope={scopeFilters} />
+          </AppGrid>
+          <ProductPrompts outcomes={outcomes} />
+          <AppGrid layout="pair">
+            <Sources detail={data} />
+            <FanOutQueries detail={data} />
+          </AppGrid>
+          <AppGrid layout="pair">
+            <Merchants detail={data} />
+            <SeenIn detail={data} scope={scopeFilters} />
+          </AppGrid>
         </>
-      ) : null}
-      {named || data.prompts.length > 0 ? <PromptMetrics detail={data} /> : null}
-      {named ? (
-        <Answers detail={data} />
       ) : (
-        <Section>
+        <>
+          {data.prompts.length > 0 ? <ProductPrompts outcomes={outcomes} /> : null}
           <StateBlock
             kind="empty"
             icon={MessageSquareOff}
-            heading={`No answer named it in the last ${data.window_days} days`}
+            heading={`Not named in any prompt in the last ${data.window_days} days`}
           />
-        </Section>
+        </>
       )}
       {data.product.kind === 'owned' && data.product.catalog?.lifecycle_state !== 'archived' ? (
         <ProductSetup detail={data} projectId={projectId} queries={queries} />
@@ -245,30 +246,26 @@ function ProductIdentity({
       ? product.description
       : null;
   return (
-    <Stack gap="workspace">
+    <>
       <Inline gap="item">
         <InfoHint label="About this product">
           {holderCaption(product)} · From {formatCount(detail.executions)}
-          {detail.executions === 1 ? ' answer' : ' answers'} in the last {detail.window_days} days.
+          {detail.executions === 1 ? ' prompt run' : ' prompt runs'} in the last{' '}
+          {detail.window_days} days.
           {listingTitle ? ` Listing title: ${listingTitle}` : null}
         </InfoHint>
         {product.image_url ? <ProductImage src={product.image_url} /> : null}
         {product.url ? (
-          <TextLink
-            variant="external"
-            href={product.url}
-            text="caption"
-            className="flex max-w-full min-w-0"
-          >
+          <TextLink variant="external" href={product.url} text="caption" box="row-full">
             {listingTitle ? <span className="sr-only">{listingTitle}, </span> : null}
             <UrlText url={product.url} />
           </TextLink>
         ) : (
-          <span className="type-caption text-ink-2">{holderCaption(product)}</span>
+          <Text variant="caption">{holderCaption(product)}</Text>
         )}
       </Inline>
       {notices}
-    </Stack>
+    </>
   );
 }
 
@@ -304,23 +301,21 @@ function ProductSetup({
       <SectionHeader>
         <SectionTitle id="product-setup">Setup</SectionTitle>
       </SectionHeader>
-      <SectionStack>
-        <ProductActions detail={detail} />
-        <SetupCompetitors
-          projectId={projectId}
-          target={target}
-          query={queries.competitors}
-          discovery={discovery}
-          level={3}
-        />
-        <SetupPrompts
-          projectId={projectId}
-          target={target}
-          targetLabel={detail.product.name}
-          query={queries.buyerPrompts}
-          level={3}
-        />
-      </SectionStack>
+      <ProductActions detail={detail} />
+      <SetupCompetitors
+        projectId={projectId}
+        target={target}
+        query={queries.competitors}
+        discovery={discovery}
+        level={3}
+      />
+      <SetupPrompts
+        projectId={projectId}
+        target={target}
+        targetLabel={detail.product.name}
+        query={queries.buyerPrompts}
+        level={3}
+      />
     </Section>
   );
 }

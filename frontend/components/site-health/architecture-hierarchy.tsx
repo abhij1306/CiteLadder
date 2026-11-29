@@ -5,13 +5,14 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Inline, Stack } from '@/components/ui/layout';
 import { UrlText } from '@/components/ui/table';
-import { TextLink } from '@/components/ui/text-link';
-import { treeBranchClasses } from '@/components/ui/workspace';
+import { PageLink } from '@/components/site-health/page-link';
+import { TreeBranch } from '@/components/ui/tree-branch';
 import type { ArchitectureNode } from '@citeladder/contracts';
 import { StateBlock } from '@/components/ui/state-block';
 import { SectionContent, TitledSection } from '@/components/ui/section';
 import { ChevronDown } from '@/lib/icons';
 import { formatCount, readableUrl, sharedOrigin } from '@/lib/format';
+import { Text } from '@/components/ui/typography';
 
 const PARENT_SOURCE_LABELS: Record<ArchitectureNode['parent_source'], string | null> = {
   breadcrumb: 'Breadcrumb',
@@ -93,7 +94,7 @@ export function HierarchyCard({
             </section>
             {cut ? (
               <Inline>
-                <Button variant="secondary" onClick={() => setExpanded(true)}>
+                <Button variant="quiet" onClick={() => setExpanded(true)}>
                   <Icon icon={ChevronDown} />
                   {`Show all ${formatCount(nodes.length)}`}
                 </Button>
@@ -121,31 +122,36 @@ function HierarchyList({
 }>) {
   const visible = shown ? nodes.filter((node) => shown.has(node.site_url_id)) : nodes;
   return (
-    <ul className={treeBranchClasses()}>
+    <TreeBranch>
       {visible.map((node) => {
         const children = grouped.get(node.site_url_id) ?? [];
         const home = node.depth_from_home === 0;
         const source = home ? null : PARENT_SOURCE_LABELS[node.parent_source];
         const childShown = children.some((child) => !shown || shown.has(child.site_url_id));
         return (
-          <Stack as="li" gap="item" key={node.site_url_id} className="min-w-0">
+          <Stack as="li" gap="item" key={node.site_url_id} box="shrink">
             <Inline>
               {crawlId ? (
-                <TextLink
+                <PageLink
                   text="body"
-                  className="flex min-w-0"
+                  box="row"
                   aria-label={readableUrl(node.url)}
-                  href={`/site/crawls/${crawlId}/pages/${node.site_url_id}`}
+                  crawlId={crawlId}
+                  siteUrlId={node.site_url_id}
                 >
                   <UrlText url={node.url} origin={origin} />
-                </TextLink>
+                </PageLink>
               ) : (
-                <span className="type-body text-ink flex min-w-0">
+                <Text variant="body" box="row">
                   <UrlText url={node.url} origin={origin} />
-                </span>
+                </Text>
               )}
               <PageKindBadge pageKind={node.page_kind} />
-              {source ? <span className="type-caption whitespace-nowrap">{source}</span> : null}
+              {source ? (
+                <Text variant="caption" wrap="nowrap">
+                  {source}
+                </Text>
+              ) : null}
             </Inline>
             {childShown ? (
               <HierarchyList
@@ -159,6 +165,6 @@ function HierarchyList({
           </Stack>
         );
       })}
-    </ul>
+    </TreeBranch>
   );
 }

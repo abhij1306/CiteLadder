@@ -1,7 +1,14 @@
 import { policy } from '../config.ts';
 import type { ReferralClassifications } from '../referrals/persisted.ts';
 import { addDays } from '../calendar-days.ts';
-import { Ga4Accum, GscAccum, provenance, sourceFields, type MetricRow } from './accumulators.ts';
+import {
+  dimensionValues,
+  Ga4Accum,
+  GscAccum,
+  provenance,
+  sourceFields,
+  type MetricRow,
+} from './accumulators.ts';
 import { hash } from '../crypto-text.ts';
 import { canonicalPage, landingPage } from '../page-identity.ts';
 import { normalizeQuery } from './normalization.ts';
@@ -164,15 +171,8 @@ export class TrafficProjectionBuilder {
 
   private fold(row: MetricRow) {
     if (row.date < this.window.windowStart || row.date > this.window.windowEnd) return;
-    const arity: Record<string, number> = p.dimension_arity;
-    const count = arity[row.dataset];
-    if (count === undefined) return;
-    const parts = row.dimension_key.split(p.dimension_key_separator);
-    if (parts.length < count) return;
-    const values: NonEmpty<string> = [
-      parts.slice(0, parts.length - count + 1).join(p.dimension_key_separator),
-      ...parts.slice(parts.length - count + 1),
-    ];
+    const values = dimensionValues(row);
+    if (!values) return;
     this.dimension(row, values);
     const bucket = this.buckets.get(bucketStart(row.date, this.window.granularity))!;
     if (row.dataset === p.DATASET_GSC_DAY_DAILY) {

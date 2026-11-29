@@ -8,12 +8,8 @@ import { CircleHelp } from '@/lib/icons';
 import type { LogicalEngine } from '@citeladder/contracts';
 import type { ProjectMarket } from '@citeladder/contracts/markets';
 import { useEngineCatalog } from '@/lib/providers/engines';
-import {
-  isEvidenceTab,
-  type PromptOption,
-  type RunOption,
-  type VisibilityView,
-} from '@/lib/visibility/dashboard';
+import { isEvidenceTab, type PromptOption, type VisibilityView } from '@/lib/visibility/dashboard';
+import type { RunPicker } from '@/lib/visibility/use-visibility-runs';
 import { ANSWER_OUTCOMES } from '@/lib/config/visibility';
 import { PROMPT_COHORTS, type PromptCohort } from '@/lib/visibility/prompt-cohort';
 import {
@@ -35,7 +31,7 @@ const COHORT_LABELS = {
 type ToolbarProps = Readonly<{
   view: VisibilityView;
   selectionMode?: 'run' | 'range';
-  runs: RunOption[];
+  runs: RunPicker;
   selectedRunId: string | null;
   onSelectMeasurement: (runId: string | null) => void;
   engine: EngineFilter;
@@ -99,6 +95,10 @@ export function useVisibilityFilterMenu(props: ToolbarProps): FilterDefinition[]
   return [...pick(row), ...pick(inFilters).map((filter) => ({ ...filter, inFilters: true }))];
 }
 
+export function placesTopic(view: VisibilityView) {
+  return placement(view).row.includes('topic');
+}
+
 type FilterId =
   | 'market'
   | 'measurement'
@@ -116,7 +116,9 @@ function placement(view: VisibilityView): Readonly<{
   const tail = ['prompt', 'outcome', 'granularity'] as const;
   if (view === 'insights')
     return { row: ['measurement', 'engine', 'market', 'cohort', 'topic'], inFilters: tail };
-  if (view === 'competitors' || view === 'competitor' || view === 'perception')
+  if (view === 'perception')
+    return { row: ['measurement', 'engine', 'market', 'cohort'], inFilters: [] };
+  if (view === 'competitors' || view === 'competitor')
     return { row: ['measurement', 'engine', 'market', 'topic', 'cohort'], inFilters: tail };
   return { row: ['measurement', 'engine', 'cohort', 'topic'], inFilters: ['market', ...tail] };
 }
@@ -159,9 +161,11 @@ function measurementFilter({
   onSelectPeriod,
 }: ToolbarProps): FilterDefinition {
   const pooled = selectionMode === 'range';
-  const selected = runs.find((run) => run.id === selectedRunId);
+  const selected =
+    runs.runs.find((run) => run.id === selectedRunId) ??
+    (runs.selectedRun?.id === selectedRunId ? runs.selectedRun : undefined);
   const missingRunLabel = selectedRunId ? 'Run unavailable' : 'Latest run';
-  const [latest] = runs;
+  const latest = runs.latestRun;
   const periods = RANGE_OPTIONS.map((option) => ({ ...option, value: `${PERIOD}${option.value}` }));
   return choiceFilter({
     id: 'measurement',
@@ -173,15 +177,17 @@ function measurementFilter({
     valueLabel: pooled ? undefined : (selected?.label ?? missingRunLabel),
     groups: [
       { options: [{ value: LATEST, label: 'Latest run' }, ...periods] },
-      ...(runs.length
+      ...(runs.runs.length
         ? [
             {
               label: 'Individual runs',
-              options: runs.map((run) => ({ value: run.id, label: run.label })),
+              options: runs.runs.map((run) => ({ value: run.id, label: run.label })),
             },
           ]
         : []),
     ],
+    searchable: false,
+    pages: { ...runs.runPage, previousLabel: 'Newer runs', nextLabel: 'Older runs' },
     onChange: (value) => {
       const period = RANGE_OPTIONS.find((option) => `${PERIOD}${option.value}` === value);
       if (period) onSelectPeriod(period.value);
@@ -271,7 +277,7 @@ function outcomeFilter({ outcome, onChangeOutcome }: ToolbarProps): FilterDefini
   if (!onChangeOutcome) return null;
   return choiceFilter({
     id: 'outcome',
-    label: 'Answer outcome',
+    label: 'Prompt outcome',
     value: outcome ?? 'all',
     defaultValue: 'all',
     groups: [{ options: ANSWER_OUTCOMES }],

@@ -130,7 +130,7 @@ function FailureNotice({
         workspaceFailed ? 'Your workspace could not be loaded' : 'Projects could not be loaded'
       }
       actions={
-        <Button variant="primary" onClick={onRetry}>
+        <Button variant="secondary" onClick={onRetry}>
           Retry
         </Button>
       }

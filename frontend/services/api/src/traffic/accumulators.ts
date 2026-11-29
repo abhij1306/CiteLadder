@@ -1,5 +1,6 @@
 import { policy } from '../config.ts';
 import { compareText } from '../text-order.ts';
+import type { NonEmpty } from '../lists.ts';
 
 export type MetricRow = {
   id: string;
@@ -14,13 +15,25 @@ export type MetricRow = {
   importer_version?: string;
 };
 
-/** Invalid provider numbers do not become observations. */
-export function numberOrNull(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+export function dimensionValues(row: MetricRow): NonEmpty<string> | null {
+  const arity: Record<string, number> = policy.traffic.dimension_arity;
+  const count = arity[row.dataset];
+  if (count === undefined) return null;
+  const separator = policy.traffic.dimension_key_separator;
+  const parts = row.dimension_key.split(separator);
+  if (parts.length < count) return null;
+  return [
+    parts.slice(0, parts.length - count + 1).join(separator),
+    ...parts.slice(parts.length - count + 1),
+  ];
 }
 
-function metricCount(row: MetricRow, key: string): number {
+export function metricCount(row: MetricRow, key: string): number {
   return Math.trunc(numberOrNull(row.metrics?.[key]) ?? 0);
+}
+
+export function numberOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
 export function provenance(ids: Iterable<string>) {

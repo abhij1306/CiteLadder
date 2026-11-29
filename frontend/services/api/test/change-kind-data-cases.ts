@@ -43,7 +43,7 @@ export function dataCases(db: Database, fixtures: SiteFixtures): Record<DataKind
     return t;
   }
 
-  async function dataForSeo(workspaceId: string) {
+  function dataForSeo(workspaceId: string) {
     const at = new Date();
     return db
       .insertInto('provider_connections')

@@ -24,7 +24,7 @@ export function ProjectControls({
     <Menu>
       <MenuTrigger asChild>
         <Button variant="secondary">
-          Manage project <Icon icon={ChevronDown} className="opacity-80" />
+          Manage project <Icon icon={ChevronDown} muted />
         </Button>
       </MenuTrigger>
       <MenuContent align="end">
@@ -39,7 +39,7 @@ export function ProjectControls({
             disabled={!canAddProject}
             onSelect={() => router(newProjectDestination(activeWorkspaceId))}
           >
-            <span className="min-w-0 flex-1 truncate">Add project</span>
+            Add project
           </MenuItem>
         ) : null}
       </MenuContent>

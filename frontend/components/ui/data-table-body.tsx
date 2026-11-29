@@ -1,5 +1,4 @@
 import { useLayoutEffect, type ReactNode, type RefObject } from 'react';
-import { cssVars } from '@/lib/css-vars';
 
 import { LiveVerb, SkeletonBlock } from '@/components/ui/skeleton-block';
 import { StateBlock, type StateBlockProps } from '@/components/ui/state-block';
@@ -14,16 +13,12 @@ export function DataTableBody({
   colSpan,
   state,
   pageSize,
-  rowCount,
-  reserve,
   children,
 }: Readonly<{
   cells: number;
   colSpan: number;
   state?: DataTableState | DataTableInlineEmpty;
   pageSize?: number;
-  rowCount?: number;
-  reserve: boolean;
   children?: ReactNode;
 }>) {
   if (state?.kind === 'loading') {
@@ -39,11 +34,7 @@ export function DataTableBody({
     return (
       <TableBody>
         <tr data-table-state="">
-          <TableCell
-            colSpan={colSpan}
-            className="h-[calc(var(--data-table-rows)*var(--table-row-height))] align-top"
-            style={footprint(pageSize ?? 0)}
-          >
+          <TableCell colSpan={colSpan} alignTop>
             <InFrame>
               <StateBlock {...state} />
             </InFrame>
@@ -52,27 +43,7 @@ export function DataTableBody({
       </TableBody>
     );
   }
-  const rest =
-    reserve && pageSize !== undefined && rowCount !== undefined ? pageSize - rowCount : 0;
-  return (
-    <>
-      <TableBody>{children}</TableBody>
-      {rest > 0 ? (
-        <TableBody>
-          <tr // NOSONAR
-            aria-hidden="true"
-            data-table-spacer=""
-            style={footprint(rest)}
-          >
-            <TableCell
-              colSpan={colSpan}
-              className="h-[calc(var(--data-table-rows)*var(--table-row-height))]"
-            />
-          </tr>
-        </TableBody>
-      ) : null}
-    </>
-  );
+  return <TableBody>{children}</TableBody>;
 }
 
 function LoadingBody({
@@ -88,12 +59,12 @@ function LoadingBody({
           key={row}
           aria-hidden={row === 0 ? undefined : true}
           data-table-loading=""
-          className="h-[var(--table-row-height)]"
+          className="h-row"
         >
           {cells.map((cell) => (
-            <td key={cell} className="px-[var(--table-cell-padding-x)]">
+            <td key={cell} className="px-cell-x">
               {row === 0 && cell === 0 ? <LiveVerb label={label} /> : null}
-              <SkeletonBlock className="h-3 w-3/4" />
+              <SkeletonBlock width="3/4" />
             </td>
           ))}
         </tr>
@@ -104,13 +75,11 @@ function LoadingBody({
 
 function InFrame({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <div className="sticky start-[var(--table-cell-padding-x)] w-[calc(100cqi-2*var(--table-cell-padding-x))]">
+    <div className="start-panel-inset sticky w-[calc(100cqi_-_2_*_var(--spacing-panel-inset))]">
       {children}
     </div>
   );
 }
-
-const footprint = (rows: number) => cssVars({ '--data-table-rows': rows });
 
 const LOADING_ROWS = 5;
 

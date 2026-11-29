@@ -38,6 +38,7 @@ const readiness: SearchIntelligenceReadiness = {
     { country_code: 'US', location_code: 2840 },
     { country_code: 'AU', location_code: 2036 },
   ],
+  backlink_figures: [],
   max_depth: 1_000_000,
 };
 const reviewedRun: SearchIntelligenceRun = {
@@ -88,7 +89,7 @@ describe('SearchIntelligenceReviewDrawer', () => {
         busy={false}
       />,
     );
-    const submit = screen.getByRole('button', { name: 'Review cost' });
+    const submit = screen.getByRole('button', { name: 'Review AI credits' });
     expect(submit).toBeDisabled();
     await userEvent.click(screen.getByRole('combobox', { name: 'Market' }));
     await userEvent.click(screen.getByRole('option', { name: 'Australia' }));
@@ -116,7 +117,7 @@ describe('SearchIntelligenceReviewDrawer', () => {
     );
     for (const name of ['Keyword footprint', 'Ranked keywords', 'Referring domains'])
       await userEvent.click(screen.getByRole('checkbox', { name }));
-    await userEvent.click(screen.getByRole('button', { name: 'Review cost' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review AI credits' }));
     expect(review).toHaveBeenCalledWith(
       expect.objectContaining({
         location_code: null,
@@ -125,7 +126,7 @@ describe('SearchIntelligenceReviewDrawer', () => {
     );
   });
 
-  it('starts from a small preset: your site and one competitor’s keyword gaps', async () => {
+  it('starts from your site and every competitor’s footprint and keyword gaps', async () => {
     const review = vi.fn().mockResolvedValue(reviewedRun);
     const competitor = (identity: string, label: string) => ({
       identity,
@@ -151,9 +152,9 @@ describe('SearchIntelligenceReviewDrawer', () => {
     );
     const depth = screen.getByRole('textbox', { name: 'Ranked keywords: number of results' });
     await userEvent.clear(depth);
-    expect(screen.getByRole('button', { name: 'Review cost' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Review AI credits' })).toBeDisabled();
     await userEvent.type(depth, '50');
-    await userEvent.click(screen.getByRole('button', { name: 'Review cost' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review AI credits' }));
     const datasets = review.mock.calls[0]![0].datasets.map(
       (item: { kind: string; competitor_id?: string; depth: number }) =>
         [item.kind, item.competitor_id ?? null, item.depth] as const,
@@ -161,8 +162,14 @@ describe('SearchIntelligenceReviewDrawer', () => {
     expect(datasets).toEqual([
       ['footprint', null, 1],
       ['ranking_keywords', null, 50],
+      ['footprint', 'rival', 1],
+      ['ranking_keywords', 'rival', 200],
       ['missing_keywords', 'rival', 100],
       ['shared_keywords', 'rival', 100],
+      ['footprint', 'other', 1],
+      ['ranking_keywords', 'other', 200],
+      ['missing_keywords', 'other', 100],
+      ['shared_keywords', 'other', 100],
     ]);
   });
 
@@ -190,8 +197,12 @@ describe('SearchIntelligenceReviewDrawer', () => {
         busy={false}
       />,
     );
-    expect(screen.getByRole('group', { name: 'Other' })).toBeInTheDocument();
-    expect(screen.getByText('Other competitors (1)')).toBeInTheDocument();
+    const rail = () =>
+      screen.getAllByRole('tab').map((tab) => tab.textContent?.replaceAll(/\s+/gu, ' ').trim());
+    expect(rail()).toEqual(['Your website (2)', 'Other (4)', 'Rival (4)']);
+    await userEvent.click(screen.getByRole('tab', { name: /Rival/u }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Keyword footprint' }));
+    expect(rail()).toEqual(['Your website (2)', 'Other (4)', 'Rival (3)']);
   });
 
   it('refuses exact-host comparisons ordered by traffic before asking for a price', async () => {
@@ -222,7 +233,7 @@ describe('SearchIntelligenceReviewDrawer', () => {
     await userEvent.click(screen.getByText('Advanced options'));
     await userEvent.click(screen.getByRole('combobox', { name: 'Keyword order' }));
     await userEvent.click(screen.getByRole('option', { name: 'Most estimated traffic' }));
-    expect(screen.getByRole('button', { name: 'Review cost' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Review AI credits' })).toBeDisabled();
     expect(screen.getByText(/Keyword comparisons on an exact host/)).toBeInTheDocument();
   });
 
@@ -247,7 +258,7 @@ describe('SearchIntelligenceReviewDrawer', () => {
       screen.getByRole('textbox', { name: 'Keyword suggestion seed' }),
       'analytics',
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Review cost' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review AI credits' }));
     expect(review).toHaveBeenCalledWith(
       expect.objectContaining({
         datasets: [
@@ -275,9 +286,9 @@ describe('SearchIntelligenceReviewDrawer', () => {
       />,
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Review cost' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review AI credits' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Review expired');
-    await userEvent.click(screen.getByRole('button', { name: 'Review cost' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review AI credits' }));
     const confirmation = await screen.findByRole('button', { name: 'Confirm $0.1442 analysis' });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await userEvent.click(confirmation);
@@ -304,7 +315,7 @@ describe('SearchIntelligenceReviewDrawer', () => {
       />,
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Review cost' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review AI credits' }));
     expect(review).toHaveBeenCalledTimes(1);
     expect(confirm).not.toHaveBeenCalled();
     expect(await screen.findByText('$0.1442')).toBeInTheDocument();

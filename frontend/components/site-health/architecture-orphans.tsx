@@ -1,10 +1,13 @@
 import { Drawer } from '@/components/ui/drawer';
+import { SectionBleed } from '@/components/ui/section';
 import { Stack } from '@/components/ui/layout';
-import { TextLink } from '@/components/ui/text-link';
+import { PageLink } from '@/components/site-health/page-link';
 import type { SiteArchitecture } from '@citeladder/contracts';
 import { ClampText } from '@/components/ui/clamp-text';
-import { formatCount, pluralCount, readableUrl } from '@/lib/format';
+import { UrlText } from '@/components/ui/table';
+import { formatCount, pluralCount } from '@/lib/format';
 import { type FigureSegment } from '@/components/ui/figure-strip';
+import { Text } from '@/components/ui/typography';
 
 const ORPHAN_SCOPE_NOTE = 'within this crawl';
 
@@ -50,29 +53,31 @@ export function OrphanPageDrawer({
       title="Orphaned pages"
       closeLabel="Close orphaned pages"
     >
-      <Stack gap="section">
-        <Stack as="ul">
+      <>
+        <SectionBleed as="ul" rows>
           {pages.map((page) => (
-            <Stack as="li" gap="tight" key={page.site_url_id} className="min-w-0">
+            <Stack as="li" gap="tight" key={page.site_url_id} box="shrink">
               {crawlId ? (
-                <TextLink
-                  text="body"
-                  className="block min-w-0"
-                  href={`/site/crawls/${crawlId}/pages/${page.site_url_id}`}
-                >
-                  <ClampText>{page.title || page.url}</ClampText>
-                </TextLink>
+                <PageLink text="body" box="block" crawlId={crawlId} siteUrlId={page.site_url_id}>
+                  {page.title ? <ClampText>{page.title}</ClampText> : <UrlText url={page.url} />}
+                </PageLink>
               ) : (
-                <ClampText className="type-body text-ink">{page.title || page.url}</ClampText>
+                <Text variant="body" box="row">
+                  {page.title ? <ClampText>{page.title}</ClampText> : <UrlText url={page.url} />}
+                </Text>
               )}
-              <ClampText className="type-caption">{readableUrl(page.url)}</ClampText>
+              <Text variant="caption" box="row">
+                <UrlText url={page.url} />
+              </Text>
             </Stack>
           ))}
-        </Stack>
+        </SectionBleed>
         {undisclosed > 0 ? (
-          <p className="type-caption">and {formatCount(undisclosed)} more</p>
+          <Text as="p" variant="caption">
+            and {formatCount(undisclosed)} more
+          </Text>
         ) : null}
-      </Stack>
+      </>
     </Drawer>
   );
 }

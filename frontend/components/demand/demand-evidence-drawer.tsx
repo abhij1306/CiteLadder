@@ -1,13 +1,12 @@
 import type { ReactNode } from 'react';
-import { ProjectLink } from '@/components/ui/project-link';
+import { TextLink } from '@/components/ui/text-link';
 
 import { SignalInsight } from '@/components/demand/demand-signal-insight';
 import { ActionButton } from '@/components/ui/actions';
-import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
 import { Absence } from '@/components/ui/absence';
 import type { DemandDetectorPolicy } from '@citeladder/contracts';
-import { ArrowUpRight, ShieldCheck, Split } from '@/lib/icons';
+import { ShieldCheck, Split } from '@/lib/icons';
 import type { DemandSignal } from '@/lib/api/demand';
 import {
   competingPages,
@@ -17,11 +16,11 @@ import {
 } from '@/lib/demand/signals';
 import { DisplayTime } from '@/components/ui/display-time';
 import { formatCount, formatPercent } from '@/lib/format';
-import { textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 import { Icon } from '@/components/ui/icon';
 import { Inline, Stack } from '@/components/ui/layout';
-import { ledgerClasses, ledgerItemClasses } from '@/components/ui/workspace';
-import { wellClasses } from '@/components/ui/slip';
+import { UrlText } from '@/components/ui/table';
+import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
 
 export function DemandEvidenceDrawer({
   signal,
@@ -44,7 +43,7 @@ export function DemandEvidenceDrawer({
       eyebrow="Signal evidence"
       title={details.target}
       footer={
-        <Inline className="flex-wrap justify-between">
+        <Inline wrap justify="between">
           {signal.action_id ? (
             <ActionButton
               action="openAction"
@@ -52,96 +51,104 @@ export function DemandEvidenceDrawer({
               aria-label={`Open the Action for ${details.target}`}
             />
           ) : null}
-          <Button variant="secondary" asChild>
-            <ProjectLink
-              href={demandSignalHandoffHref(signal)}
-              className="inline-flex items-center"
-            >
-              <Icon icon={ArrowUpRight} />
-              Ask agent
-            </ProjectLink>
-          </Button>
+          <TextLink underline="hover" box="go" href={demandSignalHandoffHref(signal)}>
+            Ask agent
+          </TextLink>
         </Inline>
       }
     >
-      <Stack gap="workspace">
-        <SignalInsight signal={signal} policy={policy} />
+      <SignalInsight signal={signal} policy={policy} />
 
-        {details.pages.length > 0 && (
-          <Stack as="section">
-            <Inline as="h3" className={textRole('body', 'text-ink-2')}>
-              <Icon icon={Split} className="text-ink-2" />
-              Competing pages ({details.pages.length})
-            </Inline>
-            <div className={ledgerClasses()}>
-              {details.pages.map((page) => (
-                <Stack key={page.url} gap="tight" className={ledgerItemClasses('type-caption')}>
-                  <div className={textRole('emphasis', 'text-ink truncate')} title={page.url}>
-                    {page.url}
-                  </div>
-                  <div className="type-caption flex items-center justify-between">
-                    <span>{formatCount(page.impressions)} impressions</span>
-                    <span className={textRole('emphasis', 'text-ink tabular-nums')}>
-                      {formatPercent(page.share)} query share
-                    </span>
-                  </div>
-                </Stack>
-              ))}
-            </div>
-          </Stack>
-        )}
+      {details.pages.length > 0 && (
+        <Section>
+          <SectionHeader>
+            <SectionTitle level={3}>
+              <Inline as="span">
+                <Icon icon={Split} tone="ink-2" />
+                Competing pages ({details.pages.length})
+              </Inline>
+            </SectionTitle>
+          </SectionHeader>
+          <SectionBleed rows>
+            {details.pages.map((page) => (
+              <Stack key={page.url} gap="tight">
+                <Text as="div" variant="caption-strong" tone="ink" box="row">
+                  <UrlText url={page.url} />
+                </Text>
+                <Inline gap="none" justify="between">
+                  <Text variant="caption">{formatCount(page.impressions)} impressions</Text>
+                  <Text variant="caption-strong" tone="ink" numeric>
+                    {formatPercent(page.share)} query share
+                  </Text>
+                </Inline>
+              </Stack>
+            ))}
+          </SectionBleed>
+        </Section>
+      )}
 
-        {details.cohortMedianCtr !== null && (
-          <Stack as="section">
-            <h3 className={textRole('body', 'text-ink-2')}>Position benchmark</h3>
-            <Stack className={wellClasses('type-caption')}>
-              <div className="flex justify-between">
-                <span className="text-ink-2">Position band</span>
-                {details.positionBand !== null ? (
-                  <span className={textRole('emphasis', 'text-ink')}>
-                    Positions {details.positionBand}.0 – {details.positionBand}.9
-                  </span>
-                ) : (
+      {details.cohortMedianCtr !== null && (
+        <Section>
+          <SectionHeader>
+            <SectionTitle level={3}>Position benchmark</SectionTitle>
+          </SectionHeader>
+          <SectionBleed rows>
+            <Inline gap="none" align="stretch" justify="between">
+              <Text variant="caption">Position band</Text>
+              {details.positionBand !== null ? (
+                <Text variant="caption-strong" tone="ink">
+                  Positions {details.positionBand}.0 – {details.positionBand}.9
+                </Text>
+              ) : (
+                <Text variant="caption">
                   <Absence state="not_measured" />
-                )}
-              </div>
-              <div className="flex justify-between">
-                <span className="text-ink-2">Median CTR in this band</span>
-                <span className={textRole('emphasis', 'text-ink-2 tabular-nums')}>
-                  {formatPercent(details.cohortMedianCtr)}
-                </span>
-              </div>
-            </Stack>
-          </Stack>
-        )}
+                </Text>
+              )}
+            </Inline>
+            <Inline gap="none" align="stretch" justify="between">
+              <Text variant="caption">Median CTR in this band</Text>
+              <Text variant="caption-strong" numeric>
+                {formatPercent(details.cohortMedianCtr)}
+              </Text>
+            </Inline>
+          </SectionBleed>
+        </Section>
+      )}
 
-        <Stack as="section" aria-labelledby="demand-provenance">
-          <Inline as="h3" id="demand-provenance" className={textRole('body', 'text-ink-2')}>
-            <Icon icon={ShieldCheck} className="text-ink-2" />
-            Provenance
-          </Inline>
-          <Stack as="dl" className={wellClasses('type-caption')}>
-            <ProvenanceRow label="Search Console rows">
-              <ProvenanceCount value={details.metricRowCount} />
-            </ProvenanceRow>
-            <ProvenanceRow label="Source imports">
-              <ProvenanceCount value={details.artifactCount} />
-            </ProvenanceRow>
-            <ProvenanceRow label="Evaluated">
-              <DisplayTime value={signal.created_at} dateOnly />
-            </ProvenanceRow>
-          </Stack>
-        </Stack>
-      </Stack>
+      <Section aria-labelledby="demand-provenance">
+        <SectionHeader>
+          <SectionTitle level={3} id="demand-provenance">
+            <Inline as="span">
+              <Icon icon={ShieldCheck} tone="ink-2" />
+              Provenance
+            </Inline>
+          </SectionTitle>
+        </SectionHeader>
+        <SectionBleed as="dl" rows>
+          <ProvenanceRow label="Search Console rows">
+            <ProvenanceCount value={details.metricRowCount} />
+          </ProvenanceRow>
+          <ProvenanceRow label="Source imports">
+            <ProvenanceCount value={details.artifactCount} />
+          </ProvenanceRow>
+          <ProvenanceRow label="Evaluated">
+            <DisplayTime value={signal.created_at} dateOnly />
+          </ProvenanceRow>
+        </SectionBleed>
+      </Section>
     </Drawer>
   );
 }
 
 function ProvenanceRow({ label, children }: Readonly<{ label: string; children: ReactNode }>) {
   return (
-    <Inline gap="workspace" className="justify-between">
-      <dt className="text-ink-2">{label}</dt>
-      <dd className="text-ink tabular-nums">{children}</dd>
+    <Inline gap="workspace" justify="between">
+      <Text as="dt" variant="caption">
+        {label}
+      </Text>
+      <Text as="dd" variant="caption" tone="ink" numeric>
+        {children}
+      </Text>
     </Inline>
   );
 }

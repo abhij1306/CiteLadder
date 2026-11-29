@@ -1,9 +1,9 @@
 import { http, HttpResponse } from 'msw';
+import { openFilterRow } from '@/test/all-filters';
 import { describe, expect, it } from 'vite-plus/test';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import { figureText } from '@/test/figures';
 import { mswServer } from '@/test/msw-server';
 import { COMPLETE_CLASSIFICATION_PROJECTION } from '@/test/site-health-fixtures';
 import type { SiteHealthDashboard } from '@citeladder/contracts';
@@ -21,6 +21,9 @@ import {
   renderScreen,
   setSearch,
 } from './site-health-screen.test-support';
+
+const gaugeLabel = (title: string) =>
+  screen.queryByRole('img', { name: new RegExp('^' + title + ': ') })?.getAttribute('aria-label');
 
 describe('SiteHealthScreen — Website tab deep links', () => {
   it('preserves Architecture from the URL on initial load', async () => {
@@ -120,7 +123,7 @@ describe('SiteHealthScreen — Website tab deep links', () => {
 
     renderScreen();
     await user.click(await screen.findByRole('tab', { name: 'Overview' }));
-    await waitFor(() => expect(figureText('Web fundamentals')).toBe('80'));
+    await waitFor(() => expect(gaugeLabel('Web fundamentals')).toBe('Web fundamentals: 80 of 100'));
 
     const start = screen.getByRole('button', { name: 'Run new crawl' });
     await waitFor(() => expect(start).toBeEnabled());
@@ -150,9 +153,9 @@ describe('SiteHealthScreen — Pages tab reads', () => {
     expect(reads).toEqual(['true|status|10']);
   });
 
-  it('reads the pages an issue link, a view and the depth, score and indexable filters name', async () => {
+  it('reads the pages an issue choice and the depth, score and indexable filters name', async () => {
     setSearch(
-      'tab=pages&pages_view=with_issues&pages_rule=technical.indexable&pages_indexable=no&pages_depth=2-3&pages_score=aeo_readiness:79',
+      'tab=pages&pages_view=all&pages_rule=*&pages_indexable=no&pages_depth=2-3&pages_score=aeo_readiness:79',
     );
     mockRoutes();
     const reads: string[] = [];
@@ -170,23 +173,20 @@ describe('SiteHealthScreen — Pages tab reads', () => {
 
     expect(await screen.findByText('No pages in this view')).toBeVisible();
     expect(reads).toContain(
-      'rule=technical.indexable&indexable=false&min_depth=2&max_depth=3&score_role=aeo_readiness&max_score=79&with_issues=true',
+      'with_issues=true&indexable=false&min_depth=2&max_depth=3&score_role=aeo_readiness&max_score=79',
     );
   });
 
-  it('draws the page views and page-kind filter from the address, only on Pages', async () => {
+  it('counts the page view and page-kind filter from the address in All filters, only on Pages', async () => {
     const user = userEvent.setup();
     setSearch('tab=pages&pages_view=errors&page_kind=faq');
     mockRoutes();
 
     renderScreen();
 
-    const views = await screen.findByRole('radiogroup', { name: 'Page inventory views' });
-    expect(within(views).getByRole('radio', { name: 'Errors' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    expect(screen.getByRole('button', { name: 'Remove Page kind filter' })).toBeVisible();
+    expect(await openFilterRow(user, 'Pages', 'Errors')).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'All filters (2)' })).toBeVisible();
 
     await user.click(screen.getByRole('tab', { name: 'Overview' }));
     const params = new URLSearchParams(window.location.search);
@@ -195,7 +195,7 @@ describe('SiteHealthScreen — Pages tab reads', () => {
       null,
       null,
     ]);
-    expect(screen.queryByRole('radiogroup', { name: 'Page inventory views' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^All filters/ })).toBeNull();
   });
 });
 
@@ -325,7 +325,7 @@ describe('SiteHealthScreen — loading frames', () => {
     expect(screen.queryByTestId('overview-metrics')).not.toBeInTheDocument();
 
     snapshot.release();
-    await waitFor(() => expect(figureText('Web fundamentals')).toBe('80'));
+    await waitFor(() => expect(gaugeLabel('Web fundamentals')).toBe('Web fundamentals: 80 of 100'));
     expect(loadingRegions()).toHaveLength(0);
   });
 
@@ -345,7 +345,7 @@ describe('SiteHealthScreen — loading frames', () => {
     );
 
     const { queryClient } = renderScreen();
-    await waitFor(() => expect(figureText('Web fundamentals')).toBe('80'));
+    await waitFor(() => expect(gaugeLabel('Web fundamentals')).toBe('Web fundamentals: 80 of 100'));
 
     refresh = held();
     void queryClient.invalidateQueries({ queryKey: queryKeys.siteHealth.all });
@@ -353,7 +353,7 @@ describe('SiteHealthScreen — loading frames', () => {
       expect(queryClient.isFetching({ queryKey: queryKeys.siteHealth.all })).toBeGreaterThan(0),
     );
 
-    expect(figureText('Web fundamentals')).toBe('80');
+    expect(gaugeLabel('Web fundamentals')).toBe('Web fundamentals: 80 of 100');
     expect(screen.getByRole('tablist', { name: 'Site health analysis' })).toBeVisible();
     expect(loadingRegions()).toHaveLength(0);
     refresh.release();
@@ -432,6 +432,7 @@ describe('SiteHealthScreen — canonical single-screen flow (regression)', () =>
       classification_expected_page_count: 1,
       scored_page_kind_set: ['other'],
       scored_page_count_by_kind: { other: 1 },
+      score_weighting: { kind: 'sample_average' },
       by_page_kind: {
         other: {
           analyzed_count: 1,

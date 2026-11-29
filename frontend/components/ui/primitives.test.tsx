@@ -5,13 +5,11 @@ import { describe, expect, it } from 'vite-plus/test';
 
 import { Button } from './button';
 import { Citation } from './citation';
-import { EngineMark } from './engine-mark';
 import { Field } from './field';
 import { Input } from './input';
 import { Kbd } from './kbd';
 import { ProgressMeter } from '@/components/ui/progress-meter';
 import { BusyRung } from '@/components/ui/rung-meter';
-import { Rungs } from './rungs';
 import { Skeleton } from './skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './table';
 import { TrendChart } from './trend-chart';
@@ -140,7 +138,9 @@ describe('ProgressMeter', () => {
     expect(bar).toHaveAttribute('aria-valuetext', '48.0%');
     expect(bar).not.toHaveAttribute('aria-busy');
     expect(screen.getByText('48.0%')).toBeInTheDocument();
-    expect(container.querySelector<HTMLElement>('.bg-data-you')?.style.width).toBe('48%');
+    expect(
+      container.querySelector<HTMLElement>('.bg-data-you')?.style.getPropertyValue('--share'),
+    ).toBe('48%');
 
     rerender(<ProgressMeter label="Progress" value={130} />);
     expect(screen.getByRole('progressbar', { name: 'Progress' })).toHaveAttribute('value', '100');
@@ -161,15 +161,6 @@ describe('Kbd', () => {
   });
 });
 
-describe('Rungs', () => {
-  it('always carries the citation level as words', () => {
-    const { rerender } = render(<Rungs level={2} />);
-    expect(screen.getByText('Cited')).toHaveClass('sr-only');
-    rerender(<Rungs level={3} showLabel />);
-    expect(screen.getByText('Top source')).not.toHaveClass('sr-only');
-  });
-});
-
 describe('Citation', () => {
   it('links to the cited page in a new tab under its footnote and bare domain', () => {
     render(
@@ -183,15 +174,6 @@ describe('Citation', () => {
     const link = screen.getByRole('link', { name: /example\.com/ });
     expect(link).toHaveAttribute('href', 'https://www.example.com/shoes');
     expect(link).toHaveTextContent('2example.comBest running shoes');
-  });
-});
-
-describe('EngineMark', () => {
-  it('draws the named engine as decoration only', () => {
-    const { container } = render(<EngineMark engine="claude" />);
-    const mark = container.querySelector('svg');
-    expect(mark).toHaveAttribute('data-engine-mark', 'claude');
-    expect(mark).toHaveAttribute('aria-hidden', 'true');
   });
 });
 
@@ -243,8 +225,10 @@ describe('TrendChart', () => {
     ).toHaveFocus();
     await user.keyboard('{ArrowLeft}');
     expect(screen.getByText('1 Jun 2026', { selector: 'p' })).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent('1 Jun 2026: You 40%');
     await user.keyboard('{Escape}');
     expect(screen.queryByText('1 Jun 2026', { selector: 'p' })).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('');
   });
 
   it('breaks the line at a missing value and at a point measured under changed conditions', () => {

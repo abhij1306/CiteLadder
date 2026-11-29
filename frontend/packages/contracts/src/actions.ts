@@ -170,6 +170,7 @@ export const actionDeclarationSchema = responseObject({
 
 export const actionUrlSchema = responseObject({
   site_url_id: uuid(),
+  crawl_id: uuid().nullable(),
   url: z.string(),
   page_kind: z.string().nullable(),
   open_action_count: z.number().int(),
@@ -290,6 +291,7 @@ export type ActionBulkStatusRequest = z.input<typeof actionBulkStatusRequestSche
 
 export const actionBulkStatusResultSchema = responseObject({
   updated: z.number().int(),
+  moved_ids: z.array(uuid()).max(ACTION_BULK_MAX),
   skipped: z.number().int(),
   truncated: z.boolean(),
 });

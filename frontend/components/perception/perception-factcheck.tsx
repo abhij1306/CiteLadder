@@ -1,18 +1,19 @@
 import type { AccuracyResponse } from '@citeladder/contracts/fact-checking';
 import { useState } from 'react';
 
-import { ClaimsOverTime } from '@/components/perception/claims-over-time';
 import { ClaimsTable } from '@/components/perception/claims-table';
+import { FactPromptsDialog } from '@/components/perception/fact-prompts-dialog';
 import { FactsImportDialog } from '@/components/perception/facts-import-dialog';
 import { FactsTable } from '@/components/perception/facts-table';
-import { Button, buttonClasses } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
+import { TextLink } from '@/components/ui/text-link';
 import { Icon } from '@/components/ui/icon';
 import { useToast } from '@/components/ui/toast';
 import { Download, Upload } from '@/lib/icons';
 import { humanizeApiError } from '@/lib/api/errors';
 import { Inline } from '@/components/ui/layout';
-import { ProjectLink } from '@/components/ui/project-link';
-import { textRole } from '@/components/ui/typography';
+import { SectionHeader } from '@/components/ui/section';
+import { Text } from '@/components/ui/typography';
 import { AnalysisRead } from '@/components/visibility/selection-gate';
 import { AccuracyView } from '@/components/visibility/visibility-accuracy';
 import type { useAccuracy, useFactViews } from '@/lib/visibility/use-accuracy';
@@ -36,7 +37,6 @@ export function PerceptionFactChecking({
           data={data}
           lede={<FactCheckingLede data={data} exporting={views.exporting} />}
           stateActions={<FactActions claims={false} exporting={views.exporting} />}
-          trend={<ClaimsOverTime trend={data.trend} />}
           allClaims={<ClaimsTable views={views} />}
           byFact={<FactsTable query={views.facts} />}
         />
@@ -55,12 +55,13 @@ function FactCheckingLede({
   exporting,
 }: Readonly<{ data: AccuracyResponse; exporting: FactViews['exporting'] }>) {
   return (
-    <Inline className="items-start justify-between">
-      <h2 className={textRole('heading')}>
+    <SectionHeader
+      actions={<FactActions claims={data.score.coverage.claims > 0} exporting={exporting} />}
+    >
+      <Text as="h2" variant="heading">
         {contradictedHeadline(data.score.coverage.contradicted)}
-      </h2>
-      <FactActions claims={data.score.coverage.claims > 0} exporting={exporting} />
-    </Inline>
+      </Text>
+    </SectionHeader>
   );
 }
 
@@ -70,11 +71,16 @@ function FactActions({
 }: Readonly<{ claims: boolean; exporting: FactViews['exporting'] }>) {
   const { notify } = useToast();
   const [importing, setImporting] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   return (
-    <Inline gap="item" className="shrink-0">
-      <ProjectLink href="/agent/context?tab=brand-facts" className={buttonClasses('secondary')}>
+    <Inline gap="item">
+      <TextLink underline="hover" box="go" href="/agent/context?tab=brand-facts">
         Edit facts
-      </ProjectLink>
+      </TextLink>
+      <Button variant="secondary" onClick={() => setChoosing(true)}>
+        Prompts
+      </Button>
+      {choosing ? <FactPromptsDialog onClose={() => setChoosing(false)} /> : null}
       <Button variant="secondary" onClick={() => setImporting(true)}>
         <Icon icon={Upload} />
         Import facts CSV

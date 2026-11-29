@@ -2,9 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useId, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { TextLink } from '@/components/ui/text-link';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { Icon } from '@/components/ui/icon';
-import { Stack } from '@/components/ui/layout';
 import { TableCell, TableCellLines, TableRow, TableSelectCell } from '@/components/ui/table';
 import type { PromptCandidate, PromptSet, Topic } from '@citeladder/contracts';
 import { X } from '@/lib/icons';
@@ -12,10 +12,11 @@ import { promptsQueries } from '@/lib/api/prompts';
 import type { ProjectScope } from '@/lib/api/query-keys/scope';
 import { qualityFlagLabel, qualityStatusLabel } from '@/lib/prompts/candidate-quality';
 import type { usePromptCandidates } from '@/lib/prompts/use-prompt-candidates';
+import { StateBlock } from '@/components/ui/state-block';
 import { Notice } from '@/components/ui/notice';
 import { pluralCount } from '@/lib/format';
 import { PROMPT_BUILDER_REVIEW_HREF } from '@/lib/prompts/routes';
-import { ProjectLink } from '@/components/ui/project-link';
+import { Text } from '@/components/ui/typography';
 
 const COLUMNS: readonly DataTableColumn[] = [{ key: 'suggestion', label: 'Suggestion' }];
 
@@ -28,7 +29,7 @@ export function useCandidateSelection(candidates: readonly PromptCandidate[]) {
   return { picked, setPicked, selected };
 }
 
-export type CandidateSelection = ReturnType<typeof useCandidateSelection>;
+type CandidateSelection = ReturnType<typeof useCandidateSelection>;
 
 export function CandidateReview({
   candidates,
@@ -67,13 +68,17 @@ export function CandidateReview({
     });
 
   return (
-    <Stack gap="compact" className="min-w-0">
+    <>
       {error ? <Notice tone="negative">{error}</Notice> : null}
       {notice ? <Notice tone="positive">{notice}</Notice> : null}
       <DataTable
         title={`Review ${pluralCount(candidates.length, 'suggestion')}`}
         toolbar={{
-          status: <span className="type-caption tabular-nums">{selected.length} selected</span>,
+          status: (
+            <Text variant="caption" numeric>
+              {selected.length} selected
+            </Text>
+          ),
           actions: (
             <Button
               variant="quiet"
@@ -128,7 +133,7 @@ export function CandidateReview({
           );
         })}
       </DataTable>
-    </Stack>
+    </>
   );
 }
 
@@ -147,7 +152,8 @@ export function CandidateReviewPanel({
   setsError?: boolean;
   retrySets?: () => void;
 }>) {
-  if (setsLoading || review.isLoading) return <output>Loading suggestions…</output>;
+  if (setsLoading || review.isLoading)
+    return <StateBlock kind="loading" label="Loading suggestions…" shape={{ kind: 'table' }} />;
   if (setsError || review.loadError)
     return (
       <Notice tone="negative">
@@ -198,9 +204,9 @@ export function PendingReviewNotice({ count, shown }: Readonly<{ count: number; 
     <Notice
       tone="info"
       action={
-        <Button asChild variant="secondary">
-          <ProjectLink href={PROMPT_BUILDER_REVIEW_HREF}>Review suggestions</ProjectLink>
-        </Button>
+        <TextLink underline="hover" box="go" href={PROMPT_BUILDER_REVIEW_HREF}>
+          Review suggestions
+        </TextLink>
       }
     >
       {count === 1

@@ -17,7 +17,7 @@ const Provided = createContext(false);
 
 export const TOOLTIP_SHEET = cn(
   POP_FACE,
-  'tooltip-panel z-modal type-caption block max-w-72 min-w-0 px-2 py-1 [overflow-wrap:anywhere]',
+  'tooltip-panel z-modal text-caption text-ink-2 block max-w-72 min-w-0 px-2 py-1 app:max-w-xs app:py-2 wrap-anywhere',
 );
 
 export function isTextCut(node: Element): boolean {
@@ -38,16 +38,19 @@ export function Tooltip({
   side = 'top',
   shortcut,
   describe = true,
+  reach = 'hover',
   shouldOpen,
-}: Readonly<{
-  children: ReactNode;
-  content: ReactNode;
-  side?: 'top' | 'right' | 'bottom' | 'left';
-  shortcut?: string;
-  describe?: boolean;
-  shouldOpen?: (trigger: HTMLElement) => boolean;
-}>) {
+}: Readonly<
+  {
+    children: ReactNode;
+    side?: 'top' | 'right' | 'bottom' | 'left';
+    shortcut?: string;
+    describe?: boolean;
+    shouldOpen?: (trigger: HTMLElement) => boolean;
+  } & ({ reach?: 'hover'; content: ReactNode } | { reach: 'tap'; content: string })
+>) {
   const [open, setOpen] = useState(false);
+  const tap = useRef({ touch: false, wasOpen: false });
   const trigger = useRef<HTMLElement | null>(null);
   const setTrigger = useCallback((node: HTMLElement | null) => {
     trigger.current = node;
@@ -69,6 +72,15 @@ export function Tooltip({
           if (!focusFromKeyboard()) event.preventDefault();
         }}
         {...(describe ? {} : { 'aria-describedby': undefined })}
+        {...(reach === 'tap' && typeof content === 'string' ? { 'aria-description': content } : {})}
+        onPointerDown={(event) => {
+          tap.current = { touch: reach === 'tap' && event.pointerType !== 'mouse', wasOpen: open };
+        }}
+        onClick={(event) => {
+          if (!tap.current.touch) return;
+          event.preventDefault();
+          onOpenChange(!tap.current.wasOpen);
+        }}
       >
         {children}
       </TooltipPrimitive.Trigger>
@@ -82,7 +94,9 @@ export function Tooltip({
         >
           <span className="flex items-baseline gap-2">
             <span className="min-w-0 flex-1">{content}</span>
-            {shortcut ? <span className="type-code text-ink-2 shrink-0">{shortcut}</span> : null}
+            {shortcut ? (
+              <span className="text-code text-ink-2 shrink-0 font-mono">{shortcut}</span>
+            ) : null}
           </span>
         </TooltipPrimitive.Content>
       </TooltipPrimitive.Portal>

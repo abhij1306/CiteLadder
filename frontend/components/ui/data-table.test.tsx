@@ -7,9 +7,10 @@ import { Absence } from './absence';
 import { Button } from './button';
 import { DataTable } from './data-table';
 import { FilterBar } from './filter-bar';
+import { queryTableState } from './state-block';
 
 type DataTableProps = ComponentProps<typeof DataTable>;
-import { TableActionsCell, TableCell, TableCellLines, TableRow, TableSelectCell } from './table';
+import { TableActionsCell, TableCell, TableRow, TableSelectCell } from './table';
 
 const PROMPTS = ['Best CRM for startups', 'Cheapest CRM for agencies'];
 
@@ -47,7 +48,7 @@ function SelectablePrompts() {
 }
 
 describe('DataTable', () => {
-  it("lays every head and cell out by its column's kind, counting the selection column", () => {
+  it('pins the selection column together with the first', () => {
     const { container } = render(
       <DataTable
         label="Pages"
@@ -68,32 +69,7 @@ describe('DataTable', () => {
       </DataTable>,
     );
     const frame = container.querySelector<HTMLElement>('[data-data-table-frame]')!;
-    const scope = frame.dataset.tableScope!;
-    const rules = frame.querySelector('style')!.textContent!.replaceAll(scope, 'S');
-    const rule = (position: number) =>
-      new RegExp(
-        String.raw`\[data-table-scope="S"\] tr:not\(\[data-table-state\]\) > :nth-child\(${position}\)\{([^}]*)\}`,
-        'u',
-      ).exec(rules)?.[1];
-    expect(rule(2)).toBe(
-      'text-align:start;width:100.000%;max-width:0;min-width:var(--data-table-identity-min);',
-    );
-    expect(rule(3)).toBe(
-      'text-align:end;width:1px;white-space:nowrap;min-width:calc(var(--spacing) * 16);',
-    );
-    expect(rule(4)).toContain('padding-inline-start:calc(var(--table-cell-padding-x) + 12px);');
-    expect(rule(5)).toContain('text-align:end;');
-    expect(rules).toContain(':nth-child(3){font-variant-numeric:tabular-nums}');
-    expect(rules).toContain(':nth-child(4){font-variant-numeric:tabular-nums}');
     expect(frame).toHaveAttribute('data-pinned', '2');
-    expect(screen.getByRole('columnheader', { name: 'Open' })).toBeInTheDocument();
-    expect(screen.getAllByRole('columnheader').map((head) => head.getAttribute('scope'))).toEqual([
-      'col',
-      'col',
-      'col',
-      'col',
-      'col',
-    ]);
   });
 
   it('selects every row from the header box and shows a partial selection as mixed', () => {
@@ -137,30 +113,67 @@ describe('DataTable', () => {
     ).toBeVisible();
   });
 
-  it('draws no blank rows after a short page; a reserved view holds the rest as one blank space', () => {
-    const table = (reserveRows: boolean) => (
+  it('keeps the loaded rows after a failed refresh and shows the error beside them', () => {
+    const read = {
+      isError: true,
+      error: new Error('timeout'),
+      isFetching: false,
+      refetch: () => undefined,
+    };
+    const table = (data: readonly string[] | undefined) => (
+      <DataTable
+        label="Prompts"
+        columns={[{ key: 'prompt', label: 'Prompt' }]}
+        {...queryTableState({ ...read, data }, { subject: 'prompts' })}
+      >
+        {data?.map((prompt) => (
+          <TableRow key={prompt}>
+            <TableCell>{prompt}</TableCell>
+          </TableRow>
+        ))}
+      </DataTable>
+    );
+    const { rerender } = render(table(undefined));
+    expect(screen.getByText("Couldn't load prompts")).toBeVisible();
+    expect(screen.queryByRole('cell', { name: 'Best CRM for startups' })).toBeNull();
+
+    rerender(table(['Best CRM for startups']));
+    expect(screen.getByRole('cell', { name: 'Best CRM for startups' })).toBeVisible();
+    expect(screen.getByText("Couldn't load prompts")).toBeVisible();
+  });
+
+  it('replaces a paged table with its state exactly as an unpaged one, holding no row space', () => {
+    const pager = {
+      canPrev: false,
+      canNext: false,
+      onPrev: () => undefined,
+      onNext: () => undefined,
+      range: { from: 0, to: 0, total: 0, noun: 'signals' },
+      pageSize: { value: 10, onChange: () => undefined },
+    };
+    const table = (paged: boolean) => (
       <DataTable
         label="Signals"
         columns={[{ key: 'query', label: 'Query' }]}
         pageSize={3}
-        rowCount={1}
-        reserveRows={reserveRows}
-      >
-        <TableRow>
-          <TableCell>
-            <TableCellLines title primary="crm software" secondary="/pricing" />
-          </TableCell>
-        </TableRow>
-      </DataTable>
+        pager={paged ? pager : undefined}
+        state={{
+          kind: 'error',
+          error: new Error('offline'),
+          fallback: 'The request failed.',
+          onRetry: () => undefined,
+          title: "Couldn't load signals",
+        }}
+      />
     );
-    const { container, rerender } = render(table(false));
-    expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
+    const { rerender } = render(table(false));
+    expect(screen.getByText("Couldn't load signals")).toBeVisible();
+    expect(screen.getByRole('table', { hidden: true }).closest('[hidden]')).not.toBeNull();
 
     rerender(table(true));
-    const rows = [...container.querySelectorAll<HTMLElement>('tbody tr')];
-    expect(rows.map((row) => row.dataset.tableSpacer ?? 'row')).toEqual(['row', '']);
-    expect(rows[1]?.style.getPropertyValue('--data-table-rows')).toBe('2');
-    expect(rows[1]?.textContent).toBe('');
+    expect(screen.getByText("Couldn't load signals")).toBeVisible();
+    expect(screen.getByRole('table', { hidden: true }).closest('[hidden]')).not.toBeNull();
+    expect(screen.getByRole('table', { hidden: true }).closest('[inert]')).toBeNull();
   });
 
   it('draws the pager only once the rows run past one page, and never blank rows', () => {
@@ -169,7 +182,6 @@ describe('DataTable', () => {
         label="Runs"
         columns={[{ key: 'run', label: 'Run' }]}
         pageSize={10}
-        rowCount={1}
         pager={{
           canPrev: false,
           canNext: false,
@@ -199,13 +211,12 @@ describe('DataTable', () => {
         label="Inventory"
         columns={[{ key: 'url', label: 'URL' }]}
         pageSize={pageSize}
-        rowCount={3}
         pager={{
           canPrev: false,
           canNext: false,
           onPrev: () => undefined,
           onNext: () => undefined,
-          range: { from: 1, to: 3, noun: 'pages' },
+          range: { from: 1, to: 3, cursor: true, noun: 'pages' },
           pageSize: { value: pageSize, onChange: () => undefined },
         }}
       >
@@ -265,6 +276,7 @@ describe('DataTable', () => {
         ]}
         pager={{
           range: { from: 1, to: 1, total: 2, noun: 'pages' },
+          pageSize: { value: 10, onChange: () => undefined },
           canPrev: false,
           canNext: true,
           onPrev: () => undefined,
@@ -342,22 +354,6 @@ describe('DataTable', () => {
     expect(fades()).toEqual(['end']);
     layout(900, 500);
     expect(fades()).toEqual([]);
-  });
-
-  it('splits the spare width between flexible columns and hides a low column with its cells', () => {
-    const { container } = render(
-      <DataTable
-        label="Crawlers"
-        columns={[
-          { key: 'name', label: 'Crawler' },
-          { key: 'seen', label: 'Seen', kind: 'number', priority: 'low' },
-          { key: 'breakdown', label: 'Folder and resource breakdown' },
-        ]}
-      />,
-    );
-    const rules = container.querySelector('[data-data-table-frame] style')!.textContent!;
-    expect(rules.match(/width:50\.000%/gu)).toHaveLength(2);
-    expect(rules).not.toContain('display:none');
   });
 
   it('announces the filtered result count in a polite live region', () => {

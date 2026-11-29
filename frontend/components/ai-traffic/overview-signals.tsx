@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { PageTabEnd } from '@/components/templates/page-tab-end';
 import type { z } from 'zod';
 import type { aiTrafficOverviewSchema, crawlSummarySchema } from '@citeladder/contracts/ai-traffic';
 import {
@@ -16,16 +17,16 @@ import {
 import type { SourceStep } from '@/components/integrations/data-sources';
 import { ActionButton } from '@/components/ui/actions';
 import { Button } from '@/components/ui/button';
-import { Stack } from '@/components/ui/layout';
 import { ProjectLink } from '@/components/ui/project-link';
 import { StateBlock } from '@/components/ui/state-block';
 import { InfoHint } from '@/components/ui/info-hint';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { DisplayTime } from '@/components/ui/display-time';
 import { FigureStrip, type FigureSegment } from '@/components/ui/figure-strip';
-import { pageNumberControls, useTablePage } from '@/components/ui/pager';
-import { TitledSection } from '@/components/ui/section';
+import { pageNumberControls, useResizableTablePage } from '@/components/ui/pager';
+import { Section } from '@/components/ui/section';
 import { TableCell, TableRow } from '@/components/ui/table';
+import { ClampText } from '@/components/ui/clamp-text';
 
 type Overview = z.infer<typeof aiTrafficOverviewSchema>;
 type CrawlSummary = z.infer<typeof crawlSummarySchema>;
@@ -35,8 +36,6 @@ const PURPOSE_COLUMNS: readonly DataTableColumn[] = [
   { key: 'purpose', label: 'Purpose' },
   { key: 'requests', label: 'Requests', width: 'figure', kind: 'number' },
 ];
-
-const PURPOSE_PAGE_SIZE = 10;
 
 export function OverviewFigures({
   data,
@@ -56,9 +55,9 @@ export function OverviewFigures({
   const crawlMissing =
     crawlAvailable && data.crawl.connection === 'not_connected' && onConnectCrawl !== undefined;
   return (
-    <Stack gap="workspace" className="min-w-0">
-      <CrawlNotes crawl={data.crawl} available={crawlAvailable} />
-      <Stack gap="compact">
+    <>
+      <CrawlProcessed crawl={data.crawl} available={crawlAvailable} />
+      <Section>
         <FigureStrip
           label="AI traffic key figures"
           segments={[
@@ -89,8 +88,8 @@ export function OverviewFigures({
             action={<ActionButton action="connectCrawlLogs" onClick={onConnectCrawl} />}
           />
         ) : null}
-      </Stack>
-    </Stack>
+      </Section>
+    </>
   );
 }
 
@@ -285,57 +284,47 @@ function citationFigure(citations: Overview['citations']): FigureSegment {
   };
 }
 
-const COVERAGE_NOTE: Partial<Record<CrawlSummary['coverage'], string>> = {
-  partial: 'Coverage is incomplete.',
-  declared_complete: 'Complete within the reported file scan.',
-};
-
-function CrawlNotes({ crawl, available }: Readonly<{ crawl: CrawlSummary; available: boolean }>) {
-  if (!available) return null;
-  const coverage = COVERAGE_NOTE[crawl.coverage] ?? null;
-  if (!coverage && !crawl.last_processed_at) return null;
+function CrawlProcessed({
+  crawl,
+  available,
+}: Readonly<{ crawl: CrawlSummary; available: boolean }>) {
+  if (!available || !crawl.last_processed_at) return null;
   return (
-    <p className="type-body text-ink-2 min-w-0">
-      {coverage}
-      {coverage && crawl.last_processed_at ? ' ' : null}
-      {crawl.last_processed_at ? (
-        <>
-          {crawl.reporting_timezone} · Processed <DisplayTime value={crawl.last_processed_at} />.
-        </>
-      ) : null}
-    </p>
+    <PageTabEnd fallback={null}>
+      <ClampText>
+        Processed <DisplayTime value={crawl.last_processed_at} />
+      </ClampText>
+    </PageTabEnd>
   );
 }
 
 export function RequestsByPurpose({ series }: Readonly<{ series: CrawlSummary['series'] }>) {
   const rows = [...series].reverse();
-  const { page, setPage, pageCount, from, to } = useTablePage(rows.length, {
-    pageSize: PURPOSE_PAGE_SIZE,
-    urlKey: 'purpose_page',
-  });
+  const { page, setPage, pageCount, from, to, pageSize, pageSizeControl } = useResizableTablePage(
+    rows.length,
+    { urlKey: 'purpose_page' },
+  );
   return (
-    <TitledSection title="Recognized requests by purpose">
-      <DataTable
-        label="Recognized requests by purpose"
-        columns={PURPOSE_COLUMNS}
-        pageSize={PURPOSE_PAGE_SIZE}
-        rowCount={Math.min(PURPOSE_PAGE_SIZE, to - from + 1)}
-        pager={{
-          range: { from, to, total: rows.length, noun: 'rows' },
-          ...pageNumberControls(page, pageCount, setPage),
-        }}
-      >
-        {rows.slice(from - 1, to).map((s) => (
-          <TableRow key={s.date + s.purpose}>
-            <TableCell>
-              <time dateTime={s.date}>{formatWindowDate(s.date)}</time>
-            </TableCell>
-            <TableCell>{words(s.purpose)}</TableCell>
-            <TableCell numeric>{formatCount(s.requests)}</TableCell>
-          </TableRow>
-        ))}
-      </DataTable>
-    </TitledSection>
+    <DataTable
+      title="Recognized requests by purpose"
+      columns={PURPOSE_COLUMNS}
+      pageSize={pageSize}
+      pager={{
+        range: { from, to, total: rows.length, noun: 'rows' },
+        pageSize: pageSizeControl,
+        ...pageNumberControls(page, pageCount, setPage),
+      }}
+    >
+      {rows.slice(from - 1, to).map((s) => (
+        <TableRow key={s.date + s.purpose}>
+          <TableCell>
+            <time dateTime={s.date}>{formatWindowDate(s.date)}</time>
+          </TableCell>
+          <TableCell>{words(s.purpose)}</TableCell>
+          <TableCell numeric>{formatCount(s.requests)}</TableCell>
+        </TableRow>
+      ))}
+    </DataTable>
   );
 }
 

@@ -6,6 +6,7 @@ import { refreshTrafficSnapshot, projectPerformanceRange } from '../src/traffic/
 import { buildTrafficProjection, TrafficProjectionBuilder } from '../src/traffic/projection.ts';
 import { TaskCancelledError } from '../src/queue/executor.ts';
 import { ReferralClassifications } from '../src/referrals/persisted.ts';
+import { pagesRead } from '../src/ai-traffic/pages.ts';
 import { asOwner, Fixtures, testDatabase } from './support.ts';
 import {
   importSeed,
@@ -38,6 +39,42 @@ async function refreshed() {
 }
 
 describe('traffic projections and Performance', () => {
+  it('projects Search Console pages and organic landings per day for Page explorer', async () => {
+    const seed = await importSeed(db, t, 'gsc_page_daily');
+    const page = (date: string, metrics: Record<string, number>) =>
+      metric(db, seed, { date, values: ['https://example.test/guide', date], metrics });
+    await page('2026-07-20', { clicks: 3, impressions: 100, position: 2 });
+    await page('2026-07-21', { clicks: 1, impressions: 300, position: 6 });
+    await metric(db, seed, {
+      date: '2026-07-20',
+      values: ['https://example.test/reset/abc123', '2026-07-20'],
+      metrics: { clicks: 9, impressions: 9, position: 1 },
+    });
+    const landing = (source: string, medium: string, sessions: number) =>
+      metric(db, seed, {
+        dataset: 'ga4_landing_daily',
+        date: '2026-07-20',
+        values: ['/guide', source, medium, 'example.test', '2026-07-20'],
+        metrics: { sessions, engagedSessions: 1, keyEvents: 0 },
+      });
+    await landing('google', 'organic', 7);
+    await landing('chatgpt.com', 'referral', 4);
+    await refreshTrafficSnapshot(await task(db, t, 'traffic_snapshot_refresh'), context);
+    const scope = { workspaceId: t.workspaceId, projectId: t.projectId };
+    const read = async (signal?: string) =>
+      (
+        await pagesRead(db, scope, { start_date: WINDOW[0], end_date: WINDOW[1], signal })
+      ).items.map((r) => [
+        r.canonical_url,
+        r.search_clicks.value,
+        r.search_impressions,
+        r.search_position,
+        r.organic_sessions.value,
+      ]);
+    expect(await read('search_clicks')).toEqual([['https://example.test/guide', 4, 400, 5, 7]]);
+    expect(await read('citations')).toEqual([]);
+  });
+
   it('refreshes every preset/granularity atomically, preserves provenance and enqueues one demand handoff', async () => {
     const { id } = await refreshed();
     const rows = await db

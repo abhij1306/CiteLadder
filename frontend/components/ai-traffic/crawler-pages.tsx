@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { Drawer } from '@/components/ui/drawer';
 import type { TrafficTableScope } from '@/lib/api/ai-traffic';
-import { TrafficPages } from './pages-view';
+import type { TrafficPagesSort } from '@/lib/config/crawl-logs';
+import { PagesTable } from '@/components/page-explorer/pages-table';
 
 export function CrawlerPages({
   botId,
@@ -9,6 +11,7 @@ export function CrawlerPages({
   projectId,
   filters,
 }: TrafficTableScope & Readonly<{ botId: string | null; onClose: () => void }>) {
+  const [sort, setSort] = useState<TrafficPagesSort>('requests_desc');
   return (
     <Drawer
       open={!!botId}
@@ -18,10 +21,13 @@ export function CrawlerPages({
       title="Observed crawler pages"
     >
       {botId ? (
-        <TrafficPages
+        <PagesTable
           workspaceId={workspaceId}
           projectId={projectId}
           filters={{ ...filters, bot_id: botId }}
+          sort={sort}
+          onSort={setSort}
+          onClearFilters={null}
         />
       ) : null}
     </Drawer>

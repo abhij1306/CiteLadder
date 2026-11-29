@@ -2,109 +2,125 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const TOKEN_CSS = 'apps/app/src/globals.css';
+const APP_SHEETS = [
+  ...readFileSync(new URL(`../${TOKEN_CSS}`, import.meta.url), 'utf8').matchAll(
+    /^@import '\.\/([\w-]+\.css)';$/gmu,
+  ),
+].map((match) => `apps/app/src/${match[1]}`);
+export const TOKEN_FILES = [...APP_SHEETS, 'apps/app/src/public-surface.css'];
 const LIGHT = ':root';
 const DARK = ":root[data-theme='dark']";
 const APP_LIGHT = ':root:not([data-public-surface])';
 const APP_DARK = ":root[data-theme='dark']:not([data-public-surface])";
-/**
- * Each palette the app renders, as the rule blocks that build it in cascade
- * order: the system's light or dark tokens, then the app's rebinds on top
- * (D58, D59). The app's light block follows the system dark at the same
- * specificity, so it sits under the app's dark block in the app's dark. A
- * stylesheet without the app blocks resolves to the system's two themes.
- */
+const PUBLIC = ':root[data-public-surface]';
+const PUBLIC_LIGHT = ":root[data-public-surface]:not([data-theme='dark'])";
+const PUBLIC_DARK = ":root[data-public-surface][data-theme='dark']";
+const MARKETING_LIGHT = ':root[data-marketing-surface]';
+const MARKETING_DARK = ":root[data-marketing-surface][data-theme='dark']";
+const COLOR_THEME =
+  /^:root\[data-color-theme='([\w-]+)'\]:not\(\[data-public-surface\]\):not\(\[data-theme='dark'\]\) \{/gmu;
+
+function colorThemeScopes(source) {
+  return [...source.matchAll(COLOR_THEME)].flatMap(([, id]) => {
+    const light = `:root[data-color-theme='${id}']:not([data-public-surface]):not([data-theme='dark'])`;
+    const dark = `:root[data-color-theme='${id}'][data-theme='dark']:not([data-public-surface])`;
+    return [
+      { name: light, layers: [APP_LIGHT, light], kind: 'app' },
+      { name: dark, layers: [DARK, APP_LIGHT, APP_DARK, dark], kind: 'app' },
+    ];
+  });
+}
+
 const SCOPES = [
-  { name: LIGHT, layers: [LIGHT, APP_LIGHT], kind: 'app' },
-  { name: DARK, layers: [DARK, APP_LIGHT, APP_DARK], kind: 'app' },
+  { name: PUBLIC_LIGHT, layers: [PUBLIC_LIGHT, PUBLIC], kind: 'website' },
+  { name: PUBLIC_DARK, layers: [DARK, PUBLIC, PUBLIC_DARK], kind: 'website' },
+  { name: MARKETING_LIGHT, layers: [PUBLIC_LIGHT, PUBLIC, MARKETING_LIGHT], kind: 'marketing' },
+  {
+    name: MARKETING_DARK,
+    layers: [DARK, PUBLIC_DARK, PUBLIC, MARKETING_LIGHT, MARKETING_DARK],
+    kind: 'marketing',
+  },
+  { name: APP_LIGHT, layers: [APP_LIGHT], kind: 'app' },
+  { name: APP_DARK, layers: [DARK, APP_LIGHT, APP_DARK], kind: 'app' },
 ];
 
 const color = (role) => `--color-${role}`;
+const TEXT = '--text-color-';
+const text = (role) => `${TEXT}${role}`;
 const STATUSES = ['positive', 'negative', 'warning', 'info'];
-const WEBSITE_GROUNDS = ['paper', 'chrome', 'surface', 'surface-sunken'].map(color);
+const SHARED_GROUNDS = ['ground', 'panel', 'well'].map(color);
+const WEBSITE_GROUNDS = [...SHARED_GROUNDS, color('site-page')];
+const MARKETING_GROUNDS = [...WEBSITE_GROUNDS, color('site-well')];
 const APP_FILLS = ['ground', 'panel', 'raised', 'raised-2'].map(color);
+const APP_GROUNDS = [...APP_FILLS, color('well')];
 const APP_SERIES = ['data-you', 'data-rival-1', 'data-rival-2', 'data-rival-3', 'data-rival-4'];
+const GROUNDS = { website: WEBSITE_GROUNDS, marketing: MARKETING_GROUNDS, app: APP_GROUNDS };
 
-/**
- * The contrast matrix, the design system's own (Colors): every
- * text pair a token's usage names holds 4.5:1 in both themes; marks, control
- * borders and the focus ring hold 3:1. Each row pairs every ink with every
- * surface. A translucent surface is composited on each ground a row names in
- * `over` (`surface` when it names none), and a translucent ink on the surface
- * beneath it.
- */
+const TEXT_ON = {
+  'on-ink': { surfaces: [color('mark-ink')] },
+  'on-primary': { surfaces: [color('primary-from'), color('primary-to')] },
+  'accent-text': { surfaces: [color('ground'), color('panel'), color('accent-wash')] },
+  'site-chip-ink': { surfaces: [color('site-chip')], only: 'marketing' },
+  'site-band-ink-2': {
+    surfaces: ['site-band-from', 'site-band-mid', 'site-band-to'].map(color),
+    only: 'marketing',
+  },
+  'metric-ink': {
+    surfaces: [color('metric-impressions')],
+    only: 'app',
+  },
+  'metric-ink-dark': { surfaces: [color('metric-position')], only: 'app' },
+};
+
 const CONTRAST_PAIRS = [
   {
-    inks: ['ink', 'ink-secondary', 'ink-muted'].map(color),
-    surfaces: WEBSITE_GROUNDS,
-    minimum: 4.5,
-  },
-  {
-    inks: ['ink', 'ink-secondary'].map(color),
+    inks: ['ink', 'ink-2'].map(text),
     surfaces: ['state-hover', 'state-pressed', 'state-selected'].map(color),
-    over: WEBSITE_GROUNDS,
+    over: SHARED_GROUNDS,
     minimum: 4.5,
   },
   {
-    inks: [color('ink')],
-    surfaces: ['accent', ...STATUSES].map((role) => color(`${role}-soft`)),
+    inks: [text('ink')],
+    surfaces: ['accent', ...STATUSES].map((role) => color(`${role}-wash`)),
     minimum: 4.5,
-  },
-  {
-    inks: [color('ink'), color('ink-secondary')],
-    surfaces: ['stage-sky', 'stage-mint', 'stage-lilac', 'stage-peach'].map(color),
-    minimum: 4.5,
-    only: 'website',
   },
   ...STATUSES.map((status) => ({
     inks: [color(status)],
-    surfaces: [color('paper'), color('surface'), color(`${status}-soft`)],
+    surfaces: [color('ground'), color('panel'), color(`${status}-wash`)],
     minimum: 4.5,
   })),
+  { inks: [color('accent'), color('focus')], surfaces: SHARED_GROUNDS, minimum: 3 },
+  { inks: [color('control-line')], surfaces: SHARED_GROUNDS, minimum: 3, only: 'website' },
   {
-    inks: [color('accent-ink')],
-    surfaces: [color('paper'), color('surface'), color('accent-soft')],
-    minimum: 4.5,
-  },
-  { inks: [color('on-ink')], surfaces: [color('ink'), color('ink-hover')], minimum: 4.5 },
-  {
-    inks: [color('on-primary')],
-    surfaces: [color('primary-from'), color('primary-to')],
-    minimum: 4.5,
-  },
-  { inks: [color('ink')], surfaces: [color('button-from'), color('button-to')], minimum: 4.5 },
-  { inks: [color('negative')], surfaces: [color('button-from')], minimum: 4.5 },
-  { inks: [color('accent'), color('focus')], surfaces: WEBSITE_GROUNDS, minimum: 3 },
-  { inks: [color('line-control')], surfaces: WEBSITE_GROUNDS, minimum: 3, only: 'website' },
-  {
-    inks: ['ink', 'ink-secondary', 'ink-muted'].map(color),
-    surfaces: ['site-page', 'site-well'].map(color),
-    minimum: 4.5,
-    only: 'marketing',
-  },
-  {
-    inks: [color('site-chip-ink')],
-    surfaces: [color('site-chip')],
-    minimum: 4.5,
-    only: 'marketing',
-  },
-  {
-    inks: [color('ink'), color('site-band-ink-secondary')],
+    inks: [text('ink')],
     surfaces: ['site-band-from', 'site-band-mid', 'site-band-to'].map(color),
     minimum: 4.5,
     only: 'marketing',
   },
   { inks: [color('site-mark')], surfaces: [color('site-page')], minimum: 3, only: 'marketing' },
-  { inks: ['ink', 'ink-2'].map(color), surfaces: APP_FILLS, minimum: 4.5, only: 'app' },
   { inks: [color('focus')], surfaces: APP_FILLS, minimum: 3, only: 'app' },
+  { inks: [color('control-edge')], surfaces: APP_FILLS, minimum: 3, only: 'app' },
   {
-    inks: ['ink', 'ink-2'].map(color),
-    surfaces: ['state-hover', 'state-pressed', 'state-selected'].map(color),
+    inks: [text('ink-placeholder')],
+    surfaces: [color('well-hover')],
+    minimum: 4.5,
+    only: 'app',
+  },
+  {
+    inks: ['ink', 'ink-2'].map(text),
+    surfaces: [
+      'state-hover',
+      'state-pressed',
+      'state-selected',
+      'state-fill',
+      'state-fill-hover',
+    ].map(color),
     over: ['ground', 'panel', 'raised'].map(color),
     minimum: 4.5,
     only: 'app',
   },
   {
-    inks: ['ink', 'ink-2'].map(color),
+    inks: [text('ink-2')],
     surfaces: ['accent', ...STATUSES].map((role) => color(`${role}-wash`)),
     minimum: 4.5,
     only: 'app',
@@ -116,8 +132,8 @@ const CONTRAST_PAIRS = [
     only: 'app',
   })),
   {
-    inks: [color('accent-text')],
-    surfaces: [...APP_FILLS, color('accent-wash')],
+    inks: [text('accent-text')],
+    surfaces: APP_FILLS,
     minimum: 4.5,
     only: 'app',
   },
@@ -129,11 +145,30 @@ const CONTRAST_PAIRS = [
   },
 ];
 
+function textRows(palette) {
+  return [...palette.keys()]
+    .filter((token) => token.startsWith(TEXT))
+    .map((token) => {
+      const placed = TEXT_ON[token.slice(TEXT.length)];
+      return placed
+        ? { inks: [token], minimum: 4.5, ...placed }
+        : { inks: [token], surfaces: undefined, minimum: 4.5 };
+    });
+}
+
 /** @public */
 export function contrastRoles() {
+  const rows = [...CONTRAST_PAIRS, ...Object.values(TEXT_ON)];
   return {
-    inks: [...new Set(CONTRAST_PAIRS.flatMap(({ inks }) => inks))],
-    surfaces: [...new Set(CONTRAST_PAIRS.flatMap(({ surfaces }) => surfaces))],
+    inks: [
+      ...new Set([
+        ...CONTRAST_PAIRS.flatMap(({ inks }) => inks),
+        ...Object.keys(TEXT_ON).map(text),
+      ]),
+    ],
+    surfaces: [
+      ...new Set([...rows.flatMap(({ surfaces }) => surfaces), ...Object.values(GROUNDS).flat()]),
+    ],
   };
 }
 
@@ -170,6 +205,36 @@ function oklchChannels(lightness, chroma, hue) {
   return multiply(LMS_TO_SRGB, lms).map((linear) =>
     Math.round(Math.min(1, Math.max(0, fromLinear(linear))) * 255),
   );
+}
+
+const SRGB_TO_LMS = [
+  [0.4122214708, 0.5363325363, 0.0514459929],
+  [0.2119034982, 0.6806995451, 0.1073969566],
+  [0.0883024619, 0.2817188376, 0.6299787005],
+];
+const LMS_TO_OKLAB = [
+  [0.2104542553, 0.793617785, -0.0040720468],
+  [1.9779984951, -2.428592205, 0.4505937099],
+  [0.0259040371, 0.7827717662, -0.808675766],
+];
+
+function channelsToOklch(rgb) {
+  const lms = multiply(
+    SRGB_TO_LMS,
+    rgb.map((channel) => toLinear(channel / 255)),
+  ).map(Math.cbrt);
+  const [lightness, a, b] = multiply(LMS_TO_OKLAB, lms);
+  return [lightness, Math.hypot(a, b), ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360];
+}
+
+function mixInOklch(first, second, weight) {
+  const [l1, c1, h1] = channelsToOklch(first);
+  const [l2, c2, h2] = channelsToOklch(second);
+  const from = c1 < 1e-4 ? h2 : h1;
+  const to = c2 < 1e-4 ? h1 : h2;
+  const turn = ((to - from + 540) % 360) - 180;
+  const rest = 1 - weight;
+  return oklchChannels(l1 * weight + l2 * rest, c1 * weight + c2 * rest, from + turn * rest);
 }
 
 const alphaOf = (text) => {
@@ -269,6 +334,8 @@ export function paletteDeclarations(source, selector) {
   ]);
 }
 
+const MIX =
+  /^color-mix\(\s*in oklch,\s*var\((--[\w-]+)\)\s+([\d.]+)%\s*,\s*var\((--[\w-]+)\)\s*\)$/;
 const RELATIVE = /^oklch\(\s*from\s+var\((--[\w-]+)\)\s+l\s+c\s+h\s*(?:\/\s*([\d.]+)%\s*)?\)$/;
 
 /** @public */
@@ -280,6 +347,17 @@ export function resolvePalette(source, selector) {
     const value = values.get(token);
     const alias = value?.match(/^var\((--[\w-]+)\)$/)?.[1];
     if (alias) return resolve(alias, seen);
+    const mix = MIX.exec(value ?? '');
+    if (mix) {
+      const [first, second] = [mix[1], mix[3]].map((part) =>
+        parseColour(resolve(part, new Set(seen))),
+      );
+      if (first?.alpha !== 1 || second?.alpha !== 1) return undefined;
+      return formatColour({
+        rgb: mixInOklch(first.rgb, second.rgb, Number(mix[2]) / 100),
+        alpha: 1,
+      });
+    }
     const relative = RELATIVE.exec(value ?? '');
     if (!relative) {
       const colour = parseColour(value);
@@ -293,7 +371,7 @@ export function resolvePalette(source, selector) {
   return new Map([...values.keys()].map((token) => [token, resolve(token)]));
 }
 
-function rowViolations(palette, scope, { inks, surfaces, over = [color('surface')], minimum }) {
+function rowViolations(palette, scope, { inks, surfaces, over = [color('panel')], minimum }) {
   return over.flatMap((groundToken) =>
     surfaces.flatMap((surfaceToken) => {
       const surface = composite(palette.get(surfaceToken), palette.get(groundToken));
@@ -319,19 +397,28 @@ export function paletteViolations(source) {
   const violations = clean.includes(`${DARK} {`)
     ? []
     : [`${TOKEN_CSS}: dark theme token mapping is missing`];
-  for (const { name, layers, kind } of SCOPES) {
+  for (const { name, layers, kind } of [...SCOPES, ...colorThemeScopes(clean)]) {
     const palette = resolvePalette(source, layers);
     const holds = (row) =>
       row.only === undefined ||
       row.only === kind ||
       (row.only === 'website' && kind === 'marketing');
-    violations.push(
-      ...CONTRAST_PAIRS.filter(holds).flatMap((row) => rowViolations(palette, name, row)),
-    );
+    const rows = [
+      ...CONTRAST_PAIRS,
+      ...textRows(palette).map((row) => ({ ...row, surfaces: row.surfaces ?? GROUNDS[kind] })),
+    ];
+    for (const row of rows.filter(holds)) {
+      violations.push(...rowViolations(palette, name, row));
+    }
   }
   return violations;
 }
 
-export function textContrastViolations(root) {
-  return paletteViolations(readFileSync(join(root, ...TOKEN_CSS.split('/')), 'utf8'));
+/** @public */
+export function tokenSource(root) {
+  return TOKEN_FILES.map((file) => readFileSync(join(root, ...file.split('/')), 'utf8')).join('\n');
+}
+
+export function textContrast(root) {
+  return paletteViolations(tokenSource(root));
 }

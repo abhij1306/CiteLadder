@@ -15,7 +15,6 @@ import {
 } from '@/components/ui/menu';
 import { robotsChoiceNote } from '@/components/site-health/robots-choice';
 import { ChevronDown } from '@/lib/icons';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import type { ProjectScope } from '@/lib/api/query-keys/scope';
 import { siteHealthMutations, siteHealthQueries } from '@/lib/api/site-health-queries';
 import { Notice } from '@/components/ui/notice';
@@ -29,7 +28,9 @@ const CHOICES: ReadonlyArray<{ value: Choice; label: string }> = [
 ];
 
 const SKIPPED: Partial<Record<NonNullable<CrawlSchedule['last_outcome']>, string>> = {
-  crawl_already_active: 'Last run skipped: a crawl was already running.',
+  crawl_already_active:
+    'A crawl was running at the scheduled time. It will try again once that crawl ends.',
+  site_health_crawl_budget_exhausted: 'Last run skipped: this period’s full crawls are used up.',
   site_health_fetches_exhausted: 'Last run skipped: no page fetches left this period.',
   failed: 'Last run could not start a crawl. It will try again.',
 };
@@ -148,7 +149,8 @@ export function useCrawlSchedule(
     notice: mutation.isError ? (
       <Notice
         kind="mutation"
-        notice={mutationNoticeForError(mutation.error, { action: 'save the crawl schedule' })}
+        error={mutation.error}
+        act="save the crawl schedule"
         onRetry={retry}
       />
     ) : null,

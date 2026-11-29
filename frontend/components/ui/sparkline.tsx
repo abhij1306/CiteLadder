@@ -1,4 +1,5 @@
 import { chartFill, chartPath, chartStroke, type ChartTone } from '@/components/ui/chart';
+import { CHART_MARKER, SERIES_WEIGHT } from '@/components/ui/chart-geometry';
 import { cn } from '@/lib/utils';
 
 const WIDTH = 80;
@@ -7,7 +8,7 @@ const PAD = 3;
 
 const SPARK_TONE = { accent: 1, ink: 2, muted: 3 } as const satisfies Record<string, ChartTone>;
 
-export type SparklineTone = keyof typeof SPARK_TONE;
+type SparklineTone = keyof typeof SPARK_TONE;
 
 function sparkPoints(values: readonly (number | null)[]) {
   const measured = values.filter((value): value is number => value !== null);
@@ -49,12 +50,14 @@ export function Sparkline({
       <path
         d={chartPath(points)}
         fill="none"
-        strokeWidth={1.5}
+        strokeWidth={SERIES_WEIGHT.series}
         strokeLinecap="round"
         strokeLinejoin="round"
         className={chartStroke(chartTone)}
       />
-      {last ? <circle cx={last[0]} cy={last[1]} r={2.25} className={chartFill(chartTone)} /> : null}
+      {last ? (
+        <circle cx={last[0]} cy={last[1]} r={CHART_MARKER.spark} className={chartFill(chartTone)} />
+      ) : null}
     </svg>
   );
 }

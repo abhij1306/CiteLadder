@@ -1,5 +1,4 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { Icon } from '@/components/ui/icon';
 
 import { StatusMark } from '@/components/ui/status-mark';
 import { Tag } from '@/components/ui/tag';
@@ -11,7 +10,6 @@ import { ClampText } from '@/components/ui/clamp-text';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Absence } from '@/components/ui/absence';
-import { textRole } from '@/components/ui/typography';
 import {
   count,
   hostOf,
@@ -33,7 +31,6 @@ import {
   sortProps,
 } from '@/components/visibility/source-cells';
 import { NamedBrandMarks } from '@/components/visibility/named-brand-marks';
-import { ChevronRight } from '@/lib/icons';
 import { useEngineCatalog } from '@/lib/providers/engines';
 import { standingLabel } from '@citeladder/contracts/page-labels';
 import { pageFormatBasis } from '@/lib/visibility/vocabulary';
@@ -43,7 +40,7 @@ export type SourceFilters = ReturnType<typeof useVisibilityFilters>;
 
 export type SourceTableFrame = Pick<
   ComponentProps<typeof DataTable>,
-  'toolbar' | 'pager' | 'busy' | 'state' | 'pageSize'
+  'toolbar' | 'pager' | 'busy' | 'state' | 'refreshError' | 'pageSize'
 >;
 
 export function OpenSource({
@@ -51,11 +48,8 @@ export function OpenSource({
   children,
 }: Readonly<{ onOpen: () => void; children: ReactNode }>) {
   return (
-    <Pressable onClick={onOpen} className="block min-w-0">
-      <Inline as="span" className="justify-between">
-        <span className="min-w-0">{children}</span>
-        <Icon icon={ChevronRight} className="text-ink-2 shrink-0" />
-      </Inline>
+    <Pressable onClick={onOpen} box="block">
+      {children}
     </Pressable>
   );
 }
@@ -176,7 +170,6 @@ export function DomainTable({
     <DataTable
       label="Cited domains"
       columns={domainColumns(sort, onSort, retrieval, engines.label)}
-      rowCount={rows.length}
       {...frame}
     >
       {rows.map((row) => (
@@ -205,7 +198,7 @@ export function DomainTable({
 
 function standingTone(standing: SourceItem['standing']) {
   if (standing === 'gap') return 'warning';
-  if (standing === 'listed') return 'success';
+  if (standing === 'listed') return 'positive';
   return null;
 }
 
@@ -216,13 +209,11 @@ function PageStandingCell({
   const label = standingLabel(standing);
   const tone = standingTone(standing);
   return (
-    <Inline as="span" gap="item" className="whitespace-nowrap">
+    <Inline as="span" gap="item" nowrap>
       {tone ? (
-        <StatusMark variant="status" value={tone}>
-          {label}
-        </StatusMark>
+        <StatusMark tone={tone}>{label}</StatusMark>
       ) : (
-        <ClampText lines={1} className={textRole('caption', 'text-ink-2')}>
+        <ClampText lines={1} text="caption">
           {label}
         </ClampText>
       )}
@@ -334,7 +325,6 @@ export function UrlTable({
     <DataTable
       label="Cited URLs"
       columns={urlColumns(sort, onSort, retrieval, engines.label)}
-      rowCount={rows.length}
       {...frame}
     >
       {rows.map((row) => (

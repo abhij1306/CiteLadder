@@ -45,7 +45,7 @@ describe('RecordPage', () => {
     const heading = await screen.findByRole('heading', { level: 1 });
     expect(heading).toHaveTextContent('Runs');
     expect(masthead()).not.toContainElement(heading);
-    expect(masthead().textContent).toBe('TrackingRuns');
+    expect(masthead().textContent).toBe('AI visibilityRuns');
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).not.toBeInTheDocument();
   });
 });

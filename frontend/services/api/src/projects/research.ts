@@ -218,7 +218,7 @@ export function competitorQueries(input: DiscoveryInput, site: ResolvedSite) {
     'giu',
   );
   const trade = (site.page?.title ?? '')
-    .split(/\s+[|–—-]\s+|\s*\|\s*|:\s+/u)
+    .split(/\||\s[–—-]\s|:\s/u)
     .map((part) => {
       const kept = part.replace(brand, ' ').replaceAll(/\s+/gu, ' ').trim();
       return kept === part.trim() || kept.split(' ').length > 1 ? kept : '';
@@ -250,7 +250,7 @@ async function findCompetitors({
   if (client) {
     const outcomes = await Promise.allSettled(
       competitorQueries(input, site).map((query) =>
-        client.search(query, null, settings.competitor_search_max_results),
+        client.search(query, null, { maximum: settings.competitor_search_max_results }),
       ),
     );
     call.signal.throwIfAborted();

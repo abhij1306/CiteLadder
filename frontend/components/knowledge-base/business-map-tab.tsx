@@ -1,16 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { Button } from '@/components/ui/button';
-import { Stack } from '@/components/ui/layout';
+import { SectionStack } from '@/components/ui/section';
 import { Notice } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import { promptsQueries } from '@/lib/api/prompts';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
 
 import { BusinessFacts, OfferingsGrid, SuggestionsNotice } from './business-editor';
 import { SaveFoot } from './save-foot';
 import type { BusinessDraftState } from './use-business-draft';
+import { EdgeFootBar } from '@/components/ui/flow-chrome';
 
 export function BusinessMapTab({
   business,
@@ -50,25 +50,20 @@ export function BusinessMapTab({
     listMax: limits.context_list_max_entries,
   };
   return (
-    <Stack gap="section">
-      {business.save.error ? (
-        <Notice
-          kind="mutation"
-          notice={mutationNoticeForError(business.save.error, { action: 'save the business map' })}
-        />
-      ) : null}
+    <SectionStack>
+      <Notice kind="mutation" error={business.save.error} act="save the business map" />
       {mayEdit ? <SuggestionsNotice {...editor} /> : null}
       <OfferingsGrid {...editor} saved={map} />
       <BusinessFacts {...editor} context={profile.business_context} />
       {mayEdit ? <SaveBar business={business} /> : null}
-    </Stack>
+    </SectionStack>
   );
 }
 
 function SaveBar({ business }: Readonly<{ business: BusinessDraftState }>) {
   const saving = business.save.isPending;
   return (
-    <div className="bg-panel border-rule sticky bottom-0 flex justify-end gap-2 border-t py-3">
+    <EdgeFootBar surface="panel" align="end">
       {business.dirty ? (
         <Button variant="quiet" disabled={saving} onClick={business.discard}>
           Discard
@@ -80,6 +75,6 @@ function SaveBar({ business }: Readonly<{ business: BusinessDraftState }>) {
         saving={saving}
         onSave={() => void business.save.mutateAsync().catch(() => undefined)}
       />
-    </div>
+    </EdgeFootBar>
   );
 }

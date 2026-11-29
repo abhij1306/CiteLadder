@@ -2,8 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 
-import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { ConfirmDialog } from '@/components/ui/dialog';
 import { IntegrationSettings } from '@/components/settings/integration-settings';
 import { McpConnections } from '@/components/settings/mcp-connections';
 import { ApiKeys } from '@/components/settings/api-keys';
@@ -11,18 +10,15 @@ import { ProviderSettings } from '@/components/settings/provider-settings';
 import { TimeZoneSetting } from '@/components/settings/time-zone-setting';
 import { TabPanel, TabRail, TabsRoot } from '@/components/ui/tabs';
 import { SettingsPage } from '@/components/templates/settings-page';
-import { Trash2 } from '@/lib/icons';
 import { projectMutations } from '@/lib/api/projects';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import { useProjectContext, useWorkspaceCapability } from '@/lib/project/project-context';
 import { useSelectProject, workspaceDestination } from '@/lib/navigation/project-destination';
 import { SETTINGS_TABS, type SettingsTab } from '@/lib/settings/tabs';
 import { stringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
-import { textRole } from '@/components/ui/typography';
-import { Icon } from '@/components/ui/icon';
-import { SettingRow, SettingRows, SettingsGroup } from '@/components/ui/setting-row';
+import { SettingRow, SettingRows, SettingsGroup, RowAction } from '@/components/ui/setting-row';
 import { Notice } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
+import { SectionStack } from '@/components/ui/section';
 
 /** The API keys tab shows only when the user may manage credentials. */
 function visibleTabs(hasWorkspace: boolean, managesCredentials: boolean) {
@@ -67,25 +63,18 @@ function ProjectDeletionControls() {
   return (
     <>
       <SettingsGroup title="Delete project">
-        {deleteMutation.isError ? (
-          <Notice
-            kind="mutation"
-            notice={mutationNoticeForError(deleteMutation.error, { action: 'delete the project' })}
-          />
-        ) : null}
+        <Notice kind="mutation" error={deleteMutation.error} act="delete the project" />
         {activeProject ? (
           <SettingRows>
             <SettingRow
               label={activeProject.name}
               action={
-                <Button
-                  variant="danger"
+                <RowAction
+                  kind="delete"
+                  label="Delete project"
                   onClick={() => setConfirmOpen(true)}
                   disabled={deleteMutation.isPending}
-                >
-                  <Icon icon={Trash2} />
-                  Delete project
-                </Button>
+                />
               }
             />
           </SettingRows>
@@ -93,37 +82,21 @@ function ProjectDeletionControls() {
           <StateBlock kind="empty" inline message="No project is selected." />
         )}
       </SettingsGroup>
-      <Dialog
-        open={confirmOpen}
-        onOpenChange={(open) => {
-          if (!deleteMutation.isPending) setConfirmOpen(open);
-        }}
-        title="Delete project"
-        description={activeProject ? `Delete "${activeProject.name}"?` : undefined}
-        footer={
-          <>
-            <Button
-              variant="secondary"
-              onClick={() => setConfirmOpen(false)}
-              disabled={deleteMutation.isPending}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="danger"
-              onClick={() => activeProject && deleteProject(activeProject.id)}
-              disabled={deleteMutation.isPending || !activeProject}
-            >
-              {deleteMutation.isPending ? 'Deleting…' : 'Delete project'}
-            </Button>
-          </>
+      <ConfirmDialog
+        request={
+          confirmOpen && activeProject
+            ? {
+                question: `Delete ${activeProject.name}`,
+                body: 'Deletes its prompts, topics, audits, visibility history and generated content. Cannot be undone.',
+                confirmLabel: 'Delete project',
+                destructive: true,
+                onConfirm: () => deleteProject(activeProject.id),
+              }
+            : null
         }
-      >
-        <p className={textRole('body', 'text-ink-2')}>
-          Deletes its prompts, topics, audits, visibility history and generated content. Cannot be
-          undone.
-        </p>
-      </Dialog>
+        pending={deleteMutation.isPending}
+        onCancel={() => setConfirmOpen(false)}
+      />
     </>
   );
 }
@@ -156,21 +129,32 @@ export function SettingsScreen() {
 
   return (
     <TabsRoot value={activeTab} onValueChange={setActiveTab} orientation="vertical">
-      <SettingsPage rail={<TabRail items={tabs} ariaLabel="Settings sections" />}>
-        <TabPanel value="general" forceMount className="data-[state=inactive]:hidden">
-          <TimeZoneSetting />
-          <ProjectDeletionControls />
+      <SettingsPage
+        rail={{
+          nav: <TabRail items={tabs} ariaLabel="Settings sections" />,
+          section: 'reading',
+        }}
+      >
+        <TabPanel value="general" forceMount>
+          <SectionStack>
+            <TimeZoneSetting />
+            <ProjectDeletionControls />
+          </SectionStack>
         </TabPanel>
 
-        <TabPanel value="providers" forceMount className="data-[state=inactive]:hidden">
+        <TabPanel value="providers" forceMount>
           <ProviderSettings />
         </TabPanel>
 
         <TabPanel value="integrations">
-          <IntegrationSettings />
+          <SectionStack>
+            <IntegrationSettings />
+          </SectionStack>
         </TabPanel>
         <TabPanel value="connections">
-          <McpConnections />
+          <SectionStack>
+            <McpConnections />
+          </SectionStack>
         </TabPanel>
         <TabPanel value="api-keys">
           <ApiKeys />

@@ -263,23 +263,22 @@ test('Agent text entry paints one focus boundary', async ({ page }) => {
   await stubAuthedShell(page);
   await page.goto(fixtureProjectPath('/agent'));
   const prompt = page.locator('textarea');
-  const form = prompt.locator('xpath=ancestor::form');
+  const box = prompt.locator(
+    'xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " focus-frame ")][1]',
+  );
   const inputEdge = await prompt.evaluate((node) => getComputedStyle(node).borderColor);
-  const outerEdge = await form.evaluate((node) => getComputedStyle(node).borderColor);
+  const restEdge = await box.evaluate((node) => getComputedStyle(node).borderColor);
   await prompt.click();
   await expect(prompt).toBeFocused();
-  // The composer is the box: its frame takes the focus edge and the halo,
-  // like any framed field.
+  await expect(box).toHaveCSS('outline-style', 'none');
   await expect(async () => {
-    expect(await form.evaluate((node) => getComputedStyle(node).borderColor)).not.toBe(outerEdge);
+    expect(await box.evaluate((node) => getComputedStyle(node).borderColor)).not.toBe(restEdge);
   }).toPass();
-  expect(await form.evaluate((node) => getComputedStyle(node).boxShadow)).not.toBe('none');
-  expect(await form.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe('none');
-  // One boundary: the field inside draws no edge, halo or outline of its own.
+  await expect(box).toHaveCSS('box-shadow', /\/ 0\.16\) 0px 0px 0px 3px$/);
   expect(await prompt.evaluate((node) => getComputedStyle(node).borderColor)).toBe(inputEdge);
   expect(await prompt.evaluate((node) => getComputedStyle(node).boxShadow)).toBe('none');
   expect(await prompt.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe('none');
-  const room = await form.evaluate((node) => {
+  const room = await box.evaluate((node) => {
     let clip = node.parentElement;
     while (clip && getComputedStyle(clip).overflowX === 'visible') clip = clip.parentElement;
     if (!clip) return Infinity;

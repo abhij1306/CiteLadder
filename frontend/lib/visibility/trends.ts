@@ -54,6 +54,13 @@ export function rangeToFrom(range: TrendRange, now: Date = new Date()): string |
   return from.toISOString();
 }
 
+export function rangeTo(now: Date = new Date()): string {
+  const to = new Date(now);
+  to.setUTCHours(0, 0, 0, 0);
+  to.setUTCDate(to.getUTCDate() + 1);
+  return to.toISOString();
+}
+
 export type TrendMetric = (typeof VISIBILITY_METRICS)[number]['value'];
 
 type Plotted = number | null;
@@ -251,7 +258,7 @@ function eventText(event: VisibilityTrendEvent, engineLabel: (key: string) => st
     case 'prompt_panel':
       return panelText(event);
     case 'model_change':
-      return `${engineLabel(event.logical_engine)} model changed: ${event.from_model} → ${event.to_model}`;
+      return `${engineLabel(event.logical_engine)} model changed`;
     case 'action_live':
       return `Action live: ${event.title}`;
     default: {

@@ -1,5 +1,25 @@
 export const DAY_MS = 86_400_000;
 
+export type CadenceStep = Readonly<{ days: number; months: number }>;
+
+function stepFrom(step: CadenceStep, anchor: Date, count: number) {
+  const target = new Date(anchor.getTime() + step.days * count * DAY_MS);
+  if (!step.months) return target;
+  const month = anchor.getUTCMonth() + step.months * count;
+  const lastDay = new Date(Date.UTC(anchor.getUTCFullYear(), month + 1, 0)).getUTCDate();
+  target.setUTCFullYear(anchor.getUTCFullYear(), month, Math.min(anchor.getUTCDate(), lastDay));
+  return target;
+}
+
+export function nextCadenceOccurrence(step: CadenceStep, anchor: Date, after: Date) {
+  let count = 1;
+  if (step.days && after > anchor)
+    count = Math.max(1, Math.floor((after.getTime() - anchor.getTime()) / (step.days * DAY_MS)));
+  let next = stepFrom(step, anchor, count);
+  while (next <= after) next = stepFrom(step, anchor, ++count);
+  return next;
+}
+
 export const dayStart = (day: string) => new Date(`${day}T00:00:00Z`);
 export const utcDay = (date: Date) => date.toISOString().slice(0, 10);
 

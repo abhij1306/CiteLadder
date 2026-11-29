@@ -355,15 +355,15 @@
     "status_ok": 20000,
     "pending_task_status_codes": [40601, 40602],
     "status_unauthorized": 40100,
-    "account_unavailable_status_codes": [40200, 40201, 40204],
+    "account_unavailable_status_codes": [40200, 40201, 40204, 40210],
     "rate_limit_status_codes": [40202, 40209],
     "error_account_unavailable": "provider_account_unavailable",
     "error_result_unsaved": "result_unsaved",
     "pause_reason_account": "provider_account",
     "accepted_submission_status_codes": [20000, 20100],
     "first_poll_delay_seconds": 15.0,
-    "poll_interval_seconds": 60.0,
-    "poll_ceiling": 75,
+    "poll_interval_seconds": 15.0,
+    "poll_ceiling": 300,
     "reconcile_window_hours": 24,
     "reconcile_page_size": 1000,
     "reconcile_window_lag_seconds": 60,
@@ -399,15 +399,14 @@
   "scraper": {
     "request_settings": {
       "chatgpt_search": {
-        "priority": 1,
+        "priority": 2,
         "force_web_search": true
       },
       "gemini_consumer": {
-        "priority": 1
+        "priority": 2
       }
     },
     "keyword_max_chars": 2000,
-    "priority": 1,
     "id_list_path": "/v3/ai_optimization/id_list",
     "reconcile_max_pages": 10,
     "products": {
@@ -423,9 +422,12 @@
     "request_settings": {
       "google_ai_overview": {
         "depth": 10,
-        "load_async_ai_overview": true
+        "load_async_ai_overview": true,
+        "priority": 2
       },
-      "google_ai_mode": {}
+      "google_ai_mode": {
+        "priority": 2
+      }
     },
     "answer_element_types": {
       "google_ai_overview": [

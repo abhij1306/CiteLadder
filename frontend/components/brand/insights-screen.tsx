@@ -38,9 +38,9 @@ export function InsightsScreen() {
     <ReportPage filters={selectionPageFilterBar(state, pageFilters)}>
       {queries.activeRun && state !== 'empty' ? <ActiveRunBanner run={queries.activeRun} /> : null}
       {state ? (
-        <SelectionPageStateBlock state={state} queries={queries} />
+        <SelectionPageStateBlock state={state} queries={queries} page="brand" />
       ) : (
-        <SectionStack>
+        <>
           <SelectionGate query={queries.visibilityQuery}>
             {(selected) => (
               <SectionStack aria-busy={queries.visibilityQuery.isFetching}>
@@ -75,11 +75,11 @@ export function InsightsScreen() {
           </SelectionGate>
           <VisibilityByMarket
             query={queries.marketRowsQuery}
-            markets={queries.markets}
+            markets={queries.marketsState}
             market={filters.market}
             onSelectMarket={filters.setMarket}
           />
-        </SectionStack>
+        </>
       )}
     </ReportPage>
   );

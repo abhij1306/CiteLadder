@@ -1,45 +1,28 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
 import { ReportPage } from '@/components/templates/report-page';
 import { IssuesExport } from '@/components/site-health/issues-export';
 import { Inline } from '@/components/ui/layout';
-import {
-  IssueDetailDrawer,
-  PendingIssueDrawer,
-  type IssueHead,
-} from '@/components/site-health/issue-detail-dialog';
-import { IssueCategoryTag, IssueSeverityMark } from '@/components/site-health/issue-metadata';
-import { IssuesSummary } from '@/components/site-health/issues-summary';
-import { pageKindFilter } from '@/components/site-health/page-kind-select';
+import { IssuePage, PendingIssuePage, type IssueHead } from '@/components/site-health/issue-page';
+import { ISSUE_COLUMNS, IssueRow } from '@/components/site-health/issue-rows';
+import { pageKindFilter } from '@/components/site-health/page-kind-filter';
 import { choiceFilter, type FilterDefinition } from '@/components/ui/all-filters';
-import {
-  DataTable,
-  type DataTableColumn,
-  type DataTablePager,
-  type DataTableState,
-} from '@/components/ui/data-table';
+import { DataTable, type DataTableColumn, type DataTablePager } from '@/components/ui/data-table';
 import { InfoHint } from '@/components/ui/info-hint';
-import { readErrorProps } from '@/components/ui/notice';
-import { READ_FAILED } from '@/components/ui/state-block';
+import { queryTableState } from '@/components/ui/state-block';
 import { Pressable } from '@/components/ui/pressable';
 import { TextLink } from '@/components/ui/text-link';
 import { SubmittedSearch } from '@/components/site-health/submitted-search';
 import { ClampText } from '@/components/ui/clamp-text';
-import { TableCell, TableRow } from '@/components/ui/table';
-import { SegmentedControl } from '@/components/ui/tabs';
+import { TableGroupRow } from '@/components/ui/table';
+import { statusLabel } from '@/lib/site-health/status';
 import { siteHealthQueries } from '@/lib/api/site-health-queries';
 import { ICONS } from '@/lib/icons';
-import { ISSUE_OCCURRENCE_LIMIT, ISSUE_PAGE_LIMIT } from '@/lib/config/site-health';
-import type {
-  IssueSection,
-  IssueSort,
-  IssuesSummary as Summary,
-  SiteIssue,
-} from '@citeladder/contracts';
+import { ISSUE_PAGE_LIMIT } from '@/lib/config/site-health';
+import { pageRange } from '@/lib/table/use-cursor-table';
+import type { IssueSort, SiteIssue } from '@citeladder/contracts';
 import {
-  ISSUE_PRIORITY_PARAMS,
-  ISSUE_SECTIONS,
   ISSUE_SEVERITY_CHOICES,
   issueCatalogParams,
   issueSeverityChange,
@@ -49,7 +32,6 @@ import {
   type IssueFilters,
 } from '@/lib/site-health/issue-filters';
 import { issueTitle } from '@/lib/site-health/issues';
-import { absent, formatCount, type Formatted } from '@/lib/format';
 
 function useIssuesCatalogQueries({
   workspaceId,
@@ -57,24 +39,26 @@ function useIssuesCatalogQueries({
   filters,
   cursor,
   selectedGroupId,
-  occurrenceCursor,
+  pageSize,
+  occurrences,
 }: Readonly<{
   workspaceId: string;
   crawlId: string;
   filters: IssueFilters;
   cursor: string | null;
   selectedGroupId: string | null;
-  occurrenceCursor: string | undefined;
+  pageSize: number;
+  occurrences: Readonly<{ cursor: string | undefined; pageSize: number }>;
 }>) {
-  const params = useMemo(() => issueCatalogParams(filters, cursor), [filters, cursor]);
-  const issuesQuery = useQuery(siteHealthQueries.issues(workspaceId, crawlId, params));
-  const priorityQuery = useQuery(
-    siteHealthQueries.issues(workspaceId, crawlId, ISSUE_PRIORITY_PARAMS),
+  const params = useMemo(
+    () => ({ ...issueCatalogParams(filters, cursor, pageSize), section: undefined }),
+    [filters, cursor, pageSize],
   );
+  const issuesQuery = useQuery(siteHealthQueries.issues(workspaceId, crawlId, params));
   const detailQuery = useQuery({
     ...siteHealthQueries.issue(workspaceId, crawlId, selectedGroupId ?? '', {
-      cursor: occurrenceCursor,
-      limit: ISSUE_OCCURRENCE_LIMIT,
+      cursor: occurrences.cursor,
+      limit: occurrences.pageSize,
       page_kind: filters.page_kind || undefined,
     }),
     enabled: selectedGroupId !== null,
@@ -82,11 +66,8 @@ function useIssuesCatalogQueries({
   const rows = issuesQuery.data?.items ?? [];
   const detail = detailQuery.data?.group_id === selectedGroupId ? detailQuery.data : undefined;
   const open: IssueHead | null =
-    rows.find((issue) => issue.group_id === selectedGroupId) ??
-    priorityQuery.data?.items.find((issue) => issue.group_id === selectedGroupId) ??
-    detail ??
-    null;
-  return { issuesQuery, priorityQuery, detailQuery, rows, open };
+    rows.find((issue) => issue.group_id === selectedGroupId) ?? detail ?? null;
+  return { issuesQuery, detailQuery, rows, open };
 }
 
 export function IssuesCatalog({
@@ -102,18 +83,41 @@ export function IssuesCatalog({
 }>) {
   const catalog = useIssueFilters();
   const { filters, cursor, selectedGroupId, updateFilters } = catalog;
-  const { issuesQuery, priorityQuery, detailQuery, rows, open } = useIssuesCatalogQueries({
+  const [pageSize, setPageSize] = useState<number>(ISSUE_PAGE_LIMIT);
+  const { issuesQuery, detailQuery, rows, open } = useIssuesCatalogQueries({
     workspaceId,
     crawlId,
     filters,
     cursor,
     selectedGroupId,
-    occurrenceCursor: catalog.occurrenceCursor,
+    pageSize,
+    occurrences: catalog.occurrences,
   });
-  const fixesQuery = useQuery(siteHealthQueries.issueFixes(workspaceId, crawlId));
-  const summary = issuesQuery.data?.summary ?? null;
-  const crawlSummary = priorityQuery.data?.summary;
-  const pager = useCatalogPager(cursor, issuesQuery.data?.next_cursor ?? null, catalog.goToPage);
+  const pager = useCatalogPager({
+    cursor,
+    nextCursor: issuesQuery.data?.next_cursor ?? null,
+    shown: rows.length,
+    pageSize,
+    onPageSize: setPageSize,
+    onGo: catalog.goToPage,
+  });
+
+  if (selectedGroupId !== null) {
+    const close = () => catalog.selectIssue(null);
+    return open ? (
+      <IssuePage
+        issue={open}
+        scope={{ workspaceId, projectId }}
+        crawlId={crawlId}
+        pageKind={filters.page_kind}
+        detailQuery={detailQuery}
+        occurrences={catalog.occurrences}
+        onClose={close}
+      />
+    ) : (
+      <PendingIssuePage detailQuery={detailQuery} onClose={close} />
+    );
+  }
 
   return (
     <ReportPage
@@ -121,28 +125,15 @@ export function IssuesCatalog({
         <IssuesExport
           workspaceId={workspaceId}
           crawlId={crawlId}
-          filters={toIssueParams(filters)}
+          filters={{ ...toIssueParams(filters), section: undefined }}
         />
       }
     >
       {notice}
-      <IssuesSummary
-        query={priorityQuery}
-        fixes={fixesQuery.data?.items}
-        onOpen={catalog.selectIssue}
-      />
       <DataTable
         label="Issues"
         columns={issueColumns(filters.sort, (sort) => updateFilters({ sort }))}
         toolbar={{
-          view: (
-            <SectionControl
-              value={filters.section}
-              summary={summary}
-              upTo={crawlSummary?.issue_count}
-              onChange={(section) => updateFilters({ section })}
-            />
-          ),
           search: (
             <SubmittedSearch
               key={filters.query}
@@ -154,96 +145,80 @@ export function IssuesCatalog({
           ),
           filters: catalogFilters(filters, rows, updateFilters),
         }}
-        state={tableState(issuesQuery)}
-        rowCount={rows.length}
-        pageSize={ISSUE_PAGE_LIMIT}
+        {...tableState(issuesQuery)}
+        pageSize={pageSize}
         pager={pager}
         busy={{ active: issuesQuery.isFetching, label: 'Updating issues' }}
       >
-        {rows.map((issue) => (
-          <IssueRow key={issue.group_id} issue={issue} onOpen={catalog.selectIssue} />
+        {issueGroups(rows).map((group) => (
+          <Fragment key={group.label}>
+            <TableGroupRow span={ISSUE_COLUMNS.length}>{group.label}</TableGroupRow>
+            {group.issues.map((issue) => (
+              <CatalogRow key={issue.group_id} issue={issue} onOpen={catalog.selectIssue} />
+            ))}
+          </Fragment>
         ))}
       </DataTable>
-      {selectedGroupId !== null && open === null ? (
-        <PendingIssueDrawer detailQuery={detailQuery} onClose={() => catalog.selectIssue(null)} />
-      ) : null}
-      {open ? (
-        <IssueDetailDrawer
-          issue={open}
-          scope={{ workspaceId, projectId }}
-          crawlId={crawlId}
-          detailQuery={detailQuery}
-          canPrevious={catalog.canPageOccurrencesBack}
-          onPrevious={catalog.previousOccurrences}
-          onNext={() => {
-            const next = detailQuery.data?.next_cursor;
-            if (next) catalog.nextOccurrences(next);
-          }}
-          onClose={() => catalog.selectIssue(null)}
-        />
-      ) : null}
     </ReportPage>
   );
 }
 
 function tableState(query: ReturnType<typeof useIssuesCatalogQueries>['issuesQuery']) {
-  if (query.isError && !query.data)
-    return {
-      kind: 'error',
-      ...readErrorProps(query),
-      fallback: READ_FAILED,
-      title: "Couldn't load issues for this crawl",
-    } satisfies DataTableState;
-  if (!query.data) return { kind: 'loading', label: 'Loading issues…' } satisfies DataTableState;
-  if (query.data.items.length === 0)
-    return {
-      kind: 'empty',
-      icon: ICONS.issues,
-      heading: 'No issue types match this view',
-    } satisfies DataTableState;
-  return undefined;
+  return queryTableState(query, {
+    subject: 'issues for this crawl',
+    empty: (data) =>
+      data.items.length === 0
+        ? { kind: 'empty', icon: ICONS.issues, heading: 'No issue types match this view' }
+        : undefined,
+  });
 }
 
 function issueColumns(sort: IssueSort, onSort: (sort: IssueSort) => void): DataTableColumn[] {
-  return [
-    { key: 'issue', label: 'Issue', kind: 'identity' },
-    {
-      key: 'severity',
-      label: 'Severity',
-      kind: 'status',
-      width: 'status',
-      sort: { active: sort === 'severity', descending: true, onSort: () => onSort('severity') },
-    },
-    {
-      key: 'pages',
-      label: 'Pages affected',
-      kind: 'number',
-      width: 'metric',
-      sort: { active: sort === 'pages', descending: true, onSort: () => onSort('pages') },
-    },
-    { key: 'new', label: 'New', kind: 'number', width: 'metric' },
-    { key: 'fixed', label: 'Fixed', kind: 'number', width: 'metric' },
-    { key: 'category', label: 'Category', width: 'category', priority: 'low' },
-  ];
+  const sorted = (key: IssueSort) => ({
+    active: sort === key,
+    descending: true,
+    onSort: () => onSort(key),
+  });
+  return ISSUE_COLUMNS.map((column) => {
+    if (column.key === 'severity') return { ...column, sort: sorted('severity') };
+    if (column.key === 'pages') return { ...column, sort: sorted('pages') };
+    return column;
+  });
 }
 
-function IssueRow({
+function groupLabel(issue: SiteIssue): string {
+  return issue.dimension === 'aeo'
+    ? `AEO: ${statusLabel(issue.category).toLowerCase()}`
+    : 'Technical';
+}
+
+function issueGroups(rows: readonly SiteIssue[]) {
+  const groups = new Map<string, SiteIssue[]>();
+  for (const issue of rows) {
+    const label = groupLabel(issue);
+    groups.set(label, [...(groups.get(label) ?? []), issue]);
+  }
+  return [...groups].map(([label, issues]) => ({ label, issues }));
+}
+
+function CatalogRow({
   issue,
   onOpen,
 }: Readonly<{ issue: SiteIssue; onOpen: (groupId: string) => void }>) {
-  const title = issueTitle(issue);
+  const open = () => onOpen(issue.group_id);
   return (
-    <TableRow onClick={() => onOpen(issue.group_id)} className="cursor-pointer">
-      <TableCell>
+    <IssueRow
+      issue={issue}
+      onOpen={open}
+      renderName={(title) => (
         <Inline gap="tight">
           <TextLink asChild underline="hover">
             <Pressable
-              aria-haspopup="dialog"
               onClick={(event) => {
                 event.stopPropagation();
-                onOpen(issue.group_id);
+                open();
               }}
-              className="min-h-6 w-auto min-w-0"
+              box="target-shrink"
             >
               <ClampText>{title}</ClampText>
             </Pressable>
@@ -252,52 +227,7 @@ function IssueRow({
             <InfoHint label={`What “${title}” checks`}>{issue.description}</InfoHint>
           ) : null}
         </Inline>
-      </TableCell>
-      <TableCell>
-        <IssueSeverityMark issue={issue} />
-      </TableCell>
-      <TableCell numeric className="tabular-nums">
-        {formatCount(issue.affected_url_count)}
-      </TableCell>
-      <TableCell numeric className="tabular-nums">
-        {sinceLastCrawl(issue.new_url_count)}
-      </TableCell>
-      <TableCell numeric className="tabular-nums">
-        {sinceLastCrawl(issue.resolved_url_count)}
-      </TableCell>
-      <TableCell>
-        <IssueCategoryTag issue={issue} />
-      </TableCell>
-    </TableRow>
-  );
-}
-
-function sinceLastCrawl(count: number | null): Formatted {
-  return count === null ? absent('unavailable') : formatCount(count);
-}
-
-function SectionControl({
-  value,
-  summary,
-  upTo,
-  onChange,
-}: Readonly<{
-  value: IssueSection;
-  summary: Summary | null;
-  upTo: number | undefined;
-  onChange: (value: IssueSection) => void;
-}>) {
-  return (
-    <SegmentedControl
-      value={value}
-      onChange={onChange}
-      ariaLabel="Issue type"
-      options={ISSUE_SECTIONS.map((section) => ({
-        value: section.value,
-        label: section.label,
-        count: summary?.section_counts[section.value],
-        countUpTo: upTo,
-      }))}
+      )}
     />
   );
 }
@@ -349,27 +279,48 @@ function ruleFilterTitle(rows: readonly SiteIssue[], ruleId: string): string {
   return row ? issueTitle(row) : 'one issue';
 }
 
-function useCatalogPager(
-  cursor: string | null,
-  nextCursor: string | null,
-  onGo: (cursor: string | null) => void,
-): DataTablePager {
-  const [trail, setTrail] = useState<(string | null)[]>([]);
-  const followed = cursor ? trail : [];
+function useCatalogPager({
+  cursor,
+  nextCursor,
+  shown,
+  pageSize,
+  onPageSize,
+  onGo,
+}: Readonly<{
+  cursor: string | null;
+  nextCursor: string | null;
+  shown: number;
+  pageSize: number;
+  onPageSize: (size: number) => void;
+  onGo: (cursor: string | null) => void;
+}>): DataTablePager {
+  const [visited, setVisited] = useState<readonly (string | null)[]>([null]);
+  const at = visited.indexOf(cursor);
+  const reached = at === -1 ? [cursor] : visited.slice(0, at + 1);
+  const restart = () => {
+    setVisited([null]);
+    onGo(null);
+  };
   return {
+    range: {
+      ...pageRange(reached.length, pageSize, shown),
+      cursor: true,
+      noun: 'issues',
+    },
+    pageSize: {
+      value: pageSize,
+      onChange: (size) => {
+        onPageSize(size);
+        restart();
+      },
+    },
     canPrev: Boolean(cursor),
     canNext: Boolean(nextCursor),
-    onFirst: () => {
-      setTrail([]);
-      onGo(null);
-    },
-    onPrev: () => {
-      setTrail(followed.slice(0, -1));
-      onGo(followed.at(-1) ?? null);
-    },
+    onFirst: restart,
+    onPrev: () => onGo(reached.at(-2) ?? null),
     onNext: () => {
       if (!nextCursor) return;
-      setTrail([...followed, cursor]);
+      setVisited([...reached, nextCursor]);
       onGo(nextCursor);
     },
   };

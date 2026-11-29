@@ -12,7 +12,6 @@ import { Textarea } from '@/components/ui/textarea';
 import type { CommerceProductDetail } from '@citeladder/contracts/commerce-suite';
 import { X } from '@/lib/icons';
 import { commerceMutations } from '@/lib/api/commerce';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
 import type { ProjectScope } from '@/lib/api/query-keys/scope';
 import {
@@ -83,6 +82,8 @@ function ProductEditDrawer({
         </>
       }
     >
+      {invalid ? <Notice tone="negative">{invalid}</Notice> : null}
+      <Notice kind="mutation" error={save.error} act="save the product" />
       <form
         noValidate
         onSubmit={(event) => {
@@ -91,13 +92,6 @@ function ProductEditDrawer({
         }}
       >
         <Stack gap="workspace">
-          {invalid ? <Notice tone="negative">{invalid}</Notice> : null}
-          {save.error ? (
-            <Notice
-              kind="mutation"
-              notice={mutationNoticeForError(save.error, { action: 'save the product' })}
-            />
-          ) : null}
           {TEXT_FIELDS.map((field) => (
             <Field
               key={field.key}
@@ -150,24 +144,20 @@ function AddToTrackingButton({
   return (
     <Stack gap="tight">
       <Button
+        variant="quiet"
         aria-label={`Add ${name} to tracking`}
         disabled={approve.isPending}
         onClick={() => approve.mutate({ id: candidateId, decision: 'approved' })}
       >
         {approve.isPending ? 'Adding…' : 'Add to tracking'}
       </Button>
-      {approve.error ? (
-        <Notice
-          kind="mutation"
-          notice={mutationNoticeForError(approve.error, { action: 'add the product to tracking' })}
-        />
-      ) : null}
+      <Notice kind="mutation" error={approve.error} act="add the product to tracking" />
     </Stack>
   );
 }
 
 const ARCHIVED_NOTE =
-  'This product is out of your catalog, answer matching and shopping prompts. Its history stays here.';
+  'This product is out of your catalog, prompt matching and shopping prompts. Its history stays here.';
 
 type ControlParts = Readonly<{ notices: ReactNode; actions: ReactNode }>;
 
@@ -204,13 +194,13 @@ export function ProductCatalogControls({
   }
   const notices =
     archived || lifecycle.error ? (
-      <Stack gap="compact">
+      <>
         {archived ? (
           <Notice
             tone="warning"
             title="Archived"
             action={
-              <Button onClick={toggle} disabled={lifecycle.isPending}>
+              <Button variant="quiet" onClick={toggle} disabled={lifecycle.isPending}>
                 Restore
               </Button>
             }
@@ -218,23 +208,20 @@ export function ProductCatalogControls({
             {ARCHIVED_NOTE}
           </Notice>
         ) : null}
-        {lifecycle.error ? (
-          <Notice
-            kind="mutation"
-            notice={mutationNoticeForError(lifecycle.error, {
-              action: `${lifecycleLabel.toLowerCase()} the product`,
-            })}
-          />
-        ) : null}
-      </Stack>
+        <Notice
+          kind="mutation"
+          error={lifecycle.error}
+          act={`${lifecycleLabel.toLowerCase()} the product`}
+        />
+      </>
     ) : null;
   const actions = (
     <>
-      <Button variant="secondary" onClick={() => setEditing(true)}>
+      <Button variant="quiet" onClick={() => setEditing(true)}>
         Edit product
       </Button>
       {archived ? null : (
-        <Button variant="secondary" onClick={toggle} disabled={lifecycle.isPending}>
+        <Button variant="danger" onClick={toggle} disabled={lifecycle.isPending}>
           {lifecycle.isPending ? 'Archiving…' : 'Archive'}
         </Button>
       )}

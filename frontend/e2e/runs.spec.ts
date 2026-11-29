@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { FIXTURE_PROJECT, fixtureProjectPath, stubAuthedShell } from './helpers/app-fixture';
+import {
+  auditPageBody,
+  FIXTURE_PROJECT,
+  fixtureProjectPath,
+  stubAuthedShell,
+} from './helpers/app-fixture';
 
 const PROJECT_ID = FIXTURE_PROJECT.id;
 const WORKSPACE_ID = FIXTURE_PROJECT.workspace_id;
@@ -39,6 +44,7 @@ const execution = {
   prompt_text: 'Which CRM is best for a growing team?',
   error_code: '',
   latency_ms: 900,
+  repetition: 1,
 };
 
 const evidence = {
@@ -94,7 +100,9 @@ const evidence = {
 
 test('shell → open run → open execution evidence', async ({ page }) => {
   await stubAuthedShell(page);
-  await page.route(/\/api\/v1\/audits(\?.*)?$/, (route) => route.fulfill({ json: [audit] }));
+  await page.route(/\/api\/v1\/audits(\?.*)?$/, (route) =>
+    route.fulfill({ json: auditPageBody([audit]) }),
+  );
   await page.route(`**/api/v1/audits/${AUDIT_ID}`, (route) => route.fulfill({ json: audit }));
   await page.route(`**/api/v1/audits/${AUDIT_ID}/executions`, (route) =>
     route.fulfill({ json: [execution] }),
@@ -104,7 +112,10 @@ test('shell → open run → open execution evidence', async ({ page }) => {
   await page.goto(fixtureProjectPath('/runs'));
 
   await expect(page.getByRole('heading', { level: 1, name: 'Runs' })).toBeVisible();
-  await page.getByRole('table').getByRole('link', { name: 'Brand audit · Jan 1, 2026' }).click();
+  await page
+    .getByRole('table')
+    .getByRole('link', { name: /^Jan 1, 2026.* · Brand audit$/u })
+    .click();
 
   await expect(page).toHaveURL(fixtureProjectPath(`/runs/${AUDIT_ID}`));
   await expect(page.getByText('Executions')).toBeVisible();

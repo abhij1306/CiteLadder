@@ -1,6 +1,7 @@
 import { useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 
-import { Icon } from '@/components/ui/icon';
+import { FieldCount } from '@/components/ui/field';
+import { IconButton } from '@/components/ui/button';
 import { FIELD_EDGE } from '@/components/ui/input';
 import { Check, X } from '@/lib/icons';
 import { cn } from '@/lib/utils';
@@ -24,9 +25,6 @@ const SEPARATORS = {
   line: { keys: ['Enter'], split: /[\n\r]+/ },
   comma: { keys: ['Enter', ','], split: /[\n\r,]+/ },
 } satisfies Record<string, { keys: readonly string[]; split: RegExp }>;
-
-const TOKEN_REMOVE =
-  'focus-ring text-ink-2 hover:text-ink grid size-4 shrink-0 place-items-center rounded-mark opacity-0 transition-opacity group-hover/token:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 disabled:hidden';
 
 export function ValuesInput({
   label,
@@ -133,7 +131,7 @@ export function ValuesInput({
         onBlur={add}
         onKeyDown={onFieldKey}
         onPaste={onPaste}
-        className="text-ink placeholder:text-ink-3 type-body min-h-6 w-8 min-w-8 flex-1 bg-transparent px-1 disabled:cursor-not-allowed"
+        className="text-ink placeholder:text-ink-placeholder text-body min-h-6 w-8 min-w-8 flex-1 bg-transparent px-1 disabled:cursor-not-allowed"
       />
       {accepting ? <AcceptTick label={label} disabled={disabled} onAccept={onAccept} /> : null}
     </div>
@@ -146,12 +144,12 @@ function boxClasses({
   disabled,
 }: Readonly<{ variant: 'field' | 'cell'; accepting: boolean; disabled?: boolean }>) {
   return cn(
-    'focus-frame relative flex w-full min-w-0 cursor-text flex-wrap items-center gap-1 rounded-control p-1 transition-[border-color,box-shadow]',
+    'focus-frame relative flex w-full min-w-0 cursor-text flex-wrap items-center gap-1.5 rounded-control p-1 transition-edge',
     accepting && 'pe-8',
     variant === 'field'
-      ? cn('min-h-[var(--control-md)]', FIELD_EDGE)
+      ? cn('min-h-control-md', FIELD_EDGE)
       : 'min-h-10 border border-transparent hover:bg-state-hover',
-    disabled && 'cursor-not-allowed opacity-45',
+    disabled && 'cursor-not-allowed opacity-disabled',
   );
 }
 
@@ -169,7 +167,7 @@ function Token({
   return (
     <li
       className={cn(
-        'group/token type-body rounded-mark inline-flex h-6 max-w-full items-center gap-1 ps-1.5 pe-1 whitespace-nowrap',
+        'group/token text-body text-ink rounded-mark inline-flex h-6 max-w-full items-center gap-1 ps-1.5 pe-1 whitespace-nowrap',
         item.suggested ? 'border-control-line border border-dashed' : 'bg-state-selected',
       )}
     >
@@ -177,18 +175,18 @@ function Token({
         {item.value}
         {item.suggested ? <span className="sr-only"> (suggested)</span> : null}
       </span>
-      <button
-        type="button"
+      <IconButton
+        icon={X}
+        label={`Remove ${item.value}`}
+        tooltip={false}
+        shape="close"
+        box="reveal"
         data-token-remove=""
         tabIndex={-1}
-        aria-label={`Remove ${item.value}`}
         disabled={disabled}
         onClick={onRemove}
         onKeyDown={onKeyDown}
-        className={TOKEN_REMOVE}
-      >
-        <Icon icon={X} className="my-0" />
-      </button>
+      />
     </li>
   );
 }
@@ -199,15 +197,15 @@ function AcceptTick({
   onAccept,
 }: Readonly<{ label: string; disabled?: boolean; onAccept?: () => void }>) {
   return (
-    <button
-      type="button"
-      aria-label={`Accept ${label}`}
+    <IconButton
+      icon={Check}
+      label={`Accept ${label}`}
+      tooltip={false}
+      shape="close"
+      box="field-corner"
       disabled={disabled}
       onClick={onAccept}
-      className="focus-ring hit-area text-ink-2 hover:text-ink hover:overlay-hover rounded-control absolute end-1 top-1 grid size-6 place-items-center"
-    >
-      <Icon icon={Check} className="my-0" />
-    </button>
+    />
   );
 }
 
@@ -218,18 +216,9 @@ export function ChipInput({
 }: Readonly<Omit<Parameters<typeof ValuesInput>[0], 'variant' | 'separates'>>) {
   return (
     <fieldset className="flex min-w-0 flex-col gap-2">
-      <legend className="text-body-sm text-ink mb-2">{label}</legend>
+      <legend className="text-body text-ink mb-2">{label}</legend>
       <ValuesInput label={label} max={max} {...input} />
-      {max !== undefined ? (
-        <span
-          className={cn(
-            'ms-auto text-caption tabular-nums',
-            input.items.length >= max ? 'text-ink' : 'text-ink-2',
-          )}
-        >
-          {`${input.items.length}/${max}`}
-        </span>
-      ) : null}
+      {max !== undefined ? <FieldCount used={input.items.length} max={max} /> : null}
     </fieldset>
   );
 }

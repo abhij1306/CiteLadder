@@ -6,33 +6,21 @@ import {
 } from '@/lib/ai-traffic/vocabulary';
 import type { UploadProcessing, useCrawlConnections } from '@/lib/ai-traffic/use-crawl-connections';
 import {
-  CLOUDFRONT_LOG_FIELDS,
   CRAWL_LOG_SETUPS,
   CRAWL_INGEST_ORIGIN,
   FIREHOSE_BUFFER_INTERVAL,
-  FIREHOSE_FILTER_TEMPLATE,
 } from '@/lib/config/crawl-logs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Field } from '@/components/ui/field';
-import { Stack } from '@/components/ui/layout';
+import { Columns, Stack } from '@/components/ui/layout';
+import { Text } from '@/components/ui/typography';
 import { RadioGroup } from '@/components/ui/radio-group';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import { CopyButton } from '@/components/ui/copy-button';
-import { TextLink } from '@/components/ui/text-link';
 import { Checkbox } from '@/components/ui/checkbox';
-import { GcpFields, GcpSourceSetup, GcpSteps } from './gcp-pull-setup';
+import { GcpFields, GcpSourceSetup } from './gcp-pull-setup';
 import { Notice } from '@/components/ui/notice';
-import { wellClasses } from '@/components/ui/slip';
-const SETUP_STEPS: Partial<Record<(typeof CRAWL_LOG_SETUPS)[number]['value'], string>> = {
-  cloudflare_worker:
-    'Deploy the downloadable template yourself. Store the token as a Worker secret, use a fail-open route, and expect partial coverage. Every routed request uses your Workers quota.',
-  cloudflare_logpush:
-    'Select HTTP requests, the documented field list and RFC3339 timestamps. Set the Authorization header in the HTTP destination and bound batches to the documented limits. Logpush can reach complete coverage only with unsampled delivery and heartbeats.',
-  custom:
-    'Map timestamp, host, path, method, status and user_agent to the documented JSON fields. Batch at least 60 seconds apart; send empty heartbeat batches when no crawler requests occur.',
-};
 const UPLOAD_PROCESSING_COPY: Record<UploadProcessing, string> = {
   processing: 'Upload complete. Processing…',
   delayed: 'Upload complete. Processing is taking longer than usual.',
@@ -42,7 +30,6 @@ export function CrawlLogSetup({
   model,
 }: Readonly<{ model: ReturnType<typeof useCrawlConnections> }>) {
   const { setup, setSetup, origin, setOrigin, setSampling, setFilter, setPoint, mutation } = model;
-  const steps = SETUP_STEPS[setup];
   const firehose = setup === 'aws_firehose';
   const gcp = setup === 'gcp_pubsub_pull';
   const pullUnavailable = model.sources.data?.gcp_pull.availability !== 'available';
@@ -50,7 +37,7 @@ export function CrawlLogSetup({
   if (firehose) fields = <FirehoseFields model={model} />;
   if (gcp) fields = <GcpFields model={model} />;
   return (
-    <Stack gap="section">
+    <>
       <RadioGroup
         ariaLabel="Collection method"
         value={setup}
@@ -64,43 +51,23 @@ export function CrawlLogSetup({
             next.value === 'cloudflare_worker' ? 'Best-effort recognized automated requests' : '',
           );
         }}
-        options={CRAWL_LOG_SETUPS.map((s) => {
-          const unavailable = s.value === 'gcp_pubsub_pull' && pullUnavailable;
-          return {
-            value: s.value,
-            disabled: unavailable,
-            label: (
-              <span className="grid">
-                <span className="type-body text-ink">{s.label}</span>
-                <span className="type-caption">
-                  {unavailable ? 'Not available in this environment.' : s.description}
-                </span>
-              </span>
-            ),
-          };
-        })}
+        options={CRAWL_LOG_SETUPS.filter(
+          (s) => s.value !== 'gcp_pubsub_pull' || !pullUnavailable,
+        ).map((s) => ({ value: s.value, label: s.label }))}
       />
-      <Stack className={wellClasses()}>
-        {steps ? <p className="type-body text-ink-2">{steps}</p> : null}
-        {firehose ? <FirehoseSteps interval={model.bufferInterval} /> : null}
-        {gcp ? <GcpSteps /> : null}
-      </Stack>
-      <Stack gap="workspace" className="desktop:grid-cols-2">
-        <Field label="Site origin" className="desktop:col-span-2">
+      <Columns template="halves-desktop" gap="workspace">
+        <Field label="Site origin" wide>
           {(field) => (
             <Input {...field} value={origin} onChange={(e) => setOrigin(e.target.value)} />
           )}
         </Field>
         {fields}
-      </Stack>
+      </Columns>
       {mutation.isError && mutation.variables.kind === 'create' ? (
-        <Notice
-          kind="mutation"
-          notice={mutationNoticeForError(mutation.error, { action: 'set up the crawl-log source' })}
-        />
+        <Notice kind="mutation" error={mutation.error} act="set up the crawl-log source" />
       ) : null}
       {setup === 'upload' ? <UploadForm model={model} /> : null}
-    </Stack>
+    </>
   );
 }
 function DeclaredFields({ model }: Readonly<{ model: ReturnType<typeof useCrawlConnections> }>) {
@@ -112,7 +79,6 @@ function DeclaredFields({ model }: Readonly<{ model: ReturnType<typeof useCrawlC
         {({ id }) => (
           <Select
             id={id}
-            ariaLabel="Log format"
             value={format}
             onValueChange={setFormat}
             options={LOG_FORMATS.map((value) => ({ value, label: logFormatLabel(value) }))}
@@ -123,7 +89,6 @@ function DeclaredFields({ model }: Readonly<{ model: ReturnType<typeof useCrawlC
         {({ id }) => (
           <Select
             id={id}
-            ariaLabel="Collection point"
             value={point}
             onValueChange={setPoint}
             options={COLLECTION_POINTS.map((value) => ({
@@ -137,7 +102,6 @@ function DeclaredFields({ model }: Readonly<{ model: ReturnType<typeof useCrawlC
         {({ id }) => (
           <Select
             id={id}
-            ariaLabel="Sampling"
             value={sampling}
             onValueChange={setSampling}
             options={[
@@ -154,7 +118,7 @@ function DeclaredFields({ model }: Readonly<{ model: ReturnType<typeof useCrawlC
         </Field>
       ) : null}
       {sampling === 'filtered' ? (
-        <Field label="Filtering limitations" className="desktop:col-span-2">
+        <Field label="Filtering limitations" wide>
           {(field) => (
             <Input {...field} value={filter} onChange={(e) => setFilter(e.target.value)} />
           )}
@@ -181,41 +145,12 @@ function FirehoseFields({ model }: Readonly<{ model: ReturnType<typeof useCrawlC
         )}
       </Field>
       <Checkbox
-        className="desktop:col-span-2"
+        box="wide"
         checked={declaredFiltered}
         onCheckedChange={(checked) => setDeclaredFiltered(checked === true)}
         label="The stream runs the CiteLadder filter Lambda (coverage stays partial)"
       />
     </>
-  );
-}
-function FirehoseSteps({ interval }: Readonly<{ interval: string }>) {
-  return (
-    <Stack as="ol" gap="tight" className="type-body text-ink-2 list-inside list-decimal">
-      <li>
-        In us-east-1, create an Amazon Data Firehose stream: source Direct PUT, destination HTTP
-        endpoint. Use the endpoint URL and the token (as the access key) shown after you create the
-        source. Content encoding GZIP, buffer size 1–3 MiB, buffer interval {interval || '60'}{' '}
-        seconds, retry duration 3600 seconds, S3 backup for failed data only.
-      </li>
-      <li>
-        On the CloudFront distribution, add standard logging to Amazon Data Firehose, choose the
-        stream and output format JSON, with these fields: {CLOUDFRONT_LOG_FIELDS.join(', ')}.
-      </li>
-      <li>
-        Optional: to send crawler requests only, add the{' '}
-        <TextLink variant="external" href={FIREHOSE_FILTER_TEMPLATE}>
-          CiteLadder filter Lambda
-        </TextLink>{' '}
-        as the stream&apos;s data transformation and tick the box below. Coverage then stays
-        partial.
-      </li>
-      <li>
-        CloudFront can take about four hours to start delivering reliably. The Firehose
-        console&apos;s test data is not CloudFront logs and shows as an unsupported-format batch;
-        test with a real page visit instead.
-      </li>
-    </Stack>
   );
 }
 export function CrawlLogCredential({
@@ -251,7 +186,9 @@ export function IssuedToken({
           <>
             <p>Copy this token now. It is shown once.</p>
             <CopyButton value={issued.token}>Copy token</CopyButton>
-            <code className="type-code break-all">{endpoint}</code>
+            <Text as="code" variant="code" wrap="all">
+              {endpoint}
+            </Text>
             <CopyButton value={endpoint}>Copy endpoint</CopyButton>
           </>
         ) : null}
@@ -270,7 +207,7 @@ export function CrawlLogSetupSubmit({
       pending={mutation.isPending}
       onClick={() => issueSource({ kind: 'create' })}
     >
-      Create source
+      Connect
     </Button>
   );
 }
@@ -300,7 +237,6 @@ function UploadForm({ model }: Readonly<{ model: ReturnType<typeof useCrawlConne
         {({ id }) => (
           <Select
             id={id}
-            ariaLabel="Upload source"
             value={sourceId}
             onValueChange={setSourceId}
             options={uploadSources.map((s) => ({
@@ -325,7 +261,7 @@ function UploadForm({ model }: Readonly<{ model: ReturnType<typeof useCrawlConne
       </Field>
       <Button
         variant="secondary"
-        className="w-fit"
+        box="fit"
         disabled={!file || !sourceId || sources.data?.availability !== 'available'}
         pending={upload.isPending}
         onClick={() => upload.mutate(resume || undefined)}
@@ -333,9 +269,9 @@ function UploadForm({ model }: Readonly<{ model: ReturnType<typeof useCrawlConne
         Upload recognized requests
       </Button>
       {progress ? (
-        <output className="type-body text-ink-2">
+        <Text as="output" variant="body" tone="ink-2">
           {progress.scanned} lines scanned · {progress.matched} recognized crawler requests sent.
-        </output>
+        </Text>
       ) : null}
       {upload.isSuccess ? (
         <Notice tone={processing === 'processed' ? 'positive' : 'info'}>
@@ -345,7 +281,8 @@ function UploadForm({ model }: Readonly<{ model: ReturnType<typeof useCrawlConne
       {upload.isError ? (
         <Notice
           kind="mutation"
-          notice={mutationNoticeForError(upload.error, { action: 'upload the log file' })}
+          error={upload.error}
+          act="upload the log file"
           recovery={
             progress ? (
               <Button variant="secondary" onClick={() => upload.mutate(progress.uploadId)}>

@@ -10,6 +10,8 @@
         "apps/app/src/main.tsx",
         // Run by the root vite.config.ts pre-commit hook and the CI classifier job.
         "scripts/check-token-size.mjs",
+        // Loaded by path from the components.json lint themes.
+        "scripts/design-lint/*-theme.css",
       ],
       "project": [
         "apps/app/**/*.{ts,tsx}",
