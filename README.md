@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src=".github/assets/social-preview.png" alt="CiteLadder: see how AI answers talk about your brand" width="820" />
+<img src=".github/assets/site-health-overview.png" alt="CiteLadder Site health: Web fundamentals and AEO readiness scores with issues by severity" width="820" />
 
 # CiteLadder
 
@@ -22,14 +22,6 @@ Know what ChatGPT, Gemini, Claude and Google AI Overviews tell your buyers. Fix 
 ---
 
 > **Rather not run it yourself?** [CiteLadder Cloud](https://citeladder.com) is the hosted version.
-
-## Screenshots
-
-| AI Visibility | Overview |
-|---|---|
-| ![AI Visibility: visibility, share of voice, owned citation rate and competitors over time](.github/assets/ai-visibility.png) | ![Project overview with citation share and ranked actions](.github/assets/overview.png) |
-| **Site Health** | **Issues** |
-| ![Site Health: Web Fundamentals, AEO Readiness and crawl coverage scores](.github/assets/site-health.png) | ![Issues with impact, affected pages and how to fix](.github/assets/issues.png) |
 
 ## Why CiteLadder
 
