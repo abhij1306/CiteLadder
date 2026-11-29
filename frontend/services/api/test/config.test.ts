@@ -66,10 +66,10 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ APP_ENV: 'test', JEV_TIMEOUT_SECONDS: '61' })).toThrow(ConfigError);
   });
   it('resolves native abuse budgets with case-insensitive aliases and positive integer bounds', () => {
-    const spec = policy.abuse.crawl_create_limit;
-    expect(resolveSettingSpec(spec, { abuse_crawl_create_limit: '7' })).toBe(7);
+    const spec = policy.abuse.site_health_full_crawl_limit;
+    expect(resolveSettingSpec(spec, { abuse_site_health_full_crawl_limit: '7' })).toBe(7);
     for (const value of ['0', '-1', '1.5']) {
-      expect(() => resolveSettingSpec(spec, { ABUSE_CRAWL_CREATE_LIMIT: value })).toThrow(
+      expect(() => resolveSettingSpec(spec, { ABUSE_SITE_HEALTH_FULL_CRAWL_LIMIT: value })).toThrow(
         ConfigError,
       );
     }

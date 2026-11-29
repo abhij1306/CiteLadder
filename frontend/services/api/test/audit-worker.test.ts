@@ -485,7 +485,6 @@ describe('audit drain refill', () => {
       {
         owner: 'worker',
         taskScope: t,
-        env: {},
         send: async () => {
           calls++;
           if (calls === 1) await third.promise;

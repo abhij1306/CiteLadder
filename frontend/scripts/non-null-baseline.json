@@ -14,9 +14,8 @@
   "services/api/src/analysis/url-compare.ts": 1,
   "services/api/src/analysis/win-rate.ts": 1,
   "services/api/src/analytics/ai-referrals.ts": 1,
-  "services/api/src/audits/admission.ts": 1,
   "services/api/src/audits/costs.ts": 1,
-  "services/api/src/audits/creation.ts": 7,
+  "services/api/src/audits/creation.ts": 4,
   "services/api/src/audits/exports.ts": 1,
   "services/api/src/audits/performance.ts": 1,
   "services/api/src/audits/repair.ts": 2,
@@ -44,7 +43,6 @@
   "services/api/src/demand/snapshot.ts": 1,
   "services/api/src/http/params.ts": 1,
   "services/api/src/integrations/sync.ts": 2,
-  "services/api/src/mcp/data.ts": 1,
   "services/api/src/mcp/evidence-site.ts": 1,
   "services/api/src/mcp/retrieval.ts": 1,
   "services/api/src/models/pricing.ts": 2,
@@ -79,7 +77,6 @@
   "services/api/src/prompts/normalization.ts": 1,
   "services/api/src/prompts/prompt-sets.ts": 1,
   "services/api/src/prompts/topics.ts": 1,
-  "services/api/src/providers/capacity.ts": 1,
   "services/api/src/providers/dataforseo-identity.ts": 2,
   "services/api/src/providers/probes.ts": 1,
   "services/api/src/queue/recovery.ts": 1,
@@ -90,7 +87,6 @@
   "services/api/src/referrals/snapshot.ts": 1,
   "services/api/src/routes/crawl-logs.ts": 1,
   "services/api/src/routes/opportunities.ts": 1,
-  "services/api/src/routes/workspaces.ts": 1,
   "services/api/src/safe-fetch.ts": 1,
   "services/api/src/search-intelligence/acquisition-state.ts": 1,
   "services/api/src/search-intelligence/reads.ts": 1,
@@ -155,6 +151,5 @@
   "services/api/src/workers/agent-worker.ts": 1,
   "services/api/src/workers/integration-worker.ts": 1,
   "services/api/src/workers/site-health-worker.ts": 1,
-  "services/api/src/workers/terminal-compensation.ts": 3,
-  "services/api/src/workspaces/service.ts": 1
+  "services/api/src/workers/terminal-compensation.ts": 3
 }

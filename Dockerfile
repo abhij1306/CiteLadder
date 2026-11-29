@@ -30,7 +30,8 @@ RUN pnpm build \
     && pnpm --filter @citeladder/mcp-app build \
     && mkdir -p services/api/assets/mcp-app/v1 \
     && cp packages/mcp-app/dist/analytics.html services/api/assets/mcp-app/v1/analytics.html \
-    && cp apps/app/src/globals.css services/api/assets/design-tokens.css
+    && sed -n "s/^@import '\\.\\/\\(.*\\)';$/apps\\/app\\/src\\/\\1/p" apps/app/src/globals.css \
+    | xargs cat > services/api/assets/design-tokens.css
 
 # Export only the API's production graph, not the workspace-wide store.
 RUN pnpm --filter @citeladder/api deploy --prod --ignore-scripts /runtime

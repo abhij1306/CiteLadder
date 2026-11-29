@@ -75,10 +75,7 @@ async function seed() {
   const owner = task!.lease_owner;
   await queue.markRunning(task!, owner);
   tasks.push(task!.id);
-  const context = await loadExecutionContext(db, task!, owner, runtime, auditTestKey, {
-    at: new Date(),
-    env: {},
-  });
+  const context = await loadExecutionContext(db, task!, owner, runtime, auditTestKey, new Date());
   const intent = await commitSubmissionIntent(db, context!, owner);
   return { ...t, task: intent!.task, owner };
 }
@@ -246,13 +243,6 @@ describe('durable surface evidence', () => {
         provider_reported_cost_microusd: '1800',
       },
     ]);
-    expect(
-      await db
-        .selectFrom('internal_costs')
-        .select(['source', 'cost_microusd'])
-        .where('source_id', '=', projections[0]!.id)
-        .execute(),
-    ).toEqual([{ source: 'answer_engine', cost_microusd: '1800' }]);
     expect(
       await db
         .selectFrom('aio_observations')

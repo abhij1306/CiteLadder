@@ -6,7 +6,7 @@ import {
 } from '@citeladder/contracts/site-health';
 import { budget, spendBudget } from '../src/abuse/usage.ts';
 import { createApp } from '../src/app.ts';
-import { sessionToken, testConfig, testDatabase } from './support.ts';
+import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
 import { controlHarness } from './site-health-control-support.ts';
 import type { Tenant } from './visibility-fixtures.ts';
 
@@ -25,7 +25,7 @@ async function request(tenant: Tenant, path: string, method = 'GET', body?: unkn
   return app.request(`/api/v1${path}`, {
     method,
     headers: {
-      cookie: `${config.session.cookieName}=${await sessionToken({ sub: tenant.userId, ver: 0 })}`,
+      cookie: `${TEST_SESSION_COOKIE}=${await sessionToken({ sub: tenant.userId, ver: 0 })}`,
       'x-workspace-id': tenant.workspaceId,
       'content-type': 'application/json',
     },
@@ -48,7 +48,7 @@ async function startCrawl(tenant: Tenant) {
 describe('Site Health crawl budgets', () => {
   it('keeps full crawls and single-page crawls on separate monthly budgets', async () => {
     const seed = await fixtures.crawl();
-    await allow(seed, 1, 5);
+    await allow(seed, 1);
     const page = await fixtures.page(seed, '/a', {}, { observed: true });
     await fixtures.monitor(seed, [page.id]);
     await db

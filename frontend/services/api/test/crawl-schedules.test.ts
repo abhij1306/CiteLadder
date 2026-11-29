@@ -148,7 +148,7 @@ describe('scheduled crawl occurrences', () => {
 
   it('draws on the full-crawl budget and skips its cycle with that reason when it is used up', async () => {
     const seed = await fixtures.crawl('completed');
-    await allow(seed, 5);
+    allow();
     await weekly(seed);
     const full = budget('site_health_full_crawl', {});
     await spendBudget(db, full, seed.workspaceId, { amount: full.limit });

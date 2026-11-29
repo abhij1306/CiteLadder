@@ -10,6 +10,7 @@ import {
 import { createApp } from '../src/app.ts';
 import { policy } from '../src/config.ts';
 import { cancelCrawl } from '../src/site-health/controls.ts';
+import { createCrawl } from '../src/site-health/planner.ts';
 import { controls } from '../src/site-health/planner-policy.ts';
 import { rerunPage } from '../src/site-health/selection.ts';
 import { publishCancelledCrawls, reconcileCrawl } from '../src/site-health/lifecycle.ts';
@@ -44,18 +45,6 @@ async function request(tenant: Tenant, path: string, method = 'GET', body?: unkn
 function allow(limit: number) {
   vi.stubEnv('SITE_HEALTH_MONITORED_URL_LIMIT', String(limit));
 }
-const sitemapCandidates = (urls: string[]) =>
-  urls.map((url, index) => {
-    const admission = classifyUrlAdmission(url);
-    return candidate(admission, {
-      url: admission.url!,
-      hash: admission.hash,
-      depth: 1,
-      sourceKind: 'sitemap',
-      parentPosition: 0,
-      linkOrdinal: index,
-    });
-  });
 async function create(tenant: Tenant, options: Record<string, unknown> = {}) {
   return db
     .transaction()
@@ -128,75 +117,6 @@ describe('crawl control admission', () => {
         .where('project_id', '=', tenant.projectId)
         .execute(),
     ).toHaveLength(0);
-  });
-
-  it('fills tracked pages in tier order, never re-picks one, and fits the set to the monitored-URL limit', async () => {
-    const tenant = await fixtures.tenant({ websiteUrl: 'https://example.test/' });
-    allow(3);
-    const crawl = await create(tenant);
-    const fill = (paths: string[]) =>
-      db.transaction().execute(async (trx) => {
-        const items = sitemapCandidates(paths.map((path) => `https://example.test${path}`));
-        return (await fillTrackedSet(trx, crawl, items)).map(({ item }) => item.url);
-      });
-    const fit = (limit: number) =>
-      fitTrackedSet(db, { workspaceId: tenant.workspaceId, projectId: tenant.projectId }, limit, {
-        releaseSample: true,
-      });
-    const tracked = async () =>
-      (
-        await db
-          .selectFrom('monitored_site_urls as m')
-          .innerJoin('site_urls as u', 'u.id', 'm.site_url_id')
-          .select(['u.normalized_url', 'm.fill_order', 'm.active', 'm.deselected_at'])
-          .where('m.project_id', '=', tenant.projectId)
-          .orderBy('m.fill_order')
-          .execute()
-      ).map((row) => [
-        row.normalized_url.slice('https://example.test'.length),
-        row.fill_order,
-        row.active,
-        row.deselected_at !== null,
-      ]);
-
-    expect(await fill(['/blog/x', '/about', '/products/a'])).toEqual([
-      'https://example.test/products/a',
-      'https://example.test/about',
-    ]);
-    // A limit of two keeps the first two in fill order; the rest leave, never resolved.
-    await fit(2);
-    expect(await tracked()).toEqual([
-      ['/', 0, true, false],
-      ['/products/a', 1, true, false],
-      ['/about', 2, false, true],
-    ]);
-    expect(await fill(['/about', '/blog/x'])).toEqual(['https://example.test/blog/x']);
-    // A higher limit restores the set in fill order first.
-    await fit(3);
-    expect(await tracked()).toEqual([
-      ['/', 0, true, false],
-      ['/products/a', 1, true, false],
-      ['/about', 2, true, false],
-      ['/blog/x', 3, false, true],
-    ]);
-  });
-
-  it('fills a full sitemap’s worth of tracked pages past the bind-parameter limit', async () => {
-    const tenant = await fixtures.tenant({ websiteUrl: 'https://example.test/' });
-    allow(5001);
-    const crawl = await create(tenant);
-    const items = sitemapCandidates(
-      Array.from({ length: 5000 }, (_, index) => `https://example.test/products/p${index}`),
-    );
-    const joined = await db.transaction().execute((trx) => fillTrackedSet(trx, crawl, items));
-    expect(joined).toHaveLength(5000);
-    const active = await db
-      .selectFrom('monitored_site_urls')
-      .select((eb) => eb.fn.countAll<string>().as('count'))
-      .where('project_id', '=', tenant.projectId)
-      .where('active', '=', true)
-      .executeTakeFirstOrThrow();
-    expect(Number(active.count)).toBe(5001);
   });
 
   it('sizes a full crawl to its tracked pages and its HTML walk to the discovery cap', async () => {
@@ -343,7 +263,7 @@ describe('crawl-control HTTP contracts', () => {
       (await request(reader, '/site-crawls', 'POST', { project_id: seed.projectId })).status,
     ).toBe(403);
     expect((await request(reader, `/site-crawls/${seed.crawlId}/cancel`, 'POST')).status).toBe(403);
-    await allow(seed, 2);
+    allow(2);
     const limited = createApp(testConfig({ ABUSE_SITE_HEALTH_FULL_CRAWL_LIMIT: '1' }), db);
     const create = (projectId: string) =>
       request(seed, '/site-crawls', 'POST', { project_id: projectId }, limited);

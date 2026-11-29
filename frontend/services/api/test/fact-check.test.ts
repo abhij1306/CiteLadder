@@ -118,8 +118,6 @@ describe('brand facts', () => {
       createdAt: new Date('2026-01-01T00:00:01Z'),
     });
     await prompt(db, setId, 'Old question?', { status: 'archived' });
-    expect((await call(tenant, 'GET', '/fact-check/prompts')).status).toBe(409);
-    await enroll(tenant);
     const listed = await call(tenant, 'GET', '/fact-check/prompts');
     expect(listed.body.prompts).toEqual([
       { id: branded, text: 'Is Acme any good?', topic: null, checked: true },
@@ -136,7 +134,6 @@ describe('brand facts', () => {
       [plain, true],
     ]);
     const other = await fixtures.tenant();
-    await enroll(other);
     const forged = await call(other, 'PUT', '/fact-check/prompts', { prompt_ids: [branded] });
     expect(forged.status).toBe(404);
     expect((await call(other, 'GET', '/fact-check/prompts')).body.prompts).toEqual([]);
@@ -418,7 +415,6 @@ describe('claim extraction and verification', () => {
   });
 
   it('extracts claims only from answers to prompts chosen for fact-checking', async () => {
-    await enroll(tenant);
     await confirmedFact(tenant, 'pricing', 'Pro costs $59 per month.');
     const configuration = await pilotConfiguration(tenant);
     const auditId = await fixtures.audit(tenant, { configuration });

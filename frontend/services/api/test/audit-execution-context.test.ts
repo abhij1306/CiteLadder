@@ -233,10 +233,7 @@ describe('frozen audit execution identity', () => {
   it('holds new submissions while the account is paused, still retrieves a submitted task, and resumes on a passing test', async () => {
     const t = await seed(true);
     const load = (task = t.task) =>
-      loadExecutionContext(db, task, t.task.lease_owner, runtime, auditTestKey, {
-        at: new Date(),
-        env: {},
-      });
+      loadExecutionContext(db, task, t.task.lease_owner, runtime, auditTestKey, new Date());
     await db
       .updateTable('provider_connections')
       .set({

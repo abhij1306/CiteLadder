@@ -1,22 +1,17 @@
+import { vi } from 'vitest';
+
 import type { Database } from '../src/db/database.ts';
 import { createCrawl } from '../src/site-health/planner.ts';
-import { billingAccount, grant } from './prompt-fixtures.ts';
 import { FinalizeFixtures } from './site-health-finalize-fixtures.ts';
-import { asOwner } from './support.ts';
 import type { Tenant } from './visibility-fixtures.ts';
 
 export function controlHarness(db: Database) {
   const fixtures = new FinalizeFixtures(db);
-  const accounts: string[] = [];
   return {
     fixtures,
-    async allow(tenant: Tenant, limit: number, fetches?: number) {
-      const account = await billingAccount(db, tenant.workspaceId);
-      accounts.push(account);
-      await grant(db, account, { key: 'monitored_urls', value: limit });
-      if (fetches !== undefined)
-        await grant(db, account, { key: 'site_health_page_fetches_per_period', value: fetches });
-      return account;
+    /** The operator's workspace-wide monitored-URL limit. */
+    allow(_tenant: Tenant, limit: number) {
+      vi.stubEnv('SITE_HEALTH_MONITORED_URL_LIMIT', String(limit));
     },
     create(tenant: Tenant, options: Record<string, unknown> = {}) {
       return db
@@ -26,15 +21,7 @@ export function controlHarness(db: Database) {
         );
     },
     async cleanup() {
-      if (accounts.length) {
-        await asOwner((owner) =>
-          owner
-            .deleteFrom('consumable_ledger')
-            .where('billing_account_id', 'in', accounts)
-            .execute(),
-        );
-        await db.deleteFrom('billing_accounts').where('id', 'in', accounts).execute();
-      }
+      vi.unstubAllEnvs();
       await fixtures.cleanup();
     },
   };
