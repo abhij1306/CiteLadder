@@ -14,7 +14,7 @@ import { ClampText, UrlCutParts, useCut } from '@/components/ui/clamp-text';
 import type { ScrollRegionProps } from '@/components/ui/scroll-edges';
 import { Tag } from '@/components/ui/tag';
 import { isTextCut, Tooltip } from '@/components/ui/tooltip';
-import { textRole } from '@/components/ui/typography';
+import { TEXT_TONE_CLASS, type TextTone } from '@/components/ui/text-role';
 import { useDisplayTimeZone } from '@/lib/display-timezone';
 import {
   type Absent,
@@ -25,6 +25,7 @@ import {
 } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
+import './table.css';
 import './table-phone.css';
 
 const tableHeadClasses = 'text-caption text-ink-2 whitespace-nowrap';
@@ -52,7 +53,7 @@ export function Table({
       {...region}
       ref={wrapperRef}
       className={cn(
-        'table-frame bg-surface relative w-full max-w-full min-w-0 overflow-auto rounded-card',
+        'table-frame bg-panel relative w-full max-w-full min-w-0 overflow-auto site:rounded-card',
         wrapperClassName,
       )}
     >
@@ -60,7 +61,7 @@ export function Table({
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
         className={cn(
-          'text-body-sm text-ink w-full border-separate border-spacing-0',
+          'text-body text-ink w-full border-separate border-spacing-0',
           fixed && 'table-fixed',
           className,
         )}
@@ -99,20 +100,38 @@ export function TableRow({
   children,
   className,
   highlight,
+  onOpen,
+  well = false,
+  dimmed = false,
   ...props
-}: Readonly<HTMLAttributes<HTMLTableRowElement> & { highlight?: boolean }>) {
-  const pressable = props.onClick !== undefined;
+}: Readonly<
+  Omit<HTMLAttributes<HTMLTableRowElement>, 'onClick'> & {
+    highlight?: boolean;
+    onOpen?: () => void;
+    well?: boolean;
+    dimmed?: boolean;
+  }
+>) {
+  const pressable = onOpen !== undefined;
   return (
     <tr
       {...props}
+      onClick={
+        onOpen
+          ? (event) => {
+              if (isRowSurfaceClick(event)) onOpen();
+            }
+          : undefined
+      }
       data-pressable={pressable || undefined}
       className={cn(
-        'h-[var(--table-row-height)] transition-colors duration-[var(--motion-fast)]',
-        pressable &&
-          !highlight &&
-          '[[data-public-surface]_&]:not-aria-selected:hover:overlay-hover',
-        '[[data-public-surface]_&]:aria-selected:overlay-selected',
-        highlight && '[[data-public-surface]_&]:bg-accent-wash',
+        'h-row transition-colors duration-fast',
+        pressable && 'cursor-pointer',
+        pressable && !highlight && 'site:not-aria-selected:hover:overlay-hover',
+        'site:aria-selected:overlay-selected',
+        highlight && 'site:bg-accent-wash',
+        well && 'bg-well hover:bg-well',
+        dimmed && 'opacity-disabled',
         className,
       )}
       data-you={highlight || undefined}
@@ -158,9 +177,10 @@ export function TableHead({
   className,
   numeric,
   desktopOnly,
+  stackOnPhone = false,
   scope = 'col',
   ...props
-}: Readonly<ThHTMLAttributes<HTMLTableCellElement> & CellOptions>) {
+}: Readonly<ThHTMLAttributes<HTMLTableCellElement> & CellOptions & { stackOnPhone?: boolean }>) {
   return (
     <th
       scope={scope}
@@ -168,10 +188,12 @@ export function TableHead({
       className={cn(
         tableHeadClasses,
         'aria-[sort=ascending]:text-ink aria-[sort=descending]:text-ink',
-        'bg-well sticky top-0 z-10 h-[var(--table-header-height)] px-[var(--table-cell-padding-x)] text-left align-middle',
+        'bg-well sticky top-0 z-raised h-table-head px-cell-x text-left align-middle',
         numeric && 'tabular-nums text-right',
         desktopOnly && desktopOnlyClasses,
         className,
+        stackOnPhone &&
+          'phone:whitespace-normal phone:[&>span]:flex-col phone:[&>span]:gap-1 phone:[&_.truncate]:whitespace-normal text-center',
       )}
     >
       {children}
@@ -190,7 +212,7 @@ function isPlainText(children: ReactNode) {
 
 const cellClasses = ({ numeric, desktopOnly }: CellOptions) =>
   cn(
-    'text-body-sm text-ink px-[var(--table-cell-padding-x)] py-[var(--table-cell-padding-y)] text-left align-middle',
+    'text-body text-ink px-cell-x py-cell-y text-left align-middle',
     numeric && 'whitespace-nowrap text-right tabular-nums',
     desktopOnly && desktopOnlyClasses,
   );
@@ -203,35 +225,60 @@ function CellContent({
   return !numeric && isPlainText(children) ? <ClampText>{children}</ClampText> : children;
 }
 
-export const mutedWhenMissing = (value: number | null) =>
-  value === null ? 'text-ink-2' : undefined;
+export const mutedWhenMissing = (value: number | null): TextTone | undefined =>
+  value === null ? 'ink-2' : undefined;
 
 export function TableCell({
   children,
-  className,
   numeric,
   desktopOnly,
   nested,
+  tone,
+  tight = false,
+  wrap,
+  alignTop = false,
+  ground = 'table',
   ...props
 }: Readonly<
-  Omit<TdHTMLAttributes<HTMLTableCellElement>, 'children'> &
+  Omit<TdHTMLAttributes<HTMLTableCellElement>, 'children' | 'className'> &
     CellOptions & {
       children?: ReactNode | Absent;
       nested?: boolean | 2;
+      tone?: TextTone;
+      ground?: 'table' | 'well';
+      tight?: boolean;
+      wrap?: 'nowrap' | 'normal';
+      alignTop?: boolean;
     }
 >) {
   return (
     <td
       {...props}
+      data-tone={tone}
       className={cn(
         cellClasses({ numeric, desktopOnly }),
-        nested === true && 'ps-[calc(var(--table-cell-padding-x)+16px)]',
-        nested === 2 && 'ps-[calc(var(--table-cell-padding-x)+32px)]',
-        className,
+        nested === true && 'ps-[calc(var(--spacing-cell-x)_+_var(--spacing-indent))] cell-indent',
+        nested === 2 && 'ps-[calc(var(--spacing-cell-x)_+_var(--spacing-indent-2))] cell-indent-2',
+        tone && TEXT_TONE_CLASS[tone],
+        tight && 'py-1',
+        wrap === 'nowrap' && 'whitespace-nowrap',
+        wrap === 'normal' && 'whitespace-normal',
+        alignTop && 'align-top',
+        ground === 'well' && 'bg-well table-ground-well',
       )}
     >
       <CellContent numeric={numeric}>{children}</CellContent>
     </td>
+  );
+}
+
+export function TableGroupRow({ span, children }: Readonly<{ span: number; children: ReactNode }>) {
+  return (
+    <TableRow>
+      <TableCell colSpan={span} ground="well">
+        {children}
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -248,11 +295,11 @@ export function TableCellLines({
 }>) {
   return (
     <span data-cell-lines="" className="flex min-w-0 items-baseline gap-2">
-      <ClampText rowTitle className={cn('max-w-full shrink-0', title && textRole('body'))}>
+      <ClampText rowTitle text={title ? 'body' : undefined} box="fixed-full">
         {primary}
       </ClampText>
       {secondary ? (
-        <ClampText tooltip={secondaryTooltip} className="text-ink-2">
+        <ClampText tooltip={secondaryTooltip} tone="ink-2">
           {secondary}
         </ClampText>
       ) : null}
@@ -261,10 +308,10 @@ export function TableCellLines({
 }
 
 export function YouTag() {
-  return <Tag className="text-ink font-medium">You</Tag>;
+  return <Tag strong>You</Tag>;
 }
 
-export function isRowSurfaceClick(event: MouseEvent<HTMLTableRowElement>): boolean {
+function isRowSurfaceClick(event: MouseEvent<HTMLTableRowElement>): boolean {
   const row = event.currentTarget;
   if (!(event.target instanceof Element) || !row.contains(event.target)) return false;
   for (let node: Element | null = event.target; node && node !== row; node = node.parentElement)
@@ -321,7 +368,7 @@ export function TableRowHeader({
   className,
 }: Readonly<{ children: ReactNode; className?: string }>) {
   return (
-    <th scope="row" className={cn(cellClasses({}), 'type-body', className)}>
+    <th scope="row" className={cn(cellClasses({}), 'text-body text-ink', className)}>
       {isPlainText(children) ? <ClampText rowTitle>{children}</ClampText> : children}
     </th>
   );
@@ -358,7 +405,7 @@ export function TableTime({
   const timeZone = useDisplayTimeZone();
   if (!value) return fallback;
   return (
-    <ClampText className="text-ink-2 tabular-nums">
+    <ClampText tone="ink-2" numeric>
       <time dateTime={value}>{formatDisplayTimestamp(value, timeZone)}</time>
     </ClampText>
   );

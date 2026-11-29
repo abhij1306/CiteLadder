@@ -1,12 +1,10 @@
 import type { ReactNode } from 'react';
-import { ProjectLink } from '@/components/ui/project-link';
 
-import { ActionButton, ACTIONS } from '@/components/ui/actions';
-import { Button } from '@/components/ui/button';
+import { ACTIONS } from '@/components/ui/actions';
 import { DisplayTime } from '@/components/ui/display-time';
-import { Icon } from '@/components/ui/icon';
-import { textRole } from '@/components/ui/typography';
-import { ArrowRight } from '@/lib/icons';
+import { Stack } from '@/components/ui/layout';
+import { SectionContent } from '@/components/ui/section';
+import { Text } from '@/components/ui/typography';
 import { pluralCount } from '@/lib/format';
 import type { CommandCenter } from '@citeladder/contracts';
 
@@ -33,9 +31,9 @@ function nextActionEvidence(data: CommandCenter): ReactNode {
     case 'audit':
     case 'audit_running':
       return (
-        <p className={textRole('caption')}>
+        <Text as="p" variant="caption">
           {pluralCount(data.active_prompt_count, 'active prompt')} to measure
-        </p>
+        </Text>
       );
     case 'crawl':
       return captionOrNull(data.loop.analyzed.limitations[0]);
@@ -43,9 +41,9 @@ function nextActionEvidence(data: CommandCenter): ReactNode {
       return captionOrNull(data.loop.connected.limitations[0]);
     case 'monitor':
       return data.measurement ? (
-        <p className={textRole('caption')}>
+        <Text as="p" variant="caption">
           Last run <DisplayTime value={data.measurement.completed_at} />
-        </p>
+        </Text>
       ) : null;
     case 'configure_prompts':
       return null;
@@ -55,28 +53,33 @@ function nextActionEvidence(data: CommandCenter): ReactNode {
 }
 
 function captionOrNull(text: string | undefined) {
-  return text ? <p className={textRole('caption')}>{text}</p> : null;
+  return text ? (
+    <Text as="p" variant="caption">
+      {text}
+    </Text>
+  ) : null;
 }
 
 export function NextAction({ data }: Readonly<{ data: CommandCenter }>) {
   const step = data.next_action;
   const listOnly = step.kind === 'opportunity' && step.href === '/actions';
   return (
-    <WidgetFrame id="next-action" title="Next action" card>
-      <p className={textRole('label')}>{step.title}</p>
-      {nextActionEvidence(data)}
-      <div>
-        {step.kind === 'opportunity' && !listOnly ? (
-          <ActionButton action="openAction" href={step.href} />
-        ) : (
-          <Button asChild variant="secondary">
-            <ProjectLink href={step.href}>
-              {listOnly ? 'Open Actions' : NEXT_ACTION_LINK[step.kind]}
-              <Icon icon={ArrowRight} />
-            </ProjectLink>
-          </Button>
-        )}
-      </div>
+    <WidgetFrame
+      id="next-action"
+      title="Next action"
+      link={{
+        href: step.href,
+        label: listOnly ? 'Open Actions' : NEXT_ACTION_LINK[step.kind],
+      }}
+    >
+      <SectionContent>
+        <Stack gap="item">
+          <Text as="p" variant="label">
+            {step.title}
+          </Text>
+          {nextActionEvidence(data)}
+        </Stack>
+      </SectionContent>
     </WidgetFrame>
   );
 }

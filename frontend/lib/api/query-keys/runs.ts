@@ -6,7 +6,8 @@ const auditDetail = (auditId: string) => ['runs', 'audit', auditId, 'detail'] as
 const auditExecutions = (auditId: string) => ['runs', 'audit', auditId, 'executions'] as const;
 export const runKeys = {
   ...runs,
-  list: (scope: ProjectScope) => runs.read('list', scope),
+  list: (scope: ProjectScope, params: Readonly<Record<string, unknown>>) =>
+    runs.read('list', scope, params),
   schedules: (scope: ProjectScope) => runs.read('schedules', scope),
   auditDetail,
   auditExecutions,
@@ -14,6 +15,7 @@ export const runKeys = {
     [...auditDetail(auditId), workspaceId] as const,
   executions: (workspaceId: string | null, auditId: string) =>
     [...auditExecutions(auditId), workspaceId] as const,
+  anyExecution: () => ['runs', 'execution'] as const,
   execution: (workspaceId: string | null, executionId: string) =>
     ['runs', 'execution', executionId, workspaceId] as const,
   estimate: (workspaceId: string | null, input: Readonly<Record<string, unknown>> | null) =>

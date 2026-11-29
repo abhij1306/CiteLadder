@@ -3,23 +3,29 @@ import {
   useContext,
   useEffect,
   useRef,
-  type ButtonHTMLAttributes,
+  useState,
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
 import * as TabsPrimitive from '@radix-ui/react-tabs';
 
+import { Inline } from '@/components/ui/layout';
 import { ScrollFrame } from '@/components/ui/scroll-edges';
+import { TabHeadSlotContext } from '@/components/ui/tab-head-slot';
+import { useOnPage } from '@/components/ui/section';
 import { sidebarNavRowClasses } from '@/components/ui/sidebar';
+import { MEDIA } from '@/lib/breakpoints';
+import { useMediaQuery } from '@/lib/use-media-query';
 import { formatCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import './tabs.css';
 
 const TAB_STRIP =
-  'relative inline-flex max-w-full shrink-0 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
+  'relative inline-flex max-w-full shrink-0 items-stretch overflow-x-auto scrollbar-none [&::-webkit-scrollbar]:hidden';
 
 const REVEAL_PADDING = 32;
 
-const SELECTED_ITEM = '.tab-face:is([aria-selected="true"], [aria-checked="true"])';
+const SELECTED_ITEM = '[data-tab-face]:is([aria-selected="true"], [aria-checked="true"])';
 
 function useRevealSelected(selected: string | null) {
   const strip = useRef<HTMLDivElement | null>(null);
@@ -44,22 +50,22 @@ function useRevealSelected(selected: string | null) {
 
 const TAB_KIND = {
   tab: {
-    base: 'rounded-t-control min-h-[var(--control-md)] self-stretch border border-transparent px-4',
-    current: 'border-rule bg-page border-b-transparent',
+    base: 'min-h-control-md self-stretch px-4',
+    current: 'tab-line',
   },
   segment: {
-    base: 'rounded-mark min-h-[calc(var(--control-md)_-_4px)] px-3',
-    current: 'bg-raised shadow-card',
+    base: 'rounded-tray-item h-control-sm px-4',
+    current: 'bg-nav-current shadow-card',
   },
 } as const;
 
-function tabFace({
+export function tabFace({
   kind,
   selected,
   className,
 }: Readonly<{ kind: keyof typeof TAB_KIND; selected: boolean; className?: string }>) {
   return cn(
-    'tab-face focus-ring-inset type-body relative inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap transition-[color,background-color] duration-[var(--motion-fast)] disabled:cursor-not-allowed disabled:opacity-60',
+    'focus-ring-inset text-label text-ink relative inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-disabled',
     TAB_KIND[kind].base,
     selected ? cn('text-ink', TAB_KIND[kind].current) : 'text-ink-2 not-disabled:hover:text-ink',
     className,
@@ -68,23 +74,12 @@ function tabFace({
 
 export const TAB_BASELINE = 'shadow-[inset_0_-1px_0_var(--color-rule)]';
 
+const PILL_TRACK = 'rounded-track bg-state-fill p-tray-inset';
+
 const STRIP_ROW = {
-  page: 'min-h-[var(--page-tabs-height,var(--control-md))]',
-  section: TAB_BASELINE,
+  page: 'min-h-page-tabs',
+  section: PILL_TRACK,
 } as const;
-
-export const TAB_TRACK =
-  'inline-flex min-h-[var(--control-md)] max-w-full shrink-0 items-center gap-0.5 overflow-x-auto rounded-control p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
-
-export function tabClasses(selected: boolean, className?: string) {
-  return cn(
-    'focus-ring inline-flex shrink-0 items-center self-stretch justify-center gap-1.5 rounded-sm border border-transparent px-3 text-label whitespace-nowrap transition-[background-color,color] duration-[var(--motion-fast)] focus-visible:outline-offset-1 disabled:cursor-not-allowed disabled:opacity-45',
-    selected
-      ? 'bg-surface text-ink font-medium'
-      : 'text-ink-2 not-disabled:hover:text-ink font-normal',
-    className,
-  );
-}
 
 export function ControlCount({ count, upTo }: Readonly<{ count: number; upTo?: number }>) {
   const text = ` (${formatCount(count)})`;
@@ -116,33 +111,47 @@ type TabStripProps<T extends string> = {
   onIntent?: (value: T) => void;
 };
 
-export type TabsProps<T extends string> = TabStripProps<T> & {
+type TabsProps<T extends string> = TabStripProps<T> & {
   value: T;
   onValueChange: (value: T) => void;
   children?: ReactNode;
   spaced?: boolean;
+  heading?: ReactNode;
+  actions?: ReactNode;
 };
+
+const TABS_LAYOUT = {
+  flow: undefined,
+  'drawer-split':
+    'phone:grid-cols-1 phone:grid-rows-[auto_minmax(0,1fr)] grid min-h-0 flex-1 grid-cols-[184px_minmax(0,1fr)]',
+  spaced: 'grid min-w-0 gap-workspace',
+} as const;
 
 export function TabsRoot<T extends string>({
   value,
   onValueChange,
   orientation,
+  layout = 'flow',
   className,
   children,
 }: Readonly<{
   value: T;
   onValueChange: (value: T) => void;
   orientation?: 'vertical';
+  layout?: keyof typeof TABS_LAYOUT;
   className?: string;
   children: ReactNode;
 }>) {
+  const inPanel = !useOnPage();
+  const railed = useMediaQuery(MEDIA.desktop) && orientation === 'vertical';
   return (
     <ActiveTabContext value={value}>
       <TabsPrimitive.Root
         value={value}
         onValueChange={(next) => onValueChange(next as T)}
-        orientation={orientation}
-        className={className}
+        orientation={railed ? 'vertical' : 'horizontal'}
+        data-slot-host={inPanel && orientation !== 'vertical' ? '' : undefined}
+        className={cn(TABS_LAYOUT[layout], className)}
       >
         {children}
       </TabsPrimitive.Root>
@@ -158,10 +167,19 @@ export function TabRow<T extends string>({ items, ariaLabel, onIntent }: TabRowP
   return <TabStrip kind="page" items={items} ariaLabel={ariaLabel} onIntent={onIntent} />;
 }
 
+const railRow = (current: boolean, onPage: boolean) =>
+  sidebarNavRowClasses(
+    current,
+    cn('desktop:w-full w-auto', !onPage && current && 'bg-state-fill shadow-none'),
+  );
+
+const RAIL_LIST = 'desktop:flex-col desktop:overflow-visible flex min-w-0 gap-0.5 overflow-x-auto';
+
 export function TabRail<T extends string>({ items, ariaLabel, onIntent }: TabRowProps<T>) {
   const active = useContext(ActiveTabContext);
+  const onPage = useOnPage();
   return (
-    <TabsPrimitive.List aria-label={ariaLabel} className="flex min-w-0 flex-col gap-0.5">
+    <TabsPrimitive.List aria-label={ariaLabel} className={RAIL_LIST}>
       {items.map((item) => (
         <TabsPrimitive.Trigger
           key={item.value}
@@ -170,7 +188,7 @@ export function TabRail<T extends string>({ items, ariaLabel, onIntent }: TabRow
           onMouseEnter={() => onIntent?.(item.value)}
           onFocus={() => onIntent?.(item.value)}
           onKeyDown={pageKeyScrollsPage}
-          className={sidebarNavRowClasses(item.value === active)}
+          className={railRow(item.value === active, onPage)}
         >
           <span className="truncate">{item.label}</span>
           {item.count === undefined ? null : <ControlCount count={item.count} />}
@@ -185,17 +203,14 @@ export function HeldTabRail({
   selected,
 }: Readonly<{ labels: readonly string[]; selected?: string }>) {
   const current = selected !== undefined && labels.includes(selected) ? selected : labels[0];
+  const onPage = useOnPage();
   return (
-    <div
-      aria-hidden
-      data-held-tabs=""
-      className="pointer-events-none flex min-w-0 flex-col gap-0.5"
-    >
+    <div aria-hidden data-held-tabs="" className={cn('pointer-events-none', RAIL_LIST)}>
       {labels.map((label) => (
         <span
           key={label}
           data-selected={label === current || undefined}
-          className={sidebarNavRowClasses(label === current)}
+          className={railRow(label === current, onPage)}
         >
           <span className="truncate">{label}</span>
         </span>
@@ -219,6 +234,7 @@ export function HeldTabRow({
         <span
           key={label}
           data-selected={label === current || undefined}
+          data-tab-face=""
           className={tabFace({ kind: 'tab', selected: label === current })}
         >
           {label}
@@ -279,7 +295,11 @@ function TabStrip<T extends string>({
                 onIntent?.(item.value);
                 event.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
               }}
-              className={tabFace({ kind: 'tab', selected: item.value === active })}
+              data-tab-face=""
+              className={tabFace({
+                kind: kind === 'page' ? 'tab' : 'segment',
+                selected: item.value === active,
+              })}
             >
               {item.label}
               {item.count === undefined ? null : <ControlCount count={item.count} />}
@@ -296,39 +316,59 @@ export function Tabs<T extends string>({
   onValueChange,
   children,
   spaced = false,
+  heading,
+  actions,
   ...bar
 }: Readonly<TabsProps<T>>) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   return (
-    <TabsRoot
-      value={value}
-      onValueChange={onValueChange}
-      className={cn(spaced && 'grid min-w-0 gap-[var(--workspace-gap)]')}
-    >
-      <TabStrip {...bar} />
-      {children}
+    <TabsRoot value={value} onValueChange={onValueChange} layout={spaced ? 'spaced' : 'flow'}>
+      <Inline data-tab-head="" wrap gap="group">
+        {heading ? <Inline box="fill">{heading}</Inline> : null}
+        <TabStrip {...bar} />
+        <Inline
+          ref={setSlot}
+          data-tab-head-controls=""
+          wrap
+          justify="end"
+          hideEmpty
+          box={heading ? 'auto' : 'fill'}
+        >
+          {actions}
+        </Inline>
+      </Inline>
+      <TabHeadSlotContext value={slot}>{children}</TabHeadSlotContext>
     </TabsRoot>
   );
 }
 
+const TAB_PANEL_BOX = {
+  block: undefined,
+  shrink: 'min-w-0',
+  'fill-column': 'flex min-h-0 flex-1 flex-col',
+} as const;
+
 export function TabPanel({
   value,
-  className,
+  box = 'block',
   children,
   forceMount,
 }: Readonly<{
   value: string;
-  className?: string;
+  box?: keyof typeof TAB_PANEL_BOX;
   children: ReactNode;
   forceMount?: true;
 }>) {
   const activeValue = useContext(ActiveTabContext);
+  const inPanel = !useOnPage();
   return (
     <TabsPrimitive.Content
       value={value}
       forceMount={forceMount}
       hidden={activeValue !== value}
+      data-slot-host={inPanel ? '' : undefined}
       tabIndex={-1}
-      className={cn('outline-none', className)}
+      className={cn('outline-none', TAB_PANEL_BOX[box])}
     >
       {children}
     </TabsPrimitive.Content>
@@ -360,7 +400,6 @@ export function SegmentedControl<T extends string>({
   ariaLabel,
   id,
   'aria-describedby': describedBy,
-  className,
   disabled = false,
   trailing,
 }: Readonly<{
@@ -370,7 +409,6 @@ export function SegmentedControl<T extends string>({
   ariaLabel?: string;
   id?: string;
   'aria-describedby'?: string;
-  className?: string;
   disabled?: boolean;
   trailing?: ReactNode;
 }>) {
@@ -398,7 +436,7 @@ export function SegmentedControl<T extends string>({
             strip.current = node;
           }}
           data-segmented-track=""
-          className={cn(TAB_STRIP, 'bg-state-hover rounded-control p-0.5', className)}
+          className={cn(TAB_STRIP, PILL_TRACK)}
         >
           <div
             id={id}
@@ -430,11 +468,12 @@ export function SegmentedControl<T extends string>({
                     if (edge) select(edge === 'first' ? 0 : options.length - 1);
                     else if (delta !== undefined) move(index, delta);
                   }}
+                  data-tab-face=""
                   className={tabFace({ kind: 'segment', selected })}
                 >
                   {option.label}
                   {option.detail ? (
-                    <span className="text-ink-2 font-normal">{` · ${option.detail}`}</span>
+                    <span className="text-ink-2 font-plain">{` · ${option.detail}`}</span>
                   ) : null}
                   {option.count === undefined ? null : (
                     <ControlCount count={option.count} upTo={option.countUpTo} />
@@ -454,35 +493,5 @@ export function SegmentedControl<T extends string>({
         </div>
       )}
     </ScrollFrame>
-  );
-}
-
-export function SegmentedAction({
-  selected = false,
-  label,
-  labels,
-  className,
-  children,
-  ...props
-}: Readonly<
-  Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
-    selected?: boolean;
-    label: string;
-    labels: readonly string[];
-    children?: ReactNode;
-  }
->) {
-  return (
-    <button {...props} type="button" className={tabFace({ kind: 'segment', selected, className })}>
-      <span className="inline-grid justify-items-center">
-        {labels.map((reserved) => (
-          <span key={reserved} aria-hidden="true" className="invisible col-start-1 row-start-1">
-            {reserved}
-          </span>
-        ))}
-        <span className="col-start-1 row-start-1">{label}</span>
-      </span>
-      {children}
-    </button>
   );
 }

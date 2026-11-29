@@ -1,14 +1,12 @@
 import { Fragment, useState } from 'react';
 import { choiceFilter, type FilterDefinition } from '@/components/ui/all-filters';
+import { TextLink } from '@/components/ui/text-link';
 import { Tag } from '@/components/ui/tag';
-import { Button } from '@/components/ui/button';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { Disclosure } from '@/components/ui/disclosure';
-import { Inline, Stack } from '@/components/ui/layout';
+import { Inline } from '@/components/ui/layout';
 import { ClampText } from '@/components/ui/clamp-text';
 import { TableCell, TableHead, TableRow } from '@/components/ui/table';
-import { textRole } from '@/components/ui/typography';
-import { ProjectLink } from '@/components/ui/project-link';
 import type { SiteCrawl, SiteHealthDashboard } from '@citeladder/contracts';
 import { agentHandoffHref } from '@/lib/agent/handoff';
 import { formatCount, pluralCount } from '@/lib/format';
@@ -24,13 +22,7 @@ import {
 } from '@/lib/site-health/site-facts';
 import { RobotsHistory } from './robots-history';
 import { Notice } from '@/components/ui/notice';
-import {
-  Section,
-  SectionContent,
-  SectionDescription,
-  SectionHeader,
-  SectionTitle,
-} from '@/components/ui/section';
+import { Section, SectionDescription, SectionHeader, SectionTitle } from '@/components/ui/section';
 
 export function SiteFactsPanel({
   crawl,
@@ -60,20 +52,20 @@ function SiteFactsViewPanel({ crawl, view }: Readonly<{ crawl: SiteCrawl; view: 
   let llmsStatus = 'not fetched';
   if (view.llms_txt.fetched) llmsStatus = view.llms_txt.present ? 'present' : 'absent';
   return (
-    <Section className="min-w-0">
+    <Section>
       <SectionHeader
         actions={
-          <Button variant="secondary" asChild>
-            <ProjectLink
-              projectId={crawl.project_id}
-              href={agentHandoffHref({
-                siteFacts: { crawlId: crawl.id },
-                prompt: `Explain the AI crawlability and robots policy for crawl ${crawl.id}. Use read_ai_crawlability and distinguish robots permission from observed retrieval.`,
-              })}
-            >
-              Ask agent
-            </ProjectLink>
-          </Button>
+          <TextLink
+            underline="hover"
+            box="go"
+            projectId={crawl.project_id}
+            href={agentHandoffHref({
+              siteFacts: { crawlId: crawl.id },
+              prompt: `Explain the AI crawlability and robots policy for crawl ${crawl.id}. Use read_ai_crawlability and distinguish robots permission from observed retrieval.`,
+            })}
+          >
+            Ask agent
+          </TextLink>
         }
       >
         <SectionTitle>AI crawler robots policy</SectionTitle>
@@ -83,38 +75,34 @@ function SiteFactsViewPanel({ crawl, view }: Readonly<{ crawl: SiteCrawl; view: 
           {llmsStatus}
         </SectionDescription>
       </SectionHeader>
-      <SectionContent>
-        <Stack gap="workspace" className="min-w-0">
-          {unknown ? <Notice tone="warning">robots.txt could not be read.</Notice> : null}
-          <Disclosure title={crawlerSummary(view)}>
-            <CrawlerTable
-              view={view}
-              purposes={purposes}
-              purpose={purpose}
-              filter={choiceFilter({
-                id: 'purpose',
-                label: 'Purpose',
-                value: purpose,
-                defaultValue: 'all',
-                groups: [
-                  {
-                    options: [
-                      { value: 'all', label: 'All purposes' },
-                      ...purposes.map((value) => ({ value, label: crawlerPurposeLabels[value] })),
-                    ],
-                  },
+      {unknown ? <Notice tone="warning">robots.txt could not be read.</Notice> : null}
+      <Disclosure title={crawlerSummary(view)}>
+        <CrawlerTable
+          view={view}
+          purposes={purposes}
+          purpose={purpose}
+          filter={choiceFilter({
+            id: 'purpose',
+            label: 'Purpose',
+            value: purpose,
+            defaultValue: 'all',
+            groups: [
+              {
+                options: [
+                  { value: 'all', label: 'All purposes' },
+                  ...purposes.map((value) => ({ value, label: crawlerPurposeLabels[value] })),
                 ],
-                onChange: setPurpose,
-              })}
-            />
-          </Disclosure>
-          <Disclosure title="robots.txt history" onOpenChange={setHistoryOpen}>
-            {historyOpen ? (
-              <RobotsHistory workspaceId={crawl.workspace_id} projectId={crawl.project_id} />
-            ) : null}
-          </Disclosure>
-        </Stack>
-      </SectionContent>
+              },
+            ],
+            onChange: setPurpose,
+          })}
+        />
+      </Disclosure>
+      <Disclosure title="robots.txt history" onOpenChange={setHistoryOpen}>
+        {historyOpen ? (
+          <RobotsHistory workspaceId={crawl.workspace_id} projectId={crawl.project_id} />
+        ) : null}
+      </Disclosure>
     </Section>
   );
 }
@@ -179,11 +167,11 @@ function CrawlerTable({
                   <TableCell>{bot.label}</TableCell>
                   <TableCell>{bot.operator}</TableCell>
                   <TableCell>{crawlerMatchedLabels[bot.matched]}</TableCell>
-                  <TableCell className="whitespace-nowrap">
+                  <TableCell wrap="nowrap">
                     <Tag>{crawlerRootAccessLabels[bot.root_access]}</Tag>
                   </TableCell>
                   <TableCell>
-                    <Inline className="whitespace-nowrap">
+                    <Inline nowrap>
                       <Tag>{crawlerPolicyLabels[bot.policy]}</Tag>
                       <PolicySample bot={bot} />
                     </Inline>
@@ -202,7 +190,7 @@ function PolicySample({ bot }: Readonly<{ bot: CrawlerBot }>) {
       ? 'Unknown'
       : `${formatCount(bot.disallowed_url_count)} of ${formatCount(bot.evaluated_url_count)} known URLs disallowed`;
   return (
-    <ClampText lines={1} className={textRole('caption')}>
+    <ClampText lines={1} text="caption">
       {sample}
     </ClampText>
   );

@@ -6,6 +6,7 @@ import { PageTitleContext } from '@/components/layout/page-title-context';
 import { ShellContext } from '@/components/layout/shell-context';
 import { NavMenuButton } from '@/components/ui/app-shell';
 import type { Crumb } from '@/components/ui/breadcrumb';
+import { FilterBar, type FilterBarProps } from '@/components/ui/filter-bar';
 import { LazyIsland } from '@/components/ui/lazy-island';
 import { Masthead, usePublishedHeight } from '@/components/ui/masthead';
 import {
@@ -13,12 +14,24 @@ import {
   MastheadPrimarySlot,
   PageEmptyOfferProvider,
 } from '@/components/ui/masthead-actions';
-import { TAB_BASELINE } from '@/components/ui/tabs';
-import { textRole } from '@/components/ui/typography';
+import { PageFilterBandContext, PageTabEndContext } from '@/components/templates/page-tab-end';
+import { Inline } from '@/components/ui/layout';
+import {
+  PageBody,
+  PageFilterBand,
+  PageHeadingRow,
+  PageTabBand,
+  PageTitle,
+  PageWidthFrame,
+  type PageVariant,
+  type PageWidth,
+} from '@/components/ui/page-chrome';
+import { StickyBand } from '@/components/ui/sticky-band';
 import { resolveTitle, routeWidth } from '@/lib/navigation/app-routes';
 import { useUrlSearch } from '@/lib/navigation/url-params';
+import { MEDIA } from '@/lib/breakpoints';
+import { useMediaQuery } from '@/lib/use-media-query';
 import { routeTrail } from '@/lib/navigation/route-trail';
-import { cn } from '@/lib/utils';
 
 const Breadcrumb = lazy(() =>
   import('@/components/ui/breadcrumb').then(({ Breadcrumb }) => ({ default: Breadcrumb })),
@@ -30,10 +43,8 @@ export type PageFrameSlots = Readonly<{
   crumb?: Pick<Crumb, 'label' | 'mark'>;
   actions?: ReactNode;
   tabs?: ReactNode;
-  filters?: ReactNode;
+  filters?: FilterBarProps;
 }>;
-
-const STRIP = 'flex min-w-0 px-[calc(var(--page-pad-inline)+var(--page-start,0px))]';
 
 export function PageFrame({
   title,
@@ -43,45 +54,49 @@ export function PageFrame({
   tabs,
   filters,
   fill,
-  head = 'page',
+  variant = 'page',
   children,
-}: PageFrameSlots & Readonly<{ fill?: true; head?: 'page' | 'masthead'; children: ReactNode }>) {
-  const pathname = useLocation().pathname ?? '';
-  const resolved = useRouteTitle(title, pathname);
-  const parents = trail ?? routeTrail(pathname);
-  const hasTrail = parents.length > 0;
-  const width = fill ? 'fill' : routeWidth(pathname);
-  const headed = head === 'page' || hasTrail;
+}: PageFrameSlots &
+  Readonly<{
+    fill?: true;
+    variant?: PageVariant;
+    children: ReactNode;
+  }>) {
+  const { pathname, resolved, parents, width, headed, narrow } = usePageLayout({
+    title,
+    trail,
+    fill,
+    variant,
+  });
+  const strips = Boolean(tabs || filters);
+  const [tabEnd, setTabEnd] = useState<HTMLElement | null>(null);
   return (
     <PageEmptyOfferProvider>
-      <div
-        data-page-width={width}
-        className={cn('flex min-w-0 flex-1 flex-col', PAGE_START[width])}
-      >
-        <PageMasthead
-          pathname={pathname}
-          title={resolved}
-          parents={parents}
-          crumb={crumb}
-          heading={!headed}
-          actions={head === 'masthead' ? actions : undefined}
-        />
-        {headed ? (
-          <PageHeading
+      <PageTabEndContext value={tabEnd}>
+        <PageWidthFrame width={width}>
+          <PageMasthead
+            pathname={pathname}
             title={resolved}
-            actions={head === 'page' ? actions : undefined}
-            strips={Boolean(tabs || filters)}
-            className={PAGE_COLUMN[width]}
+            parents={parents}
+            crumb={crumb}
+            heading={!headed}
+            actions={variant === 'thread' || narrow ? actions : undefined}
           />
-        ) : null}
-        {tabs || filters ? <PageStrips tabs={tabs} filters={filters} /> : null}
-        <div
-          data-page-body=""
-          className={cn('flex min-w-0 flex-1 flex-col pt-3', PAGE_COLUMN[width], 'pb-6')}
-        >
-          {children}
-        </div>
-      </div>
+          {headed ? (
+            <PageHeading
+              title={resolved}
+              narrow={narrow}
+              actions={variant === 'page' ? actions : undefined}
+              strips={strips}
+              width={width}
+            />
+          ) : null}
+          {strips ? <PageStrips tabs={tabs} filters={filters} onTabEnd={setTabEnd} /> : null}
+          <PageBody width={width} variant={variant}>
+            {children}
+          </PageBody>
+        </PageWidthFrame>
+      </PageTabEndContext>
     </PageEmptyOfferProvider>
   );
 }
@@ -126,94 +141,88 @@ function PageMasthead({
   );
 }
 
+function usePageLayout({
+  title,
+  trail,
+  fill,
+  variant,
+}: Readonly<{
+  title: string | undefined;
+  trail: readonly Crumb[] | undefined;
+  fill: true | undefined;
+  variant: PageVariant;
+}>) {
+  const pathname = useLocation().pathname ?? '';
+  const resolved = useRouteTitle(title, pathname);
+  const parents = trail ?? routeTrail(pathname);
+  const width: PageWidth = fill ? 'fill' : routeWidth(pathname);
+  const narrow = useMediaQuery(MEDIA.compact);
+  return {
+    pathname,
+    resolved,
+    parents,
+    width,
+    narrow,
+    headed: variant === 'page' || parents.length > 0,
+  };
+}
+
 function PageHeading({
   title,
+  narrow,
   actions,
   strips,
-  className,
-}: Readonly<{ title: string; actions?: ReactNode; strips: boolean; className: string | false }>) {
+  width,
+}: Readonly<{
+  title: string;
+  narrow: boolean;
+  actions?: ReactNode;
+  strips: boolean;
+  width: PageWidth;
+}>) {
   const block = useRef<HTMLDivElement>(null);
   usePublishedHeight(block, '--page-heading-block-size');
   const [primarySlot, setPrimarySlot] = useState<HTMLElement | null>(null);
+  if (narrow)
+    return (
+      <PageHeadingRow ref={block} width={width} strips={strips}>
+        <h1 className="sr-only">{title}</h1>
+      </PageHeadingRow>
+    );
   return (
-    <div
-      ref={block}
-      data-page-heading=""
-      className={cn(
-        'flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 pt-[var(--page-pad-block)]',
-        strips && 'pb-3',
-        className,
-      )}
-    >
-      <h1 className={textRole('pageTitle', 'min-w-0 break-words')}>{title}</h1>
+    <PageHeadingRow ref={block} width={width} strips={strips}>
+      <PageTitle>{title}</PageTitle>
       {actions === undefined ? null : (
-        <div
-          data-page-actions=""
-          className="ms-auto flex min-h-[var(--control-md)] min-w-0 flex-wrap items-center justify-end gap-2"
-        >
+        <Inline data-page-actions="" justify="end" wrap box="end">
           <MastheadPrimarySlot value={primarySlot}>
             <MastheadOverflow label="Page actions">{actions}</MastheadOverflow>
           </MastheadPrimarySlot>
           <span ref={setPrimarySlot} data-masthead-primary="" className="contents" />
-        </div>
+        </Inline>
       )}
-    </div>
+    </PageHeadingRow>
   );
 }
 
-function PageStrips({ tabs, filters }: Pick<PageFrameSlots, 'tabs' | 'filters'>) {
+function PageStrips({
+  tabs,
+  filters,
+  onTabEnd,
+}: Pick<PageFrameSlots, 'tabs' | 'filters'> &
+  Readonly<{ onTabEnd: (slot: HTMLElement | null) => void }>) {
   const strips = useRef<HTMLDivElement>(null);
   usePublishedHeight(strips, '--strips-block-size');
   return (
-    <div
-      ref={strips}
-      data-page-strips=""
-      className="bg-page z-sticky sticky top-[var(--masthead-block-size,var(--masthead-height))] -mx-[var(--page-pad-inline)] -my-3 flex min-w-0 flex-col gap-3 py-3"
-    >
-      {tabs ? (
-        <div data-page-band="tabs" className={cn(STRIP, 'h-[var(--page-tabs-height)] items-end')}>
-          <div className={cn('flex min-w-0 flex-1 items-end', TAB_BASELINE)}>{tabs}</div>
-        </div>
-      ) : null}
+    <StickyBand ref={strips}>
+      {tabs ? <PageTabBand endRef={onTabEnd}>{tabs}</PageTabBand> : null}
       {filters ? (
-        <div data-page-band="filters" className={cn(STRIP, 'items-center')}>
-          {filters}
-        </div>
+        <PageFilterBand>
+          <PageFilterBandContext value>
+            <FilterBar {...filters} />
+          </PageFilterBandContext>
+        </PageFilterBand>
       ) : null}
-    </div>
-  );
-}
-
-type PageWidth = ReturnType<typeof routeWidth> | 'fill';
-
-const COLUMN_START = 'ms-[var(--page-start)] w-full';
-
-const PAGE_START: Record<PageWidth, string | false> = {
-  fill: false,
-  full: '[--page-start:max(0px,calc((100cqw_-_var(--container-app))/2))]',
-  narrow: '[--page-start:max(0px,calc((100cqw_-_var(--container-page))/2))]',
-  compact: '[--page-start:max(0px,calc((100cqw_-_var(--container-measure))/2))]',
-};
-
-const PAGE_COLUMN: Record<PageWidth, string | false> = {
-  fill: false,
-  full: cn(COLUMN_START, 'max-w-[var(--container-app)]'),
-  narrow: cn(COLUMN_START, 'max-w-[var(--container-page)]'),
-  compact: cn(COLUMN_START, 'max-w-[var(--container-measure)]'),
-};
-
-export function PageSections({
-  className,
-  children,
-}: Readonly<{ className?: string; children: ReactNode }>) {
-  return (
-    <div
-      data-page-content=""
-      data-rhythm-gap="section"
-      className={cn('flex min-w-0 flex-col gap-[var(--page-section-gap)]', className)}
-    >
-      {children}
-    </div>
+    </StickyBand>
   );
 }
 

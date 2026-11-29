@@ -193,4 +193,27 @@ it('takes a first connect through both workers to analysis_ready without provide
     has_demand_snapshot: true,
     imported_through: WINDOW[1],
   });
+  const reselected = await db
+    .updateTable('integration_property_mappings')
+    .set({ status: 'disabled' })
+    .where('workspace_id', '=', t.workspaceId)
+    .where('status', '=', 'active')
+    .returningAll()
+    .execute();
+  await db
+    .insertInto('integration_property_mappings')
+    .values(
+      reselected.map((mapping) => ({
+        ...mapping,
+        id: crypto.randomUUID(),
+        status: 'active',
+        created_at: new Date(),
+      })),
+    )
+    .execute();
+  expect(await readProjectReadiness(db, t)).toMatchObject({
+    stage: 'analysis_ready',
+    backfill_state: 'complete',
+    imported_through: WINDOW[1],
+  });
 }, 30_000);

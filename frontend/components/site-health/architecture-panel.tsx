@@ -5,8 +5,7 @@ import { HierarchyCard } from '@/components/site-health/architecture-hierarchy';
 import { OrphanPageDrawer, orphanSegment } from '@/components/site-health/architecture-orphans';
 import { PageKindBadge } from '@/components/site-health/page-kind-badge';
 import { AppGrid } from '@/components/ui/app-grid';
-import { Button } from '@/components/ui/button';
-import { ProjectLink } from '@/components/ui/project-link';
+import { TextLink } from '@/components/ui/text-link';
 import { StatusMark } from '@/components/ui/status-mark';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { useShownSpan } from '@/components/ui/data-table-fit';
@@ -14,10 +13,9 @@ import { Icon } from '@/components/ui/icon';
 import { Inline, Stack } from '@/components/ui/layout';
 import { MeterRow } from '@/components/ui/meter';
 import { Pressable } from '@/components/ui/pressable';
-import { TextLink } from '@/components/ui/text-link';
+import { PageLink } from '@/components/site-health/page-link';
 import { Absence, printed } from '@/components/ui/absence';
-import { ClampText } from '@/components/ui/clamp-text';
-import { TableCell, TableRow } from '@/components/ui/table';
+import { TableCell, TableRow, UrlText } from '@/components/ui/table';
 import { ChevronDown, ChevronRight, ListTree } from '@/lib/icons';
 import { siteHealthQueries } from '@/lib/api/site-health-queries';
 import type {
@@ -32,12 +30,13 @@ import { StateBlock } from '@/components/ui/state-block';
 import {
   Section,
   SectionContent,
-  SectionDescription,
   SectionHeader,
+  SectionStack,
   SectionTitle,
 } from '@/components/ui/section';
 import { ChartFrame } from '@/components/ui/chart-frame';
 import { FigureStrip } from '@/components/ui/figure-strip';
+import { Text } from '@/components/ui/typography';
 
 const COVERAGE_LABELS: Record<CoverageState, string> = {
   complete: 'Complete coverage',
@@ -127,7 +126,7 @@ function ArchitectureLedger({ data }: Readonly<{ data: SiteArchitecture }>) {
   );
 
   return (
-    <Stack gap="workspace" className="min-w-0" data-testid="site-architecture">
+    <SectionStack data-testid="site-architecture">
       <ArchitectureEvidence data={data} />
       <PageKindTable
         pageKinds={pageKinds}
@@ -137,7 +136,7 @@ function ArchitectureLedger({ data }: Readonly<{ data: SiteArchitecture }>) {
         reasons={data.coverage_reasons}
       />
       <HierarchyCard nodes={data.nodes} crawlId={data.crawl_id} />
-    </Stack>
+    </SectionStack>
   );
 }
 
@@ -165,69 +164,63 @@ function PageKindTable({
   const pagesId = useId();
   const why = pageKindDescription(coverage, reasons);
   return (
-    <Section>
-      <SectionHeader
-        actions={
-          <StatusMark variant="status" value={coverage === 'complete' ? 'success' : 'warning'}>
-            {COVERAGE_LABELS[coverage]}
-          </StatusMark>
-        }
-      >
-        <SectionTitle>Page kinds</SectionTitle>
-        {why ? <SectionDescription>{why}</SectionDescription> : null}
-      </SectionHeader>
-      <DataTable
-        label="Page kinds"
-        columns={PAGE_KIND_COLUMNS}
-        state={
-          pageKinds.length === 0
-            ? {
-                kind: 'empty',
-                icon: ListTree,
-                headingLevel: 3,
-                heading: 'No page kinds were measured',
-              }
-            : undefined
-        }
-      >
-        {pageKinds.map((pageKind) => {
-          const open = openKind === pageKind.page_kind;
-          const pages = grouped.get(pageKind.page_kind) ?? [];
-          const listId = `${pagesId}-${pageKind.page_kind}`;
-          return (
-            <Fragment key={pageKind.page_kind}>
-              <TableRow>
-                <TableCell>
-                  <Pressable
-                    type="button"
-                    aria-expanded={open}
-                    aria-controls={listId}
-                    onClick={() => setOpenKind(open ? null : pageKind.page_kind)}
-                    className="w-auto"
-                  >
-                    <Inline as="span">
-                      <Icon icon={open ? ChevronDown : ChevronRight} className="text-ink-2" />
-                      <PageKindBadge pageKind={pageKind.page_kind} />
-                    </Inline>
-                  </Pressable>
-                </TableCell>
-                <TableCell numeric>{pageKind.page_count}</TableCell>
-                <TableCell numeric>
-                  {pageKind.median_depth ?? <Absence state="not_measured" />}
-                </TableCell>
-                <TableCell numeric>
-                  {pageKind.indexable_count} / {pageKind.page_count}
-                </TableCell>
-                <TableCell numeric>
-                  {pageKind.orphan_count ?? <Absence state="not_measured" />}
-                </TableCell>
-              </TableRow>
-              {open ? <PageKindPages id={listId} pages={pages} crawlId={crawlId} /> : null}
-            </Fragment>
-          );
-        })}
-      </DataTable>
-    </Section>
+    <DataTable
+      title="Page kinds"
+      description={why || undefined}
+      actions={
+        <StatusMark tone={coverage === 'complete' ? 'positive' : 'warning'}>
+          {COVERAGE_LABELS[coverage]}
+        </StatusMark>
+      }
+      columns={PAGE_KIND_COLUMNS}
+      state={
+        pageKinds.length === 0
+          ? {
+              kind: 'empty',
+              icon: ListTree,
+              headingLevel: 3,
+              heading: 'No page kinds were measured',
+            }
+          : undefined
+      }
+    >
+      {pageKinds.map((pageKind) => {
+        const open = openKind === pageKind.page_kind;
+        const pages = grouped.get(pageKind.page_kind) ?? [];
+        const listId = `${pagesId}-${pageKind.page_kind}`;
+        return (
+          <Fragment key={pageKind.page_kind}>
+            <TableRow>
+              <TableCell>
+                <Pressable
+                  type="button"
+                  aria-expanded={open}
+                  aria-controls={listId}
+                  onClick={() => setOpenKind(open ? null : pageKind.page_kind)}
+                  box="auto"
+                >
+                  <Inline as="span">
+                    <Icon icon={open ? ChevronDown : ChevronRight} tone="ink-2" />
+                    <PageKindBadge pageKind={pageKind.page_kind} />
+                  </Inline>
+                </Pressable>
+              </TableCell>
+              <TableCell numeric>{pageKind.page_count}</TableCell>
+              <TableCell numeric>
+                {pageKind.median_depth ?? <Absence state="not_measured" />}
+              </TableCell>
+              <TableCell numeric>
+                {pageKind.indexable_count} / {pageKind.page_count}
+              </TableCell>
+              <TableCell numeric>
+                {pageKind.orphan_count ?? <Absence state="not_measured" />}
+              </TableCell>
+            </TableRow>
+            {open ? <PageKindPages id={listId} pages={pages} crawlId={crawlId} /> : null}
+          </Fragment>
+        );
+      })}
+    </DataTable>
   );
 }
 
@@ -247,30 +240,22 @@ function PageKindPages({
 }: Readonly<{ id: string; pages: ArchitectureNode[]; crawlId: string | null }>) {
   const span = useShownSpan(PAGE_KIND_KEYS);
   return (
-    <TableRow id={id} className="bg-well hover:bg-well">
+    <TableRow id={id} well>
       <TableCell colSpan={span}>
         {pages.length === 0 ? (
           <StateBlock kind="empty" inline message="No pages of this kind to list." />
         ) : (
-          <Stack
-            as="ul"
-            gap="item"
-            className="content-scroll max-h-64 overflow-y-auto overscroll-contain"
-          >
+          <Stack as="ul" gap="item" box="scroll">
             {pages.map((page) => (
               <li key={page.site_url_id} className="min-w-0">
                 {crawlId ? (
-                  <TextLink
-                    text="body"
-                    className="block min-w-0"
-                    href={`/site/crawls/${crawlId}/pages/${page.site_url_id}`}
-                  >
-                    <ClampText lines={1}>{page.url}</ClampText>
-                  </TextLink>
+                  <PageLink text="body" box="block" crawlId={crawlId} siteUrlId={page.site_url_id}>
+                    <UrlText url={page.url} />
+                  </PageLink>
                 ) : (
-                  <ClampText lines={1} className="type-body text-ink">
-                    {page.url}
-                  </ClampText>
+                  <Text variant="body" box="row">
+                    <UrlText url={page.url} />
+                  </Text>
                 )}
               </li>
             ))}
@@ -298,45 +283,41 @@ function ArchitectureEvidence({ data }: Readonly<{ data: SiteArchitecture }>) {
       <Section>
         <SectionHeader
           actions={
-            <Button asChild variant="secondary">
-              <ProjectLink href="/site?tab=internal-links">
-                Review internal link suggestions
-              </ProjectLink>
-            </Button>
+            <TextLink underline="hover" box="go" href="/site?tab=internal-links">
+              Review internal link suggestions
+            </TextLink>
           }
         >
           <SectionTitle>Internal linking</SectionTitle>
         </SectionHeader>
-        <SectionContent>
-          <FigureStrip
-            segments={[
-              {
-                key: 'content-links',
-                label: 'In-content links',
-                value: linking.content_link_count,
-                sub: `${formatCount(linking.internal_link_count)} including menus`,
-              },
-              {
-                key: 'incoming',
-                label: 'Have incoming links',
-                value: linkedShare === null ? null : formatPercent(linkedShare),
-                sub: `${formatCount(linking.pages_with_incoming_count)} pages crawled`,
-              },
-              orphanSegment({
-                pages: linking.orphan_pages,
-                total: linking.orphan_page_count,
-                onOpen: () => setOrphansOpen(true),
-              }),
-            ]}
-          />
-          <OrphanPageDrawer
-            pages={linking.orphan_pages}
-            total={linking.orphan_page_count}
-            crawlId={data.crawl_id}
-            open={orphansOpen}
-            onOpenChange={setOrphansOpen}
-          />
-        </SectionContent>
+        <FigureStrip
+          segments={[
+            {
+              key: 'content-links',
+              label: 'In-content links',
+              value: linking.content_link_count,
+              sub: `${formatCount(linking.internal_link_count)} including menus`,
+            },
+            {
+              key: 'incoming',
+              label: 'Have incoming links',
+              value: linkedShare === null ? null : formatPercent(linkedShare),
+              sub: `${formatCount(linking.pages_with_incoming_count)} pages crawled`,
+            },
+            orphanSegment({
+              pages: linking.orphan_pages,
+              total: linking.orphan_page_count,
+              onOpen: () => setOrphansOpen(true),
+            }),
+          ]}
+        />
+        <OrphanPageDrawer
+          pages={linking.orphan_pages}
+          total={linking.orphan_page_count}
+          crawlId={data.crawl_id}
+          open={orphansOpen}
+          onOpenChange={setOrphansOpen}
+        />
       </Section>
       <Section>
         <SectionHeader>
@@ -364,11 +345,11 @@ function ArchitectureEvidence({ data }: Readonly<{ data: SiteArchitecture }>) {
               </Stack>
             </ChartFrame>
             {data.structure_depth.unmeasured_page_count > 0 ? (
-              <p className="type-caption">
+              <Text as="p" variant="caption">
                 {data.structure_depth.unmeasured_page_count === 1
                   ? '1 crawled page has no measured depth.'
                   : `${formatCount(data.structure_depth.unmeasured_page_count)} crawled pages have no measured depth.`}
-              </p>
+              </Text>
             ) : null}
           </Stack>
         </SectionContent>

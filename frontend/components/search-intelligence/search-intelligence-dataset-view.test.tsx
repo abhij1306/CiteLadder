@@ -9,7 +9,7 @@ import { mswServer } from '@/test/msw-server';
 import { renderWithProviders, testProjectSelection } from '@/test/render';
 import { SearchIntelligenceDatasetView } from './search-intelligence-dataset-view';
 import * as csv from '@/lib/csv/download';
-import { parseAgentHandoff } from '@/lib/agent/handoff';
+import { parseAgentHandoff } from '@/lib/agent/handoff-params';
 
 const project = makeProject();
 const dataset: SearchIntelligenceDataset = {
@@ -76,6 +76,7 @@ it('filters on the server and exports every saved matching page', async () => {
         requests.push(params);
         const filtered = params.get('search') === 'needle';
         const second = params.has('cursor');
+        const match = second ? '=needle second' : 'needle first';
         return HttpResponse.json({
           dataset: { ...dataset, filtered_saved_count: filtered ? 2 : 201 },
           rows: [
@@ -83,7 +84,7 @@ it('filters on the server and exports every saved matching page', async () => {
               second
                 ? '55555555-5555-4555-8555-555555555555'
                 : '44444444-4444-4444-8444-444444444444',
-              filtered ? (second ? '=needle second' : 'needle first') : 'Unfiltered page',
+              filtered ? match : 'Unfiltered page',
             ),
           ],
           next_cursor: filtered && !second ? 'next-matching-page' : null,
@@ -101,6 +102,14 @@ it('filters on the server and exports every saved matching page', async () => {
   await waitFor(() => expect(download).toHaveBeenCalledOnce());
   const exported = download.mock.calls[0]![2];
   expect(exported).toHaveLength(2);
+  expect(download.mock.calls[0]![1].slice(0, 5)).toEqual([
+    'scope',
+    'target',
+    'market',
+    'language',
+    'collected_at',
+  ]);
+  expect(download.mock.calls[0]![1]).not.toContain('call_id');
   expect(exported[0]).toContain('needle first');
   expect(exported[1]).toContain('=needle second');
   expect(requests.at(-1)?.get('search')).toBe('needle');
@@ -109,14 +118,14 @@ it('filters on the server and exports every saved matching page', async () => {
   );
 });
 
-it('hands the visible rows, or one selected row, to the Agent by id', async () => {
+it('hands the visible rows to the Agent by id', async () => {
   const first = '44444444-4444-4444-8444-444444444444';
   const second = '55555555-5555-4555-8555-555555555555';
   mswServer.use(
     http.get(`/api/v1/projects/${project.id}/search-intelligence/datasets/${dataset.id}/rows`, () =>
       HttpResponse.json({
         dataset,
-        rows: [row(first, 'crm software'), row(second, 'crm pricing')],
+        rows: [row(first, 'crm software'), { ...row(second, 'crm pricing'), rank_absolute: 4 }],
         next_cursor: null,
       }),
     ),
@@ -131,12 +140,6 @@ it('hands the visible rows, or one selected row, to the Agent by id', async () =
 
   await screen.findByText('crm software');
   expect(handoff('Ask agent')).toEqual({ dataset_id: dataset.id, row_ids: [first, second] });
-  await userEvent.click(screen.getByRole('button', { name: 'View evidence for crm pricing' }));
-  expect(await screen.findByRole('link', { name: 'Ask agent about this row' })).toBeVisible();
-  expect(handoff('Ask agent about this row')).toEqual({
-    dataset_id: dataset.id,
-    row_ids: [second],
-  });
 });
 
 it.each([
@@ -182,15 +185,20 @@ it.each([
   },
 );
 
-it('rounds estimated traffic in the table and opens readable details from the keyword', async () => {
+it('rounds estimated traffic and shows difficulty in the table', async () => {
   const result = {
     ...row('33333333-3333-4333-8333-333333333333', 'Family outfits'),
     etv: '7.55999994',
     search_volume: 3600,
+    difficulty: 24,
   };
   mswServer.use(
     http.get(`/api/v1/projects/${project.id}/search-intelligence/datasets/${dataset.id}/rows`, () =>
-      HttpResponse.json({ dataset, rows: [result], next_cursor: null }),
+      HttpResponse.json({
+        dataset,
+        rows: [result, row('44444444-4444-4444-8444-444444444444', 'Plain row')],
+        next_cursor: null,
+      }),
     ),
   );
   renderWithProviders(<SearchIntelligenceDatasetView dataset={dataset} />, {
@@ -198,11 +206,41 @@ it('rounds estimated traffic in the table and opens readable details from the ke
   });
   expect(await screen.findByRole('cell', { name: '8' })).toBeInTheDocument();
   expect(screen.getByRole('cell', { name: '3,600' })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'View evidence for Family outfits' }));
-  const details = screen.getByRole('dialog', { name: 'Row details' });
-  expect(within(details).getByText('3,600')).toBeInTheDocument();
-  expect(details).not.toHaveTextContent(result.id);
-  expect(details).not.toHaveTextContent(dataset.id);
+  const outfits = screen.getByRole('row', { name: /Family outfits/ });
+  expect(within(outfits).getByRole('cell', { name: '24' })).toBeInTheDocument();
+});
+
+it('shows when a backlink was seen and a blocked target in place of a broken flag', async () => {
+  const links = { ...dataset, dataset_kind: 'backlinks' };
+  const link = (id: string, status: number) => ({
+    ...row(id, ''),
+    row_kind: 'backlinks',
+    url: `https://example.com/${status}`,
+    url_from: `https://blog.example/${status}`,
+    first_seen: '2024-12-24 03:30:29 +00:00',
+    is_broken: true,
+    url_to_status_code: status,
+  });
+  mswServer.use(
+    http.get(`/api/v1/projects/${project.id}/search-intelligence/datasets/${dataset.id}/rows`, () =>
+      HttpResponse.json({
+        dataset: links,
+        rows: [
+          link('33333333-3333-4333-8333-333333333333', 403),
+          link('44444444-4444-4444-8444-444444444444', 404),
+        ],
+        next_cursor: null,
+      }),
+    ),
+  );
+  renderWithProviders(<SearchIntelligenceDatasetView dataset={links} title="Backlinks" />, {
+    projectSelection: testProjectSelection({ activeProject: project, activeProjectId: project.id }),
+  });
+  const blocked = await screen.findByRole('row', { name: /blog\.example\/403/ });
+  expect(within(blocked).getByText('Blocked (403)')).toBeInTheDocument();
+  expect(within(blocked).getByText('Dec 24, 2024')).toBeInTheDocument();
+  const broken = screen.getByRole('row', { name: /blog\.example\/404/ });
+  expect(within(broken).getByText('Yes')).toBeInTheDocument();
 });
 
 it('links a missing keyword that became an Action', async () => {
@@ -227,10 +265,7 @@ it('links a missing keyword that became an Action', async () => {
       }),
     },
   );
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'View evidence for running shoes' }),
-  );
-  expect(screen.getByRole('link', { name: 'Open Action' })).toHaveAttribute(
+  expect(await screen.findByRole('link', { name: 'running shoes' })).toHaveAttribute(
     'href',
     expect.stringContaining(`/actions/${actionId}`),
   );
@@ -251,10 +286,7 @@ it('opens Sources on the run a citation match came from', async () => {
   renderWithProviders(<SearchIntelligenceDatasetView dataset={dataset} />, {
     projectSelection: testProjectSelection({ activeProject: project, activeProjectId: project.id }),
   });
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'View evidence for crm software' }),
-  );
-  const href = screen.getByRole('link', { name: 'View in Sources' }).getAttribute('href')!;
+  const href = (await screen.findByRole('link', { name: 'crm software' })).getAttribute('href')!;
   const url = new URL(href, 'http://x');
   expect(url.pathname).toBe('/visibility');
   expect(url.searchParams.get('tab')).toBe('domains');
@@ -320,13 +352,17 @@ it('uses shared pagination and resets its cursor when sorting or changing rows p
 
   expect(await screen.findByText('First keyword')).toBeInTheDocument();
   expect(requests[0]?.get('limit')).toBe('10');
+  expect([requests[0]?.get('sort'), requests[0]?.get('direction')]).toEqual([
+    'search_volume',
+    'desc',
+  ]);
   expect(
     screen.getByText(
       (_, node) =>
         node?.tagName === 'OUTPUT' && /of 201 evidence rows$/.test(node.textContent ?? ''),
     ),
   ).toBeInTheDocument();
-  expect(screen.getByText('201 available from the provider')).toBeInTheDocument();
+  expect(screen.queryByText(/201 saved|available from the provider/)).not.toBeInTheDocument();
   expect(screen.queryByText(/rows shown|saved rows/)).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
   expect(await screen.findByText('Later keyword')).toBeInTheDocument();

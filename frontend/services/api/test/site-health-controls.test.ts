@@ -10,13 +10,8 @@ import {
 import { createApp } from '../src/app.ts';
 import { policy } from '../src/config.ts';
 import { cancelCrawl } from '../src/site-health/controls.ts';
-import { createCrawl } from '../src/site-health/planner.ts';
 import { controls } from '../src/site-health/planner-policy.ts';
 import { rerunPage } from '../src/site-health/selection.ts';
-import { fitTrackedSet } from '../src/site-health/admission-writes.ts';
-import { candidate } from '../src/site-health/frontier.ts';
-import { fillTrackedSet } from '../src/site-health/tracked-set.ts';
-import { classifyUrlAdmission } from '../src/site-health/url-admission.ts';
 import { publishCancelledCrawls, reconcileCrawl } from '../src/site-health/lifecycle.ts';
 import { record } from '../src/db/json.ts';
 import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
@@ -338,7 +333,7 @@ describe('crawl-control HTTP contracts', () => {
       expect((await request(owner, path, method, body)).status, path).toBe(404);
   });
 
-  it('uses read, write and run capabilities and spends failed create attempts on the abuse limit', async () => {
+  it('uses read, write and run capabilities and counts only created crawls on the full-crawl budget', async () => {
     const seed = await fixtures.crawl();
     const viewer = await fixtures.user();
     await fixtures.member(seed.workspaceId, viewer, 'viewer');
@@ -348,10 +343,13 @@ describe('crawl-control HTTP contracts', () => {
       (await request(reader, '/site-crawls', 'POST', { project_id: seed.projectId })).status,
     ).toBe(403);
     expect((await request(reader, `/site-crawls/${seed.crawlId}/cancel`, 'POST')).status).toBe(403);
-    const limited = createApp(testConfig({ ABUSE_CRAWL_CREATE_LIMIT: '1' }), db);
+    await allow(seed, 2);
+    const limited = createApp(testConfig({ ABUSE_SITE_HEALTH_FULL_CRAWL_LIMIT: '1' }), db);
     const create = (projectId: string) =>
       request(seed, '/site-crawls', 'POST', { project_id: projectId }, limited);
     expect((await create(randomUUID())).status).toBe(404);
+    const created = await create(seed.projectId);
+    expect(created.status, await created.clone().text()).toBe(201);
     expect((await create(seed.projectId)).status).toBe(429);
   });
 
@@ -387,14 +385,27 @@ describe('crawl-control HTTP contracts', () => {
       })
       .where('id', '=', seed.crawlId)
       .execute();
-    await fixtures.sibling(seed, {
-      configuration: JSON.stringify({ page_rerun: true }),
-      created_at: new Date(Date.now() + 2000),
-    });
+    const rerunAt = async (offset: number, paths: string[]) => {
+      const crawlId = await fixtures.sibling(seed, {
+        configuration: JSON.stringify({ page_rerun: true }),
+        created_at: new Date(Date.now() + offset),
+      });
+      const pages = [];
+      for (const path of paths)
+        pages.push(await fixtures.page({ ...seed, crawlId }, path, {}, { observed: true })); // NOSONAR
+      return { crawlId, pages };
+    };
+    const single = await rerunAt(2000, ['/a']);
+    const pair = await rerunAt(3000, ['/b', '/c']);
     await fixtures.crawl();
     const all = siteCrawlListPageSchema.parse(await (await request(seed, '/site-crawls')).json());
-    expect(all.items.map((crawl) => crawl.id)).toEqual([next, seed.crawlId]);
-    expect(all.items[1]!.score_summary).toMatchObject({
+    expect(all.items.map((crawl) => [crawl.id, crawl.run])).toEqual([
+      [pair.crawlId, { kind: 'pages', page_count: 2 }],
+      [single.crawlId, { kind: 'page', site_url_id: single.pages[0]!.id }],
+      [next, { kind: 'site' }],
+      [seed.crawlId, { kind: 'site' }],
+    ]);
+    expect(all.items[3]!.score_summary).toMatchObject({
       web_fundamentals_score: 72,
       aeo_readiness_score: 41,
     });

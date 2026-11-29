@@ -1,5 +1,6 @@
 import { useId } from 'react';
 
+import { MeterTrack } from '@/components/ui/meter';
 import { formatPercent } from '@/lib/format';
 
 const MAX = 100;
@@ -9,8 +10,8 @@ export function ProgressMeter({ label, value }: Readonly<{ label: string; value:
   const clamped = Math.min(MAX, Math.max(0, value));
   const shown = formatPercent(clamped / MAX);
   return (
-    <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
-      <span id={labelId} className="type-caption text-ink-2 truncate">
+    <div className="grid-cols-lead-body-end grid min-w-0 items-center gap-3">
+      <span id={labelId} className="text-caption text-ink-2 truncate">
         {label}
       </span>
       <progress
@@ -20,13 +21,14 @@ export function ProgressMeter({ label, value }: Readonly<{ label: string; value:
         value={clamped}
         aria-valuetext={shown}
       />
-      <span aria-hidden className="bg-well block h-1 overflow-hidden rounded-full">
-        <span
-          className="bg-data-you block h-full rounded-full [transition:width_var(--motion-slide)_var(--ease-standard)]"
-          style={{ width: `${clamped}%` }}
-        />
-      </span>
-      <span className="type-caption text-ink whitespace-nowrap tabular-nums">{shown}</span>
+      <MeterTrack
+        value={clamped}
+        max={MAX}
+        fill="bg-data-you"
+        shape="progress"
+        semantics={{ kind: 'decorative' }}
+      />
+      <span className="text-caption text-ink whitespace-nowrap tabular-nums">{shown}</span>
     </div>
   );
 }

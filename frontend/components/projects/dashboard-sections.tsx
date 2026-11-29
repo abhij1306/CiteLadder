@@ -7,16 +7,11 @@ import { useWorkspaceCapability } from '@/lib/project/project-context';
 import { Button } from '@/components/ui/button';
 import { Delta } from '@/components/ui/delta';
 import { Icon } from '@/components/ui/icon';
-import { Inline } from '@/components/ui/layout';
 import { ReorderList } from '@/components/ui/reorder-list';
-import { TextLink } from '@/components/ui/text-link';
-import { textRole } from '@/components/ui/typography';
 import { Absence } from '@/components/ui/absence';
 import { pluralCount } from '@/lib/format';
 import type { CommandCenter, Project } from '@citeladder/contracts';
 import { comparisonBasis } from '@citeladder/contracts/comparison-reason';
-import { DisplayTime } from '@/components/ui/display-time';
-import { useEngineCatalog } from '@/lib/providers/engines';
 
 import { ProjectControls } from './dashboard-controls';
 import { formatRank } from '@/lib/visibility/dashboard';
@@ -26,44 +21,6 @@ import { StateBlock } from '@/components/ui/state-block';
 import { FigureStrip, type FigureSegment } from '@/components/ui/figure-strip';
 import { WidgetFrame } from './widget-frame';
 
-function websiteHref(website: string): string | null {
-  const candidate = /^[a-z][a-z0-9+.-]*:\/\//i.test(website) ? website : `https://${website}`;
-  if (!URL.canParse(candidate)) return null;
-  const url = new URL(candidate);
-  return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
-}
-
-export function ProjectMeta({ data }: Readonly<{ data: CommandCenter }>) {
-  const website = data.project.website_url;
-  const measurement = data.measurement;
-  const engines = useEngineCatalog();
-  if (!website && !measurement) return null;
-  const href = website ? websiteHref(website) : null;
-  const shown = website?.replace(/^https?:\/\//i, '').replace(/\/$/, '');
-  return (
-    <Inline as="p" gap="meta" className={textRole('caption')}>
-      {href ? (
-        <TextLink variant="external" text="caption" tone="muted" href={href} className="min-w-0">
-          <span className="truncate" title={shown}>
-            {shown}
-          </span>
-        </TextLink>
-      ) : null}
-      {website && !href ? (
-        <span className="truncate" title={shown}>
-          {shown}
-        </span>
-      ) : null}
-      {measurement ? (
-        <span>
-          Tracked <DisplayTime value={measurement.completed_at} /> ·{' '}
-          {measurement.logical_engines.map(engines.label).join(', ')}
-        </span>
-      ) : null}
-    </Inline>
-  );
-}
-
 export function CompanyFacts({ data }: Readonly<{ data: CommandCenter }>) {
   const facts = data.facts;
   const offerings = facts.products_services.filter((label) => label.trim());
@@ -71,7 +28,6 @@ export function CompanyFacts({ data }: Readonly<{ data: CommandCenter }>) {
     <WidgetFrame
       id="company-facts"
       title="Company facts"
-      description={facts.industry.trim() || <Absence state="not_set" label="Industry not set" />}
       link={{ href: '/agent/context', label: 'Edit in Agent context' }}
     >
       <FigureStrip
@@ -132,7 +88,7 @@ export function DashboardActions({
 function FactSummary({ value }: Readonly<{ value: string }>) {
   if (!value.trim()) return <Absence state="not_set" />;
   return (
-    <ClampText lines={2} className={textRole('body', 'whitespace-normal')}>
+    <ClampText lines={2} text="body" box="wrap">
       {value}
     </ClampText>
   );
@@ -257,12 +213,7 @@ function ownedCitationSegment({ track }: Pick<CommandCenter, 'track'>): FigureSe
  */
 export function Movement({ data }: Readonly<{ data: CommandCenter }>) {
   return (
-    <WidgetFrame
-      id="movement"
-      title="Movement"
-      fill={data.movements.length ? 'chart' : 'list'}
-      card={data.movements.length > 0}
-    >
+    <WidgetFrame id="movement" title="Movement" fill={data.movements.length ? 'chart' : 'list'}>
       {data.movements.length ? (
         <MovementChart movements={data.movements} />
       ) : (
@@ -288,7 +239,7 @@ function NoMovement({ measurement }: Readonly<{ measurement: CommandCenter['meas
     case 'comparable':
       return note('No movement to show');
     case 'matched_subset':
-      return note(`${basis.note}; per-engine movement needs a fully comparable run.`);
+      return note(basis.note);
     case 'declined':
       return declined(basis.reason);
     default: {

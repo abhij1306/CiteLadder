@@ -4,24 +4,22 @@ import { useParams } from 'react-router-dom';
 
 import { ActionDock } from '@/components/agent/action-dock';
 import { ActionFacts } from '@/components/agent/action-facts';
-import {
-  StepList,
-  Labelled,
-  Prose,
-  READING_SECTION_TITLE,
-  ReadingColumn,
-  ReadingTools,
-} from '@/components/ui/reading-page';
 import { ActionUrls } from '@/components/agent/action-urls';
+import { PageDrawerHost } from '@/components/site-health/page-drawer';
 import { ContentGapWhy, contentGapMembers } from '@/components/agent/content-gap-evidence';
 import { DeclarationStatus } from '@/components/agent/declaration-status';
 import { DeveloperTicketButton } from '@/components/agent/developer-ticket';
 import { NotFoundScreen } from '@/components/templates/not-found-screen';
 import { PageFrame } from '@/components/templates/page-frame';
 import { CopyButton } from '@/components/ui/copy-button';
+import { Inline, Stack } from '@/components/ui/layout';
+import { PageSections } from '@/components/ui/page-chrome';
+import { RecordBody } from '@/components/ui/record-chrome';
+import { TitledSection } from '@/components/ui/section';
+import { Text } from '@/components/ui/typography';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
-import { listCrumbs, type FromAction } from '@/lib/agent/action-crumbs';
+import { listCrumbs } from '@/lib/agent/action-crumbs';
 import { actionTarget, withShortTarget } from '@/lib/agent/action-title';
 import { actionHandoffHref, actionHandoffInput } from '@/lib/agent/handoff';
 import { useAgentPanelSeed } from '@/lib/agent/panel-context';
@@ -39,11 +37,7 @@ export function ActionDetailScreen() {
     ...actionsQueries.detail(workspaceId, actionId),
     enabled: Boolean(actionId),
   });
-  const fallback = (body: ReactNode) => (
-    <PageFrame>
-      <ReadingColumn>{body}</ReadingColumn>
-    </PageFrame>
-  );
+  const fallback = (body: ReactNode) => <PageFrame>{body}</PageFrame>;
   if (isNotFound(query.error)) return <NotFoundScreen />;
   if (query.isError)
     return fallback(
@@ -67,13 +61,6 @@ function ActionPage({
 }: Readonly<{ action: ActionDetail; workspaceId: string }>) {
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const title = actionTarget(action);
-  const from: FromAction = {
-    id: action.id,
-    title,
-    status: action.status,
-    goal: action.goal,
-    grouping: action.grouping,
-  };
   const placement = action.target_kind === 'earned_page';
   const suggested = action.origin === 'agent' ? 'Suggested by the agent' : null;
   const brief = useIssueFamilyBrief(action, workspaceId);
@@ -87,48 +74,51 @@ function ActionPage({
       return next;
     });
   return (
-    <PageFrame title={title} trail={listCrumbs(from)}>
-      <ReadingColumn>
-        <Labelled title="Overview" caption={suggested}>
-          <Prose>{brief?.overview ?? withShortTarget(action.handoff.message, action)}</Prose>
-        </Labelled>
-        <ReadingTools>
-          <CopyButton value={actionPrompt(action, todo)}>Copy as prompt</CopyButton>
-          {placement ? null : <DeveloperTicketButton action={action} />}
-        </ReadingTools>
-        <ActionFacts action={action} />
-        {gaps.length > 0 ? (
-          <Labelled title={placement ? 'Competitor evidence' : 'Why this matters'}>
-            <ContentGapWhy members={gaps} />
-          </Labelled>
-        ) : null}
-        {brief ? (
-          <Labelled title="Why this matters">
-            <Prose>{brief.why}</Prose>
-          </Labelled>
-        ) : null}
-        {todo.length > 0 ? (
-          <Labelled title="What to do">
-            <StepList items={todo} />
-          </Labelled>
-        ) : null}
-        <ActionUrls
-          action={action}
-          workspaceId={workspaceId}
-          from={from}
-          ticked={ticked}
-          onTick={tick}
-        />
-        {action.declaration ? (
-          <Labelled title="Implementation">
-            <DeclarationStatus
-              declaration={action.declaration}
-              workspaceId={workspaceId}
-              titleRole={READING_SECTION_TITLE}
-            />
-          </Labelled>
-        ) : null}
-      </ReadingColumn>
+    <PageFrame
+      title={title}
+      trail={listCrumbs({ status: action.status, goal: action.goal, grouping: action.grouping })}
+    >
+      <RecordBody clearsBar>
+        <PageSections>
+          <TitledSection region title="Overview" description={suggested}>
+            <Stack gap="item">
+              <Text as="p" variant="body" wrap="words">
+                {brief?.overview ?? withShortTarget(action.handoff.message, action)}
+              </Text>
+              <Inline gap="item" wrap>
+                <CopyButton value={actionPrompt(action, todo)}>Copy as prompt</CopyButton>
+                {placement ? null : <DeveloperTicketButton action={action} />}
+              </Inline>
+            </Stack>
+          </TitledSection>
+          <ActionFacts action={action} />
+          {gaps.length > 0 ? (
+            <TitledSection region title={placement ? 'Competitor evidence' : 'Why this matters'}>
+              <ContentGapWhy members={gaps} />
+            </TitledSection>
+          ) : null}
+          {brief ? (
+            <TitledSection region title="Why this matters">
+              <Text as="p" variant="body" wrap="words">
+                {brief.why}
+              </Text>
+            </TitledSection>
+          ) : null}
+          {todo.length > 0 ? (
+            <TitledSection region title="What to do">
+              <StepList items={todo} />
+            </TitledSection>
+          ) : null}
+          <PageDrawerHost workspaceId={workspaceId}>
+            <ActionUrls action={action} workspaceId={workspaceId} ticked={ticked} onTick={tick} />
+          </PageDrawerHost>
+          {action.declaration ? (
+            <TitledSection region title="Implementation">
+              <DeclarationStatus declaration={action.declaration} workspaceId={workspaceId} />
+            </TitledSection>
+          ) : null}
+        </PageSections>
+      </RecordBody>
       <ActionDock
         action={action}
         workspaceId={workspaceId}
@@ -143,11 +133,11 @@ export function agentLabel(
   action: Pick<ActionDetail, 'target_kind' | 'page_count'>,
   ticked: number,
 ): string {
-  if (ticked > 0) return `Fix ${formatCount(ticked)} selected with Agent`;
-  if (action.target_kind === 'earned_page') return 'Draft email with Agent';
+  if (ticked > 0) return `Fix ${formatCount(ticked)} selected with agent`;
+  if (action.target_kind === 'earned_page') return 'Draft email with agent';
   if (action.target_kind === 'issue_family' && action.page_count)
-    return `Fix all ${formatCount(action.page_count)} with Agent`;
-  return 'Work with Agent';
+    return `Fix all ${formatCount(action.page_count)} with agent`;
+  return 'Work with agent';
 }
 
 function useIssueFamilyBrief(action: ActionDetail, workspaceId: string): IssueFamilyBrief | null {
@@ -164,6 +154,18 @@ function useIssueFamilyBrief(action: ActionDetail, workspaceId: string): IssueFa
     fix: action.summary ?? action.members[0]?.remediation ?? null,
     issue: loaded,
   });
+}
+
+function StepList({ items }: Readonly<{ items: readonly string[] }>) {
+  return (
+    <Stack as="ul" gap="tight" list="disc">
+      {items.map((item) => (
+        <Text as="li" key={item} variant="body" wrap="words">
+          {item}
+        </Text>
+      ))}
+    </Stack>
+  );
 }
 
 function steps(action: ActionDetail): string[] {

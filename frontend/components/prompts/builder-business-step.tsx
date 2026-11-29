@@ -5,14 +5,13 @@ import {
 } from '@/components/knowledge-base/business-editor';
 import type { BusinessDraftState } from '@/components/knowledge-base/use-business-draft';
 import { Input } from '@/components/ui/input';
-import { Stack } from '@/components/ui/layout';
 import { Notice } from '@/components/ui/notice';
+import { SectionStack } from '@/components/ui/section';
 import { SettingField, SettingRows, SettingsGroup } from '@/components/ui/setting-row';
 import { StateBlock } from '@/components/ui/state-block';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import type { PromptFormLimits } from '@citeladder/contracts';
 
-export type BusinessStepLimits = Pick<
+type BusinessStepLimits = Pick<
   PromptFormLimits,
   'context_list_max_entries' | 'run_context_max_chars'
 >;
@@ -55,20 +54,13 @@ export function BuilderBusinessStep({
     listMax: limits.context_list_max_entries,
   };
   return (
-    <Stack gap="section">
-      {business.save.error ? (
-        <Notice
-          kind="mutation"
-          notice={mutationNoticeForError(business.save.error, {
-            action: 'save your business details',
-          })}
-        />
-      ) : null}
+    <SectionStack>
+      <Notice kind="mutation" error={business.save.error} act="save your business details" />
       <SuggestionsNotice {...editor} />
       <OfferingsGrid {...editor} saved={map} />
       <BusinessFacts {...editor} context={profile.business_context} />
       <SettingsGroup title="This run">
-        <SettingRows>
+        <SettingRows density="roomy">
           <SettingField label="Anything else for this run">
             {(field) => (
               <Input
@@ -81,6 +73,6 @@ export function BuilderBusinessStep({
           </SettingField>
         </SettingRows>
       </SettingsGroup>
-    </Stack>
+    </SectionStack>
   );
 }

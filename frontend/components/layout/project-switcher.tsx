@@ -1,7 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 
-import { SidebarIdentButton, SidebarTextTooltip } from '@/components/ui/sidebar';
+import { SidebarIdentButton, SidebarMarkPlaceholder } from '@/components/ui/sidebar';
+import { SidebarTextTooltip } from '@/components/ui/sidebar-tooltip';
+import { Text } from '@/components/ui/typography';
 import {
   Menu,
   MenuContent,
@@ -21,6 +23,7 @@ import {
 import { useProjectContext } from '@/lib/project/project-context';
 
 import { useProjectCreation } from '@/components/layout/use-project-creation';
+import { TitleCaption } from '@/components/ui/title-caption';
 
 /**
  * ProjectSwitcher — brand avatar + active project name with a dropdown of
@@ -67,7 +70,7 @@ export function ProjectSwitcher() {
             pending={isLoading}
             lead={
               isLoading ? (
-                <span aria-hidden className="bg-well rounded-mark size-5 shrink-0" />
+                <SidebarMarkPlaceholder />
               ) : (
                 <BrandMark
                   name={label}
@@ -105,9 +108,9 @@ export function ProjectSwitcher() {
         <MenuSeparator />
         {projects.length === 0 ? (
           <MenuItem disabled>
-            <span className="text-ink-2 min-w-0 flex-1 truncate">
+            <Text variant="body" tone="ink-2" box="fill" wrap="truncate">
               No projects in {activeWorkspace?.name ?? 'this workspace'}
-            </span>
+            </Text>
           </MenuItem>
         ) : null}
         {projects.map((project) => {
@@ -142,7 +145,10 @@ export function ProjectSwitcher() {
               disabled={!canAddProject}
               onSelect={() => router(newProjectDestination(activeWorkspaceId))}
             >
-              <span className="min-w-0 flex-1 truncate">New project</span>
+              <TitleCaption
+                title="New project"
+                caption={remainingProjectSlots === 0 ? 'Project limit reached' : null}
+              />
             </MenuItem>
           </>
         ) : null}

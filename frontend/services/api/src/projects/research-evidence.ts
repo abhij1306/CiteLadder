@@ -101,6 +101,23 @@ const searchResult = z.object({
   acquired_at: z.string().default(''),
 });
 
+const fetchedPage = z.object({
+  url: z.string(),
+  content: z.string(),
+  title: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? ''),
+  published: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? ''),
+});
+const fetchResponse = z.object({
+  results: z.array(z.union([fetchedPage, z.object({ url: z.string(), error: z.unknown() })])),
+});
+export type FetchedPage = { url: string; title: string; text: string; published_at: string };
+
 export function createResearchClient(
   settings: ResearchSettings,
   budget: ResearchBudget,
@@ -118,7 +135,11 @@ export function createResearchClient(
     base.hash
   )
     throw new Error('Keenable base URL must use canonical HTTPS');
-  async function request(path: string, body: Record<string, unknown>) {
+  async function request(
+    path: string,
+    body: Record<string, unknown>,
+    accept: (value: Record<string, unknown>) => Record<string, unknown> = (value) => value,
+  ) {
     if (!settings.keenable_api_key || !budget.take(1))
       throw new Error('external_research_unavailable');
     const response = await meter.meter.call(
@@ -138,16 +159,44 @@ export function createResearchClient(
           signal: AbortSignal.timeout(settings.keenable_request_timeout_seconds * 1000),
         });
         if (!value.ok) throw new Error('external_research_failed');
-        return { value, usage: null };
+        return {
+          value: accept(z.record(z.string(), z.unknown()).parse(await value.json())),
+          usage: null,
+        };
       },
     );
-    return z.record(z.string(), z.unknown()).parse(await response.json());
+    return response;
   }
   return {
-    async search(query: string, site: string | null, maximum: number): Promise<SearchResult[]> {
+    async fetch(url: string, maxChars: number): Promise<FetchedPage> {
+      const body = await request(
+        '/v1/fetch',
+        { urls: [publicUrl(url).href], content: { max_chars: maxChars } },
+        (value) => {
+          const [page] = fetchResponse.parse(value).results;
+          if (!page || !('content' in page) || !page.content)
+            throw new Error('external_research_failed');
+          return page;
+        },
+      );
+      const page = fetchedPage.parse(body);
+      return {
+        url: page.url,
+        title: page.title,
+        text: page.content.slice(0, maxChars),
+        published_at: page.published,
+      };
+    },
+    async search(
+      query: string,
+      site: string | null,
+      limits: Readonly<{ maximum: number; publishedAfter?: string }>,
+    ): Promise<SearchResult[]> {
+      const { maximum, publishedAfter } = limits;
       const body = await request('/v1/search', {
         query,
         ...(site ? { site } : {}),
+        ...(publishedAfter ? { published_after: publishedAfter } : {}),
         max_results: maximum,
         snippet_max_length: settings.keenable_snippet_max_chars,
       });
@@ -201,7 +250,9 @@ export async function collectIdentityResearch(
   const outcomes = await Promise.allSettled(
     queries
       .slice(0, settings.identity_search_count)
-      .map(([query, site]) => client.search(query, site, settings.identity_search_max_results)),
+      .map(([query, site]) =>
+        client.search(query, site, { maximum: settings.identity_search_max_results }),
+      ),
   );
   const failures = outcomes.flatMap((outcome) =>
     outcome.status === 'rejected' ? [outcome.reason] : [],

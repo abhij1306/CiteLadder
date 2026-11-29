@@ -9,14 +9,14 @@ import {
 
 import { IconButton } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
+import { DrawerPane } from '@/components/ui/drawer';
 import { Icon } from '@/components/ui/icon';
 import { FIELD_EDGE } from '@/components/ui/input';
 import { LogoMark } from '@/components/ui/logo-mark';
 import { MENU_PANEL, menuItemClasses } from '@/components/ui/menu';
 import { Pressable } from '@/components/ui/pressable';
 import { Tag } from '@/components/ui/tag';
-import { textRole } from '@/components/ui/typography';
-import { wellClasses } from '@/components/ui/slip';
+import { UserBubble } from '@/components/ui/user-bubble';
 import { ArrowDown, FileText } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 
@@ -35,15 +35,11 @@ export function DockedThread({
 }>) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <section
-        ref={scrollRef}
-        aria-label={label}
-        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-[var(--modal-padding)]"
-      >
-        <div className="flex min-h-full min-w-0 flex-col gap-4 py-4">{children}</div>
-      </section>
+      <DrawerPane label={label} scrollRef={scrollRef}>
+        <div className="gap-panel-inset grid min-w-0 grid-cols-1 content-start">{children}</div>
+      </DrawerPane>
       {dock ? (
-        <div className="px-[var(--modal-padding)]">
+        <div className="px-panel-inset">
           <ComposerDock onJumpToLatest={onJumpToLatest}>{dock}</ComposerDock>
         </div>
       ) : null}
@@ -56,7 +52,7 @@ export function ComposerDock({
   onJumpToLatest,
 }: Readonly<{ children: ReactNode; onJumpToLatest?: (() => void) | null }>) {
   return (
-    <div className="z-sticky relative shrink-0 pt-2 pb-4">
+    <div className="z-sticky relative shrink-0 pt-2">
       {onJumpToLatest ? (
         <div className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-2">
           <IconButton
@@ -64,7 +60,8 @@ export function ComposerDock({
             label="Jump to latest"
             variant="secondary"
             onClick={onJumpToLatest}
-            className="shadow-sheet pointer-events-auto rounded-full"
+            shape="floating"
+            box="float"
           />
         </div>
       ) : null}
@@ -79,16 +76,20 @@ export function ComposerFrame({
   chipsLabel,
   field,
   tools,
+  settings,
   submit,
   onFiles,
+  layout = 'dock',
 }: Readonly<{
   onSubmit: () => void;
   chips?: ReactNode;
   chipsLabel: string;
   field: ReactNode;
   tools?: ReactNode;
+  settings?: ReactNode;
   submit: ReactNode;
   onFiles?: (files: File[]) => void;
+  layout?: 'dock' | 'opening';
 }>) {
   const [dragging, setDragging] = useState(false);
   const carriesFiles = (event: DragEvent) =>
@@ -96,11 +97,7 @@ export function ComposerFrame({
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <form // NOSONAR
-      data-dragging={dragging || undefined}
-      className={cn(
-        'focus-frame max-w-thread mx-auto grid w-full gap-1 rounded-card p-2 transition-[border-color,box-shadow] duration-[var(--motion-fast)] data-[dragging]:border-focus',
-        FIELD_EDGE,
-      )}
+      className="max-w-chat mx-auto grid w-full min-w-0 grid-cols-1 gap-1"
       onDragOver={(event) => {
         if (!carriesFiles(event)) return;
         event.preventDefault();
@@ -121,23 +118,62 @@ export function ComposerFrame({
         onSubmit();
       }}
     >
-      {chips ? (
-        <ul aria-label={chipsLabel} className="flex flex-wrap gap-2">
-          {chips}
-        </ul>
-      ) : null}
-      {field}
-      <div className="flex min-h-[var(--control-md)] flex-wrap items-start gap-2">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">{tools}</div>
-        <div className="ms-auto shrink-0">{submit}</div>
-      </div>
+      {layout === 'opening' ? (
+        <div
+          data-dragging={dragging || undefined}
+          className={cn(
+            'focus-frame grid min-w-0 grid-cols-1 gap-1 rounded-card p-2 transition-edge duration-fast data-[dragging]:border-focus',
+            FIELD_EDGE,
+          )}
+        >
+          {chips ? (
+            <ul aria-label={chipsLabel} className="flex min-w-0 flex-wrap items-center gap-2">
+              {chips}
+            </ul>
+          ) : null}
+          {field}
+          <div className="min-h-control-md flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 items-center gap-1">{tools}</div>
+            <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+              {settings}
+              {submit}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div
+            data-dragging={dragging || undefined}
+            className={cn(
+              'focus-frame relative flex min-w-0 items-end gap-1 rounded-card p-1 ps-2 transition-edge duration-fast data-[dragging]:border-focus',
+              FIELD_EDGE,
+            )}
+          >
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+              {chips ? (
+                <ul aria-label={chipsLabel} className="flex min-w-0 flex-wrap items-center gap-2">
+                  {chips}
+                </ul>
+              ) : null}
+              <div className="min-w-[min(12rem,100%)] flex-1">{field}</div>
+            </div>
+            <div className="shrink-0">{submit}</div>
+          </div>
+          <div className="min-h-control-md flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 items-center gap-1">{tools}</div>
+            <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+              {settings}
+            </div>
+          </div>
+        </>
+      )}
     </form>
   );
 }
 
 export function AgentThread({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <div className="max-w-thread mx-auto flex w-full min-w-0 flex-col gap-[var(--card-padding)] px-4">
+    <div data-agent-thread="" className="max-w-chat gap-card mx-auto flex w-full min-w-0 flex-col">
       {children}
     </div>
   );
@@ -146,16 +182,10 @@ export function AgentThread({ children }: Readonly<{ children: ReactNode }>) {
 export function UserTurn({ text, footer }: Readonly<{ text: string; footer?: ReactNode }>) {
   return (
     <div className="flex justify-end">
-      <div
-        className={wellClasses(
-          'flex max-w-[min(80%,var(--container-prose))] min-w-0 flex-col gap-2 px-4 py-3',
-        )}
-      >
-        <p className={textRole('body', 'text-ink whitespace-pre-wrap [overflow-wrap:anywhere]')}>
-          {text}
-        </p>
+      <UserBubble>
+        <p className="text-body text-ink wrap-anywhere whitespace-pre-wrap">{text}</p>
         {footer}
-      </div>
+      </UserBubble>
     </div>
   );
 }
@@ -174,9 +204,9 @@ export function AgentTurn({
     >
       <div className="flex min-h-6 flex-wrap items-center gap-2">
         <LogoMark wordmark={false} variant="compact" />
-        <span className={textRole('body', 'text-ink-2')}>Agent</span>
-        {time ? <span className={textRole('caption', 'tabular-nums')}>{time}</span> : null}
-        {meta ? <span className={textRole('caption')}>{meta}</span> : null}
+        <span className="text-body text-ink-2">Agent</span>
+        {time ? <span className="text-caption text-ink-2 tabular-nums">{time}</span> : null}
+        {meta ? <span className="text-caption text-ink-2">{meta}</span> : null}
       </div>
       <div data-turn-rail="" className="border-rule ms-3 flex min-w-0 flex-col gap-3 border-s ps-4">
         {children}
@@ -223,19 +253,13 @@ export function PastedTextChip({
   return (
     <li className="max-w-full">
       <ChipTag label={label} onRemove={onRemove}>
-        <Pressable
-          className="focus-ring hover:text-ink rounded-mark inline-flex w-auto min-w-0 items-center gap-1"
-          aria-label={`View ${label}`}
-          onClick={() => setOpen(true)}
-        >
-          <Icon icon={FileText} className="my-0" />
+        <Pressable look="chip" aria-label={`View ${label}`} onClick={() => setOpen(true)}>
+          <Icon icon={FileText} size="flush" />
           <span className="truncate">{label}</span>
         </Pressable>
       </ChipTag>
       <Dialog open={open} onOpenChange={setOpen} title={name ?? 'Pasted text'} width="wide">
-        <pre className={textRole('body', 'text-ink font-mono break-words whitespace-pre-wrap')}>
-          {text}
-        </pre>
+        <pre className="text-body text-ink font-mono break-words whitespace-pre-wrap">{text}</pre>
       </Dialog>
     </li>
   );
@@ -276,7 +300,7 @@ export function SuggestionList({
       data-open={open || undefined}
       className={cn(
         MENU_PANEL,
-        'absolute inset-x-0 bottom-full mb-0.5 grid max-h-[min(20rem,40dvh)] overflow-auto overscroll-contain [--popup-origin:bottom]',
+        'absolute inset-x-0 bottom-full mb-0.5 grid max-h-[min(20rem,40dvh)] overflow-auto overscroll-contain popup-from-bottom',
       )}
     >
       {options.map((option, index) => (
@@ -302,7 +326,7 @@ export function SuggestionList({
               <span className="truncate">{option.label}</span>
             )}
             {option.detail ? (
-              <span className={textRole('caption', 'truncate')}>{option.detail}</span>
+              <span className="text-caption text-ink-2 truncate">{option.detail}</span>
             ) : null}
           </button>
         </li>

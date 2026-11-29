@@ -5,7 +5,6 @@ import { NotFoundScreen } from '@/components/templates/not-found-screen';
 import { RecordPage } from '@/components/templates/record-page';
 import { ActionButton } from '@/components/ui/actions';
 import { Button } from '@/components/ui/button';
-import { FilterBar } from '@/components/ui/filter-bar';
 import { Icon } from '@/components/ui/icon';
 import { Stack } from '@/components/ui/layout';
 import { Notice, readErrorProps } from '@/components/ui/notice';
@@ -14,7 +13,6 @@ import { marketFilter } from '@/components/visibility/visibility-toolbar';
 import { ArchiveRestore } from '@/lib/icons';
 import { agentHandoffHref } from '@/lib/agent/handoff';
 import { httpErrorStatus } from '@/lib/api/errors';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import { promptsMutations } from '@/lib/api/prompts';
 import { visibilityQueries } from '@/lib/api/visibility-queries';
 import { optionalStringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
@@ -42,7 +40,7 @@ export function PromptDetailScreen() {
     enabled: Boolean(promptId),
   });
 
-  const filters = <FilterBar filters={answerFilters.definitions} />;
+  const filters = { filters: answerFilters.definitions };
   if (httpErrorStatus(query.error) === 404) return <NotFoundScreen />;
   if (query.isError)
     return (
@@ -143,12 +141,7 @@ function ArchivedNotice({
       >
         Runs no longer ask this prompt.
       </Notice>
-      {restore.error ? (
-        <Notice
-          kind="mutation"
-          notice={mutationNoticeForError(restore.error, { action: 'restore the prompt' })}
-        />
-      ) : null}
+      <Notice kind="mutation" error={restore.error} act="restore the prompt" />
     </Stack>
   );
 }

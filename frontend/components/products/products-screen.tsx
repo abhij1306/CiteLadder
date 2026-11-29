@@ -3,20 +3,20 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 
 import { ReportPage } from '@/components/templates/report-page';
 import { Button } from '@/components/ui/button';
-import { FilterBar } from '@/components/ui/filter-bar';
+import { ExportAction } from '@/components/ui/export-action';
 import { Icon } from '@/components/ui/icon';
 import { Menu, MenuCheckboxItem, MenuContent, MenuLabel, MenuTrigger } from '@/components/ui/menu';
 import { SearchField } from '@/components/ui/search-field';
 import { StateBlock } from '@/components/ui/state-block';
 import { SegmentedControl } from '@/components/ui/tabs';
 import { TextLink } from '@/components/ui/text-link';
-import { InlineFigure } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 import type { CommerceProductSource, CommerceTarget } from '@citeladder/contracts/commerce-suite';
-import { Columns3, Download, PackageOpen } from '@/lib/icons';
+import { Columns3, PackageOpen } from '@/lib/icons';
 import { commerceQueries } from '@/lib/api/commerce';
 import { promptsQueries } from '@/lib/api/prompts';
 import { downloadCsv } from '@/lib/csv/download';
-import { formatCount } from '@/lib/format';
+import { todayIso } from '@/lib/iso-day';
 import { useCatalogProjection } from '@/lib/products/use-catalog-projection';
 import { useCompetitorDiscovery } from '@/lib/products/competitor-discovery';
 import {
@@ -39,6 +39,7 @@ import { useDebounced } from '@/lib/use-debounced';
 import { useEngineCatalog } from '@/lib/providers/engines';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
+import { pageRange } from '@/lib/table/use-cursor-table';
 
 import { BulkActions } from './bulk-actions';
 import { categoryFilter, productScopeFilters } from './product-scope-filters';
@@ -61,7 +62,9 @@ function ColumnSettings({
         <Button variant="secondary">
           <Icon icon={Columns3} />
           Columns
-          <span className="text-ink-2">{shown.length}</span>
+          <Text variant="label" tone="ink-2">
+            {shown.length}
+          </Text>
         </Button>
       </MenuTrigger>
       <MenuContent>
@@ -96,15 +99,15 @@ function useCursorStack(search: string) {
   };
 }
 
-function pageRange({
+function productRange({
   page,
   pageSize,
   shown,
   total,
 }: Readonly<{ page: number; pageSize: number; shown: number; total: number | undefined }>) {
-  if (total === undefined || shown === 0) return undefined;
-  const from = (page - 1) * pageSize + 1;
-  return { from, to: from + shown - 1, total, noun: 'products' };
+  const span = pageRange(page, pageSize, shown);
+  const noun = 'products';
+  return total === undefined ? { ...span, cursor: true as const, noun } : { ...span, total, noun };
 }
 
 function narrowed(filters: ProductFilters): boolean {
@@ -196,60 +199,30 @@ function ProductsContent({
   const selectedCategory = catalog.data?.categories.find((row) => row.id === filters.category);
   const exportRows = () => {
     const csv = productCsv(rows, columns.shown);
-    downloadCsv(
-      `citeladder-products-${new Date().toISOString().slice(0, 10)}`,
-      csv.headers,
-      csv.rows,
-    );
+    downloadCsv(`citeladder-products-${todayIso()}`, csv.headers, csv.rows);
   };
   if (noProducts({ catalog, page, filters })) return <NoProducts empty={header.empty} />;
   return (
     <ReportPage
       actions={header.actions}
-      filters={
-        <FilterBar
-          view={
-            <SegmentedControl
-              ariaLabel="Products shown"
-              value={filters.source}
-              options={SOURCES}
-              onChange={productFilters.setSource}
-            />
-          }
-          search={
-            <SearchField
-              value={filters.q}
-              onValueChange={productFilters.setQ}
-              onClear={() => productFilters.setQ('')}
-              placeholder="Search products"
-              aria-label="Search products"
-            />
-          }
-          filters={[
-            categoryFilter(filters.category, catalog.data, productFilters.setCategory),
-            ...productScopeFilters({
-              scope: productFilters,
-              engines,
-              promptSets: promptSets.data?.prompt_sets ?? [],
-            }),
-          ]}
-          status={
-            page.data ? (
-              <>
-                <span>
-                  <InlineFigure>{formatCount(page.data.total)}</InlineFigure>
-                  {page.data.total === 1 ? ' product' : ' products'}
-                </span>
-                <span>
-                  <InlineFigure>{formatCount(page.data.executions)}</InlineFigure>
-                  {page.data.executions === 1 ? ' answer' : ' answers'} in the last{' '}
-                  <InlineFigure>{page.data.window_days}</InlineFigure> days
-                </span>
-              </>
-            ) : null
-          }
-        />
-      }
+      filters={{
+        view: (
+          <SegmentedControl
+            ariaLabel="Products shown"
+            value={filters.source}
+            options={SOURCES}
+            onChange={productFilters.setSource}
+          />
+        ),
+        filters: [
+          categoryFilter(filters.category, catalog.data, productFilters.setCategory),
+          ...productScopeFilters({
+            scope: productFilters,
+            engines,
+            promptSets: promptSets.data?.prompt_sets ?? [],
+          }),
+        ],
+      }}
     >
       {header.stats}
       {header.notices}
@@ -277,13 +250,26 @@ function ProductsContent({
             </TextLink>
           ) : undefined
         }
+        toolbar={{
+          search: (
+            <SearchField
+              value={filters.q}
+              onValueChange={productFilters.setQ}
+              onClear={() => productFilters.setQ('')}
+              placeholder="Search products"
+              aria-label="Search products"
+            />
+          ),
+        }}
         actions={
           <>
             <ColumnSettings shown={columns.shown} onToggle={columns.toggle} />
-            <Button variant="secondary" onClick={exportRows} disabled={rows.length === 0}>
-              <Icon icon={Download} />
-              Export CSV
-            </Button>
+            <ExportAction
+              scope="table"
+              formats={['csv']}
+              disabled={rows.length === 0}
+              onExport={async () => exportRows()}
+            />
           </>
         }
         trackable={filters.source === 'all'}
@@ -301,7 +287,7 @@ function ProductsContent({
               if (isTablePageSize(size)) setPageSize(size);
             },
           },
-          range: pageRange({
+          range: productRange({
             page: cursors.page,
             pageSize,
             shown: rows.length,
@@ -314,7 +300,6 @@ function ProductsContent({
             if (page.data?.next_cursor) cursors.next(page.data.next_cursor);
           },
           onFirst: cursors.first,
-          page: cursors.page,
           busy: page.isFetching,
         }}
       />

@@ -1,5 +1,6 @@
 import { executionFailureReason } from '@/lib/runs/status';
-import { endSentence } from '@/lib/format';
+import { endSentence, formatDisplayTimestamp } from '@/lib/format';
+import { useDisplayTimeZone } from '@/lib/display-timezone';
 import { useId, useState } from 'react';
 
 import { StatusMark } from '@/components/ui/status-mark';
@@ -7,7 +8,7 @@ import { BrandMark } from '@/components/ui/brand-mark';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { Inline, Stack } from '@/components/ui/layout';
-import { textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 import type { ProviderConnection } from '@citeladder/contracts';
 import {
   ENGINE_LOGOS,
@@ -19,7 +20,6 @@ import { useProviderConnection } from '@/lib/providers/use-provider-connection';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
 
 import { ProviderConnectionFields } from './provider-connection-fields';
-import { wellClasses } from '@/components/ui/slip';
 
 type ConnectionState = ReturnType<typeof useProviderConnection>;
 
@@ -37,41 +37,53 @@ function StatusBadge({
   compact: boolean;
 }>) {
   if (group.engines.some((engine) => engine.state === 'connected')) {
-    return (
-      <StatusMark variant="status" value="success">
-        Connected
-      </StatusMark>
-    );
+    return <StatusMark tone="positive">Connected</StatusMark>;
+  }
+  if (group.engines.some((engine) => engine.pause)) {
+    return <StatusMark tone="warning">Paused</StatusMark>;
   }
   if (group.engines.some((engine) => engine.state === 'failed')) {
-    return (
-      <StatusMark variant="status" value="danger">
-        Failed
-      </StatusMark>
-    );
+    return <StatusMark tone="negative">Failed</StatusMark>;
   }
   if (isConfigured(connection)) {
-    return (
-      <StatusMark variant="status" value="warning">
-        Not verified
-      </StatusMark>
-    );
+    return <StatusMark tone="warning">Not verified</StatusMark>;
   }
   return compact ? null : <StatusMark>Not connected</StatusMark>;
 }
 
+const PAUSE_REASONS: Record<string, string> = {
+  provider_account: 'The provider refused the account. Check its funds and status.',
+  auth: 'The provider rejected the key.',
+};
+
+function PauseNotice({
+  pause,
+  reason,
+}: Readonly<{ pause: NonNullable<ProviderGroup['engines'][number]['pause']>; reason: string }>) {
+  const timeZone = useDisplayTimeZone();
+  return (
+    <Text as="p" variant="caption" tone="negative">
+      {pause.until ? `Paused until ${formatDisplayTimestamp(pause.until, timeZone)}.` : 'Paused.'}{' '}
+      {PAUSE_REASONS[reason] ?? ''} A passing test resumes it.
+    </Text>
+  );
+}
+
 function LastFailure({ group }: Readonly<{ group: ProviderGroup }>) {
+  const paused = group.engines.find((engine) => engine.pause);
+  if (paused?.pause)
+    return <PauseNotice pause={paused.pause} reason={paused.latest_probe?.safe_reason ?? ''} />;
   const probe = group.engines.find(
     (engine) => engine.state === 'failed' && engine.latest_probe,
   )?.latest_probe;
   if (!probe) return null;
   return (
-    <p className="type-caption text-negative">
+    <Text as="p" variant="caption" tone="negative">
       Last test failed.
       {probe.safe_reason
         ? ` ${endSentence(executionFailureReason(probe.safe_reason, probe.safe_reason))}`
         : ''}
-    </p>
+    </Text>
   );
 }
 
@@ -90,14 +102,14 @@ function CredentialForm({ id, state }: Readonly<{ id: string; state: ConnectionS
   const saveVerb = configured ? 'Update' : 'Save';
   const saveLabel = saveMutation.isPending ? 'Saving & testing…' : `${saveVerb} ${noun}`;
   return (
-    <Stack gap="compact" id={id} className={wellClasses()}>
+    <Stack gap="compact" id={id}>
       <ProviderConnectionFields state={state} />
-      <Inline className="flex-wrap justify-end">
+      <Inline wrap justify="end">
         {state.connection ? (
           <Button
             type="button"
-            variant="quiet"
-            className="mr-auto"
+            variant="danger"
+            box="push"
             onClick={() => setConfirming(true)}
             disabled={busy}
           >
@@ -106,7 +118,7 @@ function CredentialForm({ id, state }: Readonly<{ id: string; state: ConnectionS
         ) : null}
         <Button
           type="button"
-          variant="secondary"
+          variant="quiet"
           onClick={() => testMutation.mutate()}
           disabled={busy || !state.connection}
         >
@@ -125,7 +137,7 @@ function CredentialForm({ id, state }: Readonly<{ id: string; state: ConnectionS
         request={
           confirming
             ? {
-                title: `Remove the saved ${noun}?`,
+                question: `Remove the saved ${noun}`,
                 body: 'Runs stop using it. Past results are kept.',
                 confirmLabel: `Remove ${noun}`,
                 destructive: true,
@@ -160,28 +172,30 @@ export function ProviderRow({
   const toggleLabel = open ? 'Close' : closedAction;
   return (
     <Stack as="li" gap="compact">
-      <Inline gap="workspace" className="flex-wrap">
-        <Inline gap="compact" className="flex-1">
+      <Inline gap="workspace" wrap>
+        <Inline gap="compact" align="start" box="fill">
           <BrandMark
             name={group.label}
             logoUrl={TRANSPORT_LOGOS[group.transport]}
             websiteUrl={TRANSPORT_DOMAINS[group.transport]}
           />
           <div className="grid min-w-0">
-            <h3 className={textRole('subheading')}>{group.label}</h3>
+            <Text as="h3" variant="label">
+              {group.label}
+            </Text>
             {compact ? null : (
-              <p className={textRole('caption')}>
+              <Text as="p" variant="caption">
                 {group.engines.map((engine) => engine.label).join(' · ')}
-              </p>
+              </Text>
             )}
           </div>
         </Inline>
-        <Inline>
+        <Inline box="line">
           <StatusBadge group={group} connection={state.connection} compact={compact} />
           {canManage ? (
             <Button
               type="button"
-              variant={open ? 'quiet' : 'secondary'}
+              variant="quiet"
               aria-expanded={open}
               aria-controls={formId}
               aria-label={`${toggleLabel} ${group.label}`}

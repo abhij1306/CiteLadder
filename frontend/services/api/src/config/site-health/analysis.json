@@ -150,6 +150,7 @@
     "entity": {
       "price_pattern": "(?:[$€£¥]\\s?\\d+(?:[.,]\\d{1,2})?|\\b(?:USD|EUR|GBP|AUD|CAD|JPY|INR)\\s?\\d+(?:[.,]\\d{1,2})?)",
       "result_count_pattern": "\\b\\d{1,6}\\s*(?:results?|items?|products?)\\b",
+      "zero_result_count_pattern": "(?<![\\d.,])0\\s*(?:results?|items?|products?)\\b",
       "cart_markers": [
         "add to bag",
         "add to basket",
@@ -327,12 +328,13 @@
         ["about_contact", "our story"],
         ["about_contact", "contact"]
       ],
-      "tiers": ["structural", "route", "semantic"],
+      "tiers": ["structural", "declared", "route", "semantic"],
       "signal_tiers": {
         "primary_product_entity": "structural",
         "primary_listing_structure": "structural",
         "primary_location_entity": "structural",
         "root_path": "structural",
+        "sitemap_declaration": "declared",
         "path_pattern": "route",
         "content_heuristic": "semantic",
         "structured_data": "semantic",
@@ -340,6 +342,7 @@
       },
       "tier_confidence": {
         "structural": "high",
+        "declared": "medium",
         "route": "medium",
         "semantic": "low"
       },

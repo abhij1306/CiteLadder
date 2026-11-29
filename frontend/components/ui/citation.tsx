@@ -1,5 +1,6 @@
 import { BrandMark } from '@/components/ui/brand-mark';
 import { ExternalHttpLink } from '@/components/ui/external-http-link';
+import { CITATION_FACE } from '@/components/ui/link-look';
 import { cn } from '@/lib/utils';
 
 export function Citation({
@@ -23,9 +24,9 @@ export function Citation({
       {index === undefined ? null : (
         <span
           className={cn(
-            'inline-grid min-h-5 min-w-5 place-items-center rounded-full px-1 text-eyebrow tabular-nums font-normal tracking-normal',
-            'bg-surface',
-            own ? 'text-accent-ink' : 'text-ink-secondary',
+            'inline-grid min-h-5 min-w-5 place-items-center rounded-full px-1 text-caption tabular-nums',
+            'bg-panel',
+            own ? 'text-accent-text' : 'text-ink-2',
           )}
         >
           {index}
@@ -41,19 +42,22 @@ export function Citation({
         />
       ) : null}
       <span className="whitespace-nowrap">{host}</span>
-      {title ? <span className="text-ink-muted min-w-0 truncate">{title}</span> : null}
+      {title ? <span className="text-ink-2 min-w-0 truncate">{title}</span> : null}
     </>
   );
-  const classes = cn(
-    'text-ink inline-flex min-h-[var(--control-sm)] max-w-full items-center gap-1 rounded-sm ps-1 pe-3 align-middle text-body-sm no-underline',
-    own ? 'bg-accent-soft' : 'bg-state-selected',
-    index === undefined && 'ps-2',
-  );
+  const bare = index === undefined;
   return href ? (
-    <ExternalHttpLink href={href} className={cn(classes, 'focus-ring hover:overlay-hover')}>
+    <ExternalHttpLink
+      href={href}
+      look="citation"
+      data-own={own || undefined}
+      data-bare={bare || undefined}
+    >
       {content}
     </ExternalHttpLink>
   ) : (
-    <span className={classes}>{content}</span>
+    <span data-own={own || undefined} data-bare={bare || undefined} className={CITATION_FACE}>
+      {content}
+    </span>
   );
 }

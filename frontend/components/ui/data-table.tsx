@@ -1,4 +1,12 @@
-import { useContext, useId, type ComponentProps, type ReactNode, type RefObject } from 'react';
+import {
+  useContext,
+  useId,
+  useLayoutEffect,
+  type ComponentProps,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { createPortal } from 'react-dom';
 
 import { BusyRung } from '@/components/ui/rung-meter';
 import {
@@ -13,13 +21,21 @@ import {
   type DataTableInlineEmpty,
   type DataTableState,
 } from '@/components/ui/data-table-body';
-import { FilterBar, type FilterBarProps } from '@/components/ui/filter-bar';
+import { HeadControls, hasHeadControls, type TableToolbarProps } from '@/components/ui/filter-bar';
 import { Pager } from '@/components/ui/pager';
+import {
+  Section,
+  SectionBleed,
+  SectionDescription,
+  SectionHeader,
+  SectionTitle,
+} from '@/components/ui/section';
 import { TABLE_PAGE_SIZE_OPTIONS } from '@/lib/config/tables';
 import { useScrollFrame, type ScrollFrameState } from '@/components/ui/scroll-edges';
 import { Table } from '@/components/ui/table';
-import { textRole } from '@/components/ui/typography';
-import { StateBlock } from '@/components/ui/state-block';
+import { TabHeadSlotContext } from '@/components/ui/tab-head-slot';
+import { Notice } from '@/components/ui/notice';
+import { StateBlock, type RefreshError } from '@/components/ui/state-block';
 import { StateHeadingLevelContext, type HeadingLevel } from '@/components/ui/state-heading-level';
 
 import './data-table.css';
@@ -35,67 +51,72 @@ export function DataTable({
   toolbar,
   columns,
   children,
-  rowCount,
   pageSize,
   state,
+  refreshError,
   pager,
   busy,
   selection,
   footer,
   label,
-  reserveRows = false,
 }: Readonly<{
   title?: string;
   description?: ReactNode;
   actions?: ReactNode;
-  toolbar?: FilterBarProps;
+  toolbar?: TableToolbarProps;
   columns: readonly DataTableColumn[];
   children?: ReactNode;
-  rowCount?: number;
   pageSize?: number;
   state?: DataTableState | DataTableInlineEmpty;
+  refreshError?: RefreshError;
   pager?: DataTablePager;
   busy?: Readonly<{ active: boolean; label: string }>;
   selection?: DataTableSelection;
   footer?: ReactNode;
   label?: string;
-  reserveRows?: boolean;
 }>) {
   const headingId = useId();
   const level = useContext(StateHeadingLevelContext);
   const parts = dataTableParts({ title, label, headingId, columns, selection });
-  const { frameRef, probe, scope, shown, shownKeys } = useFittedColumns({
+  const { frameRef, probe, layout, shown, shownKeys } = useFittedColumns({
     columns,
     selection: Boolean(selection),
+    scope: headingId,
   });
-  const paging = pagingLayout(pager, pageSize, reserveRows);
+  const paging = pagingLayout(pager, pageSize);
   const scroll = useScrollFrame({ label: parts.regionLabel, start: false });
   const replacing = replacingState(state);
+  const tray = headerShown({
+    tabHead: useContext(TabHeadSlotContext),
+    titled: Boolean(title || description),
+    shown: hasHeadControls({ ...toolbar, actions: toolbar?.actions || actions }),
+    search: toolbar?.search,
+  });
   return (
-    <section
+    <Section
+      tray={tray}
       aria-labelledby={parts.naming.ariaLabelledBy}
       aria-label={parts.naming.ariaLabel}
       aria-busy={busy?.active || undefined}
       data-data-table=""
-      className="relative grid min-w-0 content-start"
     >
-      {busy ? <BusyRung active={busy.active} label={busy.label} /> : null}
       <DataTableHeader
         title={title}
         headingId={headingId}
         level={level}
-        toolbar={toolbar}
         description={description}
         actions={actions}
+        toolbar={toolbar}
       />
-      <HeldFootprint state={replacing} level={stateLevel(title, level)} held={reserveRows}>
+      {refreshError ? <Notice kind="read" {...refreshError} /> : null}
+      <ReplacedFootprint state={replacing} level={stateLevel(title, level)}>
         <DataTableFrame
-          hidden={dropsTable(replacing, reserveRows)}
           scroll={scroll}
           naming={parts.naming}
           pinned={parts.pinned}
           frameRef={frameRef}
-          scope={scope}
+          scope={headingId}
+          layout={layout}
           probe={probe}
           foot={<DataTableFoot footer={footer} pager={paging.pager} />}
         >
@@ -105,45 +126,33 @@ export function DataTable({
             colSpan={shown.length + (selection ? 1 : 0)}
             state={replacing ? undefined : state}
             pageSize={state?.kind === 'loading' ? pageSize : paging.pageSize}
-            rowCount={rowCount}
-            reserve={reserveRows}
           >
             <ShownColumnsContext value={shownKeys}>
               {state === undefined ? children : null}
             </ShownColumnsContext>
           </DataTableBody>
         </DataTableFrame>
-      </HeldFootprint>
-    </section>
+      </ReplacedFootprint>
+      {busy ? <BusyRung active={busy.active} label={busy.label} /> : null}
+    </Section>
   );
 }
 
-function HeldFootprint({
+function ReplacedFootprint({
   state,
   level,
-  held,
   children,
 }: Readonly<{
   state: ComponentProps<typeof StateBlock> | null;
   level: HeadingLevel;
-  held: boolean;
   children: ReactNode;
 }>) {
   const block = state ? <ReplacingState state={state} level={level} /> : null;
-  if (!block || !held)
-    return (
-      <>
-        {block}
-        {children}
-      </>
-    );
   return (
-    <div className="grid min-w-0">
-      <div className="col-start-1 row-start-1 min-w-0">{block}</div>
-      <div inert className="col-start-1 row-start-1 min-w-0" style={{ visibility: 'hidden' }}>
-        {children}
-      </div>
-    </div>
+    <>
+      {block}
+      <SectionBleed hidden={block !== null}>{children}</SectionBleed>
+    </>
   );
 }
 
@@ -177,9 +186,6 @@ const stateLevel = (title: string | undefined, level: HeadingLevel): HeadingLeve
   return level === 1 ? 2 : 3;
 };
 
-const dropsTable = (replacing: ReturnType<typeof replacingState>, reserveRows: boolean) =>
-  replacing !== null && !reserveRows;
-
 function replacingState(
   state: DataTableState | DataTableInlineEmpty | undefined,
 ): ComponentProps<typeof StateBlock> | null {
@@ -193,46 +199,39 @@ function ReplacingState({
 }: Readonly<{ state: ComponentProps<typeof StateBlock>; level: HeadingLevel }>) {
   return (
     <StateHeadingLevelContext value={level}>
-      {state.kind === 'empty' && state.inline ? (
-        <div className="p-4">
-          <StateBlock {...state} />
-        </div>
-      ) : (
-        <StateBlock {...state} />
-      )}
+      <StateBlock {...state} />
     </StateHeadingLevelContext>
   );
 }
 
 function DataTableFrame({
-  hidden,
   scroll,
   naming,
   pinned,
   frameRef,
   scope,
+  layout,
   probe,
   foot,
   children,
 }: Readonly<{
-  hidden: boolean;
   scroll: ScrollFrameState;
   naming: { ariaLabelledBy?: string; ariaLabel?: string };
   pinned: 1 | 2;
   frameRef: RefObject<HTMLDivElement | null>;
   scope: string;
+  layout: string;
   probe: ReactNode;
   foot: ReactNode;
   children: ReactNode;
 }>) {
   usePinnedPadding(scroll.ref, pinned);
+  useFrameRules(layout);
   return (
     <div
       ref={frameRef}
-      data-data-table-frame=""
-      data-table-scope={scope}
+      data-data-table-frame={scope}
       data-pinned={pinned}
-      hidden={hidden}
       className="relative isolate min-w-0"
     >
       {probe}
@@ -251,6 +250,17 @@ function DataTableFrame({
   );
 }
 
+function useFrameRules(css: string) {
+  useLayoutEffect(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    return () => {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((item) => item !== sheet);
+    };
+  }, [css]);
+}
+
 function DataTableFoot({
   footer,
   pager,
@@ -259,10 +269,10 @@ function DataTableFoot({
   return (
     <div
       data-data-table-foot=""
-      className="flex min-h-10 min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-1"
+      className="border-rule px-panel-inset flex min-h-10 min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t py-1"
     >
       {footer ? (
-        <div className="type-caption grid min-w-0 content-center gap-1">{footer}</div>
+        <div className="text-caption text-ink-2 grid min-w-0 content-center gap-1">{footer}</div>
       ) : null}
       {pager ? (
         <div className="ms-auto flex min-w-0 flex-wrap items-center gap-4">
@@ -275,84 +285,97 @@ function DataTableFoot({
 
 function hasMorePages(pager: DataTablePager): boolean {
   if (pager.canPrev || pager.canNext) return true;
-  if (pager.pageSize === undefined) return false;
-  const smallest = Math.min(...TABLE_PAGE_SIZE_OPTIONS);
+  const smallest = Math.min(...(pager.pageSize.options ?? TABLE_PAGE_SIZE_OPTIONS));
   if (pager.pageSize.value > smallest) return true;
-  const total = pager.range?.total;
-  return total !== undefined && total > smallest;
+  return 'total' in pager.range && pager.range.total > smallest;
 }
 
 function pagingLayout(
   pager: DataTablePager | undefined,
   pageSize: number | undefined,
-  reserveRows: boolean,
 ): { pager?: DataTablePager; pageSize?: number } {
   if (pager === undefined) return { pageSize };
-  return reserveRows || hasMorePages(pager) ? { pager, pageSize } : {};
+  return hasMorePages(pager) ? { pager, pageSize } : {};
+}
+
+function headerShown({
+  tabHead,
+  titled,
+  shown,
+  search,
+}: Readonly<{ tabHead: HTMLElement | null; titled: boolean; shown: boolean; search: unknown }>) {
+  if (tabHead !== null && !titled) return Boolean(search);
+  return titled || shown || Boolean(search);
 }
 
 function DataTableHeader({
   title,
   headingId,
   level,
-  toolbar,
   description,
   actions,
+  toolbar,
 }: Readonly<{
   title?: string;
   headingId: string;
   level: HeadingLevel;
-  toolbar?: FilterBarProps;
   description?: ReactNode;
   actions?: ReactNode;
+  toolbar?: TableToolbarProps;
 }>) {
-  if (!title && !toolbar && !description && !actions) return null;
-  const head = (
-    <>
-      <TitleRow title={title} headingId={headingId} level={level} toolbar={toolbar} />
-      {description ? (
-        <p data-data-table-description="" className="type-caption max-w-[72ch]">
-          {description}
-        </p>
-      ) : null}
-    </>
-  );
-  if (!actions) return <header className="grid min-w-0 gap-1 pb-3">{head}</header>;
+  const tabHead = useContext(TabHeadSlotContext);
+  const shown = hasHeadControls({ ...toolbar, actions: toolbar?.actions || actions });
+  const controls = shown ? (
+    <HeadControls
+      {...toolbar}
+      actions={
+        <>
+          {toolbar?.actions}
+          {actions}
+        </>
+      }
+    />
+  ) : undefined;
+  const titled = Boolean(title || description);
+  if (tabHead !== null && !titled)
+    return <LiftedHeader slot={tabHead} controls={controls} search={toolbar?.search} />;
+  if (!headerShown({ tabHead, titled, shown, search: toolbar?.search })) return null;
   return (
-    <header className="flex flex-wrap items-start justify-between gap-2 pb-3">
-      <div className="grid min-w-0 flex-1 basis-60 grid-cols-[minmax(0,1fr)] gap-1">{head}</div>
-      <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">{actions}</div>
-    </header>
+    <SectionHeader data-data-table-header="" search={toolbar?.search} actions={controls}>
+      {titled ? (
+        <HeaderText title={title} headingId={headingId} level={level} description={description} />
+      ) : null}
+    </SectionHeader>
   );
 }
 
-function TitleRow({
+function LiftedHeader({
+  slot,
+  controls,
+  search,
+}: Readonly<{ slot: HTMLElement; controls?: ReactNode; search?: TableToolbarProps['search'] }>) {
+  return (
+    <>
+      {controls ? createPortal(controls, slot) : null}
+      {search ? <SectionHeader data-data-table-header="" search={search} /> : null}
+    </>
+  );
+}
+
+function HeaderText({
   title,
   headingId,
   level,
-  toolbar,
-}: Readonly<{
-  title?: string;
-  headingId: string;
-  level: HeadingLevel;
-  toolbar?: FilterBarProps;
-}>) {
-  const Heading = level === 3 ? 'h3' : 'h2';
+  description,
+}: Readonly<{ title?: string; headingId: string; level: HeadingLevel; description?: ReactNode }>) {
   return (
-    <div
-      data-data-table-header=""
-      className="rail:flex-row rail:items-center flex min-h-[var(--control-md)] min-w-0 flex-col items-stretch gap-2"
-    >
+    <>
       {title ? (
-        <Heading id={headingId} className={textRole('heading', 'min-w-0 shrink-0 truncate')}>
+        <SectionTitle id={headingId} level={level === 3 ? 3 : 2} truncate>
           {title}
-        </Heading>
+        </SectionTitle>
       ) : null}
-      {toolbar ? (
-        <div className="min-w-0 flex-1">
-          <FilterBar {...toolbar} />
-        </div>
-      ) : null}
-    </div>
+      {description ? <SectionDescription>{description}</SectionDescription> : null}
+    </>
   );
 }

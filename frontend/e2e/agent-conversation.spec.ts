@@ -326,18 +326,29 @@ for (const width of [1280, 390]) {
         .getByRole('button', { name: 'Add a skill or Action' })
         .boundingBox();
       const stopBox = await page.getByRole('button', { name: 'Stop', exact: true }).boundingBox();
-      expect(Math.abs(menuBox!.y - stopBox!.y)).toBeLessThanOrEqual(1);
-      expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(stopBox!.x);
-      const thread = page.getByRole('region', { name: 'Agent conversation' });
+      const fieldBox = await reply.boundingBox();
+      expect(stopBox!.x).toBeGreaterThanOrEqual(fieldBox!.x + fieldBox!.width);
+      expect(stopBox!.y).toBeLessThan(fieldBox!.y + fieldBox!.height);
+      expect(stopBox!.y + stopBox!.height).toBeGreaterThan(fieldBox!.y);
+      expect(menuBox!.y).toBeGreaterThanOrEqual(stopBox!.y + stopBox!.height);
+      const thread =
+        surface === 'page'
+          ? page.locator('#main')
+          : page.getByRole('region', { name: 'Agent conversation' });
       await thread.evaluate((element) => element.scrollTo(0, 0));
       await expect(page.getByRole('button', { name: 'Jump to latest' })).toBeAttached();
       const jumpBox = await page.getByRole('button', { name: 'Jump to latest' }).boundingBox();
-      const replyBox = await reply.boundingBox();
+      const composerBox = await reply.locator('xpath=ancestor::form').boundingBox();
       expect(jumpBox!.width).toBe(jumpBox!.height);
       expect(
-        Math.abs(jumpBox!.x + jumpBox!.width / 2 - (replyBox!.x + replyBox!.width / 2)),
+        Math.abs(jumpBox!.x + jumpBox!.width / 2 - (composerBox!.x + composerBox!.width / 2)),
       ).toBeLessThanOrEqual(2);
-      expect(jumpBox!.y + jumpBox!.height).toBeLessThanOrEqual(replyBox!.y);
+      expect(jumpBox!.y + jumpBox!.height).toBeLessThanOrEqual(composerBox!.y);
+      if (surface === 'page') {
+        const below = 844 - (composerBox!.y + composerBox!.height);
+        expect(below).toBeGreaterThanOrEqual(0);
+        expect(below).toBeLessThanOrEqual(24);
+      }
       const priorReads = reads;
       current.messages.push({
         ...current.messages.at(-1)!,
@@ -369,7 +380,8 @@ for (const width of [1280, 390]) {
         (element) => element.scrollHeight - element.scrollTop - element.clientHeight,
       );
       expect(remaining).toBeLessThanOrEqual(1);
-      expect(await page.locator('#main').evaluate((panel) => panel.scrollTop)).toBe(0);
+      if (surface === 'panel')
+        expect(await page.locator('#main').evaluate((panel) => panel.scrollTop)).toBe(0);
       await expect(reply).toHaveValue('Draft kept while working');
       const stop = page.getByRole('button', { name: 'Stop', exact: true });
       await stop.focus();
@@ -412,3 +424,29 @@ for (const width of [1280, 390]) {
     });
   }
 }
+
+test('a new chat centers its opening in the page both ways at 1280px', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await stubAuthedShell(page, [
+    ['**/api/v1/agent/skills', { skills: SKILLS, models: AGENT_MODELS, limits: LIMITS }],
+    [`**/api/v1/projects/${FIXTURE_PROJECT.id}/actions*`, actionsPage()],
+    [`**/api/v1/projects/${FIXTURE_PROJECT.id}/agent/chats?*`, { items: [], next_cursor: null }],
+  ]);
+  await page.goto(fixtureProjectPath('/agent'));
+  await expect(page.getByLabel('Message the agent')).toBeVisible();
+  const { thread, opening, viewport } = await page.evaluate(() => {
+    const host = document.querySelector('[data-thread]')!;
+    return {
+      thread: host.getBoundingClientRect().toJSON() as DOMRect,
+      opening: host.firstElementChild!.getBoundingClientRect().toJSON() as DOMRect,
+      viewport: window.innerHeight,
+    };
+  });
+  expect(thread.bottom).toBeGreaterThan(viewport - 64);
+  expect(
+    Math.abs(opening.top + opening.height / 2 - (thread.top + thread.height / 2)),
+  ).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs(opening.left + opening.width / 2 - (thread.left + thread.width / 2)),
+  ).toBeLessThanOrEqual(2);
+});

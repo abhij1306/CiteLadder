@@ -4,6 +4,7 @@ import { ProviderList } from '@/components/providers/provider-list';
 import { ACTIONS } from '@/components/ui/actions';
 import { Button, IconButton } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
+import { EngineLabel } from '@/components/ui/engine-mark';
 import { Field, FieldRow } from '@/components/ui/field';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
@@ -21,9 +22,9 @@ import {
   toggleMarket,
   type RepetitionLimits,
 } from '@/lib/runs/launch';
-import { textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 import { Notice, readErrorProps, type RetryableRead } from '@/components/ui/notice';
-import { wellClasses } from '@/components/ui/slip';
+import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
 
 type PromptSetsRead = RetryableRead & Readonly<{ status: 'pending' | 'error' | 'success' }>;
 
@@ -31,8 +32,6 @@ type Estimate = {
   execution_count: number;
   maximum_attempt_count: number;
   maximum_wall_clock_seconds: number;
-  cost_status: string;
-  estimated_total_cost_microusd: number | null;
 };
 
 function PromptSetField({
@@ -59,7 +58,11 @@ function PromptSetField({
     <Field label="Prompt set" required layout="row">
       {(props) => {
         if (locked) {
-          return <p className={textRole('body', 'text-ink-2')}>{label}</p>;
+          return (
+            <Text as="p" variant="body" tone="ink-2">
+              {label}
+            </Text>
+          );
         }
         if (promptSetsRead.status === 'error') {
           return (
@@ -73,15 +76,14 @@ function PromptSetField({
         }
         if (promptSetsRead.status === 'success' && !promptSets.length) {
           return (
-            <p className="type-body text-ink-2">
+            <Text as="p" variant="body" tone="ink-2">
               No prompt set yet. Add prompts on the Prompts screen first.
-            </p>
+            </Text>
           );
         }
         return (
           <Select
             {...props}
-            ariaLabel="Prompt set"
             value={promptSetId ?? ''}
             onValueChange={setPromptSetId}
             options={promptSets.map((set) => ({
@@ -111,7 +113,6 @@ function BatchField({
       {(props) => (
         <Select
           {...props}
-          ariaLabel="Prompts to run"
           value={batchIndex === null ? 'all' : String(batchIndex)}
           onValueChange={(value) => setBatchIndex(value === 'all' ? null : Number(value))}
           options={[
@@ -134,13 +135,16 @@ export function InlineProviderSetup({
 }: Readonly<{ connecting: LogicalEngine | 'any'; onClose: () => void; compact?: boolean }>) {
   const engine = connecting === 'any' ? null : connecting;
   return (
-    <Stack as="section" gap="item" aria-label="Connect a provider" className={wellClasses()}>
-      <Inline className="justify-between">
-        <p className={textRole('body', 'text-ink-2')}>Connect a provider</p>
-        <IconButton icon={X} label="Close provider setup" onClick={onClose} />
-      </Inline>
+    <Section aria-label="Connect a provider">
+      <SectionHeader
+        actions={
+          <IconButton icon={X} shape="close" label="Close provider setup" onClick={onClose} />
+        }
+      >
+        <SectionTitle level={3}>Connect a provider</SectionTitle>
+      </SectionHeader>
       <ProviderList key={engine ?? 'any'} expandEngine={engine} compact={compact} />
-    </Stack>
+    </Section>
   );
 }
 
@@ -156,7 +160,7 @@ function MarketsField({
   if (markets.length < 2) return null;
   return (
     <ChoiceRow label="Markets">
-      <Inline className="flex-wrap">
+      <Inline wrap>
         {markets.map((market) => (
           <ChoiceChip
             key={market.id ?? 'default'}
@@ -167,9 +171,9 @@ function MarketsField({
           </ChoiceChip>
         ))}
       </Inline>
-      <p className="type-caption">
+      <Text as="p" variant="caption">
         Each market runs separately. An engine that cannot measure a market is skipped there.
-      </p>
+      </Text>
     </ChoiceRow>
   );
 }
@@ -270,18 +274,14 @@ function RepetitionsField({
 
 function EstimateNote({ estimate }: Readonly<{ estimate: Estimate }>) {
   return (
-    <Stack gap="tight" className={wellClasses('type-caption')}>
-      <span className={textRole('emphasis', 'text-ink')}>
+    <Stack gap="tight">
+      <Text variant="caption-strong" tone="ink">
         {estimate.execution_count} {estimate.execution_count === 1 ? 'response' : 'responses'}{' '}
         planned
-      </span>
-      <span className="text-ink-2">
-        Maximum wall-clock budget {estimate.maximum_wall_clock_seconds}s · cost{' '}
-        {estimate.cost_status}
-        {estimate.estimated_total_cost_microusd !== null
-          ? ` · ~$${(estimate.estimated_total_cost_microusd / 1_000_000).toFixed(4)}`
-          : ' · unavailable'}
-      </span>
+      </Text>
+      <Text variant="caption">
+        Maximum wall-clock budget {estimate.maximum_wall_clock_seconds}s
+      </Text>
     </Stack>
   );
 }
@@ -365,8 +365,8 @@ export function LaunchDialogView({
         />
       }
     >
+      {launchNotice ? <Notice kind="mutation" notice={launchNotice} onRetry={onLaunch} /> : null}
       <Stack gap="workspace">
-        {launchNotice ? <Notice kind="mutation" notice={launchNotice} onRetry={onLaunch} /> : null}
         <PromptSetField
           promptSets={promptSets}
           promptSetsRead={promptSetsRead}
@@ -384,10 +384,10 @@ export function LaunchDialogView({
         <ChoiceRow label="Engines">
           {[true, false].map((consumer) => (
             <Stack key={String(consumer)} gap="item">
-              <p className={textRole('captionStrong')}>
+              <Text as="p" variant="caption-strong">
                 {consumer ? 'Consumer experiences' : 'APIs'}
-              </p>
-              <Inline className="flex-wrap">
+              </Text>
+              <Inline wrap>
                 {catalog.order
                   .filter((engine) => catalog.isObserved(engine) === consumer)
                   .map((engine) => {
@@ -403,7 +403,7 @@ export function LaunchDialogView({
                             : setConnecting(engine)
                         }
                       >
-                        {catalog.label(engine)}
+                        <EngineLabel engine={engine} />
                         {connected ? null : <span className="sr-only">, not connected</span>}
                       </ChoiceChip>
                     );
@@ -420,12 +420,8 @@ export function LaunchDialogView({
           ) : null}
         </ChoiceRow>
         <MarketsField markets={markets} marketIds={marketIds} setMarketIds={setMarketIds} />
-        {estimate ? <EstimateNote estimate={estimate} /> : null}
-        <p className="type-caption text-ink-2">
-          Answers that mention you or a competitor are also classified for sentiment, using your
-          connected providers.
-        </p>
       </Stack>
+      {estimate ? <EstimateNote estimate={estimate} /> : null}
     </Dialog>
   );
 }

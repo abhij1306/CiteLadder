@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { Pressable } from '@/components/ui/pressable';
 import { ChevronLeft, ChevronRight } from '@/lib/icons';
-import { cn } from '@/lib/utils';
+import { Icon } from '@/components/ui/icon';
 
 const WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'] as const;
 
@@ -40,12 +40,12 @@ function monthLabel(date: Date): string {
   return monthLabelFormat.format(date);
 }
 
-function addMonths(date: Date, delta: number): Date {
+function addMonths(date: Date, delta = 0): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + delta, 1, 12));
 }
 
 function monthGrid(month: Date): string[] {
-  const first = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), 1, 12));
+  const first = addMonths(month);
   const start = new Date(first);
   start.setUTCDate(first.getUTCDate() - weekdayIndex(first));
   const days: string[] = [];
@@ -63,20 +63,20 @@ export function Calendar({
   onSelect,
   min,
   max,
-  ariaLabel,
+  labelledBy,
 }: Readonly<{
   value: string;
   onSelect: (iso: string) => void;
   min?: string;
   max?: string;
-  ariaLabel: string;
+  labelledBy: string;
 }>) {
   const selected = anchor(value);
   const [month, setMonth] = useState<Date>(() =>
-    addMonths(selected ?? anchor(max ?? '') ?? new Date(), 0),
+    addMonths(selected ?? anchor(max ?? '') ?? new Date()),
   );
   const days = monthGrid(month);
-  const monthIndex = month.getUTCMonth();
+  const monthKey = toIso(month).slice(0, 7);
 
   const weeks: string[][] = [];
   for (let index = 0; index < days.length; index += 7) {
@@ -84,34 +84,37 @@ export function Calendar({
   }
 
   return (
-    <fieldset className="grid gap-2">
-      <legend className="sr-only">{ariaLabel}</legend>
+    <fieldset aria-labelledby={labelledBy} className="grid gap-2">
       <div className="flex items-center justify-between gap-2">
         <Pressable
           type="button"
           aria-label="Previous month"
           onClick={() => setMonth((current) => addMonths(current, -1))}
-          className="enabled:hover:overlay-hover enabled:active:overlay-pressed rounded-control inline-flex size-[var(--control-md)] items-center justify-center"
+          look="square"
         >
-          <ChevronLeft className="size-3.5" aria-hidden />
+          <Icon icon={ChevronLeft} size="flush" />
         </Pressable>
-        <span aria-live="polite" className="type-body">
+        <span aria-live="polite" className="text-body text-ink">
           {monthLabel(month)}
         </span>
         <Pressable
           type="button"
           aria-label="Next month"
           onClick={() => setMonth((current) => addMonths(current, 1))}
-          className="enabled:hover:overlay-hover enabled:active:overlay-pressed rounded-control inline-flex size-[var(--control-md)] items-center justify-center"
+          look="square"
         >
-          <ChevronRight className="size-3.5" aria-hidden />
+          <Icon icon={ChevronRight} size="flush" />
         </Pressable>
       </div>
       <table className="border-collapse">
         <thead>
           <tr>
             {WEEKDAYS.map((weekday) => (
-              <th key={weekday} scope="col" className="type-caption p-0 pb-1 text-center">
+              <th
+                key={weekday}
+                scope="col"
+                className="text-caption text-ink-2 p-0 pb-1 text-center"
+              >
                 {weekday}
               </th>
             ))}
@@ -121,9 +124,7 @@ export function Calendar({
           {weeks.map((week) => (
             <tr key={week[0]}>
               {week.map((iso) => {
-                const day = anchor(iso);
-                if (!day) return null;
-                const outside = day.getUTCMonth() !== monthIndex;
+                const outside = !iso.startsWith(monthKey);
                 const disabled =
                   (min !== undefined && iso < min) || (max !== undefined && iso > max);
                 const isSelected = iso === value;
@@ -135,15 +136,13 @@ export function Calendar({
                       aria-label={iso}
                       disabled={disabled}
                       onClick={() => onSelect(iso)}
-                      className={cn(
-                        'type-body text-ink inline-flex size-[var(--control-md)] items-center justify-center rounded-control tabular-nums transition-colors',
-                        isSelected
-                          ? 'bg-primary text-on-primary enabled:hover:bg-primary-hover enabled:active:bg-primary-hover'
-                          : 'enabled:hover:overlay-hover enabled:active:overlay-pressed',
-                        outside && !isSelected && 'text-ink-2',
-                      )}
+                      text="body"
+                      numeric
+                      look="day"
+                      selected={isSelected}
+                      tone={outside && !isSelected ? 'ink-2' : undefined}
                     >
-                      {day.getUTCDate()}
+                      {Number(iso.slice(8))}
                     </Pressable>
                   </td>
                 );

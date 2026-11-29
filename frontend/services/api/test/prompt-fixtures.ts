@@ -50,7 +50,13 @@ export async function prompt(
   db: Database,
   setId: string,
   text: string,
-  options: { status?: string; topicId?: string | null; createdAt?: Date } = {},
+  options: {
+    status?: string;
+    topicId?: string | null;
+    createdAt?: Date;
+    branded?: boolean;
+    factCheck?: boolean | null;
+  } = {},
 ): Promise<string> {
   const id = randomUUID();
   await db
@@ -66,7 +72,8 @@ export async function prompt(
       theme: '',
       intent: '',
       cohort: 'core',
-      branded: false,
+      branded: options.branded ?? false,
+      fact_check: options.factCheck ?? null,
       enabled: true,
       status: options.status ?? 'active',
       origin: 'manual',
@@ -188,7 +195,8 @@ export function echoDependencies({
     const named = typeof brand === 'string' && brand ? brand + ' ' : '';
     const prompts = user.slots.map((slot) => ({
       slot_id: slot.slot_id,
-      buyer_stage: String(slot.target_buyer_stage ?? 'consideration'),
+      buyer_stage:
+        typeof slot.target_buyer_stage === 'string' ? slot.target_buyer_stage : 'consideration',
       ...(write?.(slot) ?? {
         text: `Which ${named}running shoes suit ${slot.slot_id}style runners on ${slot.slot_id}grade trails?`,
         buyer_stage: 'consideration',

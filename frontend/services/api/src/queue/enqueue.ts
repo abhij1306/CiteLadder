@@ -125,3 +125,13 @@ export function enqueueCoalesced(db: Database, request: Coalesced): Promise<stri
     return pending.id;
   });
 }
+
+export function cancelTask(db: Database, task: { workspaceId: string; id: string }, at: Date) {
+  return db
+    .updateTable('analytics_tasks')
+    .set({ status: policy.task_queue.statuses.cancelled, completed_at: at, updated_at: at })
+    .where('workspace_id', '=', task.workspaceId)
+    .where('id', '=', task.id)
+    .where('status', 'not in', policy.task_queue.terminal)
+    .execute();
+}

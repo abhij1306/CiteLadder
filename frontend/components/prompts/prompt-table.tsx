@@ -7,22 +7,22 @@ import { Icon } from '@/components/ui/icon';
 import { Delta } from '@/components/ui/delta';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/menu';
 import { DataTable, type DataTableColumn, type DataTableState } from '@/components/ui/data-table';
+import type { TableToolbarProps } from '@/components/ui/filter-bar';
 import {
-  isRowSurfaceClick,
   TableActionsCell,
   TableCell,
   TableCellLines,
   TableRow,
   TableSelectCell,
 } from '@/components/ui/table';
-import { pageNumberControls, useTablePage } from '@/components/ui/pager';
+import { pageNumberControls, useResizableTablePage } from '@/components/ui/pager';
 import { Absence } from '@/components/ui/absence';
 import { ClampText } from '@/components/ui/clamp-text';
 import { NamedBrandMarks } from '@/components/visibility/named-brand-marks';
 import { SentimentValue } from '@/components/visibility/sentiment-value';
 import type { NamedBrand, NetSentiment, Prompt, PromptStatus } from '@citeladder/contracts';
 import { Archive, Check, ICONS, MoreHorizontal, Pencil, Power, Trash2 } from '@/lib/icons';
-import { SHARE_OF_VOICE_HINT } from '@/lib/config/visibility';
+import { POSITION_HINT, SHARE_OF_VOICE_HINT } from '@/lib/config/visibility';
 import { useProjectHref } from '@/lib/navigation/project-destination';
 import type { PromptMentions } from '@/lib/prompts/filter';
 import { promptHistoryHref } from '@/lib/prompts/history';
@@ -49,14 +49,12 @@ export type PromptMeasurement = PromptMentions & {
   answer: PromptAnswerRef;
 };
 
-export type PromptRowActions = Readonly<{
+type PromptRowActions = Readonly<{
   onEdit: (prompt: Prompt) => void;
   onDelete: (prompt: Prompt) => void;
   onToggleEnabled: (prompt: Prompt) => void;
   onSetStatus: (prompt: Prompt, status: PromptStatus) => void;
 }>;
-
-const PAGE_SIZE = 10;
 
 function emptyState(rows: number, onClearFilters?: () => void): DataTableState | undefined {
   if (rows > 0) return undefined;
@@ -68,6 +66,7 @@ function emptyState(rows: number, onClearFilters?: () => void): DataTableState |
 
 export function PromptTable({
   prompts,
+  toolbar,
   actions,
   measurements,
   setNames,
@@ -79,6 +78,7 @@ export function PromptTable({
   resetKey,
 }: Readonly<{
   prompts: Prompt[];
+  toolbar?: TableToolbarProps;
   resetKey?: string;
   onClearFilters?: () => void;
   onOpenAnswer?: (prompt: Prompt, answer: PromptAnswerRef) => void;
@@ -95,11 +95,10 @@ export function PromptTable({
   );
   const shelf = prompts.some((prompt) => commerceSetIds?.has(prompt.prompt_set_id));
   const measuredColumns = hasRun ? measuredColumnsFor({ compared, shelf }) : [];
-  const { page, setPage, pageCount, from, to } = useTablePage(prompts.length, {
-    pageSize: PAGE_SIZE,
-    resetKey,
-    urlKey: 'page',
-  });
+  const { page, setPage, pageCount, from, to, pageSize, pageSizeControl } = useResizableTablePage(
+    prompts.length,
+    { resetKey, urlKey: 'page' },
+  );
   const pagedPrompts = prompts.slice(from - 1, to);
   const pageIds = pagedPrompts.map((prompt) => prompt.id);
   const navigate = useNavigate();
@@ -108,9 +107,9 @@ export function PromptTable({
   return (
     <DataTable
       label="Prompts"
+      toolbar={toolbar}
       columns={promptColumns(measuredColumns, actions !== undefined)}
-      pageSize={PAGE_SIZE}
-      rowCount={pagedPrompts.length}
+      pageSize={pageSize}
       selection={
         selection
           ? {
@@ -123,6 +122,7 @@ export function PromptTable({
       state={emptyState(prompts.length, onClearFilters)}
       pager={{
         range: { from, to, total: prompts.length, noun: 'prompts' },
+        pageSize: pageSizeControl,
         ...pageNumberControls(page, pageCount, setPage),
       }}
     >
@@ -131,9 +131,7 @@ export function PromptTable({
         return (
           <TableRow
             key={prompt.id}
-            className="cursor-pointer"
-            onClick={(event) => {
-              if (!isRowSurfaceClick(event)) return;
+            onOpen={() => {
               if (openAnswer) openAnswer();
               else void navigate(projectHref(promptHistoryHref(prompt.id)));
             }}
@@ -221,7 +219,7 @@ function TopicName({
   if (!topicId) return <Absence state="none" label="No topic" />;
   const name = names?.get(topicId);
   if (name === undefined) return <Absence state="unavailable" />;
-  return <ClampText className="text-ink-2">{name}</ClampText>;
+  return <ClampText tone="ink-2">{name}</ClampText>;
 }
 
 function PromptRowMenu({
@@ -254,6 +252,7 @@ function PromptRowMenu({
           {prompt.status === 'archived' ? null : (
             <MenuItem
               icon={<Icon icon={Archive} />}
+              danger
               onSelect={() => onSetStatus(prompt, 'archived')}
             >
               Archive
@@ -325,7 +324,7 @@ const MEASURED_COLUMNS: readonly DataTableColumn[] = [
     width: 'figure',
     kind: 'number',
     priority: 'low',
-    hint: 'Where your brand was named among the brands in an answer, averaged over the answers that named it.',
+    hint: POSITION_HINT,
   },
   {
     key: 'sov',

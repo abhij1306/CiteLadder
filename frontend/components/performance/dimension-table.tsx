@@ -30,7 +30,6 @@ import {
   toggleSort,
   type PerformanceMetricKey,
 } from '@/lib/performance/performance';
-import { cn } from '@/lib/utils';
 
 function orderableSort(
   sort: string,
@@ -209,7 +208,6 @@ export function DimensionTable({
       <DataTable
         label={tab.header}
         columns={columns}
-        reserveRows
         {...table}
         state={{
           kind: 'empty',
@@ -224,14 +222,14 @@ export function DimensionTable({
   const origin =
     dimension === 'page' ? sharedOrigin(page?.items.map((row) => row.display_value) ?? []) : null;
   return (
-    <DataTable label={tab.header} columns={columns} reserveRows {...table}>
+    <DataTable label={tab.header} columns={columns} {...table}>
       {page?.items.map((row) => (
         <TableRow key={row.dimension_key}>
           <TableCell>
             {dimension === 'page' ? (
               <UrlText url={row.display_value} origin={origin} />
             ) : (
-              <ClampText className={cn(dimension === 'day' && 'tabular-nums')}>
+              <ClampText numeric={dimension === 'day'}>
                 {formatDimensionValue(dimension, row.display_value)}
               </ClampText>
             )}
@@ -252,7 +250,7 @@ export function DimensionTable({
             );
             return [
               selectedCell,
-              <TableCell key={`${metric.key}-comparison`} numeric className="text-ink-2">
+              <TableCell key={`${metric.key}-comparison`} numeric tone="ink-2">
                 {formatMetric(metric.key, comparisonValue)}
               </TableCell>,
               <TableCell key={`${metric.key}-difference`} numeric>

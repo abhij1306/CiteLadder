@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react';
+import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 
 import { POP_FACE } from '@/components/ui/slip';
-import { textRole } from '@/components/ui/typography';
+
 import { cn } from '@/lib/utils';
 
 export function SelectionDock({
@@ -17,7 +17,7 @@ export function SelectionDock({
     <DockLayer>
       {summary === null ? null : (
         <DockBar label={label} slidesIn>
-          <span className={textRole('body', 'px-2 whitespace-nowrap tabular-nums')}>{summary}</span>
+          <span className="text-body text-ink px-2 whitespace-nowrap tabular-nums">{summary}</span>
           {children}
         </DockBar>
       )}
@@ -25,12 +25,9 @@ export function SelectionDock({
   );
 }
 
-export const DOCK_SLOT = {
-  decision: 'min-w-28',
-  wide: 'rail:w-44',
-  primary: 'min-w-0 shrink rail:w-64',
-  primaryLabel: 'min-w-0 truncate',
-} as const;
+export function DockLabel({ children }: Readonly<{ children: ReactNode }>) {
+  return <span className="min-w-0 truncate">{children}</span>;
+}
 
 export function PageDock({ label, children }: Readonly<{ label: string; children: ReactNode }>) {
   return (
@@ -41,7 +38,7 @@ export function PageDock({ label, children }: Readonly<{ label: string; children
 }
 
 function DockLayer({ children }: Readonly<{ children: ReactNode }>) {
-  return <div className="pointer-events-none sticky bottom-5 z-10 h-0">{children}</div>;
+  return <div className="z-raised pointer-events-none sticky bottom-5 h-0">{children}</div>;
 }
 
 function DockBar({
@@ -50,16 +47,46 @@ function DockBar({
   children,
 }: Readonly<{ label: string; slidesIn?: boolean; children: ReactNode }>) {
   return (
-    <div
+    <FloatingBar
+      place="overlay"
       role="toolbar"
       aria-label={label}
       data-selection-dock={slidesIn ? '' : undefined}
-      className={cn(
-        POP_FACE,
-        'pointer-events-auto absolute bottom-0 left-1/2 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-1 p-2',
-      )}
+    >
+      {children}
+    </FloatingBar>
+  );
+}
+
+const BAR_PLACE = {
+  overlay: 'max-w-viewport-fit pointer-events-auto absolute bottom-0 left-1/2 -translate-x-1/2',
+  sticky: 'mt-workspace mx-auto max-w-full z-sticky bottom-gutter sticky',
+  flow: 'mt-workspace mx-auto max-w-full shrink-0 flex-wrap justify-center',
+} as const;
+
+export function FloatingBar({
+  place,
+  children,
+  ...props
+}: Readonly<
+  Omit<ComponentPropsWithoutRef<'div'>, 'className' | 'style'> & {
+    place: keyof typeof BAR_PLACE;
+    'data-page-band'?: string;
+    'data-selection-dock'?: string;
+  }
+>) {
+  return (
+    <div
+      {...props}
+      className={cn(POP_FACE, 'flex w-fit min-w-0 items-center gap-1 p-2', BAR_PLACE[place])}
     >
       {children}
     </div>
+  );
+}
+
+export function FloatingToolbar({ children }: Readonly<{ children: ReactNode }>) {
+  return (
+    <div className={cn(POP_FACE, 'absolute end-3 top-3 z-raised flex gap-1 p-1')}>{children}</div>
   );
 }

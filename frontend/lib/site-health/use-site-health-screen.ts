@@ -86,11 +86,7 @@ export function useSiteHealthScreen() {
     enabled: canLoadPagePreview(crawl?.id, phase),
   });
 
-  // The one thing still derived from the phase: what the always-mounted
-  // inventory section renders. The crawl rides along so a FAILED terminal
-  // phase keeps the scored page browser (the Errors & Blocked tab renders
-  // the root-failure block).
-  const inventoryMode: InventoryMode = inventoryModeForPhase(phase, crawl);
+  const inventoryMode: InventoryMode = inventoryModeForPhase(phase);
 
   const [starting, setStarting] = useState<{
     projectId: string;
@@ -132,7 +128,7 @@ export function useSiteHealthScreen() {
     try {
       await downloadCrawlExport({ crawlId: crawl.id, format, view, filters }, { workspaceId });
     } catch {
-      setExportError('Export failed. Please try again.');
+      setExportError('Export failed. Try again.');
     } finally {
       setExporting(false);
     }

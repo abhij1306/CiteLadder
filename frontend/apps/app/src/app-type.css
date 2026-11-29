@@ -1,0 +1,80 @@
+@theme {
+  --font-figure: var(--font-sans);
+  --text-caption: calc(var(--type-base) - 0.5 * var(--type-step));
+  --text-caption--line-height: calc(var(--text-caption) + 2 * var(--type-step));
+  --text-caption--font-weight: var(--weight-regular);
+  --text-caption--letter-spacing: 0;
+  --text-caption-strong: var(--text-caption);
+  --text-caption-strong--line-height: var(--text-caption--line-height);
+  --text-caption-strong--font-weight: var(--weight-medium);
+  --text-caption-strong--letter-spacing: 0;
+  --text-eyebrow: calc(var(--type-base) - var(--type-step));
+  --text-eyebrow--line-height: calc(var(--text-eyebrow) + 1.5 * var(--type-step));
+  --text-eyebrow--font-weight: var(--weight-medium);
+  --text-eyebrow--letter-spacing: 0.08em;
+  --text-code: var(--text-caption);
+  --text-code--line-height: var(--text-caption--line-height);
+  --text-code--font-weight: var(--weight-regular);
+  --text-body: var(--type-base);
+  --text-body--line-height: calc(var(--text-body) + 3.5 * var(--type-step));
+  --text-body--font-weight: var(--weight-regular);
+  --text-body--letter-spacing: -0.005em;
+  --text-label: var(--text-body);
+  --text-label--line-height: var(--text-body--line-height);
+  --text-label--font-weight: var(--weight-medium);
+  --text-label--letter-spacing: -0.01em;
+  --text-body-lg: var(--text-heading);
+  --text-body-lg--line-height: var(--text-heading--line-height);
+  --text-body-lg--font-weight: var(--weight-regular);
+  --text-heading: calc(var(--type-base) + var(--type-step));
+  --text-heading--line-height: calc(var(--text-heading) + 3.5 * var(--type-step));
+  --text-heading--font-weight: var(--weight-medium);
+  --text-heading--letter-spacing: -0.01em;
+  --text-prose: var(--text-heading);
+  --text-prose--line-height: calc(var(--text-prose) + 5 * var(--type-step));
+  --text-prose--font-weight: var(--weight-regular);
+  --text-title: calc(var(--type-base) + 3.5 * var(--type-step));
+  --text-title--line-height: calc(var(--text-title) + 4 * var(--type-step));
+  --text-title--font-weight: var(--weight-regular);
+  --text-page-title: var(--text-title);
+  --text-page-title--line-height: var(--text-title--line-height);
+  --text-page-title--font-weight: var(--weight-medium);
+  --text-page-title--letter-spacing: -0.01em;
+  --text-figure: var(--text-title);
+  --text-figure--line-height: var(--text-title--line-height);
+  --text-figure--font-weight: var(--weight-medium);
+  --text-figure--letter-spacing: 0;
+  --text-display: calc(var(--type-base) + 5 * var(--type-step));
+  --text-display--line-height: calc(var(--text-display) + 4 * var(--type-step));
+  --text-display--font-weight: var(--weight-medium);
+  --text-display--letter-spacing: -0.01em;
+}
+
+:root {
+  --type-base: 0.875rem;
+  --type-step: 0.125rem;
+  --markdown-source-h1: var(--text-display);
+  --markdown-source-h1--line-height: var(--text-display--line-height);
+  --markdown-source-h2: var(--text-title);
+  --markdown-source-h2--line-height: var(--text-title--line-height);
+  --markdown-source-h3: var(--text-heading);
+  --markdown-source-h3--line-height: var(--text-heading--line-height);
+  --markdown-prose-h2: var(--text-heading);
+  --markdown-prose-h2--line-height: var(--text-heading--line-height);
+  --markdown-prose-h3: var(--text-label);
+  --markdown-prose-h3--line-height: var(--text-label--line-height);
+}
+
+[data-agent-thread] {
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.5rem;
+  --text-prose: var(--text-body);
+  --text-prose--line-height: var(--text-body--line-height);
+}
+
+:root:not([data-public-surface]) .text-eyebrow {
+  font-size: var(--text-eyebrow);
+  line-height: var(--text-eyebrow--line-height);
+  letter-spacing: var(--text-eyebrow--letter-spacing);
+  text-transform: uppercase;
+}

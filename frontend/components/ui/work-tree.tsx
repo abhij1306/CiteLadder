@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 
 import { Pressable, type PressableProps } from '@/components/ui/pressable';
 import { SkeletonBlock } from '@/components/ui/skeleton-block';
-import { StateDot, type StateDotTone } from '@/components/ui/state-dot';
-import { textRole } from '@/components/ui/typography';
+import { ProgressGlyph, type ProgressValue } from '@/components/ui/status-mark';
+
 import { ChevronDown } from '@/lib/icons';
 import { formatCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -12,43 +12,28 @@ function TreeChevron({ open }: Readonly<{ open: boolean }>) {
   return (
     <ChevronDown
       aria-hidden
-      className={cn(
-        'text-ink-2 size-3.5 shrink-0 transition-transform duration-[var(--motion-open)]',
-        !open && '-rotate-90',
-      )}
+      className={cn('text-ink-2 pointer-events-none size-3.5 shrink-0 turn', !open && '-rotate-90')}
     />
   );
 }
 
 function CountText({ children }: Readonly<{ children: string }>) {
-  return (
-    <span className={textRole('body', 'text-ink-2 min-w-7 shrink-0 tabular-nums')}>{children}</span>
-  );
+  return <span className="text-body text-ink-2 min-w-7 shrink-0 tabular-nums">{children}</span>;
 }
 
-type ToggleProps = Omit<PressableProps, 'children'> & { open: boolean };
+type ToggleProps = Omit<PressableProps, 'children' | 'tone'> & { open: boolean };
 
 export function TreeStatusRow({
   open,
-  tone,
+  progress,
   name,
   count,
-  className,
   ...props
-}: Readonly<ToggleProps & { tone: StateDotTone; name: string; count: string }>) {
+}: Readonly<ToggleProps & { progress: ProgressValue; name: string; count: string }>) {
   return (
-    <Pressable
-      {...props}
-      data-tree-row=""
-      aria-expanded={open}
-      className={cn(
-        textRole('subheading'),
-        'hover:overlay-hover rounded-control flex h-10 items-center gap-2 px-2',
-        className,
-      )}
-    >
+    <Pressable {...props} data-tree-row="" aria-expanded={open} text="label" look="tree-row">
       <TreeChevron open={open} />
-      <StateDot tone={tone} />
+      <ProgressGlyph value={progress} />
       {name}
       <CountText>{count}</CountText>
     </Pressable>
@@ -60,20 +45,10 @@ export function TreeGroupRow({
   name,
   count,
   mark,
-  className,
   ...props
 }: Readonly<ToggleProps & { name: string; count: number; mark?: ReactNode }>) {
   return (
-    <Pressable
-      {...props}
-      data-tree-row=""
-      aria-expanded={open}
-      className={cn(
-        textRole('subheading'),
-        'hover:overlay-hover rounded-control flex h-10 scroll-mt-4 items-center gap-2 px-2',
-        className,
-      )}
-    >
+    <Pressable {...props} data-tree-row="" aria-expanded={open} text="label" look="tree-row" anchor>
       <TreeChevron open={open} />
       <span className="min-w-0 truncate">{name}</span>
       <CountText>{formatCount(count)}</CountText>
@@ -87,23 +62,17 @@ export function TreeGroupingRow({
   name,
   count,
   tick,
-  className,
   ...props
 }: Readonly<ToggleProps & { name: string; count: number; tick: ReactNode }>) {
   return (
     <div
       className={cn(
-        textRole('label'),
-        'hover:overlay-hover rounded-control relative flex h-10 items-center gap-2 px-2',
+        'text-label text-ink',
+        'hover:overlay-hover rounded-control relative flex min-h-row items-center gap-2 px-2',
         !open && 'text-ink-2',
       )}
     >
-      <Pressable
-        {...props}
-        data-tree-row=""
-        aria-expanded={open}
-        className={cn('absolute inset-0', className)}
-      />
+      <Pressable {...props} data-tree-row="" aria-expanded={open} box="overlay" />
       <TreeChevron open={open} />
       <span className="relative flex">{tick}</span>
       <span className="pointer-events-none min-w-0 truncate">{name}</span>
@@ -125,12 +94,12 @@ export function TreeLine({ children }: Readonly<{ children: ReactNode }>) {
 }
 
 export function TreeLeaf({ children }: Readonly<{ children: ReactNode }>) {
-  return <div className="phone:ms-0 ms-6 pb-2">{children}</div>;
+  return <div className="phone:ms-0 ms-8 pb-2">{children}</div>;
 }
 
 export function TreeQuiet({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <p className={textRole('body', 'text-ink-2 ml-5 flex h-10 items-center px-2 phone:ml-2')}>
+    <p className="text-body text-ink-2 phone:ml-2 min-h-row ml-5 flex items-center px-2">
       {children}
     </p>
   );
@@ -141,7 +110,7 @@ export function TreeLoading({ label }: Readonly<{ label: string }>) {
     <div aria-busy className="phone:ml-2 ml-5 grid gap-1">
       <span className="sr-only">{label}</span>
       {[0, 1, 2].map((row) => (
-        <SkeletonBlock key={row} className="rounded-control h-10" />
+        <SkeletonBlock key={row} shape="control" height="10" />
       ))}
     </div>
   );

@@ -74,13 +74,24 @@ export function percentText(fraction: number): string {
   return `${(fraction * 100).toFixed(1)}%`;
 }
 
-export function formatAmount(amount: number, currency: string | null): string {
-  if (currency && /^[A-Z]{3}$/u.test(currency)) {
+const PLAIN_AMOUNT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const CURRENCY_AMOUNTS = new Map<string, Intl.NumberFormat | null>();
+
+function currencyFormat(currency: string): Intl.NumberFormat | null {
+  if (!CURRENCY_AMOUNTS.has(currency)) {
+    let format: Intl.NumberFormat | null = null;
     try {
-      return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount);
+      format = new Intl.NumberFormat('en-US', { style: 'currency', currency });
     } catch {}
+    CURRENCY_AMOUNTS.set(currency, format);
   }
-  const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(amount);
+  return CURRENCY_AMOUNTS.get(currency) ?? null;
+}
+
+export function formatAmount(amount: number, currency: string | null): string {
+  const format = currency && /^[A-Z]{3}$/u.test(currency) ? currencyFormat(currency) : null;
+  if (format) return format.format(amount);
+  const number = PLAIN_AMOUNT.format(amount);
   return currency ? `${number} ${currency}` : number;
 }
 
@@ -153,20 +164,6 @@ export function formatDisplayDate(timestamp: string, timeZone: string): string {
     return dateFormat('date', { dateStyle: 'medium', timeZone }).format(date);
   } catch {
     return timeZone === 'UTC' ? timestamp : formatDisplayDate(timestamp, 'UTC');
-  }
-}
-
-export function formatDisplayTime(timestamp: string, timeZone: string): string {
-  const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return timestamp;
-  try {
-    return dateFormat('time', {
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZone,
-    }).format(date);
-  } catch {
-    return timeZone === 'UTC' ? timestamp : formatDisplayTime(timestamp, 'UTC');
   }
 }
 
@@ -299,4 +296,23 @@ export function urlCellText(value: string, origin: string | null): string {
   if (origin === null || originOf(value) !== origin || !value.startsWith(origin)) return readable;
   const path = readableUrl(value.slice(origin.length));
   return path === '' ? '/' : path;
+}
+
+const URL_SEGMENT_KEPT = 32;
+const URL_TAIL_KEPT = 28;
+const URL_TAIL_MIN = 12;
+
+function wordStart(text: string, start: number): number {
+  if (start === 0 || /[-_./]/u.test(text.charAt(start - 1))) return start;
+  const next = text.slice(start).search(/[-_.]/u);
+  const moved = start + next + 1;
+  return next < 0 || text.length - moved < URL_TAIL_MIN ? start : moved;
+}
+
+export function urlCut(text: string): { head: string; tail: string } {
+  if (/\s/u.test(text) && !text.includes('/')) return { head: '', tail: text };
+  const slash = text.replace(/\/$/u, '').lastIndexOf('/');
+  const keepSegment = slash > 0 && text.length - slash <= URL_SEGMENT_KEPT;
+  const start = keepSegment ? slash : wordStart(text, Math.max(0, text.length - URL_TAIL_KEPT));
+  return { head: text.slice(0, start), tail: text.slice(start) };
 }

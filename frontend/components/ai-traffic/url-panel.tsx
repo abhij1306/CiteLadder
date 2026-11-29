@@ -1,20 +1,16 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import type { z } from 'zod';
 import type { trafficLegSchema, aiTrafficUrlSchema } from '@citeladder/contracts/ai-traffic';
-import { Drawer } from '@/components/ui/drawer';
 import { Absence } from '@/components/ui/absence';
 import { Pressable } from '@/components/ui/pressable';
-import { PanelRightOpen } from '@/lib/icons';
 import { formatCount, formatWindowDate } from '@/lib/format';
-import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
 import { TextLink } from '@/components/ui/text-link';
-import { Stack } from '@/components/ui/layout';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { Tooltip } from '@/components/ui/tooltip';
-import { UrlText } from '@/components/ui/table';
-import { textRole } from '@/components/ui/typography';
+import { TableCell, TableRow } from '@/components/ui/table';
+import { Text } from '@/components/ui/typography';
 import { DisplayTime } from '@/components/ui/display-time';
 import { aiTrafficQueries, type TrafficFilters } from '@/lib/api/ai-traffic';
 import { useProjectScope } from '@/lib/project/active-project-scope';
@@ -27,7 +23,11 @@ import { FactList } from '@/components/ui/facts';
 type Leg = z.infer<typeof trafficLegSchema>;
 type UrlEvidenceData = z.infer<typeof aiTrafficUrlSchema>;
 
-export function TrafficLeg({ leg, unit }: Readonly<{ leg: Leg; unit: string }>) {
+export function TrafficLeg({
+  leg,
+  unit,
+  format = formatCount,
+}: Readonly<{ leg: Leg; unit: string; format?: (value: number) => string }>) {
   const detail = trafficLegExplanation(leg, unit);
   if (leg.value === null) return <LegAbsence leg={leg} reason={detail} />;
   const qualified =
@@ -36,16 +36,12 @@ export function TrafficLeg({ leg, unit }: Readonly<{ leg: Leg; unit: string }>) 
     Boolean(leg.coverage && leg.coverage !== 'complete');
   return qualified ? (
     <Tooltip content={detail}>
-      <Pressable
-        type="button"
-        className="w-auto text-right tabular-nums"
-        aria-label={`${formatCount(leg.value)} ${unit}`}
-      >
-        {formatCount(leg.value)}
+      <Pressable type="button" numeric box="auto-end" aria-label={`${format(leg.value)} ${unit}`}>
+        {format(leg.value)}
       </Pressable>
     </Tooltip>
   ) : (
-    formatCount(leg.value)
+    format(leg.value)
   );
 }
 function LegAbsence({ leg, reason }: Readonly<{ leg: Pick<Leg, 'state'>; reason?: string }>) {
@@ -58,56 +54,32 @@ function LegAbsence({ leg, reason }: Readonly<{ leg: Pick<Leg, 'state'>; reason?
     />
   );
 }
-export function UrlPanel({
+export function UrlTraffic({
   urlHash,
-  onClose,
   filters = {},
-  fromRow = false,
-}: Readonly<{
-  urlHash: string | null;
-  onClose: () => void;
-  filters?: TrafficFilters;
-  fromRow?: boolean;
-}>) {
+}: Readonly<{ urlHash: string; filters?: TrafficFilters }>) {
   const { workspaceId, projectId } = useProjectScope();
   const query = useQuery(aiTrafficQueries.url({ workspaceId, projectId }, urlHash, filters));
-  const catalog = useQuery({
-    ...aiTrafficQueries.catalog({ workspaceId, projectId }),
-    enabled: !!urlHash,
-  });
+  const catalog = useQuery(aiTrafficQueries.catalog({ workspaceId, projectId }));
   const botLabel = (botId: string) =>
     catalog.data?.bots.find((bot) => bot.bot_id === botId)?.label ?? words(botId);
-  const data = query.isError ? undefined : query.data,
-    page = data?.page;
-  return (
-    <Drawer
-      open={!!urlHash}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      title={page ? <UrlText url={page.display_path} /> : 'Path-level AI traffic'}
-    >
-      {query.isLoading ? (
-        <StateBlock
-          kind="loading"
-          label="Loading URL evidence…"
-          shape={{ kind: 'facts', rows: 5 }}
-        />
-      ) : null}
-      {query.isError ? (
-        <StateBlock
-          kind="error"
-          error={query.error}
-          title="Couldn't load this page's AI traffic"
-          fallback={READ_FAILED}
-          onRetry={() => query.refetch()}
-        />
-      ) : null}
-      {data ? (
-        <UrlEvidence data={data} projectId={projectId} botLabel={botLabel} fromRow={fromRow} />
-      ) : null}
-    </Drawer>
-  );
+  if (query.isLoading)
+    return (
+      <StateBlock kind="loading" label="Loading URL evidence…" shape={{ kind: 'facts', rows: 5 }} />
+    );
+  if (query.isError)
+    return (
+      <StateBlock
+        kind="error"
+        error={query.error}
+        title="Couldn't load this page's AI traffic"
+        fallback={READ_FAILED}
+        onRetry={() => query.refetch()}
+      />
+    );
+  return query.data ? (
+    <UrlEvidence data={query.data} projectId={projectId} botLabel={botLabel} />
+  ) : null;
 }
 
 type MetricRow = Readonly<{
@@ -133,12 +105,10 @@ function UrlEvidence({
   data,
   projectId,
   botLabel,
-  fromRow,
 }: Readonly<{
   data: UrlEvidenceData;
   projectId: string;
   botLabel: (botId: string) => string;
-  fromRow: boolean;
 }>) {
   const page = data.page;
   if (!page)
@@ -147,6 +117,15 @@ function UrlEvidence({
     projectDestination('/ai-traffic', new URLSearchParams({ tab: name }), projectId);
   const website = projectDestination('/site', null, projectId);
   const rows: readonly MetricRow[] = [
+    {
+      name: 'Search clicks',
+      ...legRow(page.search_clicks),
+      link: { label: 'Performance', to: projectDestination('/performance', null, projectId) },
+    },
+    {
+      name: 'Organic search sessions',
+      ...legRow(page.organic_sessions),
+    },
     {
       name: 'Crawler requests',
       ...legRow(page.crawl),
@@ -173,94 +152,100 @@ function UrlEvidence({
     },
   ];
   return (
-    <Stack gap="workspace">
-      <p className={textRole('caption')}>
-        {formatWindowDate(data.window_start)} – {formatWindowDate(data.window_end)} · Path-level
-        identity
-      </p>
-      {fromRow ? (
-        <p className={textRole('caption')}>
-          Sources:{' '}
-          {rows.flatMap((row, index) =>
-            row.link
-              ? [
-                  index ? ' · ' : null,
-                  <PanelLink key={row.name} to={row.link.to}>
-                    {row.link.label}
-                  </PanelLink>,
-                ]
-              : [],
-          )}
-        </p>
+    <>
+      <Text as="p" variant="caption">
+        {formatWindowDate(data.window_start)} – {formatWindowDate(data.window_end)}
+      </Text>
+      <FactList
+        layout="record"
+        label="Page record"
+        facts={rows.map((row) => ({
+          key: row.name,
+          label: row.name,
+          value: row.value,
+          note: row.note,
+          end: row.link ? <PanelLink to={row.link.to}>{row.link.label}</PanelLink> : null,
+        }))}
+      />
+      <CrawlerTable rows={data.crawls} botLabel={botLabel} />
+      <ReferralTable rows={data.referrals} />
+      <CitationTable rows={data.citations} />
+      {data.provenance.bounded ? (
+        <Text as="p" variant="caption">
+          Top rows shown
+        </Text>
       ) : null}
-      {fromRow ? null : (
-        <FactList
-          layout="record"
-          label="Page record"
-          facts={rows.map((row) => ({
-            key: row.name,
-            label: row.name,
-            value: row.value,
-            note: row.note,
-            end: row.link ? <PanelLink to={row.link.to}>{row.link.label}</PanelLink> : null,
-          }))}
-        />
-      )}
-      <Observations data={data} botLabel={botLabel} />
-      <p className={textRole('caption')}>
-        {data.provenance.bounded ? 'Timeline reached its display bound. ' : null}
-        {data.provenance.crawl_id ? (
-          <PanelLink to={website}>View Site health pages</PanelLink>
-        ) : (
-          'Inventory unavailable'
-        )}
-      </p>
-    </Stack>
+    </>
   );
 }
 
-function Observations({
-  data,
+const CRAWLER_COLUMNS: readonly DataTableColumn[] = [
+  { key: 'bot', label: 'Crawler', kind: 'identity' },
+  { key: 'requests', label: 'Requests', kind: 'number', width: 'shortMetric' },
+  { key: 'first', label: 'First seen', kind: 'date' },
+  { key: 'last', label: 'Last seen', kind: 'date' },
+];
+
+function CrawlerTable({
+  rows,
   botLabel,
-}: Readonly<{ data: UrlEvidenceData; botLabel: (botId: string) => string }>) {
-  const rows: { key: string; name: string; detail: ReactNode }[] = [
-    ...data.crawls.map((r) => ({
-      key: `crawl:${r.bot_id}`,
-      name: botLabel(r.bot_id),
-      detail: (
-        <>
-          {formatCount(r.requests)} requests · <DisplayTime value={r.first_seen} dateOnly /> –{' '}
-          <DisplayTime value={r.last_seen} dateOnly />
-        </>
-      ),
-    })),
-    ...data.referrals.map((r) => ({
-      key: `referral:${r.ai_source}`,
-      name: aiSourceLabel(r.ai_source),
-      detail: `${formatCount(r.sessions)} sessions · first ${formatWindowDate(r.first_referral)}`,
-    })),
-    ...data.citations.map((r) => ({
-      key: `citation:${r.citation_id}`,
-      name: 'Tracked citation',
-      detail: formatWindowDate(r.date),
-    })),
-  ];
+}: Readonly<{ rows: UrlEvidenceData['crawls']; botLabel: (botId: string) => string }>) {
+  if (!rows.length) return null;
   return (
-    <Stack gap="tight">
-      <h3 className={textRole('subheading')}>First and last observations</h3>
-      {rows.length ? (
-        <ul className="grid">
-          {rows.map((row) => (
-            <li key={row.key} className="flex min-h-8 items-center justify-between gap-4">
-              <span className={textRole('body', 'min-w-0 truncate')}>{row.name}</span>
-              <span className={textRole('caption', 'shrink-0 tabular-nums')}>{row.detail}</span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <Absence state="none" />
-      )}
-    </Stack>
+    <DataTable title="Crawlers" columns={CRAWLER_COLUMNS}>
+      {rows.map((row) => (
+        <TableRow key={row.bot_id}>
+          <TableCell>{botLabel(row.bot_id)}</TableCell>
+          <TableCell numeric>{formatCount(row.requests)}</TableCell>
+          <TableCell>
+            <DisplayTime value={row.first_seen} dateOnly />
+          </TableCell>
+          <TableCell>
+            <DisplayTime value={row.last_seen} dateOnly />
+          </TableCell>
+        </TableRow>
+      ))}
+    </DataTable>
+  );
+}
+
+const REFERRAL_COLUMNS: readonly DataTableColumn[] = [
+  { key: 'source', label: 'AI source', kind: 'identity' },
+  { key: 'sessions', label: 'Sessions', kind: 'number', width: 'shortMetric' },
+  { key: 'first', label: 'First referral', kind: 'date' },
+];
+
+function ReferralTable({ rows }: Readonly<{ rows: UrlEvidenceData['referrals'] }>) {
+  if (!rows.length) return null;
+  return (
+    <DataTable title="AI referrals" columns={REFERRAL_COLUMNS}>
+      {rows.map((row) => (
+        <TableRow key={row.ai_source}>
+          <TableCell>{aiSourceLabel(row.ai_source)}</TableCell>
+          <TableCell numeric>{formatCount(row.sessions)}</TableCell>
+          <TableCell>{formatWindowDate(row.first_referral)}</TableCell>
+        </TableRow>
+      ))}
+    </DataTable>
+  );
+}
+
+const CITATION_COLUMNS: readonly DataTableColumn[] = [
+  { key: 'date', label: 'Visibility run', kind: 'date' },
+  { key: 'citations', label: 'Citations', kind: 'number', width: 'shortMetric' },
+];
+
+function CitationTable({ rows }: Readonly<{ rows: UrlEvidenceData['citations'] }>) {
+  if (!rows.length) return null;
+  return (
+    <DataTable title="Tracked citations" columns={CITATION_COLUMNS}>
+      {rows.map((run) => (
+        <TableRow key={run.audit_id}>
+          <TableCell>{formatWindowDate(run.date)}</TableCell>
+          <TableCell numeric>{formatCount(run.citations)}</TableCell>
+        </TableRow>
+      ))}
+    </DataTable>
   );
 }
 
@@ -269,33 +254,6 @@ function PanelLink({ to, children }: Readonly<{ to: string; children: ReactNode 
     <TextLink asChild text="inherit">
       <Link to={to}>{children}</Link>
     </TextLink>
-  );
-}
-export function TrafficUrlButton({
-  urlHash,
-  filters = {},
-  label,
-  children = 'View AI traffic',
-}: Readonly<{
-  urlHash: string;
-  filters?: TrafficFilters;
-  label?: string;
-  children?: ReactNode;
-}>) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button
-        variant="quiet"
-        onClick={() => setOpen(true)}
-        aria-label={label}
-        className="max-w-full"
-      >
-        <Icon icon={PanelRightOpen} />
-        {children}
-      </Button>
-      <UrlPanel urlHash={open ? urlHash : null} onClose={() => setOpen(false)} filters={filters} />
-    </>
   );
 }
 export function trafficLegExplanation(leg: z.infer<typeof trafficLegSchema>, unit: string) {

@@ -6,13 +6,14 @@ const id = (value: number) => `33333333-3333-4333-8333-${String(value).padStart(
 
 async function chooseSaved(page: Page, label: string, option: string) {
   const name = new RegExp(`^${label}:`);
-  const all = page.getByRole('button', { name: /^Filters/ });
-  await expect(all.or(page.getByRole('button', { name })).first()).toBeVisible();
-  if (await all.isVisible()) {
+  const all = page.getByRole('button', { name: /^All filters/ });
+  const chip = page.getByRole('button', { name });
+  await expect(all.or(chip).first()).toBeVisible();
+  if (await chip.isVisible()) {
+    await chip.click();
+  } else {
     await all.click();
     await page.getByRole('menuitem', { name }).click();
-  } else {
-    await page.getByRole('button', { name }).click();
   }
   await page.getByRole('menuitemradio', { name: option }).click();
 }
@@ -164,6 +165,17 @@ for (const viewport of [
             },
             latest_run: null,
             datasets,
+            backlink_figures: [
+              {
+                target_origin: target.origin,
+                target_hostname: target.hostname,
+                research_scope: 'domain_subdomains',
+                backlinks: { value: 3000, dataset_id: id(10), as_of: null },
+                referring_domains: { value: 400, dataset_id: id(10), as_of: null },
+                referring_main_domains: { value: 250, dataset_id: id(10), as_of: null },
+                rank: { value: 60, dataset_id: id(10), as_of: null },
+              },
+            ],
             markets: [
               { country_code: 'US', location_code: 2840 },
               { country_code: 'AU', location_code: 2036 },
@@ -198,15 +210,15 @@ for (const viewport of [
     await expect(page.getByRole('radio', { name: 'Top pages', exact: true })).toBeVisible();
     await chooseSaved(page, 'Saved scope', 'Exact host');
     await chooseSaved(page, 'Saved market', 'United States · en');
-    await page.getByRole('tab', { name: 'Organic competitors', exact: true }).click();
+    await page.getByRole('tab', { name: 'Overview', exact: true }).click();
+    await expect(page.getByRole('cell', { name: 'Kmart kmart.com.au' })).toBeVisible();
     await page
       .getByRole('button', { name: 'No results Keywords you both rank for: Summit Gear' })
       .click();
     await expect(
       page.getByText('The provider returned no data for this saved scope.'),
     ).toBeVisible();
-    await page.getByRole('button', { name: 'All competitors' }).click();
-    await expect(page.getByRole('cell', { name: 'Summit Gear summit-gear.example' })).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Shared keywords', exact: true })).toBeChecked();
     await page.getByRole('tab', { name: 'Backlinks', exact: true }).click();
     await page.getByRole('radio', { name: 'Referring domains', exact: true }).click();
     await expect(
@@ -224,7 +236,15 @@ for (const viewport of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       viewport.width,
     );
-    await page.getByRole('button', { name: 'New analysis' }).click();
+    const start = page.getByRole('button', { name: 'New analysis' });
+    const more = page.getByRole('button', { name: 'More' });
+    await expect(start.or(more).first()).toBeVisible();
+    if (await start.isVisible()) {
+      await start.click();
+    } else {
+      await more.click();
+      await page.getByRole('menuitem', { name: 'New analysis' }).click();
+    }
     await expect(page.getByRole('combobox', { name: 'Market' })).toHaveText('Australia');
     expect(writes).toEqual([]);
   });

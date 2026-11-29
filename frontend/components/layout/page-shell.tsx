@@ -6,15 +6,15 @@ import { IssuesPageLoading } from '@/components/site-health/issues-summary-loadi
 import { PageFrame } from '@/components/templates/page-frame';
 import { ReportPage } from '@/components/templates/report-page';
 import { NewChatLoading, ThreadPageLoading } from '@/components/templates/thread-page';
-import { FilterBar, type FilterBarProps } from '@/components/ui/filter-bar';
+import type { FilterBarProps } from '@/components/ui/filter-bar';
+import { Stack } from '@/components/ui/layout';
 import { TextLineSkeleton } from '@/components/ui/loading-parts';
-import { RailColumns } from '@/components/templates/settings-page';
+import { RailColumns } from '@/components/ui/page-chrome';
 import { HeldTabRail, HeldTabRow } from '@/components/ui/tabs';
 import { ShapeBlocks, SkeletonFrame, type LoadingShape } from '@/components/ui/skeleton-block';
-import { FRAME_FACE } from '@/components/ui/slip';
+import { Section, SectionBleed } from '@/components/ui/section';
 import { routeLoading } from '@/lib/navigation/app-routes';
 import type { HeldTabs, RouteLoading } from '@/lib/navigation/route-types';
-import { cn } from '@/lib/utils';
 
 export const RESERVED_CONTROLS: FilterBarProps = {};
 
@@ -43,16 +43,13 @@ export function RouteLoadingScreen() {
         <SkeletonFrame
           label="Loading…"
           variant="route"
-          className={cn(
-            'flex flex-col',
-            loading.stacked ? 'gap-[var(--workspace-gap)]' : 'gap-[var(--page-section-gap)]',
-          )}
+          layout={loading.stacked ? 'workspace' : 'section'}
         >
           {loading.intro ? (
-            <span data-loading-shape="intro" className="flex flex-col gap-1">
+            <Stack as="span" gap="tight" data-loading-shape="intro">
               <TextLineSkeleton text="heading" width="long" />
               <TextLineSkeleton text="body" width="long" />
-            </span>
+            </Stack>
           ) : null}
           {loading.shapes.map((shape, index) => (
             <ShapeBox key={index} shape={shape} />
@@ -64,7 +61,7 @@ export function RouteLoadingScreen() {
           tabs={
             loading.tabs ? <RouteTabs tabs={loading.tabs} search={location.search} /> : undefined
           }
-          filters={loading.filters ? <FilterBar {...RESERVED_CONTROLS} /> : undefined}
+          filters={loading.filters ? RESERVED_CONTROLS : undefined}
         >
           {loading.rail ? (
             <RouteRail rail={loading.rail} search={location.search}>
@@ -97,6 +94,7 @@ function RouteRail({
   return (
     <RailColumns
       rail={<HeldTabRail labels={rail.items.map((item) => item.label)} selected={current?.label} />}
+      section={current?.value === rail.fillTab ? 'fill' : 'reading'}
     >
       {children}
     </RailColumns>
@@ -116,27 +114,19 @@ function RouteTabs({ tabs, search }: Readonly<{ tabs: HeldTabs; search: string }
 function ShapeBox({ shape }: Readonly<{ shape: LoadingShape }>) {
   const blocks = <ShapeBlocks shape={shape} />;
   switch (shape.kind) {
-    case 'figures':
     case 'thread':
-    case 'facts':
-    case 'list':
       return (
         <div data-loading-shape={shape.kind} className="min-w-0">
           {blocks}
         </div>
       );
     case 'table':
-      return (
-        <div data-loading-shape={shape.kind} className={cn(FRAME_FACE, 'min-w-0 overflow-hidden')}>
-          {blocks}
-        </div>
-      );
+      return <SectionBleed data-loading-shape={shape.kind}>{blocks}</SectionBleed>;
+    case 'figures':
+    case 'facts':
+    case 'list':
     case 'chart':
-      return (
-        <div data-loading-shape={shape.kind} className={cn(FRAME_FACE, 'min-w-0 px-4 py-3')}>
-          {blocks}
-        </div>
-      );
+      return <Section data-loading-shape={shape.kind}>{blocks}</Section>;
     default: {
       const exhaustive: never = shape;
       return exhaustive;

@@ -1,57 +1,61 @@
-import type { ReactNode } from 'react';
+import type { MouseEventHandler, ReactNode } from 'react';
 
 import { Icon } from '@/components/ui/icon';
 import { ProjectLink } from '@/components/ui/project-link';
-import { ROWS_SHELL } from '@/components/ui/work-rows';
-import { textRole } from '@/components/ui/typography';
+import { SectionBleed } from '@/components/ui/section';
 import { ChevronRight } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 
-const FACT = 'w-24 shrink-0 truncate';
-
 export function LinkRows({
   label,
+  ticked = false,
   children,
   more,
-}: Readonly<{ label: string; children: ReactNode; more?: ReactNode }>) {
+}: Readonly<{ label: string; ticked?: boolean; children: ReactNode; more?: ReactNode }>) {
   return (
-    <div className={ROWS_SHELL}>
-      <ul aria-label={label} className="divide-rule divide-y">
+    <SectionBleed>
+      <ul
+        aria-label={label}
+        className={cn(
+          'divide-rule grid gap-x-3 divide-y',
+          ticked
+            ? 'grid-cols-[auto_minmax(0,1fr)_auto_auto_auto]'
+            : 'grid-cols-[minmax(0,1fr)_auto_auto_auto]',
+        )}
+      >
         {children}
       </ul>
       {more}
-    </div>
+    </SectionBleed>
   );
 }
 
 export function LinkRow({
   tick,
   href,
-  state,
+  onClick,
   name,
   facts,
 }: Readonly<{
   tick?: ReactNode;
   href: string;
-  state?: unknown;
+  onClick?: MouseEventHandler<HTMLAnchorElement>;
   name: ReactNode;
   facts: readonly [ReactNode, ReactNode];
 }>) {
   return (
-    <li className="hover:overlay-hover relative flex h-10 items-center gap-3 px-4">
-      {tick ? <span className="relative z-10 flex shrink-0">{tick}</span> : null}
-      <ProjectLink
-        href={href}
-        state={state}
-        className="focus-ring rounded-mark min-w-0 flex-1 truncate before:absolute before:inset-x-0 before:inset-y-0"
-      >
+    <li className="hover:overlay-hover px-panel-inset min-h-row relative col-span-full grid grid-cols-subgrid items-center">
+      {tick ? <span className="z-raised relative flex">{tick}</span> : null}
+      <ProjectLink href={href} onClick={onClick} look="list-row">
         {name}
       </ProjectLink>
-      <span className={textRole('caption', cn('text-ink-2 phone:hidden', FACT))}>{facts[0]}</span>
-      <span className={textRole('caption', cn('text-ink-2 flex tabular-nums', FACT))}>
+      <span className="text-caption text-ink-2 whitespace-nowrap">
+        <span className="phone:hidden">{facts[0]}</span>
+      </span>
+      <span className="text-caption text-ink-2 flex whitespace-nowrap tabular-nums">
         {facts[1]}
       </span>
-      <Icon icon={ChevronRight} className="text-ink-2 shrink-0" />
+      <Icon icon={ChevronRight} tone="ink-2" />
     </li>
   );
 }

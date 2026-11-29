@@ -11,9 +11,9 @@ import {
   performanceNotices,
   ProjectionFailure,
 } from './performance-chrome';
-import { Ga4SummaryRow, MetricCards, MetricDefinitions } from './metric-cards';
+import { Ga4SummaryRow, MetricCards } from './metric-cards';
 import { PerformanceBreakdowns } from './performance-breakdowns';
-import { METRIC_MARKS, PerformanceChart, type ChartSeries } from './performance-chart';
+import { PerformanceChart, type ChartSeries } from './performance-chart';
 import { ReadinessLadder, useProjectReadiness } from './readiness-ladder';
 import { DataSourceSetup } from '@/components/integrations/data-source-setup';
 import { usePerformanceSelection } from './use-performance-selection';
@@ -21,11 +21,9 @@ import { usePerformanceSync } from './use-performance-sync';
 import { useRangeProjection } from './use-range-projection';
 import { RESERVED_CONTROLS } from '@/components/layout/page-shell';
 import { ReportPage } from '@/components/templates/report-page';
-import { Stack } from '@/components/ui/layout';
-import { Section, SectionDescription, SectionHeader, SectionTitle } from '@/components/ui/section';
-import { FilterBar, type FilterBarProps } from '@/components/ui/filter-bar';
+import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
+import { HeadControls, type FilterBarProps } from '@/components/ui/filter-bar';
 import { Skeleton } from '@/components/ui/skeleton';
-import { formatWindowDate, pluralCount } from '@/lib/format';
 import { ChartNoAxesColumn } from '@/lib/icons';
 import { integrationsQueries } from '@/lib/api/integrations';
 import {
@@ -55,13 +53,14 @@ function chartSeries(
   comparison: PerformanceDashboard['comparison'],
   active: ReadonlySet<PerformanceMetricKey>,
 ): ChartSeries[] {
-  return METRIC_CARDS.filter((card) => active.has(card.key)).map((card) => ({
-    key: card.key,
-    label: card.label,
-    mark: METRIC_MARKS[card.key],
-    selected: toChartPoints(selected.series[card.key]),
-    comparison: comparison ? toChartPoints(comparison.series[card.key]) : null,
-  }));
+  return [...active]
+    .flatMap((key) => METRIC_CARDS.filter((card) => card.key === key))
+    .map((card) => ({
+      key: card.key,
+      label: card.label,
+      selected: toChartPoints(selected.series[card.key]),
+      comparison: comparison ? toChartPoints(comparison.series[card.key]) : null,
+    }));
 }
 
 function compareLabel(selection: RangeSelection): string {
@@ -111,23 +110,14 @@ function performanceCoverage(
   };
 }
 
-function coverageSummary(coverage: PerformanceDashboard['coverage']): string | null {
-  if (!coverage.earliest_date || !coverage.latest_date) return null;
-  return `${formatWindowDate(coverage.earliest_date)} – ${formatWindowDate(
-    coverage.latest_date,
-  )} · ${pluralCount(coverage.covered_days, 'day')}`;
-}
-
 function FirstUseEmptyState({ action }: Readonly<{ action: ReactNode }>) {
   return (
-    <Section>
-      <StateBlock
-        kind="empty"
-        icon={ChartNoAxesColumn}
-        heading="No Search Console history yet"
-        action={action}
-      />
-    </Section>
+    <StateBlock
+      kind="empty"
+      icon={ChartNoAxesColumn}
+      heading="No Search Console history yet"
+      action={action}
+    />
   );
 }
 
@@ -139,20 +129,12 @@ function PerformanceEmptyState({
   if (failed) return null;
   if (projecting) {
     return (
-      <Section>
-        <StateBlock
-          kind="empty"
-          icon={ChartNoAxesColumn}
-          heading="Building this performance range"
-        />
-      </Section>
+      <StateBlock kind="empty" icon={ChartNoAxesColumn} heading="Building this performance range" />
     );
   }
   if (data.coverage.covered_days === 0 && data.selected.snapshot_id === null) return null;
   return (
-    <Section>
-      <StateBlock kind="empty" icon={ChartNoAxesColumn} heading="No performance evidence here" />
-    </Section>
+    <StateBlock kind="empty" icon={ChartNoAxesColumn} heading="No performance evidence here" />
   );
 }
 
@@ -160,51 +142,45 @@ function SearchConsoleWorkspace({
   available,
   selected,
   comparison,
-  selectedLabel,
   compareLabel,
   activeMetrics,
   onToggleMetric,
   series,
   refreshing,
-  coverage,
+  granularity,
+  onGranularityChange,
 }: Readonly<{
   available: boolean;
   selected: PerformanceDashboard['selected'];
   comparison: PerformanceDashboard['comparison'];
-  selectedLabel: string;
   compareLabel: string;
   activeMetrics: ReadonlySet<PerformanceMetricKey>;
   onToggleMetric: (metric: PerformanceMetricKey) => void;
   series: ChartSeries[];
   refreshing: boolean;
-  coverage: string | null;
+  granularity: PerformanceGranularity;
+  onGranularityChange: (next: PerformanceGranularity) => void;
 }>) {
   if (!available) return null;
   return (
     <Section aria-labelledby="performance-search-console">
-      <SectionHeader actions={<MetricDefinitions />}>
+      <SectionHeader
+        actions={<HeadControls filters={[granularityFilter(granularity, onGranularityChange)]} />}
+      >
         <SectionTitle id="performance-search-console">Google Search</SectionTitle>
-        {coverage ? (
-          <SectionDescription data-testid="performance-coverage">{coverage}</SectionDescription>
-        ) : null}
       </SectionHeader>
-      <Stack gap="workspace" className="min-w-0">
-        <MetricCards
-          data-testid="metric-card-strip"
-          className="min-w-0"
-          selected={selected}
-          comparison={comparison}
-          compareLabel={compareLabel}
-          selectedLabel={selectedLabel}
-          active={activeMetrics}
-          onToggle={onToggleMetric}
-          marks={METRIC_MARKS}
-          loading={refreshing}
-        />
-        <Section aria-label="Search Console chart">
-          <PerformanceChart series={series} />
-        </Section>
-      </Stack>
+      <MetricCards
+        data-testid="metric-card-strip"
+        selected={selected}
+        comparison={comparison}
+        compareLabel={compareLabel}
+        active={activeMetrics}
+        onToggle={onToggleMetric}
+        loading={refreshing}
+      />
+      <section aria-label="Search Console chart" className="min-w-0">
+        <PerformanceChart series={series} />
+      </section>
     </Section>
   );
 }
@@ -243,9 +219,6 @@ function performanceControls({
   onSelectRange,
   onOpenDialog,
   onReset,
-  hasChart,
-  granularity,
-  onGranularityChange,
   windowLabel,
   latestDate,
 }: Readonly<{
@@ -253,9 +226,6 @@ function performanceControls({
   onSelectRange: (selection: RangeSelection) => void;
   onOpenDialog: (tab: 'filter' | 'compare') => void;
   onReset: () => void;
-  hasChart: boolean;
-  granularity: PerformanceGranularity;
-  onGranularityChange: (next: PerformanceGranularity) => void;
   windowLabel: string;
   latestDate: string | null;
 }>): FilterBarProps {
@@ -270,22 +240,19 @@ function performanceControls({
         onReset={onReset}
       />
     ),
-    filters: hasChart ? [granularityFilter(granularity, onGranularityChange)] : undefined,
     status: <PerformanceWindowCaption label={windowLabel} latestDate={latestDate} />,
   };
 }
 
 function PerformanceLoading() {
   return (
-    <ReportPage filters={<FilterBar {...RESERVED_CONTROLS} />}>
+    <ReportPage filters={RESERVED_CONTROLS}>
       <Section aria-labelledby="performance-search-console-loading">
         <SectionHeader>
           <SectionTitle id="performance-search-console-loading">Google Search</SectionTitle>
         </SectionHeader>
-        <Stack gap="workspace">
-          <Skeleton variant="stat" count={4} label="Loading performance" />
-          <Skeleton variant="chart" height="md" />
-        </Stack>
+        <Skeleton variant="stat" count={4} label="Loading performance" />
+        <Skeleton variant="chart" height="md" />
       </Section>
     </ReportPage>
   );
@@ -358,9 +325,9 @@ export function PerformanceScreen() {
     <ReportPage
       actions={coverage.firstUse ? undefined : syncAction}
       filters={
-        coverage.firstUse ? undefined : (
-          <FilterBar
-            {...performanceControls({
+        coverage.firstUse
+          ? undefined
+          : performanceControls({
               selection,
               onSelectRange: setSelection,
               onOpenDialog: (tab) => {
@@ -368,17 +335,12 @@ export function PerformanceScreen() {
                 setDialogOpen(true);
               },
               onReset: resetFilters,
-              hasChart: evidence.hasSearchConsoleTotals,
-              granularity,
-              onGranularityChange: setGranularity,
               windowLabel: selectedLabel,
               latestDate: data.coverage.latest_date,
-            })}
-          />
-        )
+            })
       }
     >
-      <Stack gap="workspace">
+      <>
         <DataSourceSetup
           required={['gsc']}
           optional={['ga4', 'bing']}
@@ -414,13 +376,13 @@ export function PerformanceScreen() {
               available={evidence.hasSearchConsoleTotals}
               selected={selectedWindow}
               comparison={comparisonWindow}
-              selectedLabel={selectedLabel}
               compareLabel={comparisonLabel}
               activeMetrics={activeMetrics}
               onToggleMetric={toggleMetric}
               series={series}
               refreshing={refreshing}
-              coverage={coverageSummary(data.coverage)}
+              granularity={granularity}
+              onGranularityChange={setGranularity}
             />
             <Ga4Workspace
               available={evidence.hasGa4}
@@ -461,7 +423,7 @@ export function PerformanceScreen() {
             windowLength(selectedWindow) || 1,
           )}
         />
-      </Stack>
+      </>
     </ReportPage>
   );
 }

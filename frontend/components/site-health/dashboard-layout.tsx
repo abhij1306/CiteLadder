@@ -2,7 +2,7 @@ import { InventorySection } from '@/components/site-health/inventory-section';
 import { ScoreSection } from '@/components/site-health/score-section';
 import { PageKindScores } from '@/components/site-health/page-kind-scores';
 import { SiteFactsPanel } from '@/components/site-health/site-facts-panel';
-import { Stack } from '@/components/ui/layout';
+import { SectionStack } from '@/components/ui/section';
 import type { useSiteHealthScreen } from '@/lib/site-health/use-site-health-screen';
 
 export function SiteHealthDashboardLayout({
@@ -12,7 +12,7 @@ export function SiteHealthDashboardLayout({
   if (!crawl) return null;
 
   return (
-    <Stack gap="workspace" className="min-w-0" data-testid="site-health-canonical">
+    <SectionStack data-testid="site-health-canonical">
       <ScoreSection crawl={crawl} dashboard={dashboardQuery.data} />
 
       <InventorySection
@@ -25,6 +25,6 @@ export function SiteHealthDashboardLayout({
       <PageKindScores crawl={crawl} dashboard={dashboardQuery.data} />
 
       <SiteFactsPanel crawl={crawl} dashboard={dashboardQuery.data} />
-    </Stack>
+    </SectionStack>
   );
 }

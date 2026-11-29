@@ -20,12 +20,13 @@ import { TabPanel, TabRail, TabsRoot } from '@/components/ui/tabs';
 import { readErrorProps } from '@/components/ui/notice';
 import { projectQueries } from '@/lib/api/projects';
 import type { BrandProfile, Project } from '@citeladder/contracts';
-import { CONTEXT_TABS, type ContextTab } from '@/lib/agent/context-tabs';
+import { CONTEXT_FILL_TAB, CONTEXT_TABS, type ContextTab } from '@/lib/agent/context-tabs';
 import { stringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
 import { useBrandFacts } from '@/lib/project/use-brand-facts';
 import { StateBlock } from '@/components/ui/state-block';
+import { SectionStack } from '@/components/ui/section';
 import { SettingsGroup } from '@/components/ui/setting-row';
 
 type ProfileRead = UseQueryResult<BrandProfile>;
@@ -57,7 +58,12 @@ function ContextWorkspace({
 
   return (
     <TabsRoot value={requestedTab} onValueChange={setTab} orientation="vertical">
-      <SettingsPage rail={<TabRail items={CONTEXT_TABS} ariaLabel="Context sections" />}>
+      <SettingsPage
+        rail={{
+          nav: <TabRail items={CONTEXT_TABS} ariaLabel="Context sections" />,
+          section: requestedTab === CONTEXT_FILL_TAB ? 'fill' : 'reading',
+        }}
+      >
         <ContextPanels
           project={project}
           workspaceId={workspaceId}
@@ -142,7 +148,7 @@ function BrandFactsTab({
 }>) {
   const mayEdit = useWorkspaceCapability('write');
   return (
-    <>
+    <SectionStack>
       <BrandAliasesPanel project={project} mayEdit={mayEdit} />
       <BrandFactsSection
         facts={facts}
@@ -150,7 +156,7 @@ function BrandFactsTab({
         projectId={project.id}
         mayEdit={mayEdit}
       />
-    </>
+    </SectionStack>
   );
 }
 
@@ -168,23 +174,23 @@ function BrandFactsSection({
   if (facts.isPending)
     return <StateBlock kind="loading" label="Loading brand facts…" shape={{ kind: 'list' }} />;
   if (!facts.isError && !facts.data?.enabled) return null;
+  if (facts.data?.enabled)
+    return (
+      <BrandFactsPanel
+        workspaceId={workspaceId}
+        projectId={projectId}
+        list={facts.data}
+        mayEdit={mayEdit}
+      />
+    );
   return (
     <SettingsGroup title="Brand facts">
-      {facts.data?.enabled ? (
-        <BrandFactsPanel
-          workspaceId={workspaceId}
-          projectId={projectId}
-          list={facts.data}
-          mayEdit={mayEdit}
-        />
-      ) : (
-        <StateBlock
-          kind="error"
-          {...readErrorProps(facts)}
-          title="Couldn't load brand facts"
-          fallback="Brand facts could not be loaded."
-        />
-      )}
+      <StateBlock
+        kind="error"
+        {...readErrorProps(facts)}
+        title="Couldn't load brand facts"
+        fallback="Brand facts could not be loaded."
+      />
     </SettingsGroup>
   );
 }

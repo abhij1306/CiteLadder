@@ -12,11 +12,13 @@ import { citationRuns } from './citation-runs.ts';
 import { crawlers } from '../config/crawlers.ts';
 import { crawlLogs } from '../config/crawl-logs.ts';
 import { ApiError } from '../errors.ts';
+import { pageSignalSchema, type PageSignal } from '@citeladder/contracts/ai-traffic';
 import { shownIssueFilter } from '../site-health/reads/page-rows.ts';
 import { currentSiteCrawl, inventoryCrawlIds, pageAuditsSql } from '../site-health/reads/crawl.ts';
 
 export type PageOptions = CrawlReadOptions & {
   sort?: string | null;
+  signal?: string | null;
   url_hash?: string;
   url_hashes?: string[];
   pattern?: string | null;
@@ -29,8 +31,26 @@ export const pageSorts = {
   sessions_desc: 'sessions',
   key_events_desc: 'key_events',
   citations_desc: 'citations',
+  clicks_desc: 'clicks',
+  impressions_desc: 'impressions',
+  organic_sessions_desc: 'organic_sessions',
+  findings_desc: 'findings',
   url_asc: 'canonical_url',
 } as const;
+const signalColumns: Readonly<Record<PageSignal, string>> = {
+  search_clicks: 'clicks',
+  organic_sessions: 'organic_sessions',
+  referrals: 'sessions',
+  citations: 'citations',
+  findings: 'findings',
+  crawl: 'requests',
+};
+function signalCondition(signal: string | null | undefined) {
+  if (signal === null || signal === undefined) return null;
+  const parsed = pageSignalSchema.safeParse(signal);
+  if (!parsed.success) throw new ApiError(422, 'Invalid Pages signal');
+  return sql`${sql.ref(signalColumns[parsed.data])}>0`;
+}
 
 export type JoinedPage = {
   url_hash: string;
@@ -52,6 +72,10 @@ export type JoinedPage = {
   referral_timezones: unknown;
   citations: number | null;
   findings: number | null;
+  clicks: number | null;
+  impressions: number | null;
+  position: number | null;
+  organic_sessions: number | null;
   crawl_ids: unknown;
   landing_ids: unknown;
   citation_ids: unknown;
@@ -118,6 +142,8 @@ async function pageSelection(db: Database, scope: CrawlScope, input: PageOptions
   const rowConditions = [sql`canonical_url is not null`];
   if (options.url_hash) rowConditions.push(sql`url_hash=${options.url_hash}`);
   if (options.url_hashes) rowConditions.push(sql`url_hash=any(${options.url_hashes}::text[])`);
+  const signal = signalCondition(options.signal);
+  if (signal) rowConditions.push(signal);
   const formattedConditions = [],
     and = sql` and `;
   if (options.folder) formattedConditions.push(sql`folder=${options.folder}`);
@@ -166,17 +192,25 @@ async function pageSelection(db: Database, scope: CrawlScope, input: PageOptions
     finding as (select u.url_hash,count(i.id)::integer as findings from site_page_analyses a join site_urls u
       on u.id=a.site_url_id and u.workspace_id=a.workspace_id and u.project_id=a.project_id
       left join site_issues i on i.workspace_id=a.workspace_id and i.project_id=a.project_id
-        and ${crawl ? shownIssueFilter(crawl, 'i', 'a') : sql`false`}
+        and ${shownIssueFilter('i', 'a')}
       where a.workspace_id=${scope.workspaceId}::uuid and a.project_id=${scope.projectId}::uuid
         and ${crawl ? sql`a.id in (select v.analysis_id from (${pageAuditsSql(crawl)}) v)` : sql`false`}
       group by u.url_hash),
-    keys as (select url_hash from bot union select url_hash from landing union select url_hash from citation union select url_hash from inventory)
-    ,joined as (select k.url_hash,coalesce(l.canonical_url,i.canonical_url,c.canonical_url,b.canonical_url) as canonical_url,
+    search as (select url_hash,min(canonical_url) as canonical_url,sum(clicks)::integer as clicks,sum(impressions)::integer as impressions,
+      case when sum(position_impressions)>0 then sum(position_weighted)/sum(position_impressions) end as position
+      from search_console_page_daily where ${owned} and ${days} group by url_hash),
+    organic as (select url_hash,min(canonical_url) as canonical_url,sum(sessions)::integer as organic_sessions
+      from organic_landing_daily where ${owned} and ${days} group by url_hash),
+    keys as (select url_hash from bot union select url_hash from landing union select url_hash from citation union select url_hash from inventory
+      union select url_hash from search union select url_hash from organic)
+    ,joined as (select k.url_hash,coalesce(l.canonical_url,i.canonical_url,c.canonical_url,b.canonical_url,s.canonical_url,o.canonical_url) as canonical_url,
       coalesce(b.display_path,l.display_path) as stored_display_path,coalesce(b.folder,l.folder) as stored_folder,coalesce(b.resource_class,l.resource_class) as stored_resource_class,
       b.requests,b.verified_requests,b.ai_requests,b.errors_4xx,b.errors_5xx,b.last_crawl,b.crawl_timezones,b.crawl_ids,
-      l.sessions,l.key_events,l.analytics_quality,l.referral_timezones,l.landing_ids,c.citations,c.citation_ids,c.audit_ids,f.findings,e.verified_errors
+      l.sessions,l.key_events,l.analytics_quality,l.referral_timezones,l.landing_ids,c.citations,c.citation_ids,c.audit_ids,f.findings,e.verified_errors,
+      s.clicks,s.impressions,s.position,o.organic_sessions
     from keys k left join bot b using(url_hash) left join landing l using(url_hash) left join citation c using(url_hash)
-      left join inventory i using(url_hash) left join finding f using(url_hash) left join errors e using(url_hash))
+      left join inventory i using(url_hash) left join finding f using(url_hash) left join errors e using(url_hash)
+      left join search s using(url_hash) left join organic o using(url_hash))
     select * from joined where ${sql.join(rowConditions, and)}`;
   const format = (rows: RawBuilder<unknown>) => sql`select r.*,
       coalesce(r.stored_display_path,u.path) as display_path,

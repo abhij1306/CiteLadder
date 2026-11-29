@@ -1,31 +1,30 @@
 import { crawlerResourceClassSchema } from '@citeladder/contracts/site-health';
-import { Download, Folder } from '@/lib/icons';
+import { Folder } from '@/lib/icons';
 import { trafficStatusCode, type useTrafficData } from '@/lib/ai-traffic/use-traffic-data';
 import { words } from '@/lib/ai-traffic/vocabulary';
 import type { TrafficFilters } from '@/lib/api/ai-traffic';
 import { TRAFFIC_RANGES, VERIFICATION_OPTIONS } from '@/lib/config/crawl-logs';
 import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
 import {
   choiceFilter,
   rangeFilter,
   singleFilter,
   type FilterDefinition,
 } from '@/components/ui/all-filters';
-import { menuFieldKeys } from '@/components/ui/filter-options';
+import { menuFieldKeys } from '@/components/ui/filter-chip';
 import { Icon } from '@/components/ui/icon';
+import { ExportAction } from '@/components/ui/export-action';
 type ControlProps = Readonly<{ model: ReturnType<typeof useTrafficData> }>;
 type TrafficControlsProps = ControlProps & Readonly<{ crawlAvailable: boolean }>;
 export function TrafficExport({ model }: ControlProps) {
   return (
-    <Button
-      variant="secondary"
-      pending={model.exporting.isPending}
-      onClick={() => model.exporting.mutate()}
-    >
-      <Icon icon={Download} />
-      Export CSV
-    </Button>
+    <ExportAction
+      scope="page"
+      formats={['csv']}
+      onExport={async () => {
+        await model.exporting.mutateAsync();
+      }}
+    />
   );
 }
 
@@ -44,7 +43,6 @@ export function clearTrafficFilters({ selection }: ControlProps['model']) {
   selection.setStatus(null, 'replace');
   selection.setFolder(null, 'replace');
   selection.setResource(null, 'replace');
-  selection.setPattern(null, 'replace');
 }
 
 type FilterBuilder = (props: TrafficControlsProps) => FilterDefinition | null;
@@ -57,7 +55,6 @@ const FILTER_BUILDERS: readonly FilterBuilder[] = [
   resourceFilter,
   folderFilter,
   statusFilter,
-  insightFilter,
 ];
 
 export function trafficFilters(props: TrafficControlsProps): FilterDefinition[] {
@@ -112,19 +109,32 @@ function botFilter({ model }: TrafficControlsProps) {
 
 function resourceFilter({ model }: TrafficControlsProps) {
   if (model.tab === 'overview') return null;
+  return resourceChoice(model.selection.resource, model.selection.setResource);
+}
+
+export function resourceChoice(
+  resource: string | null,
+  setResource: (resource: string | null) => void,
+): FilterDefinition {
   return singleFilter({
     id: 'resource',
     label: 'Resource class',
     allLabel: 'All resources',
-    value: model.selection.resource,
+    value: resource,
     options: crawlerResourceClassSchema.options.map((value) => ({ value, label: words(value) })),
-    onChange: model.selection.setResource,
+    onChange: setResource,
   });
 }
 
 function folderFilter({ model }: TrafficControlsProps): FilterDefinition | null {
   if (model.tab === 'overview') return null;
-  const { folder } = model.selection;
+  return folderChoice(model.selection.folder, model.selection.setFolder);
+}
+
+export function folderChoice(
+  folder: string | null,
+  setFolder: (folder: string | null) => void,
+): FilterDefinition {
   return {
     kind: 'custom',
     id: 'folder',
@@ -132,8 +142,8 @@ function folderFilter({ model }: TrafficControlsProps): FilterDefinition | null 
     valueLabel: folder || 'Any folder',
     isDefault: !folder,
     defaultLabel: 'Any folder',
-    reset: () => model.selection.setFolder(null),
-    content: <FolderField model={model} />,
+    reset: () => setFolder(null),
+    content: <FolderField folder={folder} setFolder={setFolder} />,
   };
 }
 
@@ -152,23 +162,10 @@ function statusFilter({ model }: TrafficControlsProps): FilterDefinition | null 
   };
 }
 
-function insightFilter({ model }: TrafficControlsProps): FilterDefinition | null {
-  const { pattern, setPattern } = model.selection;
-  if (model.tab !== 'pages' || !pattern) return null;
-  return {
-    kind: 'custom',
-    id: 'insight',
-    label: 'Insight',
-    valueLabel: 'Filtered',
-    isDefault: false,
-    defaultLabel: 'every page',
-    reset: () => setPattern(null),
-    content: null,
-  };
-}
-
-function FolderField({ model }: ControlProps) {
-  const { folder, setFolder } = model.selection;
+function FolderField({
+  folder,
+  setFolder,
+}: Readonly<{ folder: string | null; setFolder: (folder: string | null) => void }>) {
   return (
     <Input
       aria-label="Folder"

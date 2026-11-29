@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react';
 
 import { AskAgentLink } from '@/components/agent/ask-agent-link';
-import { askAgentPrompt, buildFixPrompt } from '@/components/site-health/issue-detail-dialog';
+import { askAgentPrompt, buildFixPrompt } from '@/lib/site-health/issue-prompts';
 import { IssueEvidence } from '@/components/site-health/issue-evidence';
-import { IssueSeverityMark } from '@/components/site-health/issue-metadata';
+import { IssueSeverityMark } from '@/components/site-health/issue-severity-mark';
 import { Tag } from '@/components/ui/tag';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
@@ -13,13 +13,11 @@ import { Icon } from '@/components/ui/icon';
 import type { PageIssue } from '@citeladder/contracts';
 import { dimensionLabel, scoreRoleLabels, severityRank } from '@/lib/site-health/issues';
 import { StateBlock } from '@/components/ui/state-block';
-import { ChevronDown } from '@/lib/icons';
-import { cn } from '@/lib/utils';
-import { SectionContent, TitledSection } from '@/components/ui/section';
+import { ChevronDown, ChevronUp } from '@/lib/icons';
+import { TitledSection } from '@/components/ui/section';
+import { Text } from '@/components/ui/typography';
 
 const PREVIEW_COUNT = 5;
-
-export type RerunControl = Readonly<{ onRerun: () => void; busy: boolean }>;
 
 export function PageIssues({
   issues,
@@ -33,17 +31,15 @@ export function PageIssues({
   const sorted = [...issues].sort((a, b) => severityRank(a.severity) - severityRank(b.severity));
   return (
     <TitledSection title={`All issues (${sorted.length})`}>
-      <SectionContent>
-        {sorted.length === 0 ? (
-          <StateBlock
-            kind="empty"
-            inline
-            message={audited ? 'No issues found.' : 'Audit not finished.'}
-          />
-        ) : (
-          <IssueList issues={sorted} crawlId={crawlId} />
-        )}
-      </SectionContent>
+      {sorted.length === 0 ? (
+        <StateBlock
+          kind="empty"
+          inline
+          message={audited ? 'No issues found.' : 'Audit not finished.'}
+        />
+      ) : (
+        <IssueList issues={sorted} crawlId={crawlId} />
+      )}
     </TitledSection>
   );
 }
@@ -64,8 +60,8 @@ function IssueList({
         ))}
       </DisclosureList>
       {issues.length > PREVIEW_COUNT ? (
-        <Button variant="quiet" className="w-fit" onClick={() => setExpanded(!expanded)}>
-          <Icon icon={ChevronDown} className={cn(expanded && 'rotate-180')} />
+        <Button variant="quiet" box="fit" onClick={() => setExpanded(!expanded)}>
+          <Icon icon={expanded ? ChevronUp : ChevronDown} />
           {expanded ? 'Show fewer issues' : `View all ${issues.length} issues`}
         </Button>
       ) : null}
@@ -97,14 +93,14 @@ function IssueBody({ issue, crawlId }: Readonly<{ issue: PageIssue; crawlId: str
       <Remediation issue={issue} />
       <IssueEvidence occurrence={issue} />
       {scores.length > 0 ? (
-        <Inline as="p" className="flex-wrap">
-          <span className="type-caption">Counts toward</span>
+        <Inline as="p" wrap>
+          <Text variant="caption">Counts toward</Text>
           {scores.map((score) => (
             <Tag key={score}>{score}</Tag>
           ))}
         </Inline>
       ) : null}
-      <Inline className="flex-wrap">
+      <Inline wrap>
         <AskAgentLink
           handoff={{
             issueGroup: { crawlId, groupId: issue.group_id, siteUrlId: issue.site_url_id },
@@ -112,7 +108,7 @@ function IssueBody({ issue, crawlId }: Readonly<{ issue: PageIssue; crawlId: str
             skillId: 'technical_health',
           }}
         />
-        <CopyButton value={buildFixPrompt(head)} variant="secondary" className="w-fit">
+        <CopyButton value={buildFixPrompt(head)} variant="secondary" box="fit">
           Copy fix prompt
         </CopyButton>
       </Inline>
@@ -122,6 +118,8 @@ function IssueBody({ issue, crawlId }: Readonly<{ issue: PageIssue; crawlId: str
 
 function Remediation({ issue }: Readonly<{ issue: PageIssue }>) {
   return issue.remediation ? (
-    <p className="type-body text-ink whitespace-pre-line">{issue.remediation}</p>
+    <Text as="p" variant="body" wrap="lines">
+      {issue.remediation}
+    </Text>
   ) : null;
 }

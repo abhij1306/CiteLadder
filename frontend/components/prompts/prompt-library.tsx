@@ -39,9 +39,13 @@ import {
   type PromptMeasurements,
 } from './use-latest-prompt-measurements';
 import { ReportPage } from '@/components/templates/report-page';
-import { FilterBar, type FilterBarProps } from '@/components/ui/filter-bar';
 
-import { PromptActions, PromptStatusTabs, promptFilterControls } from './prompt-toolbar';
+import {
+  PromptActions,
+  PromptSearch,
+  PromptStatusTabs,
+  promptFilterControls,
+} from './prompt-toolbar';
 import { HeldTabRow, TabPanel, TabsRoot } from '@/components/ui/tabs';
 import { useToast } from '@/components/ui/toast';
 import { type TopicDialog, TopicDialogs, topicFilter } from './topic-controls';
@@ -95,12 +99,7 @@ function clearWhenNarrowed(tabRows: number, clear: () => void) {
 
 function ToggleFailure({ toggle }: Readonly<{ toggle: { isError: boolean; error: unknown } }>) {
   if (!toggle.isError) return null;
-  return (
-    <Notice
-      kind="mutation"
-      notice={mutationNoticeForError(toggle.error, { action: 'turn the prompt on or off' })}
-    />
-  );
+  return <Notice kind="mutation" error={toggle.error} act="turn the prompt on or off" />;
 }
 
 function FiguresFailure({ measurements }: Readonly<{ measurements: PromptMeasurements }>) {
@@ -179,10 +178,6 @@ function measuredChoicesFor({
     brands: brandOptions(project),
     sources: sourceOptions(measurements?.values() ?? [], filters.sources),
   };
-}
-
-function libraryFilterBar(hasPrompts: boolean, controls: FilterBarProps): ReactNode {
-  return hasPrompts ? <FilterBar {...controls} /> : undefined;
 }
 
 function libraryTabs(
@@ -341,7 +336,6 @@ export function PromptLibrary() {
               .catch(failedTo(ROW_CHANGE_FAILED[status])),
         },
         add: addPrompts,
-        topics: { onAdd: openAddTopic, onManage: () => setTopicDialog('manage') },
       }
     : undefined;
 
@@ -355,6 +349,20 @@ export function PromptLibrary() {
       <>
         <PromptTable
           prompts={visible}
+          toolbar={{
+            search: <PromptSearch value={search} onValueChange={setSearch} />,
+            ...promptFilterControls({
+              filters,
+              onFiltersChange: setFilters,
+              personas,
+              measured: measuredChoices,
+              topic: topicFilter({
+                topics,
+                selectedTopicId,
+                onSelect: setSelectedTopicId,
+              }),
+            }),
+          }}
           actions={edits?.rows}
           onOpenAnswer={(prompt: Prompt, answer: PromptAnswerRef) =>
             evidence.open({ ...answer, promptId: prompt.id, promptText: prompt.text })
@@ -401,7 +409,6 @@ export function PromptLibrary() {
             selected={STATUS_LABELS[statusFilter]}
           />
         }
-        filters={<FilterBar />}
       >
         <StateBlock kind="loading" label="Loading prompts…" shape={{ kind: 'table', columns: 8 }} />
       </ReportPage>
@@ -411,25 +418,14 @@ export function PromptLibrary() {
   return (
     <TabsRoot value={statusFilter} onValueChange={setStatusFilter}>
       <ReportPage
-        actions={<PromptActions add={addPrompts} inEmptyState={!hasPrompts && !failedEmpty} />}
+        actions={
+          <PromptActions
+            add={addPrompts}
+            topics={{ onAdd: openAddTopic, onManage: () => setTopicDialog('manage') }}
+            inEmptyState={!hasPrompts && !failedEmpty}
+          />
+        }
         tabs={libraryTabs(hasPrompts, statusCounts)}
-        filters={libraryFilterBar(
-          hasPrompts,
-          promptFilterControls({
-            search,
-            onSearchChange: setSearch,
-            filters,
-            onFiltersChange: setFilters,
-            personas,
-            measured: measuredChoices,
-            topic: topicFilter({
-              topics,
-              selectedTopicId,
-              onSelect: setSelectedTopicId,
-              manage: edits?.topics,
-            }),
-          }),
-        )}
       >
         <>
           {error && !failedEmpty ? (

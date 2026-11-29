@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { DataTable, type DataTableColumn, type DataTableState } from '@/components/ui/data-table';
 import { ClampText } from '@/components/ui/clamp-text';
 import { TableCell, TableCellLines, TableRow } from '@/components/ui/table';
-import { textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 import { Absence } from '@/components/ui/absence';
 import { Inline, Stack } from '@/components/ui/layout';
 import { Megaphone } from '@/lib/icons';
@@ -23,7 +23,13 @@ import type { SourceFilters } from '@/components/visibility/source-rows';
 import type { SourceQueries } from '@/lib/visibility/use-source-analysis';
 import { AnalysisRead } from '@/components/visibility/selection-gate';
 import { StateBlock } from '@/components/ui/state-block';
-import { Section, SectionContent, TitledSection, SectionStack } from '@/components/ui/section';
+import {
+  Section,
+  SectionBleed,
+  SectionFooter,
+  SectionStack,
+  TitledSection,
+} from '@/components/ui/section';
 import { FigureStrip } from '@/components/ui/figure-strip';
 
 export function VisibilityAds({
@@ -93,11 +99,11 @@ function EngineApplicability({ engines }: Readonly<{ engines: VisibilityAdsRespo
   const { label: engineLabel } = useEngineCatalog();
   if (!engines.length) return null;
   return (
-    <Inline as="ul" gap="meta" className={textRole('caption', 'text-ink-2')}>
+    <Inline as="ul" gap="meta">
       {engines.map((engine) => (
-        <li key={engine.engine}>
+        <Text as="li" variant="caption" key={engine.engine}>
           {engineLabel(engine.engine)}: {AD_APPLICABILITY[engine.applicability]}
-        </li>
+        </Text>
       ))}
     </Inline>
   );
@@ -106,38 +112,34 @@ function EngineApplicability({ engines }: Readonly<{ engines: VisibilityAdsRespo
 function Headline({ data }: Readonly<{ data: VisibilityAdsResponse }>) {
   return (
     <Section>
-      <SectionContent>
-        <Stack gap="item">
-          <FigureStrip
-            label="Ads in ChatGPT answers"
-            segments={[
-              {
-                key: 'presence',
-                label: 'Ad presence',
-                value: data.presence.rate === null ? null : formatPercent(data.presence.rate),
-                missingState: 'unavailable',
-                sub: presenceLine(data.presence),
-              },
-              {
-                key: 'brand',
-                label: 'Your ad share',
-                value: formatPercent(data.brand.share),
-                missingLabel: 'Not advertising',
-                sub:
-                  data.brand.best_rank === null
-                    ? undefined
-                    : `${data.brand.appearances} of your ads · best position ${data.brand.best_rank}`,
-              },
-              {
-                key: 'advertisers',
-                label: 'Advertisers seen',
-                value: data.advertisers_seen,
-              },
-            ]}
-          />
-          <EngineApplicability engines={data.engines} />
-        </Stack>
-      </SectionContent>
+      <FigureStrip
+        label="Ads in ChatGPT answers"
+        segments={[
+          {
+            key: 'presence',
+            label: 'Ad presence',
+            value: data.presence.rate === null ? null : formatPercent(data.presence.rate),
+            missingState: 'unavailable',
+            sub: presenceLine(data.presence),
+          },
+          {
+            key: 'brand',
+            label: 'Your ad share',
+            value: formatPercent(data.brand.share),
+            missingLabel: 'Not advertising',
+            sub:
+              data.brand.best_rank === null
+                ? undefined
+                : `${data.brand.appearances} of your ads · best position ${data.brand.best_rank}`,
+          },
+          {
+            key: 'advertisers',
+            label: 'Advertisers seen',
+            value: data.advertisers_seen,
+          },
+        ]}
+      />
+      <EngineApplicability engines={data.engines} />
     </Section>
   );
 }
@@ -148,32 +150,30 @@ function AdvertiserTable({
 }: Readonly<{ advertisers: VisibilityAdsResponse['advertisers']; total: number }>) {
   const timeZone = useDisplayTimeZone();
   return (
-    <TitledSection title="Advertisers">
-      <DataTable
-        label="Advertisers"
-        columns={ADVERTISER_COLUMNS}
-        footer={advertisers.length < total ? `Top ${advertisers.length} of ${total}` : undefined}
-        state={advertisers.length ? undefined : noAds('No ads in these answers.')}
-      >
-        {advertisers.map((advertiser) => (
-          <TableRow key={advertiser.domain}>
-            <TableCell>
-              <Inline as="span">
-                <TableCellLines primary={advertiser.name} secondary={advertiser.domain} />
-                <AdOwnershipChip ownership={advertiser.ownership} />
-              </Inline>
-            </TableCell>
-            <TableCell numeric>{advertiser.appearances}</TableCell>
-            <TableCell numeric>{advertiser.prompts}</TableCell>
-            <TableCell numeric>{formatPercent(advertiser.share)}</TableCell>
-            <TableCell>
-              {formatDisplayShortDate(advertiser.first_seen_at, timeZone)} –{' '}
-              {formatDisplayShortDate(advertiser.last_seen_at, timeZone)}
-            </TableCell>
-          </TableRow>
-        ))}
-      </DataTable>
-    </TitledSection>
+    <DataTable
+      title="Advertisers"
+      columns={ADVERTISER_COLUMNS}
+      footer={advertisers.length < total ? `Top ${advertisers.length} of ${total}` : undefined}
+      state={advertisers.length ? undefined : noAds('No ads in these answers.')}
+    >
+      {advertisers.map((advertiser) => (
+        <TableRow key={advertiser.domain}>
+          <TableCell>
+            <Inline as="span">
+              <TableCellLines primary={advertiser.name} secondary={advertiser.domain} />
+              <AdOwnershipChip ownership={advertiser.ownership} />
+            </Inline>
+          </TableCell>
+          <TableCell numeric>{advertiser.appearances}</TableCell>
+          <TableCell numeric>{advertiser.prompts}</TableCell>
+          <TableCell numeric>{formatPercent(advertiser.share)}</TableCell>
+          <TableCell>
+            {formatDisplayShortDate(advertiser.first_seen_at, timeZone)} –{' '}
+            {formatDisplayShortDate(advertiser.last_seen_at, timeZone)}
+          </TableCell>
+        </TableRow>
+      ))}
+    </DataTable>
   );
 }
 
@@ -203,30 +203,28 @@ function noAds(heading: string): DataTableState {
 
 function PromptTable({ prompts }: Readonly<{ prompts: VisibilityAdsResponse['prompts'] }>) {
   return (
-    <TitledSection title="Prompts that surface ads">
-      <DataTable
-        label="Prompts that surface ads"
-        columns={PROMPT_COLUMNS}
-        state={prompts.length ? undefined : noAds('No prompt surfaced an ad.')}
-      >
-        {prompts.map((row) => {
-          const beside = row.competitor_ad_answers;
-          const withCompetitorAd = beside.brand_mentioned + beside.brand_not_mentioned;
-          return (
-            <TableRow key={row.prompt}>
-              <TableCell>{row.prompt}</TableCell>
-              <TableCell numeric>{row.ads_seen}</TableCell>
-              <TableCell>{row.top_advertiser?.name ?? <Absence />}</TableCell>
-              <TableCell>
-                {withCompetitorAd
-                  ? `${beside.brand_mentioned} of ${withCompetitorAd} answers`
-                  : 'No competitor ads'}
-              </TableCell>
-            </TableRow>
-          );
-        })}
-      </DataTable>
-    </TitledSection>
+    <DataTable
+      title="Prompts that surface ads"
+      columns={PROMPT_COLUMNS}
+      state={prompts.length ? undefined : noAds('No prompt surfaced an ad.')}
+    >
+      {prompts.map((row) => {
+        const beside = row.competitor_ad_answers;
+        const withCompetitorAd = beside.brand_mentioned + beside.brand_not_mentioned;
+        return (
+          <TableRow key={row.prompt}>
+            <TableCell>{row.prompt}</TableCell>
+            <TableCell numeric>{row.ads_seen}</TableCell>
+            <TableCell>{row.top_advertiser?.name ?? <Absence />}</TableCell>
+            <TableCell>
+              {withCompetitorAd
+                ? `${beside.brand_mentioned} of ${withCompetitorAd} answers`
+                : 'No competitor ads'}
+            </TableCell>
+          </TableRow>
+        );
+      })}
+    </DataTable>
   );
 }
 
@@ -248,45 +246,40 @@ function CreativeList({
           : undefined
       }
     >
-      <SectionContent>
-        <Stack>
-          {!creatives.items.length ? (
-            <StateBlock kind="empty" inline message="No ads in these answers." />
-          ) : (
-            <Stack as="ul">
-              {creatives.items.map((creative) => (
-                <Stack
-                  as="li"
-                  gap="tight"
-                  key={`${creative.advertiser_domain}:${creative.title}:${creative.snippet}:${creative.landing_url}`}
-                >
-                  <Inline as="span" className="flex-wrap">
-                    <span className={textRole('emphasis')}>{creative.title || 'Untitled ad'}</span>
-                    <AdOwnershipChip ownership={creative.ownership} />
-                  </Inline>
-                  {creative.snippet ? (
-                    <span className={textRole('body', 'text-ink-2')}>{creative.snippet}</span>
-                  ) : null}
-                  <ClampText className={textRole('caption', 'text-ink-2')}>
-                    {creative.advertiser_name} · {landingLabel(creative.landing_url)} ·{' '}
-                    {pluralCount(creative.appearances, 'appearance')}
-                  </ClampText>
-                </Stack>
-              ))}
-            </Stack>
-          )}
-          {onShowMore ? (
-            <Button
-              variant="secondary"
-              className="justify-self-start"
-              disabled={loadingMore}
-              onClick={onShowMore}
+      {!creatives.items.length ? (
+        <StateBlock kind="empty" inline message="No ads in these answers." />
+      ) : (
+        <SectionBleed as="ul" rows>
+          {creatives.items.map((creative) => (
+            <Stack
+              as="li"
+              gap="tight"
+              key={`${creative.advertiser_domain}:${creative.title}:${creative.snippet}:${creative.landing_url}`}
             >
-              Show more creatives
-            </Button>
-          ) : null}
-        </Stack>
-      </SectionContent>
+              <Inline as="span" wrap>
+                <Text variant="label">{creative.title || 'Untitled ad'}</Text>
+                <AdOwnershipChip ownership={creative.ownership} />
+              </Inline>
+              {creative.snippet ? (
+                <Text variant="body" tone="ink-2">
+                  {creative.snippet}
+                </Text>
+              ) : null}
+              <ClampText text="caption">
+                {creative.advertiser_name} · {landingLabel(creative.landing_url)} ·{' '}
+                {pluralCount(creative.appearances, 'appearance')}
+              </ClampText>
+            </Stack>
+          ))}
+        </SectionBleed>
+      )}
+      {onShowMore ? (
+        <SectionFooter>
+          <Button variant="quiet" disabled={loadingMore} onClick={onShowMore}>
+            Show more creatives
+          </Button>
+        </SectionFooter>
+      ) : null}
     </TitledSection>
   );
 }

@@ -1,15 +1,14 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { z } from 'zod';
 
-import { AppGrid } from '@/components/ui/app-grid';
 import { DataTable, type DataTableColumn, type DataTableState } from '@/components/ui/data-table';
-import { readErrorProps } from '@/components/ui/notice';
-import { TitledSection } from '@/components/ui/section';
+import { queryTableState } from '@/components/ui/state-block';
 import { ClampText } from '@/components/ui/clamp-text';
+import { SearchField } from '@/components/ui/search-field';
+import { SegmentedControl } from '@/components/ui/tabs';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { Delta } from '@/components/ui/delta';
-import { Stack } from '@/components/ui/layout';
-import { EditorialSectionHeader } from '@/components/ui/workspace';
 import type { SourceFilters } from '@/components/visibility/source-rows';
 import { TrendingUp } from '@/lib/icons';
 import { visibilityQueries } from '@/lib/api/visibility-queries';
@@ -44,7 +43,7 @@ export function useSourceMovers(
   });
 }
 
-const NO_BASELINE = 'No comparable earlier period to compare this one with yet.';
+const NO_BASELINE = 'No earlier run to compare';
 const IDENTITY_UNAVAILABLE = 'The earlier period cannot be matched to this one.';
 
 const STATUS_COPY: Record<string, string> = {
@@ -62,82 +61,45 @@ const MOVER_COLUMNS: readonly DataTableColumn[] = [
   { key: 'change', label: 'Change', width: 'figure', kind: 'number' },
 ];
 
-function moversState(
-  query: ReturnType<typeof useSourceMovers>,
-  comparable: boolean,
-): DataTableState | undefined {
-  const empty = (heading: string): DataTableState => ({
-    kind: 'empty',
-    headingLevel: 3,
-    icon: TrendingUp,
-    heading,
+const empty = (heading: string): DataTableState => ({
+  kind: 'empty',
+  headingLevel: 3,
+  icon: TrendingUp,
+  heading,
+});
+
+function moversState({
+  query,
+  comparable,
+  noRows,
+}: Readonly<{
+  query: ReturnType<typeof useSourceMovers>;
+  comparable: boolean;
+  noRows: DataTableState | undefined;
+}>) {
+  if (!comparable) return { state: empty(NO_BASELINE) };
+  return queryTableState(query, {
+    subject: 'the top movers',
+    empty: (data) =>
+      data.comparison_status === 'comparable'
+        ? noRows
+        : empty(STATUS_COPY[data.comparison_status] ?? IDENTITY_UNAVAILABLE),
   });
-  if (!comparable) return empty(NO_BASELINE);
-  if (query.isError) {
-    return {
-      kind: 'error',
-      ...readErrorProps(query),
-      title: "Couldn't load the top movers",
-      fallback: 'The request failed or timed out.',
-    };
-  }
-  const data = query.data;
-  if (!data) return { kind: 'loading', label: 'Loading top movers…' };
-  if (data.comparison_status !== 'comparable') {
-    return empty(STATUS_COPY[data.comparison_status] ?? IDENTITY_UNAVAILABLE);
-  }
-  return undefined;
 }
 
-function MoverTable({
-  title,
-  movers,
-  dimension,
-  state,
-  busy,
-}: Readonly<{
-  title: string;
-  movers: Mover[];
-  dimension: 'domain' | 'url';
-  state: DataTableState | undefined;
-  busy: boolean;
-}>) {
-  return (
-    <TitledSection title={title}>
-      <DataTable
-        label={title}
-        columns={MOVER_COLUMNS}
-        pageSize={MOVER_ROWS}
-        rowCount={movers.length}
-        busy={{ active: busy, label: 'Updating top movers' }}
-        state={
-          state ??
-          (movers.length
-            ? undefined
-            : {
-                kind: 'empty',
-                headingLevel: 3,
-                icon: TrendingUp,
-                heading: 'No source moved this way',
-              })
-        }
-      >
-        {movers.map((mover) => (
-          <TableRow key={mover.key}>
-            <TableCell>
-              <ClampText lines={1}>{dimension === 'url' ? pathOf(mover.key) : mover.key}</ClampText>
-            </TableCell>
-            <TableCell numeric className="text-ink-2">
-              {`${percent(mover.previous_share)} → ${percent(mover.current_share)}`}
-            </TableCell>
-            <TableCell numeric>
-              <Delta value={mover.delta} policy="neutral" unit=" pp" />
-            </TableCell>
-          </TableRow>
-        ))}
-      </DataTable>
-    </TitledSection>
-  );
+const DIRECTIONS = [
+  { value: 'rising', label: 'Rising' },
+  { value: 'falling', label: 'Falling' },
+] as const;
+
+type Direction = (typeof DIRECTIONS)[number]['value'];
+
+function shownMovers(
+  data: Movers | undefined,
+  { direction, needle }: Readonly<{ direction: Direction; needle: string }>,
+): Mover[] {
+  const movers = (direction === 'rising' ? data?.risers : data?.fallers) ?? [];
+  return needle ? movers.filter((mover) => mover.key.toLocaleLowerCase().includes(needle)) : movers;
 }
 
 export function TopMoversCard({
@@ -149,15 +111,53 @@ export function TopMoversCard({
   query: ReturnType<typeof useSourceMovers>;
   comparable: boolean;
 }>) {
-  const state = moversState(query, comparable);
-  const shared = { dimension, state, busy: query.isFetching };
+  const [direction, setDirection] = useState<Direction>('rising');
+  const [search, setSearch] = useState('');
+  const needle = search.trim().toLocaleLowerCase();
+  const movers = shownMovers(query.data, { direction, needle });
+  const noRows: DataTableState = needle
+    ? { kind: 'filtered', headingLevel: 3, heading: 'No matches', onClear: () => setSearch('') }
+    : empty('No source moved this way');
   return (
-    <Stack as="section" aria-label="Top movers">
-      <EditorialSectionHeader title="Top movers" />
-      <AppGrid layout="halves">
-        <MoverTable title="Rising" movers={query.data?.risers ?? []} {...shared} />
-        <MoverTable title="Falling" movers={query.data?.fallers ?? []} {...shared} />
-      </AppGrid>
-    </Stack>
+    <DataTable
+      title="Top movers"
+      columns={MOVER_COLUMNS}
+      pageSize={MOVER_ROWS}
+      busy={{ active: query.isFetching, label: 'Updating top movers' }}
+      toolbar={{
+        search: (
+          <SearchField
+            value={search}
+            onValueChange={setSearch}
+            onClear={() => setSearch('')}
+            placeholder="Search"
+            aria-label="Search top movers"
+          />
+        ),
+        view: (
+          <SegmentedControl
+            ariaLabel="Direction"
+            value={direction}
+            options={DIRECTIONS}
+            onChange={setDirection}
+          />
+        ),
+      }}
+      {...moversState({ query, comparable, noRows: movers.length ? undefined : noRows })}
+    >
+      {movers.map((mover) => (
+        <TableRow key={mover.key}>
+          <TableCell>
+            <ClampText lines={1}>{dimension === 'url' ? pathOf(mover.key) : mover.key}</ClampText>
+          </TableCell>
+          <TableCell numeric tone="ink-2">
+            {`${percent(mover.previous_share)} → ${percent(mover.current_share)}`}
+          </TableCell>
+          <TableCell numeric>
+            <Delta value={mover.delta} policy="neutral" unit=" pp" />
+          </TableCell>
+        </TableRow>
+      ))}
+    </DataTable>
   );
 }

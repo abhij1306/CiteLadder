@@ -1,13 +1,10 @@
 import type { CommandCenter } from '@citeladder/contracts';
 import { LaunchAuditButton } from '@/components/runs/launch-audit-button';
 import { ActionButton, ACTIONS } from '@/components/ui/actions';
-import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
-import { ProjectLink } from '@/components/ui/project-link';
+import { TextLink } from '@/components/ui/text-link';
 import { SetupSteps, type SetupStep } from '@/components/ui/rung-trail';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
-import { textRole } from '@/components/ui/typography';
-import { ArrowRight } from '@/lib/icons';
+import { Text } from '@/components/ui/typography';
 import { PROMPT_BUILDER_HREF } from '@/lib/prompts/routes';
 
 export const reached = (stage: CommandCenter['loop']['connected']) =>
@@ -50,9 +47,9 @@ export function OverviewStart({ data }: Readonly<{ data: CommandCenter }>) {
     <Section aria-labelledby="overview-start">
       <SectionHeader
         actions={
-          <span className={textRole('caption', 'flex h-6 items-center tabular-nums')}>
+          <Text variant="caption" box="meta" numeric>
             {done} of {steps.length} done
-          </span>
+          </Text>
         }
       >
         <SectionTitle id="overview-start">
@@ -69,12 +66,9 @@ function StartButton({ data }: Readonly<{ data: CommandCenter }>) {
     return <ActionButton action="addPrompts" href={PROMPT_BUILDER_HREF} />;
   if (data.next_action.kind === 'audit_running')
     return (
-      <Button asChild variant="secondary">
-        <ProjectLink href={data.next_action.href}>
-          View progress
-          <Icon icon={ArrowRight} />
-        </ProjectLink>
-      </Button>
+      <TextLink underline="hover" box="go" href={data.next_action.href}>
+        View progress
+      </TextLink>
     );
   return <LaunchAuditButton secondary />;
 }

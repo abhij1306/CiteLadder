@@ -1,17 +1,18 @@
 import { Link, useLocation } from 'react-router-dom';
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 
-import { SidebarIdentButton, SidebarTextTooltip } from '@/components/ui/sidebar';
+import { SidebarIdentButton } from '@/components/ui/sidebar';
+import { SidebarTextTooltip } from '@/components/ui/sidebar-tooltip';
 import {
   Menu,
   MenuContent,
-  MenuControlRow,
   MenuLabel,
   MenuLinkItem,
   MenuSeparator,
+  MenuIconTrigger,
   MenuTrigger,
 } from '@/components/ui/menu';
-import { ThemeSwitch } from '@/components/ui/theme-switch';
+import { AppearanceMenu } from '@/components/ui/appearance-menu';
 import { useSession } from '@/lib/auth/session-guard';
 import { scopedNavigationDestination } from '@/lib/navigation/project-destination';
 import { useUrlSearch } from '@/lib/navigation/url-params';
@@ -19,6 +20,7 @@ import { useProjectContext } from '@/lib/project/project-context';
 import { Avatar } from '@/components/ui/avatar';
 
 import { ACCOUNT_MENU_ITEMS, isAccountCurrent, isNavItemActive } from './nav-items';
+import { Icon } from '@/components/ui/icon';
 
 type UserMenuState = {
   email: string;
@@ -47,21 +49,19 @@ function UserMenuContent({
     <MenuContent align={sidebar ? 'start' : 'end'} side={sidebar ? 'top' : 'bottom'}>
       <MenuLabel>{email}</MenuLabel>
       <MenuSeparator />
-      {ACCOUNT_MENU_ITEMS.map(({ label, href, icon: Icon, scope }) => (
+      {ACCOUNT_MENU_ITEMS.map(({ label, href, icon: glyph, scope }) => (
         <MenuLinkItem key={href}>
           <Link
             to={scopedNavigationDestination(href, scope, activeProjectId, activeWorkspaceId)}
             aria-current={href === currentHref ? 'page' : undefined}
           >
-            <Icon className="size-3.5 shrink-0" aria-hidden />
+            <Icon icon={glyph} size="flush" />
             <span>{label}</span>
           </Link>
         </MenuLinkItem>
       ))}
       <MenuSeparator />
-      <MenuControlRow label="Theme">
-        <ThemeSwitch tooltipSide="top" />
-      </MenuControlRow>
+      <AppearanceMenu />
     </MenuContent>
   );
 }
@@ -79,12 +79,9 @@ export function UserMenuTrigger({ presenter }: Readonly<{ presenter: UserMenuPre
   return (
     <Menu open={open} onOpenChange={(next) => setOpen(presenter, next)}>
       {presenter === 'compact' ? (
-        <MenuTrigger
-          aria-label={label}
-          className="focus-ring not-data-[state=open]:hover:overlay-hover data-[state=open]:overlay-pressed rounded-control flex size-[var(--control-md)] shrink-0 items-center justify-center transition-colors"
-        >
+        <MenuIconTrigger aria-label={label}>
           <Avatar name={email} />
-        </MenuTrigger>
+        </MenuIconTrigger>
       ) : (
         <SidebarTextTooltip inRail="only">
           <MenuTrigger asChild>

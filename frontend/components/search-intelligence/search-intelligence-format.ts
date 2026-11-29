@@ -1,4 +1,3 @@
-import { words } from '@/lib/ai-traffic/vocabulary';
 import { formatAmount, formatDisplayDate, formatWindowDate } from '@/lib/format';
 
 const numberFormats = new Map<number, Intl.NumberFormat>();
@@ -54,15 +53,45 @@ export function estimateUsd(value: string): string {
   return `${rounded / 10000n}.${String(rounded % 10000n).padStart(4, '0')}`;
 }
 
-export function datasetCount(
-  dataset: { provider_total: number | null; unique_rows_saved: number } | undefined,
-): string {
+type SavedCount = { provider_total: number | null; unique_rows_saved: number };
+
+const savedOfTotal = ({ provider_total, unique_rows_saved }: SavedCount) =>
+  provider_total !== null && unique_rows_saved < provider_total
+    ? `${searchNumber(unique_rows_saved)} of ${searchNumber(provider_total)}`
+    : null;
+
+export function datasetCount(dataset: SavedCount | undefined): string {
   if (!dataset) return 'Not fetched';
   if (dataset.provider_total !== null)
-    return searchNumber(dataset.provider_total) ?? String(dataset.provider_total);
+    return savedOfTotal(dataset) ?? searchNumber(dataset.provider_total) ?? '';
   return dataset.unique_rows_saved
     ? `${searchNumber(dataset.unique_rows_saved)} saved`
     : 'No results';
+}
+
+export function comparedAgainst(compared: unknown, total: unknown): string | null {
+  const saved = searchNumber(compared);
+  if (saved === null) return null;
+  const available = searchNumber(total);
+  const against = available === null || available === saved ? saved : `${saved} of ${available}`;
+  return `Against ${against} referring domains`;
+}
+
+export function datasetCoverage(
+  dataset: SavedCount & {
+    dataset_kind: string;
+    truncated: boolean;
+    summary: Readonly<Record<string, unknown>>;
+  },
+): string | null {
+  if (dataset.dataset_kind === 'citation_matches')
+    return comparedAgainst(
+      dataset.summary.referring_domains_compared,
+      dataset.summary.referring_domains_total,
+    );
+  const fewer = savedOfTotal(dataset);
+  if (fewer) return `${fewer} saved`;
+  return dataset.truncated && dataset.provider_total === null ? 'Truncated' : null;
 }
 
 export const referringLists = <T extends { dataset_kind: string; unique_rows_saved: number }>(
@@ -72,45 +101,9 @@ export const referringLists = <T extends { dataset_kind: string; unique_rows_sav
     (dataset) => dataset.dataset_kind === 'referring_domains' && dataset.unique_rows_saved > 0,
   );
 
-const HIDDEN_FIELDS = new Set([
-  'id',
-  'dataset_id',
-  'call_id',
-  'row_kind',
-  'auxiliary',
-  'provider_row_key',
-  'citation_id',
-  'audit_id',
-  'artifact_id',
-  'analyzer_version',
-  'action_id',
-]);
-const DATE_TIME = /^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?/u;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/u;
 
-export type EvidenceField = { key: string; label: string; value: string | null };
-
-export function evidenceFields(
-  row: Readonly<Record<string, unknown>>,
-  labels: Readonly<Record<string, string>>,
-  timeZone: string,
-): EvidenceField[] {
-  return Object.entries(row).flatMap(([key, value]) => {
-    if (HIDDEN_FIELDS.has(key)) return [];
-    if (value !== null && typeof value === 'object' && !Array.isArray(value)) return [];
-    const label = labels[key] ?? words(key);
-    return [{ key, label, value: evidenceValue(value, timeZone) }];
-  });
-}
-
-const listText = (value: unknown[]) =>
-  value.length && value.every((item) => typeof item !== 'object') ? value.join(', ') : null;
-
-function evidenceValue(value: unknown, timeZone: string): string | null {
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  if (typeof value === 'number') return searchNumber(value, 4);
-  if (Array.isArray(value)) return listText(value);
-  if (typeof value !== 'string' || !value) return null;
-  if (!DATE_TIME.test(value) || Number.isNaN(Date.parse(value))) return value;
-  return DATE_ONLY.test(value) ? formatWindowDate(value) : formatDisplayDate(value, timeZone);
+export function searchDate(value: string, timeZone: string): string | null {
+  if (DATE_ONLY.test(value)) return formatWindowDate(value);
+  return Number.isNaN(Date.parse(value)) ? null : formatDisplayDate(value, timeZone);
 }

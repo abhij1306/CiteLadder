@@ -5,7 +5,6 @@ import type { AccuracyResponse } from '@citeladder/contracts/fact-checking';
 import { PerceptionView } from '@/components/perception/perception-brand';
 import { PerceptionFactChecking } from '@/components/perception/perception-factcheck';
 import { ReportPage } from '@/components/templates/report-page';
-import { FilterBar } from '@/components/ui/filter-bar';
 import type { FigureSegment } from '@/components/ui/figure-strip';
 import { readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
@@ -14,12 +13,16 @@ import { TabPanel, TabRow, TabsRoot } from '@/components/ui/tabs';
 import { ActiveRunBanner } from '@/components/visibility/active-run-banner';
 import { VisibilityEmptyState } from '@/components/visibility/empty-state';
 import { AnalysisRead, SelectionGate } from '@/components/visibility/selection-gate';
-import { selectionPageState } from '@/components/visibility/selection-page';
-import { useVisibilityFilterMenu } from '@/components/visibility/visibility-toolbar';
+import {
+  selectionPageFilterBar,
+  selectionPageState,
+  useSelectionPageFilters,
+} from '@/components/visibility/selection-page';
 import { availabilityLabel } from '@/lib/format';
 import { stringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
 import { useBrandFacts } from '@/lib/project/use-brand-facts';
 import { useAccuracy, useFactViews } from '@/lib/visibility/use-accuracy';
+import { FACT_CHECK_COHORT } from '@/lib/visibility/prompt-cohort';
 import { usePerception } from '@/lib/visibility/use-perception';
 import {
   useVisibilityFilters,
@@ -31,50 +34,59 @@ const TAB_CODEC = stringUrlCodec<PerceptionTab>(
   'brand',
 );
 
-type Filters = ReturnType<typeof useVisibilityFilters>;
 type Queries = ReturnType<typeof useVisibilityQueries>;
 
 export function PerceptionScreen() {
-  const filters = useVisibilityFilters({ defaultSelection: 'range' });
-  const queries = useVisibilityQueries(filters, 'perception');
-  const { pilot, tab, setTab, items } = usePerceptionTab();
-  const accuracy = useAccuracy({ filters, queries, pilot });
+  const { pilot, holding, tab, setTab, items } = usePerceptionTab();
+  const filters = useVisibilityFilters({
+    defaultSelection: 'range',
+    defaultCohort: tab === 'fact-checking' ? FACT_CHECK_COHORT : undefined,
+  });
+  const reads = !holding;
+  const queries = useVisibilityQueries(filters, 'perception', { active: reads });
+  const perception = usePerception({ filters, queries, open: reads && tab === 'brand' });
+  const accuracy = useAccuracy({ filters, queries, open: reads && pilot });
   const factViews = useFactViews({ filters, queries, accuracy, open: tab === 'fact-checking' });
-  const pageFilters = usePageFilters(filters, queries);
-  const ready = selectionPageState(queries) === null;
-  const accuracyData = accuracy.isPlaceholderData ? undefined : accuracy.data;
-  const brandFact = pilot ? factFigure(accuracyData, () => setTab('fact-checking')) : undefined;
+  const pageFilters = useSelectionPageFilters({ view: 'perception', filters, queries });
+  const state = selectionPageState(queries);
+  const ready = state === null;
+  const brandFact = pilot ? settledFactFigure(accuracy, () => setTab('fact-checking')) : undefined;
+  const view =
+    tab === 'fact-checking' ? (
+      <PerceptionFactChecking query={accuracy} views={factViews} />
+    ) : (
+      <BrandTab query={perception} factFigure={brandFact} />
+    );
   return (
     <TabsRoot value={tab} onValueChange={setTab}>
       <ReportPage
         tabs={<TabRow items={items} ariaLabel="Perception views" />}
-        filters={ready ? <FilterBar filters={pageFilters} /> : undefined}
+        filters={selectionPageFilterBar(state, pageFilters)}
       >
         <RunBanner queries={queries} />
         <TabPanel value={tab}>
-          <SelectionTab
-            ready={ready}
-            queries={queries}
-            view={
-              tab === 'fact-checking' ? (
-                <PerceptionFactChecking query={accuracy} views={factViews} />
-              ) : (
-                <BrandTab filters={filters} queries={queries} factFigure={brandFact} />
-              )
-            }
-          />
+          <SelectionTab ready={ready} queries={queries} view={view} />
         </TabPanel>
       </ReportPage>
     </TabsRoot>
   );
 }
 
+function settledFactFigure(
+  accuracy: ReturnType<typeof useAccuracy>,
+  onOpen: Parameters<typeof factFigure>[1],
+) {
+  return factFigure(accuracy.isPlaceholderData ? undefined : accuracy.data, onOpen);
+}
+
 function usePerceptionTab() {
-  const pilot = useBrandFacts().data?.enabled ?? false;
+  const brandFacts = useBrandFacts();
+  const pilot = brandFacts.data?.enabled ?? false;
   const [requested, setTab] = useUrlState('tab', TAB_CODEC);
   const tab = pilot || requested !== 'fact-checking' ? requested : 'brand';
   return {
     pilot,
+    holding: requested === 'fact-checking' && brandFacts.isPending,
     tab,
     setTab,
     items: pilot ? PERCEPTION_TABS : PUBLIC_PERCEPTION_TABS,
@@ -95,11 +107,9 @@ function RunBanner({ queries }: Readonly<{ queries: Queries }>) {
 }
 
 function BrandTab({
-  filters,
-  queries,
+  query,
   factFigure: figure,
-}: Readonly<{ filters: Filters; queries: Queries; factFigure?: FigureSegment }>) {
-  const query = usePerception(filters, queries);
+}: Readonly<{ query: ReturnType<typeof usePerception>; factFigure?: FigureSegment }>) {
   return (
     <AnalysisRead
       query={query}
@@ -146,29 +156,5 @@ function PageState({ queries }: Readonly<{ queries: Queries }>) {
         fallback="The request failed or timed out."
       />
     );
-  return <VisibilityEmptyState activeRun={queries.activeRun ?? null} />;
-}
-
-function usePageFilters(filters: Filters, queries: Queries) {
-  return useVisibilityFilterMenu({
-    view: 'perception',
-    runs: queries.runOptions,
-    selectedRunId: filters.selectedRunId,
-    onSelectMeasurement: filters.selectMeasurement,
-    engine: filters.engine,
-    onChangeEngine: filters.setEngine,
-    promptOptions: queries.promptOptions,
-    promptId: filters.promptId,
-    onChangePrompt: filters.setPromptId,
-    range: filters.range,
-    onSelectPeriod: filters.selectPeriod,
-    granularity: filters.granularity,
-    onChangeGranularity: filters.setGranularity,
-    cohort: filters.cohort,
-    onChangeCohort: filters.setCohort,
-    selectionMode: queries.selectionMode,
-    markets: queries.markets,
-    market: filters.market,
-    onChangeMarket: filters.setMarket,
-  });
+  return <VisibilityEmptyState activeRun={queries.activeRun ?? null} page="perception" />;
 }

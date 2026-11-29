@@ -9,14 +9,13 @@ import { DisplayTime } from '@/components/ui/display-time';
 import { Icon } from '@/components/ui/icon';
 import { Stack } from '@/components/ui/layout';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu';
-import { textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { ClampText } from '@/components/ui/clamp-text';
 import { TableActionsCell, TableCell, TableRow } from '@/components/ui/table';
 import type { ApiKey, ApiKeyList } from '@citeladder/contracts/api-keys';
-import { KeyRound, MoreHorizontal, Trash2, XCircle } from '@/lib/icons';
+import { KeyRound, MoreHorizontal, Plus, Trash2, XCircle } from '@/lib/icons';
 import { apiKeyMutations, apiKeyQueries } from '@/lib/api/api-keys';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import { formatCount } from '@/lib/format';
 import { API_HOST_ORIGIN } from '@/lib/config/api-host';
 import { useProjectContext } from '@/lib/project/project-context';
@@ -30,17 +29,9 @@ const API_BASE_URL = `${API_HOST_ORIGIN}/v1`;
 function KeyStateMark({ state }: Readonly<{ state: ApiKey['state'] }>) {
   switch (state) {
     case 'active':
-      return (
-        <StatusMark variant="status" value="success">
-          Active
-        </StatusMark>
-      );
+      return <StatusMark tone="positive">Active</StatusMark>;
     case 'expired':
-      return (
-        <StatusMark variant="status" value="warning">
-          Expired
-        </StatusMark>
-      );
+      return <StatusMark tone="warning">Expired</StatusMark>;
     case 'revoked':
       return <StatusMark>Revoked</StatusMark>;
     default: {
@@ -63,7 +54,7 @@ function KeyMenu({
       </MenuTrigger>
       <MenuContent align="end">
         {apiKey.state === 'active' ? (
-          <MenuItem icon={<Icon icon={XCircle} />} onSelect={() => onRequest('revoke')}>
+          <MenuItem icon={<Icon icon={XCircle} />} danger onSelect={() => onRequest('revoke')}>
             Revoke
           </MenuItem>
         ) : null}
@@ -94,7 +85,9 @@ function KeyRow({
       <TableCell>
         <div className="grid min-w-0">
           <ClampText tooltip={apiKey.name}>{apiKey.name}</ClampText>
-          <code className={textRole('caption', 'truncate')}>{apiKey.prefix}…</code>
+          <Text as="code" variant="caption-mono" wrap="truncate">
+            {apiKey.prefix}…
+          </Text>
         </div>
       </TableCell>
       <TableCell>
@@ -103,7 +96,7 @@ function KeyRow({
       <TableCell>
         <div className="grid min-w-0">
           <span>{writes ? 'Read and write' : 'Read'}</span>
-          <ClampText tooltip={projects} className={textRole('caption')}>
+          <ClampText tooltip={projects} text="caption">
             {projects}
           </ClampText>
         </div>
@@ -112,14 +105,18 @@ function KeyRow({
         {apiKey.expires_at ? (
           <DisplayTime value={apiKey.expires_at} dateOnly />
         ) : (
-          <span className="text-ink-2">Never</span>
+          <Text variant="body" tone="ink-2">
+            Never
+          </Text>
         )}
       </TableCell>
       <TableCell>
         {apiKey.last_used_at ? (
           <DisplayTime value={apiKey.last_used_at} dateOnly />
         ) : (
-          <span className="text-ink-2">Not used yet</span>
+          <Text variant="body" tone="ink-2">
+            Not used yet
+          </Text>
         )}
       </TableCell>
       <TableActionsCell>
@@ -148,10 +145,13 @@ function KeysHeadActions({
   const live = liveKeys(list.keys);
   return (
     <>
-      <span className={textRole('caption', 'text-ink-2')}>
+      <Text variant="caption">
         {live === 1 ? '1 key in use' : `${formatCount(live)} keys in use`}
-      </span>
-      <Button onClick={onCreate}>Create key</Button>
+      </Text>
+      <Button onClick={onCreate}>
+        <Icon icon={Plus} />
+        Create key
+      </Button>
     </>
   );
 }
@@ -235,12 +235,14 @@ export function ApiKeys() {
         region={false}
         description={
           <>
-            <code className={textRole('code', 'break-words')}>{API_BASE_URL}</code>{' '}
+            <Text as="code" variant="code" wrap="words">
+              {API_BASE_URL}
+            </Text>{' '}
             <CopyButton
               value={API_BASE_URL}
               iconOnly
               variant="quiet"
-              className="align-middle"
+              box="middle"
               copiedLabel="Copied the API address"
             />
           </>
@@ -267,7 +269,7 @@ export function ApiKeys() {
         onCancel={() => setPending(null)}
         request={
           pending && {
-            title: `${REQUEST_COPY[pending.kind].verb} ${pending.key.name}?`,
+            question: `${REQUEST_COPY[pending.kind].verb} ${pending.key.name}`,
             confirmLabel: REQUEST_COPY[pending.kind].verb,
             destructive: true,
             onConfirm: () => {
@@ -278,14 +280,11 @@ export function ApiKeys() {
             body: (
               <Stack gap="compact">
                 <p>{requestBody(pending)}</p>
-                {mutation.isError ? (
-                  <Notice
-                    kind="mutation"
-                    notice={mutationNoticeForError(mutation.error, {
-                      action: REQUEST_COPY[pending.kind].action,
-                    })}
-                  />
-                ) : null}
+                <Notice
+                  kind="mutation"
+                  error={mutation.error}
+                  act={REQUEST_COPY[pending.kind].action}
+                />
               </Stack>
             ),
           }

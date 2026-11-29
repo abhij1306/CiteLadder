@@ -2,33 +2,25 @@ import type { ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
+import { TEXT_TONE_CLASS, type TextTone } from '@/components/ui/text-role';
 import { Tooltip } from '@/components/ui/tooltip';
-import { textRole } from '@/components/ui/typography';
+
 import { humanizeApiError } from '@/lib/api/errors';
-import type { MutationNotice as MutationNoticeData } from '@/lib/api/mutation-notice';
+import {
+  mutationNoticeForError,
+  type MutationNotice as MutationNoticeData,
+} from '@/lib/api/mutation-notice';
 import { CircleAlert, CircleCheck, Info, TriangleAlert, type IconGlyph } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 
 export type NoticeTone = 'info' | 'positive' | 'warning' | 'negative';
 
-const TONE: Record<NoticeTone, { glyph: IconGlyph; ink: string; word: string }> = {
-  info: { glyph: Info, ink: 'text-info', word: 'Note' },
-  positive: {
-    glyph: CircleCheck,
-    ink: 'text-positive',
-    word: 'Done',
-  },
-  warning: {
-    glyph: TriangleAlert,
-    ink: 'text-warning',
-    word: 'Warning',
-  },
-  negative: {
-    glyph: CircleAlert,
-    ink: 'text-negative',
-    word: 'Error',
-  },
-};
+export const NOTICE_TONE = {
+  info: { glyph: Info, tone: 'info', word: 'Note' },
+  positive: { glyph: CircleCheck, tone: 'positive', word: 'Done' },
+  warning: { glyph: TriangleAlert, tone: 'warning', word: 'Warning' },
+  negative: { glyph: CircleAlert, tone: 'negative', word: 'Error' },
+} as const satisfies Record<NoticeTone, { glyph: IconGlyph; tone: TextTone; word: string }>;
 
 type MessageNotice = Readonly<{
   kind?: 'message';
@@ -37,16 +29,18 @@ type MessageNotice = Readonly<{
   children?: ReactNode;
   action?: ReactNode;
   standing?: boolean;
+  measure?: boolean;
   className?: string;
 }>;
 
-type MutationFailure = Readonly<{
-  kind: 'mutation';
-  notice: MutationNoticeData;
-  onRetry?: () => void;
-  recovery?: ReactNode;
-  className?: string;
-}>;
+type MutationFailure = Readonly<
+  {
+    kind: 'mutation';
+    onRetry?: () => void;
+    recovery?: ReactNode;
+    className?: string;
+  } & ({ notice: MutationNoticeData } | { error: unknown; act: string })
+>;
 
 type ReadFailure = Readonly<{
   kind: 'read';
@@ -58,7 +52,7 @@ type ReadFailure = Readonly<{
   className?: string;
 }>;
 
-export type NoticeProps = MessageNotice | MutationFailure | ReadFailure;
+type NoticeProps = MessageNotice | MutationFailure | ReadFailure;
 
 export type RetryableRead = Readonly<{
   error: unknown;
@@ -90,16 +84,20 @@ export function Notice(props: NoticeProps) {
   }
 }
 
+const noticeAlign = (action: ReactNode, title: ReactNode) =>
+  action && title == null ? 'items-center' : 'items-start';
+
 function MessageNoticeView({
   tone = 'info',
   title,
   children,
   action,
   standing = false,
+  measure = false,
   className,
 }: MessageNotice) {
   if (children == null && title == null) return null;
-  const style = TONE[tone];
+  const style = NOTICE_TONE[tone];
   const word = <span className="sr-only">{`${style.word}: `}</span>;
   const urgent = !standing && (tone === 'negative' || tone === 'warning');
   const Root = urgent || standing ? 'div' : 'output';
@@ -108,25 +106,31 @@ function MessageNoticeView({
       role={urgent ? 'alert' : undefined}
       data-notice-tone={tone}
       className={cn(
-        textRole('body'),
+        'text-body text-ink',
         'flex flex-wrap gap-2',
-        action && title == null ? 'items-center' : 'items-start',
+        noticeAlign(action, title),
+        measure && 'max-w-lg',
         className,
       )}
     >
-      <span aria-hidden className={cn('inline-flex h-5 shrink-0 items-center', style.ink)}>
-        <style.glyph className="size-4" />
-      </span>
-      <div className="flex min-w-0 flex-col gap-1">
-        {title != null ? (
-          <p className="type-emphasis">
-            {word}
-            {title}
-          </p>
-        ) : (
-          word
-        )}
-        {children != null ? <div>{children}</div> : null}
+      <div className="flex min-w-0 flex-1 basis-60 items-start gap-2">
+        <span
+          aria-hidden
+          className={cn('inline-flex h-5 shrink-0 items-center', TEXT_TONE_CLASS[style.tone])}
+        >
+          <style.glyph className="size-4" />
+        </span>
+        <div className="flex min-w-0 flex-col gap-1">
+          {title != null ? (
+            <p className="font-emphasis">
+              {word}
+              {title}
+            </p>
+          ) : (
+            word
+          )}
+          {children != null ? <div>{children}</div> : null}
+        </div>
       </div>
       <NoticeAction>{action}</NoticeAction>
     </Root>
@@ -136,13 +140,21 @@ function MessageNoticeView({
 function NoticeAction({ children }: Readonly<{ children: ReactNode }>) {
   if (!children) return null;
   return (
-    <div className="phone:ms-6 phone:basis-[calc(100%-1.5rem)] phone:justify-start [&_[data-button-variant=quiet]]:text-ink ms-2 flex max-w-full shrink-0 flex-wrap items-center gap-2 self-center">
+    <div className="phone:ms-6 phone:basis-[calc(100%_-_1.5rem)] phone:justify-start [&_[data-button-variant=quiet]]:text-ink ms-2 flex max-w-full shrink-0 flex-wrap items-center gap-2 self-center">
       {children}
     </div>
   );
 }
 
-function MutationFailureNotice({ notice, onRetry, recovery, className }: MutationFailure) {
+function failureNotice(props: MutationFailure): MutationNoticeData | null {
+  if ('notice' in props) return props.notice;
+  return props.error == null ? null : mutationNoticeForError(props.error, { action: props.act });
+}
+
+function MutationFailureNotice(props: MutationFailure) {
+  const { onRetry, recovery, className } = props;
+  const notice = failureNotice(props);
+  if (!notice) return null;
   let action: ReactNode = recovery ?? null;
   if (action === null && notice.retryable && onRetry)
     action = (
@@ -158,7 +170,7 @@ function MutationFailureNotice({ notice, onRetry, recovery, className }: Mutatio
     >
       <span className="block">{notice.message}</span>
       {notice.code ? (
-        <span className={textRole('caption', 'block')}>Support: code {notice.code}</span>
+        <span className="text-caption text-ink-2 block">Support: code {notice.code}</span>
       ) : null}
     </MessageNoticeView>
   );
@@ -203,4 +215,12 @@ function withReference(action: ReactNode, requestId: string | undefined): ReactN
       </Tooltip>
     </>
   );
+}
+
+export function NoticeHeading({ children }: Readonly<{ children: ReactNode }>) {
+  return <h1 className="text-heading text-ink">{children}</h1>;
+}
+
+export function NoticeFrame({ children }: Readonly<{ children: ReactNode }>) {
+  return <div className="p-section grid min-h-[60dvh] place-items-center">{children}</div>;
 }

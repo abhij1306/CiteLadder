@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 
 import { Icon } from '@/components/ui/icon';
-import { SLIP_FACE } from '@/components/ui/slip';
+import { SectionBleed } from '@/components/ui/section';
 import { Spinner } from '@/components/ui/spinner';
-import { textRole } from '@/components/ui/typography';
+import { textRoleClass } from '@/components/ui/text-role';
 import { Check, ChevronRight, CircleHelp, X } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 
@@ -31,9 +31,9 @@ function rungFace(status: RungStatus) {
     case 'pending':
       return 'bg-rule';
     case 'running':
-      return 'bg-ink animate-live-rung';
+      return 'bg-accent animate-live-rung';
     case 'done':
-      return 'bg-ink';
+      return 'bg-accent';
     case 'failed':
       return 'bg-negative';
     case 'unavailable':
@@ -48,9 +48,9 @@ function rungFace(status: RungStatus) {
 }
 
 function StepGlyph({ status }: Readonly<{ status: RungStatus }>) {
-  if (status === 'done') return <Icon icon={Check} className="text-ink-2 my-0" />;
-  if (status === 'failed') return <Icon icon={X} className="text-negative my-0" />;
-  if (status === 'unknown') return <Icon icon={CircleHelp} className="text-ink-2 my-0" />;
+  if (status === 'done') return <Icon icon={Check} tone="ink-2" size="flush" />;
+  if (status === 'failed') return <Icon icon={X} tone="negative" size="flush" />;
+  if (status === 'unknown') return <Icon icon={CircleHelp} tone="ink-2" size="flush" />;
   return null;
 }
 
@@ -81,14 +81,11 @@ export function RungTrail({
             className="relative flex min-w-0 flex-col gap-2 pe-6"
           >
             <span aria-hidden className="flex h-4 items-center">
-              <span className="bg-rule absolute inset-x-0 top-2 h-px" />
-              <span
-                className={cn('rounded-mark relative block h-4 w-1.5', rungFace(step.status))}
-              />
+              <span className={cn('block size-2 rounded-full', rungFace(step.status))} />
             </span>
             <span
-              className={textRole(
-                step.status === 'running' ? 'label' : 'body',
+              className={cn(
+                textRoleClass(step.status === 'running' ? 'label' : 'body'),
                 step.status === 'pending' ? 'text-ink-2' : undefined,
               )}
             >
@@ -129,7 +126,7 @@ const ROW_SIZE = {
     railTop: 'top-2.5',
     bridge: '-bottom-2 h-auto',
     gap: '',
-    label: (running: boolean) => textRole(running ? 'label' : 'body'),
+    label: (running: boolean) => textRoleClass(running ? 'label' : 'body'),
   },
   lg: {
     row: '',
@@ -138,7 +135,7 @@ const ROW_SIZE = {
     railTop: 'top-3',
     bridge: 'bottom-0',
     gap: 'pb-3',
-    label: (running: boolean) => textRole('prose', cn('leading-6', running && 'type-emphasis')),
+    label: (running: boolean) => textRoleClass(running ? 'heading' : 'body-lg'),
   },
 } as const satisfies Record<RowSize, unknown>;
 
@@ -167,7 +164,7 @@ function RungRow({
           )}
         />
         <span className={cn('relative flex items-center', geometry.line)}>
-          <span className={cn('rounded-mark block h-1 w-3', rungFace(step.status))} />
+          <span className={cn('block size-2 rounded-full', rungFace(step.status))} />
         </span>
       </span>
       <span aria-hidden className={cn('flex items-center', geometry.line)}>
@@ -185,21 +182,23 @@ function RungRow({
         </span>
         {step.detail ? (
           <span
-            className={textRole(
-              'caption',
-              cn('break-words', step.status === 'failed' && 'text-negative'),
+            className={cn(
+              'text-caption text-ink-2 break-words',
+              step.status === 'failed' && 'text-negative',
             )}
           >
             {step.detail}
           </span>
         ) : null}
         {!step.detail && step.status === 'unavailable' ? (
-          <span aria-hidden className={textRole('caption')}>
+          <span aria-hidden className="text-caption text-ink-2">
             {STATUS_WORD.unavailable}
           </span>
         ) : null}
       </span>
-      <span className="type-caption min-w-[6ch] text-right tabular-nums">{step.time}</span>
+      <span className="text-caption text-ink-2 min-w-[6ch] text-right tabular-nums">
+        {step.time}
+      </span>
     </li>
   );
 }
@@ -223,10 +222,7 @@ export function SetupSteps({
   label,
 }: Readonly<{ steps: readonly SetupStep[]; label: string }>) {
   return (
-    <ol
-      aria-label={label}
-      className={cn(SLIP_FACE, 'divide-rule m-0 list-none divide-y overflow-hidden p-0')}
-    >
+    <SectionBleed as="ol" rows aria-label={label}>
       {steps.map((step) => {
         const current = step.state === 'next' || step.state === 'running';
         return (
@@ -234,7 +230,7 @@ export function SetupSteps({
             key={step.id}
             aria-current={current ? 'step' : undefined}
             data-setup-step={step.state}
-            className="relative flex min-h-10 min-w-0 items-center gap-2 px-4"
+            className="relative flex min-h-10 min-w-0 items-center gap-2"
           >
             {current ? (
               <span
@@ -243,18 +239,18 @@ export function SetupSteps({
               />
             ) : null}
             <span aria-hidden className="flex w-4 shrink-0 justify-center">
-              {step.state === 'done' ? <Icon icon={Check} className="text-ink-2 my-0" /> : null}
+              {step.state === 'done' ? <Icon icon={Check} tone="ink-2" size="flush" /> : null}
               {step.state === 'running' ? <Spinner /> : null}
             </span>
             <span
-              className={textRole(
-                current ? 'label' : 'body',
+              className={cn(
+                textRoleClass(current ? 'label' : 'body'),
                 cn('min-w-0 truncate', step.state === 'waiting' ? 'text-ink-2' : 'text-ink'),
               )}
             >
               {step.label}
             </span>
-            <span className={textRole('caption', 'text-ink-2 shrink-0')}>
+            <span className="text-caption text-ink-2 shrink-0">
               <span className="sr-only">, </span>
               {SETUP_WORD[step.state]}
             </span>
@@ -264,7 +260,7 @@ export function SetupSteps({
           </li>
         );
       })}
-    </ol>
+    </SectionBleed>
   );
 }
 
@@ -284,24 +280,19 @@ export function FoldedTrail({
   return (
     <>
       <details className="group grid min-w-0">
-        <summary
-          className={textRole(
-            'caption',
-            'focus-ring flex min-h-6 min-w-0 cursor-pointer list-none items-center gap-2 rounded-control whitespace-nowrap [&::-webkit-details-marker]:hidden',
-          )}
-        >
+        <summary className="text-caption text-ink-2 focus-ring rounded-control flex min-h-6 min-w-0 cursor-pointer list-none items-center gap-2 whitespace-nowrap [&::-webkit-details-marker]:hidden">
           {live ? <Spinner /> : null}
           <span className="min-w-0 truncate">{live ? live.status : summary}</span>
           {live ? (
-            <span className="type-caption shrink-0 text-current tabular-nums">{live.seconds}s</span>
+            <span className="text-caption shrink-0 text-current tabular-nums">{live.seconds}s</span>
           ) : null}
-          <Icon icon={ChevronRight} className="text-ink-2 my-0 shrink-0 group-open:rotate-90" />
+          <Icon icon={ChevronRight} tone="ink-2" size="flush" turnOnOpen />
         </summary>
         <div className="pt-3">
           {steps.length ? (
             <RungTrail steps={steps} label={label} />
           ) : (
-            <p className={textRole('caption')}>{empty}</p>
+            <p className="text-caption text-ink-2">{empty}</p>
           )}
         </div>
       </details>

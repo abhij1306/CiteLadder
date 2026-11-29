@@ -6,9 +6,9 @@ import { FieldEndButton, Input } from './input';
 import { Kbd } from './kbd';
 import { Spinner } from './spinner';
 
-export type SearchFieldProps = Omit<
+type SearchFieldProps = Omit<
   InputHTMLAttributes<HTMLInputElement>,
-  'type' | 'value' | 'onChange' | 'size' | 'width'
+  'type' | 'value' | 'onChange' | 'size' | 'width' | 'className' | 'style'
 > & {
   value: string;
   onValueChange: (value: string) => void;
@@ -23,7 +23,6 @@ export function SearchField({
   pending = false,
   onClear,
   shortcut,
-  className,
   onKeyDown,
   'aria-label': ariaLabel = 'Search',
   ...props
@@ -75,9 +74,8 @@ export function SearchField({
       }}
       aria-label={ariaLabel}
       aria-busy={pending || undefined}
-      containerClassName={className}
-      className="[appearance:textfield] [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
-      startContent={pending ? <Spinner /> : <Icon icon={Search} className="text-ink-2" />}
+      search
+      startContent={pending ? <Spinner /> : <Icon icon={Search} tone="placeholder" />}
       endContent={
         <span className="inline-flex min-h-5 min-w-7 items-center justify-end">{end}</span>
       }

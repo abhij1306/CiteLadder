@@ -25,6 +25,7 @@ import { hash } from '../src/crypto-text.ts';
 import { canonicalPage } from '../src/page-identity.ts';
 import { canonicalIdentity } from '../src/site-health/url-identity.ts';
 import { dispatchTool } from '../src/mcp/tools.ts';
+import { aiTrafficInsights } from '../src/mcp/evidence-traffic.ts';
 
 const db = testDatabase(),
   fixtures = new SiteFixtures(db),
@@ -33,7 +34,7 @@ const day = new Date(Date.now() - 86400000 * 2).toISOString().slice(0, 10),
   now = new Date();
 const filters = { start_date: day, end_date: day },
   context = { db, maxAttempts: 3, checkCancelled: async () => {} };
-let seed: SiteSeed, sourceId: string, artifactId: string;
+let seed: SiteSeed, sourceId: string, artifactId: string, guideId: string;
 const scope = () => ({ workspaceId: seed.workspaceId, projectId: seed.projectId });
 const guide = hash('https://example.test/guide');
 type LandingSet = { sessions?: number; analytics_quality?: string; reporting_timezone?: string };
@@ -47,7 +48,7 @@ const setLanding = (sources: string[], values: LandingSet) =>
 beforeAll(async () => {
   crawlLogs.ingestion_enabled = true;
   seed = await fixtures.crawl();
-  await fixtures.page(seed, '/guide', {}, { observed: true });
+  guideId = (await fixtures.page(seed, '/guide', {}, { observed: true })).id;
   await fixtures.page(seed, '/quiet', {}, { observed: true });
   const source = await createSource(db, scope(), seed.userId, {
     setup: 'custom',
@@ -281,6 +282,8 @@ describe('A3 persisted Pages join', () => {
     expect(detail.referrals.reduce((sum, r) => sum + r.sessions, 0)).toBe(8);
     expect(detail.page?.crawl).toMatchObject({ state: 'value', value: 6 });
     expect(detail.citations).toEqual([]);
+    expect(detail.site_page).toEqual({ crawl_id: seed.crawlId, site_url_id: guideId });
+    expect((await urlRead(db, scope(), hash('x'), filters)).site_page).toBeNull();
     expect(result.items.some((r) => r.display_path.includes('secret-value'))).toBe(false);
     await db
       .updateTable('crawl_log_coverage_daily')
@@ -385,28 +388,27 @@ describe('A3 persisted Pages join', () => {
       pages++;
     } while (cursor);
     expect(pages).toBeGreaterThan(1);
-    const header =
-      'canonical_url,url_hash,folder,resource_class,crawl_state,requests,last_crawl,errors_4xx,errors_5xx,referral_state,sessions,key_events,citation_state,tracked_citations,findings_state,open_findings';
+    const leg = (l: { state: string; value: number | null }) => [l.state, l.value];
     const expected = [
-      header,
+      'canonical_url,url_hash,folder,resource_class,search_state,search_clicks,search_impressions,search_position,organic_state,organic_sessions,crawl_state,requests,last_crawl,errors_4xx,errors_5xx,referral_state,sessions,key_events,citation_state,tracked_citations,findings_state,open_findings',
       ...paged.map((r) =>
         [
           r.canonical_url,
           r.url_hash,
           r.folder,
           r.resource_class,
-          r.crawl.state,
-          r.crawl.value,
+          ...leg(r.search_clicks),
+          r.search_impressions,
+          r.search_position,
+          ...leg(r.organic_sessions),
+          ...leg(r.crawl),
           r.last_crawl,
           r.errors_4xx,
           r.errors_5xx,
-          r.referrals.state,
-          r.referrals.value,
+          ...leg(r.referrals),
           r.key_events,
-          r.citations.state,
-          r.citations.value,
-          r.findings.state,
-          r.findings.value,
+          ...leg(r.citations),
+          ...leg(r.findings),
         ]
           .map((v) => (v === null ? '' : String(v)))
           .join(','),
@@ -601,6 +603,8 @@ describe('A3 persisted Pages join', () => {
       'https://example.test/guide',
       'https://example.test/%67uide',
       'https://example.test/a%2Fb',
+      'https://example.test/collections/bath-%26-body',
+      'https://example.test/p/a%2Cb',
       'https://example.test/über',
       'https://example.test/guide?utm_source=x',
     ])
@@ -851,6 +855,15 @@ describe('A3 persisted insight gates', () => {
       result.patterns.find((r) => r.pattern === 'crawler_errors_on_valuable_pages')?.numbers
         .status_403,
     ).toBe(2);
+    const named = await aiTrafficInsights({ db, scope: scope(), origin: '' }, filters);
+    const shown = (r: Record<string, unknown>) => [r.pages, r.pages_omitted];
+    const paths = ['/without-referrals', '/without-crawl', '/guide', '/guide'];
+    expect(result.patterns.map((r) => r.pages.map((page) => page.path))).toEqual(
+      paths.map((path) => [path]),
+    );
+    expect((named.patterns as Record<string, unknown>[]).map(shown)).toEqual(
+      paths.map((path) => [[path], 0]),
+    );
     await db
       .updateTable('integration_import_artifacts')
       .set({

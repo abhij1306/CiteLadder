@@ -1,9 +1,9 @@
 import { useState } from 'react';
 
+import { Stack } from '@/components/ui/layout';
 import { Drawer } from '@/components/ui/drawer';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { Stack } from '@/components/ui/layout';
 import { Select } from '@/components/ui/select';
 import type {
   SearchDatasetSelectionRequest,
@@ -138,7 +138,7 @@ export function SearchIntelligenceReviewDrawer({
         }),
       );
     } catch (cause) {
-      failed(cause, 'The cost could not be reviewed.');
+      failed(cause, 'The analysis could not be estimated.');
     }
   };
   const confirmReview = async (runId: string) => {
@@ -161,7 +161,8 @@ export function SearchIntelligenceReviewDrawer({
         }
         onOpenChange(nextOpen);
       }}
-      title={action === 'seed' ? 'Research a keyword' : 'Review analysis cost'}
+      width="split"
+      title={action === 'seed' ? 'Research a keyword' : 'Review analysis'}
       footer={
         <ReviewFooter
           review={review}
@@ -187,7 +188,6 @@ export function SearchIntelligenceReviewDrawer({
             {(field) => (
               <Select
                 {...field}
-                ariaLabel="Market"
                 value={location}
                 onValueChange={setLocation}
                 placeholder="Select market"

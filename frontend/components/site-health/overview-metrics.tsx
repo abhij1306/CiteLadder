@@ -4,8 +4,9 @@ import { Absence } from '@/components/ui/absence';
 import type { SiteCrawl, SiteHealthDashboard, SiteHealthOverview } from '@citeladder/contracts';
 import { FigureStrip, type FigureSegment } from '@/components/ui/figure-strip';
 import { formatCount } from '@/lib/format';
+import { Text } from '@/components/ui/typography';
 
-export type AuditMetric = {
+type AuditMetric = {
   title: string;
   value: number | null;
   valueUnit?: 'score' | 'percent' | 'count';
@@ -71,12 +72,8 @@ export function OverviewMetricCards({
   crawl: SiteCrawl | null;
 }>) {
   const context = metricContext(overview, dashboard, crawl);
-  const metrics = [
-    technicalMetric(context),
-    aeoMetric(context),
-    measurementMetric(context),
-    crawlMetric(context),
-  ];
+  const coverage = [measurementMetric(context), crawlMetric(context)];
+  const metrics = overview ? coverage : [...scoreMetrics(context), ...coverage];
   return <AuditScores metrics={metrics} testId="overview-metrics" />;
 }
 
@@ -95,22 +92,19 @@ function metricContext(
   };
 }
 
-function technicalMetric(context: MetricContext): AuditMetric {
-  const source = context.overview ?? context.summary;
-  return {
-    title: 'Web fundamentals',
-    value: source?.web_fundamentals_score ?? null,
-    href: '/issues?section=technical',
-  };
-}
-
-function aeoMetric(context: MetricContext): AuditMetric {
-  const source = context.overview ?? context.summary;
-  return {
-    title: 'AEO readiness',
-    value: source?.aeo_readiness_score ?? null,
-    href: '/issues?section=aeo',
-  };
+function scoreMetrics({ summary }: MetricContext): AuditMetric[] {
+  return [
+    {
+      title: 'Web fundamentals',
+      value: summary?.web_fundamentals_score ?? null,
+      href: '/issues?section=technical',
+    },
+    {
+      title: 'AEO readiness',
+      value: summary?.aeo_readiness_score ?? null,
+      href: '/issues?section=aeo',
+    },
+  ];
 }
 
 function measurementMetric(context: MetricContext): AuditMetric {
@@ -119,7 +113,7 @@ function measurementMetric(context: MetricContext): AuditMetric {
     title: 'AEO checklist completion',
     valueUnit: 'percent',
     value: percentRatio(source?.aeo_measurement_coverage),
-    href: '/site?tab=aeo-readiness',
+    href: '/aeo-readiness',
   };
 }
 
@@ -151,7 +145,7 @@ function crawlMetric(context: MetricContext): AuditMetric {
     figure: counts ? (
       <>
         {`${formatCount(counts.analyzed)} of ${formatCount(counts.found)} `}
-        <span className="type-caption text-ink-2">pages audited</span>
+        <Text variant="caption">pages audited</Text>
       </>
     ) : undefined,
     sub: counts?.limit ? `Plan limit ${formatCount(counts.limit)} pages` : undefined,

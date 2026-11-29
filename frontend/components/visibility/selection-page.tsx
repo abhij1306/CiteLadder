@@ -1,13 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
 
 import type { FilterDefinition } from '@/components/ui/all-filters';
-import { FilterBar } from '@/components/ui/filter-bar';
+import type { FilterBarProps } from '@/components/ui/filter-bar';
 import { readErrorProps } from '@/components/ui/notice';
 import { SectionStack } from '@/components/ui/section';
 import { StateBlock } from '@/components/ui/state-block';
-import { VisibilityEmptyState } from '@/components/visibility/empty-state';
-import { useVisibilityFilterMenu } from '@/components/visibility/visibility-toolbar';
+import { VisibilityEmptyState, type EmptyPage } from '@/components/visibility/empty-state';
+import { placesTopic, useVisibilityFilterMenu } from '@/components/visibility/visibility-toolbar';
 import { topicsQueries } from '@/lib/api/topics';
 import type { VisibilityView } from '@/lib/visibility/dashboard';
 import type {
@@ -23,9 +22,9 @@ export type SelectionPageState = 'loading' | 'error' | 'empty' | null;
 export function selectionPageFilterBar(
   state: SelectionPageState,
   filters: readonly FilterDefinition[],
-): ReactNode {
+): FilterBarProps | undefined {
   if (state !== null && state !== 'loading') return undefined;
-  return <FilterBar filters={filters} />;
+  return { filters };
 }
 
 export function selectionPageState(queries: Queries): SelectionPageState {
@@ -37,8 +36,10 @@ export function selectionPageState(queries: Queries): SelectionPageState {
 export function SelectionPageStateBlock({
   state,
   queries,
-}: Readonly<{ state: Exclude<SelectionPageState, null>; queries: Queries }>) {
-  if (state === 'empty') return <VisibilityEmptyState activeRun={queries.activeRun ?? null} />;
+  page,
+}: Readonly<{ state: Exclude<SelectionPageState, null>; queries: Queries; page: EmptyPage }>) {
+  if (state === 'empty')
+    return <VisibilityEmptyState activeRun={queries.activeRun ?? null} page={page} />;
   if (state === 'loading')
     return (
       <SectionStack aria-busy>
@@ -66,12 +67,14 @@ export function useSelectionPageFilters({
   filters: Filters;
   queries: Queries;
 }>): readonly FilterDefinition[] {
-  const topicsQuery = useQuery(
-    topicsQueries.list({ workspaceId: queries.workspaceId, projectId: queries.projectId }),
-  );
+  const topical = placesTopic(view);
+  const topicsQuery = useQuery({
+    ...topicsQueries.list({ workspaceId: queries.workspaceId, projectId: queries.projectId }),
+    enabled: topical,
+  });
   return useVisibilityFilterMenu({
     view,
-    runs: queries.runOptions,
+    runs: queries.runPicker,
     selectedRunId: filters.selectedRunId,
     onSelectMeasurement: filters.selectMeasurement,
     engine: filters.engine,
@@ -91,8 +94,8 @@ export function useSelectionPageFilters({
     markets: queries.markets,
     market: filters.market,
     onChangeMarket: filters.setMarket,
-    topics: topicsQuery.data ?? [],
-    topic: filters.topic,
-    onChangeTopic: filters.setTopic,
+    ...(topical
+      ? { topics: topicsQuery.data ?? [], topic: filters.topic, onChangeTopic: filters.setTopic }
+      : {}),
   });
 }

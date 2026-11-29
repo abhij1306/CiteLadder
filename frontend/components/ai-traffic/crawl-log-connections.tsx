@@ -15,12 +15,9 @@ import { Icon } from '@/components/ui/icon';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu';
 import { StateBlock } from '@/components/ui/state-block';
 import { ConfirmDialog, Dialog, type ConfirmRequest } from '@/components/ui/dialog';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
-import { Stack } from '@/components/ui/layout';
 import { DisplayTime } from '@/components/ui/display-time';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
-import { ClampText } from '@/components/ui/clamp-text';
-import { TableActionsCell, TableCell, TableRow } from '@/components/ui/table';
+import { TableActionsCell, TableCell, TableCellLines, TableRow } from '@/components/ui/table';
 import {
   CrawlLogSetup,
   CrawlLogSetupSubmit,
@@ -36,9 +33,10 @@ import {
 } from '@/lib/ai-traffic/vocabulary';
 import { SinkFilterUpdates } from './gcp-pull-setup';
 import { CRAWL_LOG_SETUPS } from '@/lib/config/crawl-logs';
-import { ICONS, MoreHorizontal, PlugZap, RotateCcw, Trash2 } from '@/lib/icons';
+import { MoreHorizontal, PlugZap, RotateCcw, Trash2 } from '@/lib/icons';
+import { StatusMark } from '@/components/ui/status-mark';
+import { Inline } from '@/components/ui/layout';
 import { Notice, readErrorProps } from '@/components/ui/notice';
-import { textRole } from '@/components/ui/typography';
 import { formatCount } from '@/lib/format';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
 
@@ -143,10 +141,7 @@ function Connections({
         onClose={() => setRotating(null)}
       />
       {mutation.isError && !open ? (
-        <Notice
-          kind="mutation"
-          notice={mutationNoticeForError(mutation.error, { action: 'update the crawl-log source' })}
-        />
+        <Notice kind="mutation" error={mutation.error} act="update the crawl-log source" />
       ) : null}
       <Dialog
         open={open}
@@ -164,33 +159,22 @@ function Connections({
       </Dialog>
     </>
   );
-  if (!showHeader)
-    return (
-      <Stack as="section" id="crawl-log-connections" aria-label="Crawl log connections">
-        {body}
-      </Stack>
-    );
+  if (!showHeader) return body;
   return (
-    <Section id="crawl-log-connections" aria-label="Crawl log connections">
+    <Section id="crawl-log-connections" aria-label="Crawl log connections" tray>
       <ConnectionsHead empty={sources.data?.items.length === 0} connect={connect} />
-      <Stack className="empty:hidden">{body}</Stack>
+      {body}
     </Section>
   );
 }
 
 function ConnectionsHead({ empty, connect }: Readonly<{ empty: boolean; connect: ReactNode }>) {
-  if (empty && connect)
-    return (
-      <StateBlock
-        kind="empty"
-        icon={ICONS.connect}
-        heading="No crawl logs connected"
-        action={connect}
-      />
-    );
   return (
     <SectionHeader actions={connect}>
-      <SectionTitle>Crawl logs</SectionTitle>
+      <Inline gap="tight">
+        <SectionTitle>Crawl logs</SectionTitle>
+        {empty ? <StatusMark>Not connected</StatusMark> : null}
+      </Inline>
     </SectionHeader>
   );
 }
@@ -201,8 +185,8 @@ function revokeRequest(
 ): ConfirmRequest | null {
   if (!source) return null;
   return {
-    title: 'Revoke crawl log source',
-    body: `Stop accepting logs for ${source.host}? New batches and uploads for this host are refused.`,
+    question: 'Revoke crawl log source',
+    body: `Logs for ${source.host} stop being accepted. New batches and uploads for this host are refused.`,
     confirmLabel: 'Revoke source',
     destructive: true,
     onConfirm: () => onRevoke(source.id),
@@ -231,12 +215,7 @@ function SetupAvailability({ model }: Readonly<{ model: ReturnType<typeof useCra
   if (sources.data.availability === 'available') return <CrawlLogSetup model={model} />;
   return (
     <>
-      {mutation.isError ? (
-        <Notice
-          kind="mutation"
-          notice={mutationNoticeForError(mutation.error, { action: 'update the crawl-log source' })}
-        />
-      ) : null}
+      <Notice kind="mutation" error={mutation.error} act="update the crawl-log source" />
       <CrawlLogAvailabilityNotice availability={sources.data.availability} />
     </>
   );
@@ -284,37 +263,44 @@ function SourceDiagnostics({
       {items.map((s) => (
         <TableRow key={s.id}>
           <TableCell>
-            <div className="grid min-w-0">
-              <ClampText>{s.host}</ClampText>
-              <ClampText className={textRole('caption')}>
-                {setupLabel(s.setup)} · {words(s.connection)} · {words(s.state)}
-                <StallDetail source={s} />
-              </ClampText>
-            </div>
+            <TableCellLines
+              primary={s.host}
+              secondary={
+                <>
+                  {setupLabel(s.setup)} · {words(s.connection)} · {words(s.state)}
+                  <StallDetail source={s} />
+                </>
+              }
+            />
           </TableCell>
           <TableCell>
-            <div className="grid min-w-0">
-              <ClampText>{collectionPointLabel(s.collection_point)}</ClampText>
-              <ClampText className={textRole('caption')}>
-                Sampling: {words(s.sampling.kind)}
-                {s.sampling.kind === 'sampled' ? ' ' + s.sampling.rate : ''}
-                {s.sampling.kind === 'filtered' ? ' ' + s.sampling.description : ''}
-              </ClampText>
-            </div>
+            <TableCellLines
+              primary={collectionPointLabel(s.collection_point)}
+              secondary={
+                <>
+                  Sampling: {words(s.sampling.kind)}
+                  {s.sampling.kind === 'sampled' ? ' ' + s.sampling.rate : ''}
+                  {s.sampling.kind === 'filtered' ? ' ' + s.sampling.description : ''}
+                </>
+              }
+            />
           </TableCell>
           <TableCell>
-            <div className="grid">
-              <DisplayTime value={s.last_accepted_batch} fallback="Awaiting data" />
-              <span className={textRole('caption')}>
-                Processed <DisplayTime value={s.last_processed_at} fallback="Awaiting processing" />
-                {s.pull ? (
-                  <>
-                    {' · '}Drained{' '}
-                    <DisplayTime value={s.pull.last_drained_at} fallback="Not drained yet" />
-                  </>
-                ) : null}
-              </span>
-            </div>
+            <TableCellLines
+              primary={<DisplayTime value={s.last_accepted_batch} fallback="Awaiting data" />}
+              secondary={
+                <>
+                  Processed{' '}
+                  <DisplayTime value={s.last_processed_at} fallback="Awaiting processing" />
+                  {s.pull ? (
+                    <>
+                      {' · '}Drained{' '}
+                      <DisplayTime value={s.pull.last_drained_at} fallback="Not drained yet" />
+                    </>
+                  ) : null}
+                </>
+              }
+            />
           </TableCell>
           <TableCell>
             {s.last_accepted_batch ? diagnosticsText(s) : <Absence state="not_measured" />}
@@ -378,7 +364,7 @@ function RotateToken({ source, projectId, workspaceId, onClose }: RotateTokenPro
           </Button>
         ) : (
           <>
-            <Button variant="secondary" onClick={onClose} disabled={rotate.isPending}>
+            <Button variant="quiet" onClick={onClose} disabled={rotate.isPending}>
               Cancel
             </Button>
             <Button
@@ -393,12 +379,7 @@ function RotateToken({ source, projectId, workspaceId, onClose }: RotateTokenPro
         )
       }
     >
-      {rotate.isError ? (
-        <Notice
-          kind="mutation"
-          notice={mutationNoticeForError(rotate.error, { action: 'rotate the token' })}
-        />
-      ) : null}
+      <Notice kind="mutation" error={rotate.error} act="rotate the token" />
       {rotate.isSuccess ? <IssuedToken issued={{ ...rotate.data, setup: source.setup }} /> : null}
     </Dialog>
   );

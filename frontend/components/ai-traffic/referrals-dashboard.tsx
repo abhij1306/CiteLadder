@@ -22,14 +22,8 @@ import {
   ReferralLandingPages,
   ReferralQuality,
 } from './referral-details';
-import {
-  Section,
-  SectionContent,
-  SectionHeader,
-  SectionStack,
-  SectionTitle,
-  TitledSection,
-} from '@/components/ui/section';
+import { Section, SectionHeader, SectionStack, SectionTitle } from '@/components/ui/section';
+import { Text } from '@/components/ui/typography';
 
 const REFERRAL_VIEWS = [
   { value: 'overview', label: 'Overview' },
@@ -50,29 +44,23 @@ export function AiReferralsDashboard({
   return (
     <SectionStack aria-busy={fetching}>
       <ReferralQuality data={data} />
-      <Tabs
-        value={tab}
-        onValueChange={setTab}
-        ariaLabel="Referral views"
-        spaced
-        items={REFERRAL_VIEWS}
-      >
-        <TabPanel value="overview">
-          <SectionStack>
+      <Section tray>
+        <Tabs value={tab} onValueChange={setTab} ariaLabel="Referral views" items={REFERRAL_VIEWS}>
+          <TabPanel value="overview">
             <AppGrid layout="halves">
               <ReferralVolumeCard data={data} />
               <ReferralShareCard data={data} />
             </AppGrid>
             <ReferralComparison data={data} />
-          </SectionStack>
-        </TabPanel>
-        <TabPanel value="sources">
-          <SourceTotals data={data} />
-        </TabPanel>
-        <TabPanel value="landing">
-          <ReferralLandingPages data={data} />
-        </TabPanel>
-      </Tabs>
+          </TabPanel>
+          <TabPanel value="sources">
+            <SourceTotals data={data} />
+          </TabPanel>
+          <TabPanel value="landing">
+            <ReferralLandingPages data={data} />
+          </TabPanel>
+        </Tabs>
+      </Section>
     </SectionStack>
   );
 }
@@ -94,20 +82,18 @@ function TrendCard({
 }>) {
   return (
     <Section>
-      <SectionHeader actions={<span className="type-caption">{badge}</span>}>
+      <SectionHeader actions={<Text variant="caption">{badge}</Text>}>
         <SectionTitle>{title}</SectionTitle>
       </SectionHeader>
-      <SectionContent>
-        <AreaChart
-          label={title}
-          name={unit}
-          data={points}
-          height="sm"
-          yMax={domainMax}
-          yFormat={formatTick}
-          you={false}
-        />
-      </SectionContent>
+      <AreaChart
+        label={title}
+        name={unit}
+        data={points}
+        height="sm"
+        yMax={domainMax}
+        yFormat={formatTick}
+        you={false}
+      />
     </Section>
   );
 }
@@ -149,7 +135,7 @@ function SourceTotals({ data }: Readonly<{ data: AiReferrals }>) {
   const total = totalSourceSessions(data.sources);
   const measured = data.referral_volume.some((point) => point.value !== null);
   return (
-    <TitledSection
+    <DataTable
       title="AI referral sources"
       description={
         <>
@@ -159,25 +145,21 @@ function SourceTotals({ data }: Readonly<{ data: AiReferrals }>) {
             : ''}
         </>
       }
+      columns={sourceColumns(data.currency_code)}
+      state={
+        data.sources.length
+          ? undefined
+          : {
+              kind: 'empty',
+              icon: SearchX,
+              heading: measured
+                ? 'No sessions matched a known AI source in this window'
+                : 'Source totals unavailable: classification is not complete for this window',
+            }
+      }
     >
-      <DataTable
-        label="AI referral sources"
-        columns={sourceColumns(data.currency_code)}
-        state={
-          data.sources.length
-            ? undefined
-            : {
-                kind: 'empty',
-                icon: SearchX,
-                heading: measured
-                  ? 'No sessions matched a known AI source in this window'
-                  : 'Source totals unavailable: classification is not complete for this window',
-              }
-        }
-      >
-        <SourceTotalsRows data={data} />
-      </DataTable>
-    </TitledSection>
+      <SourceTotalsRows data={data} />
+    </DataTable>
   );
 }
 

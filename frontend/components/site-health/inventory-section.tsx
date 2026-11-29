@@ -1,15 +1,16 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
+
+import { PageDrawerHost } from '@/components/site-health/page-drawer';
 
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
-import type { FilterBarProps } from '@/components/ui/filter-bar';
-import { Stack } from '@/components/ui/layout';
+import { choiceFilter } from '@/components/ui/all-filters';
+import type { TableToolbarProps } from '@/components/ui/filter-bar';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { TableCell, TableRow, UrlText } from '@/components/ui/table';
-import { SegmentedControl } from '@/components/ui/tabs';
 import { Absence } from '@/components/ui/absence';
-import { pageKindFilter } from '@/components/site-health/page-kind-select';
+import { pageKindFilter } from '@/components/site-health/page-kind-filter';
 import {
   PAGES_FILTER_URL_KEYS,
   pagesFilterParams,
@@ -42,21 +43,18 @@ export function InventorySection({
   active: boolean;
   exportPages?: ExportPages;
 }>) {
-  let content: ReactNode;
-  if (mode === 'none' || !crawl) {
-    content = <StateBlock kind="empty" icon={FileText} heading="No pages yet" headingLevel={3} />;
-  } else if (mode === 'discovering') {
-    content = <DiscoveringInventory crawl={crawl} />;
-  } else {
-    content = <ScoredInventory crawl={crawl} active={active} exportPages={exportPages} />;
-  }
-
+  if (mode === 'scored' && crawl)
+    return <ScoredInventory crawl={crawl} active={active} exportPages={exportPages} />;
   return (
     <Section data-testid="inventory-section">
       <SectionHeader>
         <SectionTitle>{mode === 'discovering' ? 'Pages discovered so far' : 'Pages'}</SectionTitle>
       </SectionHeader>
-      {content}
+      {mode === 'discovering' && crawl ? (
+        <DiscoveringInventory crawl={crawl} />
+      ) : (
+        <StateBlock kind="empty" icon={FileText} heading="No pages yet" headingLevel={3} />
+      )}
     </Section>
   );
 }
@@ -86,7 +84,7 @@ function DiscoveringInventory({ crawl }: Readonly<{ crawl: SiteCrawl }>) {
           <TableCell>
             <UrlText url={row.display_url} origin={origin} />
           </TableCell>
-          <TableCell className="type-caption">
+          <TableCell>
             {row.source ? statusLabel(row.source) : <Absence state="unavailable" label="Unknown" />}
           </TableCell>
         </TableRow>
@@ -100,22 +98,18 @@ const DISCOVERED_COLUMNS: readonly DataTableColumn[] = [
   { key: 'source', label: 'Source', kind: 'text', width: 'name' },
 ];
 
-type ViewKey = 'monitored' | 'all' | 'errors' | 'with_issues' | 'not_indexable';
+type ViewKey = 'monitored' | 'all' | 'errors';
 
 const VIEWS: ReadonlyArray<{ key: ViewKey; label: string }> = [
   { key: 'monitored', label: 'Monitored' },
   { key: 'all', label: 'All discovered' },
   { key: 'errors', label: 'Errors' },
-  { key: 'with_issues', label: 'With issues' },
-  { key: 'not_indexable', label: 'Not indexable' },
 ];
 
 const VIEW_PARAMS: Readonly<Record<ViewKey, PagesParams>> = {
   monitored: { monitored: true },
   all: {},
   errors: { status: 'error_or_blocked' },
-  with_issues: { with_issues: true },
-  not_indexable: { indexable: false },
 };
 
 const VIEW_CODEC = stringUrlCodec<ViewKey>(
@@ -162,25 +156,28 @@ function usePagesToolbar({
   active: boolean;
   exportPages: ExportPages | undefined;
   filters: PageFilterParams;
-}>): FilterBarProps {
+}>): TableToolbarProps {
   const { view, setView, pageKind, setPageKind, query, setQuery } = usePagesInventoryState();
   const pageFilters = usePagesFilters({
     workspaceId: crawl.workspace_id,
     crawlId: crawl.id,
-    indexableFixed: view === 'not_indexable',
   });
-  return {
-    view: (
-      <SegmentedControl
-        value={view}
-        onChange={(next) => setView(next)}
-        options={VIEWS.map((item) => ({
+  const shown = choiceFilter({
+    id: 'view',
+    label: 'Pages',
+    value: view,
+    defaultValue: 'monitored',
+    groups: [
+      {
+        options: VIEWS.map((item) => ({
           value: item.key,
           label: active && item.key === 'monitored' ? 'Audited' : item.label,
-        }))}
-        ariaLabel="Page inventory views"
-      />
-    ),
+        })),
+      },
+    ],
+    onChange: setView,
+  });
+  return {
     search: (
       <SubmittedSearch
         key={query}
@@ -191,9 +188,10 @@ function usePagesToolbar({
       />
     ),
     filters: [
+      shown,
       pageKindFilter({ value: pageKind, onChange: (next) => setPageKind(next) }),
       ...pageFilters,
-    ],
+    ].map((filter) => ({ ...filter, inFilters: true })),
     actions: exportPages ? (
       <Button
         variant="secondary"
@@ -279,20 +277,22 @@ function ScoredInventoryState({
   const rootErrors = view === 'errors' ? (page?.root_errors ?? []) : [];
 
   return (
-    <Stack>
-      <RootErrorsBlock errors={rootErrors} />
-      <PagesTable
-        toolbar={toolbar}
-        pages={page?.items ?? []}
-        crawlId={crawl.id}
-        sort={sort}
-        onSortChange={setSort}
-        state={table.state}
-        pageSize={table.pageSize}
-        pager={table.pager}
-        busy={table.busy}
-      />
-    </Stack>
+    <PageDrawerHost workspaceId={crawl.workspace_id}>
+      <Section data-testid="inventory-section" tray={rootErrors.length === 0}>
+        <RootErrorsBlock errors={rootErrors} />
+        <PagesTable
+          toolbar={toolbar}
+          pages={page?.items ?? []}
+          sort={sort}
+          onSortChange={setSort}
+          state={table.state}
+          refreshError={table.refreshError}
+          pageSize={table.pageSize}
+          pager={table.pager}
+          busy={table.busy}
+        />
+      </Section>
+    </PageDrawerHost>
   );
 }
 

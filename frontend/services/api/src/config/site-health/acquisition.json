@@ -1,37 +1,104 @@
 {
   "crawl": {
-    "value_priorities": {
-      "root": 100,
-      "product": 90,
-      "comparison": 85,
-      "service": 80,
-      "local": 80,
-      "category": 70,
-      "pricing": 70,
-      "about": 65,
-      "article": 60,
-      "guide": 60,
-      "faq": 60,
-      "docs": 60,
-      "contact": 45,
-      "trust": 40,
-      "other": 20
+    "page_kinds": {
+      "homepage": {
+        "priority": 100,
+        "tracked_share": 1,
+        "sitemap_words": [],
+        "path_words": []
+      },
+      "product": {
+        "priority": 90,
+        "tracked_share": 3,
+        "sitemap_words": ["product", "products"],
+        "path_words": ["product", "products", "p"]
+      },
+      "comparison": {
+        "priority": 85,
+        "tracked_share": 2,
+        "sitemap_words": [],
+        "path_words": ["comparison", "compare", "vs", "versus"]
+      },
+      "service": {
+        "priority": 80,
+        "tracked_share": 2,
+        "sitemap_words": [],
+        "path_words": ["service", "services", "solutions"]
+      },
+      "local": {
+        "priority": 80,
+        "tracked_share": 2,
+        "sitemap_words": ["store", "stores", "storelocation", "location", "locations"],
+        "path_words": ["local", "locations", "location", "stores", "store", "store-locator"]
+      },
+      "category": {
+        "priority": 70,
+        "tracked_share": 2,
+        "sitemap_words": [
+          "category",
+          "categories",
+          "collection",
+          "collections",
+          "brand",
+          "brands",
+          "colour",
+          "colours",
+          "color",
+          "colors"
+        ],
+        "path_words": ["category", "collections", "collection", "categories", "shop"]
+      },
+      "pricing": {
+        "priority": 70,
+        "tracked_share": 1,
+        "sitemap_words": [],
+        "path_words": ["pricing", "plans", "prices"]
+      },
+      "about_contact": {
+        "priority": 65,
+        "tracked_share": 1,
+        "sitemap_words": [],
+        "path_words": ["about", "company", "team", "who-we-are", "contact", "get-in-touch"]
+      },
+      "article": {
+        "priority": 60,
+        "tracked_share": 2,
+        "sitemap_words": ["post", "posts", "blog", "blogs", "article", "articles", "news"],
+        "path_words": ["article", "blog", "articles", "news", "insights"]
+      },
+      "guide": {
+        "priority": 60,
+        "tracked_share": 2,
+        "sitemap_words": [],
+        "path_words": ["guide", "guides", "resources", "learn"]
+      },
+      "faq": {
+        "priority": 60,
+        "tracked_share": 2,
+        "sitemap_words": ["faq", "faqs"],
+        "path_words": ["faq", "faqs"]
+      },
+      "docs": {
+        "priority": 60,
+        "tracked_share": 2,
+        "sitemap_words": ["documentation", "docs", "help", "support"],
+        "path_words": ["docs", "documentation", "help", "support"]
+      },
+      "trust_policy": {
+        "priority": 40,
+        "tracked_share": 1,
+        "sitemap_words": [],
+        "path_words": ["trust", "privacy", "terms", "legal", "policy", "policies", "security"]
+      },
+      "other": {
+        "priority": 20,
+        "tracked_share": 1,
+        "sitemap_words": [],
+        "path_words": []
+      }
     },
-    "value_fallback_tokens": [
-      ["product", ["products", "p"]],
-      ["comparison", ["compare", "vs", "versus"]],
-      ["service", ["services", "solutions"]],
-      ["local", ["locations", "location", "stores", "store", "store-locator"]],
-      ["category", ["collections", "collection", "categories", "shop"]],
-      ["pricing", ["plans", "prices"]],
-      ["about", ["company", "team", "story", "who-we-are"]],
-      ["article", ["blog", "articles", "news", "insights"]],
-      ["guide", ["guides", "resources", "learn"]],
-      ["faq", ["faqs"]],
-      ["docs", ["documentation", "help", "support"]],
-      ["contact", ["get-in-touch"]],
-      ["trust", ["privacy", "terms", "legal", "policy", "policies", "security"]]
-    ],
+    "sitemap_neutral_words": ["sitemap", "sitemaps", "core", "xml", "gz"],
+    "sitemap_neutral_token_pattern": "^[a-z]{0,2}$",
     "exclusions": {
       "hard_path": "hard_excluded_path",
       "hard_asset": "hard_excluded_asset",
@@ -107,7 +174,7 @@
       "cache_bust_param": "cl",
       "child_answers": ["absent", "unread"]
     },
-    "coverage_expected_value_kinds": ["about", "contact", "pricing"]
+    "coverage_expected_value_kinds": ["about_contact", "pricing"]
   },
   "route_patterns": [
     [
@@ -197,6 +264,7 @@
     "utm_source",
     "utm_term"
   ],
+  "tracking_param_prefixes": ["sc_", "utm_"],
   "ignored_query_keys": [
     "_pos",
     "_psq",

@@ -12,6 +12,7 @@ import {
   sharedOrigin,
   shortUrlTitle,
   urlCellText,
+  urlCut,
 } from './format';
 
 describe('readableUrl', () => {
@@ -74,7 +75,20 @@ describe('dates and times', () => {
     expect(formatDisplayTimestamp(at, 'Asia/Kolkata')).toBe('Nov 14, 2026, 05:03 PM');
     expect(formatDisplayTimestamp(at, 'Europe/Paris')).toBe('Nov 14, 2026, 12:33 PM');
     expect(formatDisplayTimestamp(at, 'Not/A_Zone')).toBe('Nov 14, 2026, 11:33 AM');
-    expect(formatDisplayTimestamp(at, 'Not/A_Zone')).toBe('Nov 14, 2026, 11:33 AM');
+  });
+
+  it('prints every instant in one shape, with its date and year, whatever day it falls on', () => {
+    const stamps = ['2026-11-28T09:15:00Z', '2026-03-02T18:40:00Z', '2025-12-31T20:00:00Z'].flatMap(
+      (at) => [formatDisplayTimestamp(at, 'Asia/Kolkata'), formatDisplayTimestamp(at, 'UTC')],
+    );
+    expect(stamps).toEqual([
+      'Nov 28, 2026, 02:45 PM',
+      'Nov 28, 2026, 09:15 AM',
+      'Mar 3, 2026, 12:10 AM',
+      'Mar 2, 2026, 06:40 PM',
+      'Jan 1, 2026, 01:30 AM',
+      'Dec 31, 2025, 08:00 PM',
+    ]);
   });
 });
 
@@ -112,5 +126,42 @@ describe('URL cells', () => {
     expect(urlCellText('https://www.shop.test.evil.test/a', origin)).toBe(
       'https://www.shop.test.evil.test/a',
     );
+  });
+});
+
+describe('urlCut', () => {
+  it.each([
+    ['https://shop.test/a/b/shoes', { head: 'https://shop.test/a/b', tail: '/shoes' }],
+    [
+      'https://shop.test/Baby/BB0554_1871652_OFF_WHITE_CLOUD_DANCER_MUMMY_DADDY_SLOGAN',
+      {
+        head: 'https://shop.test/Baby/BB0554_1871652_OFF_WHITE_CLOUD_',
+        tail: 'DANCER_MUMMY_DADDY_SLOGAN',
+      },
+    ],
+    [
+      '/blog/portland-coffee-roasters-2024-guide',
+      { head: '/blog/portland-', tail: 'coffee-roasters-2024-guide' },
+    ],
+    [
+      '/blog/ethiopia-yirgacheffe-kochere',
+      { head: '/blog', tail: '/ethiopia-yirgacheffe-kochere' },
+    ],
+    [
+      'shop.test-with-a-very-long-host-name-and-no-path-at-all',
+      { head: 'shop.test-with-a-very-long-', tail: 'host-name-and-no-path-at-all' },
+    ],
+    ['/short', { head: '', tail: '/short' }],
+  ])('keeps the start and end of %s and cuts the middle', (text, parts) => {
+    expect(urlCut(text)).toEqual(parts);
+  });
+
+  it('leaves text that is not a URL whole so it cuts at its end', () => {
+    const label = 'Coffee of the month club the roundup cites first';
+    expect(urlCut(label)).toEqual({ head: '', tail: label });
+    expect(urlCut("shop.test/Women's Clothing/shoes")).toEqual({
+      head: "shop.test/Women's Clothing",
+      tail: '/shoes',
+    });
   });
 });

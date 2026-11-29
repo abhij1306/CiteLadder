@@ -1,37 +1,39 @@
 .page-editor {
-  min-height: 100%;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
 }
 .page-editor .cm-editor {
-  min-height: 100%;
+  flex: 1;
   background: transparent;
-  color: var(--color-ink);
+  color: var(--text-color-ink);
 }
 .page-editor .cm-editor .cm-scroller {
   font-family: var(--font-sans);
-  font-size: var(--text-body-sm);
-  line-height: var(--text-body-sm--line-height);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
 }
 .page-editor .cm-editor .cm-content {
-  padding: var(--card-padding) 0;
-  caret-color: var(--color-ink);
+  padding: var(--spacing-card) 0;
+  caret-color: var(--text-color-ink);
 }
 .page-editor .cm-editor .cm-line {
-  padding: 0 var(--card-padding);
+  padding: 0 var(--spacing-card);
 }
 .page-editor .cm-editor .page-editor-h1 {
-  font-size: var(--text-display-sm, 1.5rem);
-  line-height: var(--text-display-sm--line-height, 2rem);
+  font-size: var(--markdown-source-h1);
+  line-height: var(--markdown-source-h1--line-height);
 }
 .page-editor .cm-editor .page-editor-h2 {
-  font-size: var(--text-title);
-  line-height: var(--text-title--line-height);
+  font-size: var(--markdown-source-h2);
+  line-height: var(--markdown-source-h2--line-height);
 }
 .page-editor .cm-editor .page-editor-h3 {
-  font-size: var(--text-heading);
-  line-height: var(--text-heading--line-height);
+  font-size: var(--markdown-source-h3);
+  line-height: var(--markdown-source-h3--line-height);
 }
 .page-editor .cm-editor :is(.page-editor-h1, .page-editor-h2, .page-editor-h3) {
-  padding-top: 0.5rem;
+  padding-top: var(--spacing-item);
 }
 .page-editor
   .cm-editor
@@ -42,27 +44,50 @@
     .page-editor-h4,
     .page-editor-h5,
     .page-editor-h6
-  ),
-.page-editor .cm-editor .page-editor-strong {
-  font-weight: var(--weight-medium);
+  ) {
+  font-weight: var(--heading-weight);
 }
-.page-editor .cm-editor .page-editor-em {
-  font-weight: var(--weight-medium);
+.page-editor .cm-editor :is(.page-editor-strong, .page-editor-em) {
+  font-weight: var(--font-weight-emphasis);
 }
 .page-editor .cm-editor .page-editor-link {
-  color: var(--color-accent-text);
+  color: var(--text-color-accent-text);
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-underline-offset: calc(var(--spacing) * 0.5);
 }
 .page-editor .cm-editor .page-editor-suggestion {
-  border-bottom-width: 2px;
+  border-bottom-width: var(--spacing-mark);
   border-bottom-style: solid;
   border-color: var(--color-info);
   background: var(--color-info-wash);
-  color: var(--color-ink);
+  color: var(--text-color-ink);
   cursor: pointer;
 }
 .page-editor .cm-editor .page-editor-suggestion-needs_input {
   border-color: var(--color-warning);
   background: var(--color-warning-wash);
+}
+.page-editor .cm-editor .page-editor-suggestion-replaced {
+  text-decoration: line-through;
+  text-decoration-color: var(--text-color-ink-2);
+}
+.page-editor .cm-editor .page-editor-suggestion-applied {
+  border-color: var(--color-positive);
+  background: var(--color-positive-wash);
+}
+.page-editor .cm-editor .page-editor-proposal {
+  margin-inline-start: var(--spacing);
+  white-space: pre-wrap;
+}
+.page-editor .cm-editor .page-editor-proposal-text {
+  border-bottom: var(--spacing-mark) dashed var(--color-control-line);
+  background: var(--color-positive-wash);
+  color: var(--text-color-ink);
+  text-decoration: none;
+}
+.page-editor .cm-editor.cm-focused {
+  outline: none;
+}
+.page-editor .cm-editor .cm-content:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
 }

@@ -7,7 +7,7 @@ export const AGENT_RUN_POLL_STEPS: readonly { untilMs: number; everyMs: number }
   { untilMs: 120_000, everyMs: 5_000 },
 ];
 export const AGENT_RUN_POLL_MAX_MS = 10_000;
-export const AGENT_PAGE_FETCH_POLL_MS = 2_000;
+export const AGENT_PAGE_FETCH_POLL_MS = 1_000;
 export const AGENT_CHAT_LIST_POLL_MS = 5_000;
 export const AGENT_STREAM_IDLE_MS = 30_000;
 export const AGENT_RUN_RETRY = { defaultDelayMs: 15_000, maxAttempts: 8 } as const;
@@ -19,5 +19,8 @@ export const ANALYZE_PAGE_SEARCH_DEBOUNCE_MS = 250;
 export const AGENT_MENTION_SEARCH_LIMIT = 20;
 export const AGENT_MENTION_SEARCH_DEBOUNCE_MS = 200;
 export const AGENT_COMPOSER_MAX_ROWS = 8;
+export const AGENT_COMPOSER_MIN_ROWS = 3;
+export const AGENT_REPLY_MAX_ROWS = 3;
+export const AGENT_REPLY_PASTE_ATTACHMENT_MIN_CHARS = 280;
 export const AGENT_PASTE_ATTACHMENT_MIN_CHARS = 2_000;
 export const AGENT_BRIEFING_ACTIONS = 5;

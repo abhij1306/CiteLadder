@@ -16,6 +16,7 @@ import type { MetricRow } from './accumulators.ts';
 import { hash } from '../crypto-text.ts';
 import { record } from '../db/json.ts';
 import { TrafficProjectionBuilder, type Projection } from './projection.ts';
+import { PageDays, replacePageDays } from './page-days.ts';
 import { textSpan } from '../text-order.ts';
 import { isNonEmpty, type NonEmpty } from '../lists.ts';
 import {
@@ -212,6 +213,7 @@ async function scan(
   targets: NonEmpty<Target>,
   demand: DemandRevision,
   checkCancelled: (boundary: string) => Promise<void>,
+  pageDays: PageDays | null,
 ) {
   const columns = [
     'property_ref',
@@ -246,6 +248,7 @@ async function scan(
     const inputs = rows.map((r) => ({ ...r, date: r.day, metrics: record(r.metrics) }));
     for (const target of targets) target.builder.addBatch(inputs, true);
     for (const row of inputs) demand.add(row);
+    pageDays?.add(inputs);
     const last = inputs.at(-1);
     if (inputs.length < p.TRAFFIC_METRIC_ROW_BATCH_SIZE || !last) break;
     after = last;
@@ -375,7 +378,8 @@ function executor(displayOnly: boolean): Executor {
     }));
     if (!isNonEmpty(targets)) return;
     const demand = new DemandRevision(...demandWindow);
-    await scan(db, task, targets, demand, checkCancelled);
+    const pageDays = displayOnly ? null : new PageDays(origin?.root_url, allowedHosts);
+    await scan(db, task, targets, demand, checkCancelled, pageDays);
     const extent = await scope
       .selectFrom(db, 'integration_metric_rows')
       .select([isoDateText(sql`min(date)`).as('start'), isoDateText(sql`max(date)`).as('end')])
@@ -420,6 +424,8 @@ function executor(displayOnly: boolean): Executor {
         const snapshotId = await persist(trx, task, target, evidence, displayOnly); // NOSONAR
         if (snapshotId && target.verifies) verifying.push(snapshotId);
       }
+      if (pageDays)
+        await replacePageDays(trx, { ...partitionScope, ...textSpan(targets) }, pageDays);
       await Promise.all(
         verifying.map((snapshotId) =>
           announceEvidence(

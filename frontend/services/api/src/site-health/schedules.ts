@@ -1,4 +1,4 @@
-import { sql, type Selectable } from 'kysely';
+import type { Selectable } from 'kysely';
 import { randomUUID } from 'node:crypto';
 import {
   crawlScheduleCadenceSchema,
@@ -7,31 +7,15 @@ import {
   type CrawlScheduleCadence,
 } from '@citeladder/contracts/site-health';
 import type { CrawlScheduleUpdateRequest } from '@citeladder/contracts/site-health-requests';
-import { DAY_MS } from '../calendar-days.ts';
+import { nextCadenceOccurrence } from '../calendar-days.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import type { CrawlSchedules } from '../generated/db-schema.ts';
 
 export type CrawlScheduleRow = Selectable<CrawlSchedules>;
 
-function stepFrom(cadence: CrawlScheduleCadence, anchor: Date, count: number) {
-  const { days, months } = policy.crawl_schedules.cadences[cadence];
-  const target = new Date(anchor.getTime() + days * count * DAY_MS);
-  if (!months) return target;
-  const month = anchor.getUTCMonth() + months * count;
-  const lastDay = new Date(Date.UTC(anchor.getUTCFullYear(), month + 1, 0)).getUTCDate();
-  target.setUTCFullYear(anchor.getUTCFullYear(), month, Math.min(anchor.getUTCDate(), lastDay));
-  return target;
-}
-
 export function nextOccurrence(cadence: CrawlScheduleCadence, anchor: Date, after: Date) {
-  let count = 1;
-  const { days } = policy.crawl_schedules.cadences[cadence];
-  if (days && after > anchor)
-    count = Math.max(1, Math.floor((after.getTime() - anchor.getTime()) / (days * DAY_MS)));
-  let next = stepFrom(cadence, anchor, count);
-  while (next <= after) next = stepFrom(cadence, anchor, ++count);
-  return next;
+  return nextCadenceOccurrence(policy.crawl_schedules.cadences[cadence], anchor, after);
 }
 
 const iso = (value: Date | null) => value?.toISOString() ?? null;
@@ -111,49 +95,4 @@ export async function updateSchedule(
     .returningAll()
     .executeTakeFirstOrThrow();
   return scheduleProjection(projectId, row);
-}
-
-export function claimDueCrawlSchedules(
-  db: Database,
-  options: { owner: string; at: Date; limit: number; leaseSeconds: number },
-) {
-  return db.transaction().execute(async (trx) => {
-    const due = await trx
-      .selectFrom('crawl_schedules')
-      .select(['id', 'workspace_id', 'project_id', 'next_run_at'])
-      .where('enabled', '=', true)
-      .where('next_run_at', '<=', options.at)
-      .where((eb) =>
-        eb.or([
-          eb('lease_expires_at', 'is', null),
-          eb('lease_expires_at', '<=', sql<Date>`clock_timestamp()`),
-        ]),
-      )
-      .orderBy('next_run_at')
-      .orderBy('id')
-      .limit(options.limit)
-      .forUpdate()
-      .skipLocked()
-      .execute();
-    if (due.length)
-      await trx
-        .updateTable('crawl_schedules')
-        .set({
-          lease_owner: options.owner,
-          lease_expires_at: sql<Date>`clock_timestamp() + ${options.leaseSeconds} * interval '1 second'`,
-          updated_at: options.at,
-        })
-        .where(
-          'id',
-          'in',
-          due.map((row) => row.id),
-        )
-        .execute();
-    return due.map((row) => ({
-      id: row.id,
-      workspaceId: row.workspace_id,
-      projectId: row.project_id,
-      scheduledFor: row.next_run_at ?? options.at,
-    }));
-  });
 }

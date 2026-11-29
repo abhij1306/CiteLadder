@@ -5,9 +5,9 @@ import { RailItem, RailLine, RailList, RailSection } from '@/components/ui/answe
 import { StatusMark } from '@/components/ui/status-mark';
 import { Tag } from '@/components/ui/tag';
 import { Inline, Stack } from '@/components/ui/layout';
-import { Label, textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 import type { Highlight } from '@/lib/markdown/highlight';
-import { wellClasses } from '@/components/ui/slip';
+import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
 
 const SENTIMENT_LABELS = {
   positive: 'Positive',
@@ -54,29 +54,29 @@ export function EvidencePerception({
 }: Readonly<{ perception: readonly ExecutionPerception[] }>) {
   if (!perception.length) return null;
   return (
-    <Stack as="section" gap="item">
-      <Label>Perception</Label>
-      <Stack as="ul" gap="item">
+    <Section>
+      <SectionHeader>
+        <SectionTitle level={3}>Perception</SectionTitle>
+      </SectionHeader>
+      <SectionBleed as="ul" rows>
         {perception.map((entity) => (
-          <Stack as="li" gap="tight" key={entity.entity} className={wellClasses('min-w-0')}>
-            <Inline as="span" className="flex-wrap">
-              <span className={textRole('emphasis')}>{entity.entity}</span>
-              {entity.is_brand ? (
-                <span className={textRole('caption', 'text-ink-2')}>You</span>
-              ) : null}
+          <Stack as="li" gap="tight" key={entity.entity}>
+            <Inline as="span" wrap>
+              <Text variant="label">{entity.entity}</Text>
+              {entity.is_brand ? <Text variant="caption">You</Text> : null}
               <PerceptionChip entity={entity} />
             </Inline>
             {entity.state === 'classified'
               ? entity.aspects.map((aspect) => (
-                  <span key={`${aspect.start}:${aspect.end}`} className="type-caption text-ink-2">
+                  <Text key={`${aspect.start}:${aspect.end}`} variant="caption">
                     {aspect.theme} ({aspect.polarity}): “{aspect.quote}”
-                  </span>
+                  </Text>
                 ))
               : null}
           </Stack>
         ))}
-      </Stack>
-    </Stack>
+      </SectionBleed>
+    </Section>
   );
 }
 
@@ -102,9 +102,9 @@ export function AttributesRail({
         {labelled.map((attribute) => (
           <RailItem key={attribute.key}>
             <RailLine>
-              <span className={textRole('body', 'min-w-0 flex-1 truncate')} title={attribute.name}>
+              <Text variant="body" box="fill" wrap="truncate" title={attribute.name}>
                 {attribute.name}
-              </span>
+              </Text>
               <StatusMark variant="sentiment" value={attribute.polarity}>
                 {SENTIMENT_LABELS[attribute.polarity]}
               </StatusMark>

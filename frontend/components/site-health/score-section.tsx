@@ -1,7 +1,7 @@
 import type { SiteCrawl, SiteHealthDashboard } from '@citeladder/contracts';
 import { checksRunLabel } from '@/lib/site-health/status';
 import { AuditScores } from './overview-metrics';
-import { scoreUnavailableState } from './url-score-summary';
+import { scoreUnavailableState } from './score-unavailable-state';
 
 export function ScoreSection({
   crawl,
@@ -32,7 +32,7 @@ export function ScoreSection({
           value: coverage == null ? null : coverage * 100,
           valueUnit: 'percent',
           unavailable: scoreUnavailableState(summary?.aeo_measurement_state),
-          href: '/site?tab=aeo-readiness',
+          href: '/aeo-readiness',
         },
         {
           title: 'Pages discovered',

@@ -1,4 +1,4 @@
-import { lazy } from 'react';
+import { lazy, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 
 import { ChatConversation, ReplyComposer, useChatThread } from '@/components/agent/chat-thread';
@@ -11,8 +11,8 @@ import { WorkbenchPage } from '@/components/templates/workbench-page';
 import { IslandUnavailable, LazyIsland } from '@/components/ui/lazy-island';
 import { ActionButton } from '@/components/ui/actions';
 import { ComposerDock } from '@/components/ui/chat-dock';
-import { Stack } from '@/components/ui/layout';
-import { textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
+import { isPageReading } from '@/lib/agent/run-state';
 import type { AgentChatDetail } from '@/lib/api/agent';
 import { isNotFound } from '@/lib/api/errors';
 import { useProjectScope } from '@/lib/project/active-project-scope';
@@ -22,14 +22,19 @@ import { StateBlock } from '@/components/ui/state-block';
 
 const PAGE_OUTPUT_KIND = 'page';
 
+const loadPageWorkspace = () => import('./workspace/page-workspace');
 const PageWorkspace = lazy(() =>
-  import('./workspace/page-workspace').then(({ PageWorkspace }) => ({ default: PageWorkspace })),
+  loadPageWorkspace().then(({ PageWorkspace }) => ({ default: PageWorkspace })),
 );
 
 export function ChatScreen() {
   const { chatId = '' } = useParams();
   const { workspaceId, projectId } = useProjectScope();
   const query = useChatDetail(workspaceId, chatId);
+  const reading = isPageReading(query.data?.page_fetch);
+  useEffect(() => {
+    if (reading) void loadPageWorkspace();
+  }, [reading]);
 
   if (isNotFound(query.error)) return <NotFoundScreen />;
   if (query.isError && !query.data)
@@ -114,26 +119,24 @@ function ChatView({
       }
       actions={<ChatHeaderActions detail={detail} />}
     >
-      <Stack gap="workspace" className="min-w-0 flex-1 content-start">
-        <p aria-hidden className={textRole('heading', 'desktop:hidden')}>
-          {detail.chat.title}
-        </p>
-        <ChatConversation
-          thread={thread}
-          detail={detail}
-          renderOutput={(output) => (
-            <OutputPane
-              workspaceId={workspaceId}
-              chatId={chatId}
-              output={output}
-              runActive={thread.runActive}
-              canEdit={canEdit}
-              canSend={thread.access.canSend && !thread.turn.pending}
-              onRevise={(message) => thread.turn.send(message)}
-            />
-          )}
-        />
-      </Stack>
+      <Text as="p" variant="heading" aria-hidden hideOnDesktop>
+        {detail.chat.title}
+      </Text>
+      <ChatConversation
+        thread={thread}
+        detail={detail}
+        renderOutput={(output) => (
+          <OutputPane
+            workspaceId={workspaceId}
+            chatId={chatId}
+            output={output}
+            runActive={thread.runActive}
+            canEdit={canEdit}
+            canSend={thread.access.canSend && !thread.turn.pending}
+            onRevise={(message) => thread.turn.send(message)}
+          />
+        )}
+      />
     </ThreadPage>
   );
 }

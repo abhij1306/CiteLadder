@@ -12,12 +12,12 @@ import type { AuditRuntime } from '../audits/config.ts';
 import { nextRunAfter } from '../audits/schedule-cadence.ts';
 import { getLogger } from '../logging.ts';
 import { ApiError } from '../errors.ts';
-import { claimDueSchedules } from '../queue/audit-queue.ts';
+import { writeAuditLease } from '../queue/audit-queue.ts';
+import { claimDueLeased, type LeasedClaim } from '../schedules/leased.ts';
 
 export function schedulerSettings(env: SettingSource = process.env) {
   return settingValues(policy.audit_schedules.settings, env);
 }
-type ScheduleClaim = Awaited<ReturnType<typeof claimDueSchedules>>[number];
 const logger = getLogger('workers.audit_scheduler');
 export class AuditScheduler {
   readonly db: Database;
@@ -37,15 +37,19 @@ export class AuditScheduler {
     this.owner = options.owner ?? `audit-scheduler-ts-${randomBytes(6).toString('hex')}`;
     this.now = options.now ?? (() => new Date());
   }
-  claimDue(at: Date, limit = this.settings.claim_batch_size): Promise<ScheduleClaim[]> {
-    return claimDueSchedules(this.db, {
-      owner: this.owner,
-      at,
-      limit,
-      leaseSeconds: this.settings.lease_ttl_seconds,
-    });
+  claimDue(at: Date, limit = this.settings.claim_batch_size): Promise<LeasedClaim[]> {
+    return claimDueLeased(
+      this.db,
+      { table: 'audit_schedules', write: writeAuditLease },
+      {
+        owner: this.owner,
+        at,
+        limit,
+        leaseSeconds: this.settings.lease_ttl_seconds,
+      },
+    );
   }
-  planClaim(claim: ScheduleClaim, at = this.now()) {
+  planClaim(claim: LeasedClaim, at = this.now()) {
     return this.db.transaction().execute(async (trx) => {
       const schedule = await trx
         .selectFrom('audit_schedules')

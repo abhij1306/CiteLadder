@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import * as ToastPrimitive from '@radix-ui/react-toast';
 
@@ -6,12 +6,13 @@ import { Button } from '@/components/ui/button';
 import { AlertCircle, CheckCircle2, Info, X } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 import { POP_FACE } from '@/components/ui/slip';
+import { Icon } from '@/components/ui/icon';
 
 type ToastTone = 'neutral' | 'positive' | 'negative';
 
 type ToastOptions = Readonly<{
   tone?: ToastTone;
-  action?: Readonly<{ label: string; onClick: () => void }>;
+  actions?: readonly Readonly<{ label: string; onClick: () => void }>[];
 }>;
 
 type ToastMessage = ToastOptions & {
@@ -29,12 +30,10 @@ const MAX_TOASTS = 3;
 const STACK_GAP_PX = 8;
 
 const TONE_ICON = {
-  neutral: { Icon: Info, className: 'text-ink-2', word: 'Notice' },
-  positive: { Icon: CheckCircle2, className: 'text-positive', word: 'Success' },
-  negative: { Icon: AlertCircle, className: 'text-negative', word: 'Error' },
+  neutral: { glyph: Info, className: 'text-ink-2', word: 'Notice' },
+  positive: { glyph: CheckCircle2, className: 'text-positive', word: 'Success' },
+  negative: { glyph: AlertCircle, className: 'text-negative', word: 'Error' },
 } as const;
-
-type StackVars = CSSProperties & Record<`--${string}`, string | number>;
 
 function useToastHeights() {
   const [heights, setHeights] = useState<Readonly<Record<number, number>>>({});
@@ -97,12 +96,7 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
   const newestFirst = [...messages].reverse();
   const shown = newestFirst.filter((message) => message.open);
   const { offsets, listHeight } = stackLayout(shown, heights);
-  const stackVars: StackVars = {
-    '--toast-count': shown.length,
-    '--stack-height': `${listHeight}px`,
-  };
   const frontHeight = shown[0] ? heights[shown[0].id] : undefined;
-  if (frontHeight !== undefined) stackVars['--front-height'] = `${frontHeight}px`;
 
   return (
     <ToastContext value={value}>
@@ -110,19 +104,16 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
         {children}
         {messages.map((message) => {
           const tone = message.tone ?? 'neutral';
-          const { Icon, className, word } = TONE_ICON[tone];
+          const { glyph, className, word } = TONE_ICON[tone];
           const place = message.open ? shown.indexOf(message) : newestFirst.indexOf(message);
           const height = heights[message.id];
-          const vars: StackVars = {
-            '--toast-index': place,
-            '--toast-offset': `${offsets[place] ?? 0}px`,
-          };
-          if (height !== undefined) vars['--toast-height'] = `${height}px`;
           return (
             <ToastPrimitive.Root
               key={message.id}
               type={tone === 'negative' ? 'foreground' : 'background'}
-              duration={tone === 'negative' || message.action ? Infinity : TOAST_DURATION_MS}
+              duration={
+                tone === 'negative' || message.actions?.length ? Infinity : TOAST_DURATION_MS
+              }
               forceMount
               open={message.open}
               onOpenChange={(open) => {
@@ -138,44 +129,54 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
                   setMessages((current) => current.filter((item) => item.id !== message.id));
               }}
               data-front={message.open && place === 0 ? '' : undefined}
-              style={vars}
+              style={{
+                '--toast-index': place,
+                '--toast-offset': `${offsets[place] ?? 0}px`,
+                '--toast-height': height === undefined ? undefined : `${height}px`,
+              }}
               className={cn(POP_FACE, 'toast-panel overflow-hidden')}
             >
               <div ref={measure(message.id)} className="flex items-start gap-3 py-3 ps-4 pe-3">
                 <span className={cn('inline-flex h-5 shrink-0 items-center', className)}>
-                  <Icon className="size-3.5" aria-hidden />
+                  <Icon icon={glyph} size="flush" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <ToastPrimitive.Title className="text-body-sm text-ink font-medium">
+                  <ToastPrimitive.Title className="text-label text-ink">
                     <span className="sr-only">{`${word}: `}</span>
                     {message.title}
                   </ToastPrimitive.Title>
                   {message.description ? (
-                    <ToastPrimitive.Description className="text-body-sm text-ink-2 mt-0.5">
+                    <ToastPrimitive.Description className="text-body text-ink-2 mt-0.5">
                       {message.description}
                     </ToastPrimitive.Description>
                   ) : null}
-                  {message.action ? (
+                  {message.actions?.length ? (
                     <div className="mt-3 flex gap-2">
-                      <ToastPrimitive.Action asChild altText={message.action.label}>
-                        <Button onClick={message.action.onClick}>{message.action.label}</Button>
-                      </ToastPrimitive.Action>
+                      {message.actions.map((action) => (
+                        <ToastPrimitive.Action key={action.label} asChild altText={action.label}>
+                          <Button onClick={action.onClick}>{action.label}</Button>
+                        </ToastPrimitive.Action>
+                      ))}
                     </div>
                   ) : null}
                 </div>
                 <ToastPrimitive.Close
-                  className="focus-ring text-ink-2 not-disabled:hover:overlay-hover not-disabled:hover:text-ink rounded-control -m-1 grid size-[var(--control-md)] shrink-0 place-items-center"
+                  className="focus-ring press hit-area text-ink-2 rounded-control not-disabled:hover:text-ink bg-state-fill not-disabled:hover:bg-state-fill-hover press-firm size-target grid shrink-0 place-items-center"
                   aria-label="Dismiss notification"
                 >
-                  <X className="size-3.5" aria-hidden />
+                  <Icon icon={X} size="flush" />
                 </ToastPrimitive.Close>
               </div>
             </ToastPrimitive.Root>
           );
         })}
         <ToastPrimitive.Viewport
-          style={stackVars}
-          className="toast-stack focus-ring z-toast fixed top-[calc(var(--masthead-block-size,var(--masthead-height))+8px)] right-4 w-100 max-w-[calc(100vw-2rem)]"
+          style={{
+            '--toast-count': shown.length,
+            '--stack-height': `${listHeight}px`,
+            '--front-height': frontHeight === undefined ? undefined : `${frontHeight}px`,
+          }}
+          className="toast-stack focus-ring max-w-viewport-fit z-toast fixed top-[calc(var(--masthead-block-size,var(--spacing-masthead))_+_8px)] right-4 w-100"
         />
       </ToastPrimitive.Provider>
     </ToastContext>

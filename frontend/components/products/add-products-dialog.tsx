@@ -13,11 +13,10 @@ import { Input } from '@/components/ui/input';
 import { Inline, Stack } from '@/components/ui/layout';
 import { TreeCheckOption, TreeList } from '@/components/ui/list-row';
 import { TabPanel, Tabs } from '@/components/ui/tabs';
-import { textRole } from '@/components/ui/typography';
-import { ledgerClasses, ledgerItemClasses } from '@/components/ui/workspace';
+import { Text } from '@/components/ui/typography';
+import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { X } from '@/lib/icons';
 import { commerceMutations } from '@/lib/api/commerce';
-import { mutationNoticeForError } from '@/lib/api/mutation-notice';
 import { downloadCsv } from '@/lib/csv/download';
 import { READ_FAILED_MESSAGE, readCsvFileText } from '@/lib/csv/read-file-text';
 import { pluralCount } from '@/lib/format';
@@ -61,7 +60,11 @@ function FilePick({
   return (
     <Stack gap="compact">
       <CsvImportFileInput label={label} accept={accept} onSelect={(next) => onFile(next ?? null)} />
-      {file ? <p className={textRole('body', 'text-ink-2')}>Chosen: {file.name}</p> : null}
+      {file ? (
+        <Text as="p" variant="body" tone="ink-2">
+          Chosen: {file.name}
+        </Text>
+      ) : null}
       <div>
         <Button
           variant="secondary"
@@ -85,17 +88,16 @@ function CategoryReview({
 }>) {
   const leftOut = leftOutCategories(stage.categories, unticked);
   return (
-    <Stack>
-      <p className={textRole('body', 'text-ink-2')}>
+    <>
+      <Text as="p" variant="body" tone="ink-2">
         {pluralCount(stage.products, 'product')} ready from {stage.source_label}
         {stage.rejected ? `; ${pluralCount(stage.rejected, 'row')} cannot be imported` : ''}.
-      </p>
+      </Text>
       {stage.categories.length ? (
-        <Stack gap="compact">
-          <h3 className={textRole('subheading')}>Categories</h3>
-          <p className={textRole('body', 'text-ink-2')}>
-            Clear a category to leave it and the categories under it out of your catalog.
-          </p>
+        <Section>
+          <SectionHeader>
+            <SectionTitle level={3}>Categories</SectionTitle>
+          </SectionHeader>
           <TreeList label="Proposed categories">
             {stage.categories.map((node) => (
               <TreeCheckOption
@@ -109,11 +111,13 @@ function CategoryReview({
               />
             ))}
           </TreeList>
-        </Stack>
+        </Section>
       ) : (
-        <p className={textRole('body', 'text-ink-2')}>The file names no categories.</p>
+        <Text as="p" variant="body" tone="ink-2">
+          The file names no categories.
+        </Text>
       )}
-    </Stack>
+    </>
   );
 }
 
@@ -122,37 +126,36 @@ function ImportResults({
   repeated,
 }: Readonly<{ result: CatalogImport; repeated: boolean }>) {
   return (
-    <Stack>
+    <>
       {repeated ? (
         <Notice tone="info">This content was imported before; these are its results.</Notice>
       ) : null}
-      <p aria-label="Import results" className={textRole('body', 'text-ink-2')}>
+      <Text as="p" variant="body" tone="ink-2" aria-label="Import results">
         {result.created} added, {result.updated} updated, {result.unchanged} unchanged,{' '}
         {result.rejected} rejected
-      </p>
+      </Text>
       {result.row_outcomes.length ? (
-        <ul className={ledgerClasses()} aria-label="Rows">
+        <SectionBleed as="ul" rows aria-label="Rows">
           {result.row_outcomes.map((row) => (
-            <Inline
-              as="li"
-              key={row.row_number}
-              gap="compact"
-              className={ledgerItemClasses('flex-wrap')}
-            >
-              <span className="text-ink-tertiary tabular-nums">Row {row.row_number}</span>
+            <Inline as="li" key={row.row_number} gap="compact" wrap>
+              <Text variant="body" tone="ink-2" numeric>
+                Row {row.row_number}
+              </Text>
               {row.status === 'rejected' ? (
-                <StatusMark variant="status" value="danger">
-                  {STATUS_LABEL[row.status]}
-                </StatusMark>
+                <StatusMark tone="negative">{STATUS_LABEL[row.status]}</StatusMark>
               ) : (
                 <Tag>{STATUS_LABEL[row.status]}</Tag>
               )}
-              {row.detail ? <span className="text-ink-2">{row.detail}</span> : null}
+              {row.detail ? (
+                <Text variant="body" tone="ink-2">
+                  {row.detail}
+                </Text>
+              ) : null}
             </Inline>
           ))}
-        </ul>
+        </SectionBleed>
       ) : null}
-    </Stack>
+    </>
   );
 }
 
@@ -176,14 +179,8 @@ function SourceStep({
   stageError: Error | null;
 }>) {
   return (
-    <Stack>
-      <Tabs
-        items={SOURCES}
-        ariaLabel="Product source"
-        value={source}
-        onValueChange={onSource}
-        spaced
-      >
+    <>
+      <Tabs items={SOURCES} ariaLabel="Product source" value={source} onValueChange={onSource}>
         <TabPanel value="shopify">
           <Field label="Store domain" hint="Your domain or .myshopify.com address">
             {(props) => (
@@ -214,20 +211,15 @@ function SourceStep({
               onFile={onFile}
               sample={CATALOG_SAMPLE}
             />
-            <p className={textRole('body', 'text-ink-2')}>
+            <Text as="p" variant="body" tone="ink-2">
               Title and brand are required. A category is a path such as Footwear &gt; Running.
-            </p>
+            </Text>
           </Stack>
         </TabPanel>
       </Tabs>
       {readError ? <Notice tone="negative">{readError}</Notice> : null}
-      {stageError ? (
-        <Notice
-          kind="mutation"
-          notice={mutationNoticeForError(stageError, { action: 'read the products' })}
-        />
-      ) : null}
-    </Stack>
+      {stageError ? <Notice kind="mutation" error={stageError} act="read the products" /> : null}
+    </>
   );
 }
 
@@ -328,19 +320,14 @@ export function AddProductsDialog({
     );
   } else if (staged) {
     body = (
-      <Stack>
+      <>
         <CategoryReview stage={staged} unticked={unticked} onToggle={toggle} />
-        {apply.error ? (
-          <Notice
-            kind="mutation"
-            notice={mutationNoticeForError(apply.error, { action: 'import the products' })}
-          />
-        ) : null}
-      </Stack>
+        <Notice kind="mutation" error={apply.error} act="import the products" />
+      </>
     );
     footer = (
       <>
-        <Button variant="secondary" disabled={apply.isPending} onClick={() => stage.reset()}>
+        <Button variant="quiet" disabled={apply.isPending} onClick={() => stage.reset()}>
           Back
         </Button>
         <Button

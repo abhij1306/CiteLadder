@@ -1,6 +1,9 @@
 import {
+  createContext,
+  useContext,
   type ComponentPropsWithRef,
   type ComponentPropsWithoutRef,
+  type ReactElement,
   type ReactNode,
   type Ref,
 } from 'react';
@@ -13,59 +16,98 @@ import { Tooltip } from '@/components/ui/tooltip';
 
 import type { IconGlyph } from '@/lib/icons';
 import { cn } from '@/lib/utils';
+import './button.css';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'quiet' | 'danger' | 'danger-confirm';
-
-export type ButtonSize = 'md' | 'lg';
 
 const HOVER_OVERLAY =
   'not-aria-pressed:not-data-[state=open]:not-disabled:hover:overlay-hover aria-pressed:overlay-pressed data-[state=open]:overlay-pressed not-disabled:active:overlay-pressed';
 
-const RAISED_FACE =
-  'face bg-raised border border-transparent not-disabled:hover:bg-raised-2 not-disabled:active:bg-raised-2 aria-pressed:bg-raised-2 data-[state=open]:bg-raised-2';
-
 const BUTTON_BASE =
-  'focus-ring press type-label relative inline-flex shrink-0 items-center justify-center gap-2 rounded-control whitespace-nowrap no-underline pointer-coarse:min-h-[var(--control-coarse)] disabled:cursor-not-allowed aria-disabled:cursor-not-allowed [[data-public-surface]_&]:disabled:opacity-45 [[data-public-surface]_&]:aria-disabled:opacity-45';
+  'focus-ring press text-label text-ink relative inline-flex shrink-0 items-center justify-center gap-2 rounded-control whitespace-nowrap no-underline pointer-coarse:min-h-control-coarse disabled:cursor-not-allowed aria-disabled:cursor-not-allowed site:disabled:opacity-disabled site:aria-disabled:opacity-disabled';
 
-const BUTTON_SIZE: Record<ButtonSize, string> = {
-  md: 'min-h-[var(--control-md)] px-[var(--control-md-padding,12px)]',
-  lg: 'min-h-[var(--control-lg)] px-4',
-};
+const BUTTON_SIZE = 'min-h-control-md px-control-x';
 
 const BUTTON_VARIANT: Record<ButtonVariant, string> = {
   primary:
     'face face-primary bg-primary border border-primary text-on-primary not-disabled:hover:bg-primary-hover not-disabled:hover:border-primary-hover',
-  secondary: cn(RAISED_FACE, 'text-ink'),
+  secondary:
+    'face bg-control-face border border-transparent not-disabled:hover:bg-control-face-hover not-disabled:active:bg-control-face-hover aria-pressed:bg-control-face-hover data-[state=open]:bg-control-face-hover text-ink app:shadow-[var(--control-face-shadow,var(--shadow-field,0_0_transparent))]',
   quiet: cn(
-    'bg-transparent text-ink-2 border border-transparent not-disabled:hover:text-ink aria-pressed:text-ink data-[state=open]:text-ink',
+    'bg-transparent text-ink-2 app:text-ink border border-transparent not-disabled:hover:text-ink aria-pressed:text-ink data-[state=open]:text-ink',
     HOVER_OVERLAY,
   ),
-  danger: cn(RAISED_FACE, 'face-danger text-negative [[data-public-surface]_&]:border-negative'),
+  danger:
+    'bg-transparent text-negative border border-transparent not-disabled:hover:bg-negative-wash not-disabled:active:bg-negative-wash aria-pressed:bg-negative-wash data-[state=open]:bg-negative-wash',
   'danger-confirm':
-    'face face-filled bg-negative text-on-ink border border-negative not-disabled:hover:opacity-90',
+    'face face-filled bg-negative text-on-ink border border-negative not-disabled:hover:bg-negative-hover not-disabled:hover:border-negative-hover',
 };
 
-export function buttonClasses(
-  variant: ButtonVariant = 'secondary',
-  className?: string,
-  size: ButtonSize = 'md',
-) {
-  return cn(BUTTON_BASE, BUTTON_SIZE[size], BUTTON_VARIANT[variant], className);
+export function buttonClasses(variant: ButtonVariant = 'secondary', className?: string) {
+  return cn(BUTTON_BASE, BUTTON_SIZE, BUTTON_VARIANT[variant], className);
 }
 
-export type ButtonProps = ComponentPropsWithoutRef<'button'> & {
+const BUTTON_BOX = {
+  start: 'justify-self-start',
+  fit: 'w-fit',
+  full: 'max-w-full',
+  fixed: 'shrink-0',
+  'field-end': 'shrink-0 hit-area',
+  push: 'mr-auto',
+  action: 'min-w-22',
+  float: 'pointer-events-auto',
+  middle: 'align-middle',
+  fill: 'w-full',
+  shrink: 'min-w-0 shrink',
+  share: 'flex-1',
+  'rail-hidden': 'rail:hidden',
+  'rail-hidden-fixed': 'rail:hidden shrink-0',
+  corner: 'absolute top-6 right-6',
+  pager: 'size-control-md min-h-control-md',
+  reveal:
+    'opacity-0 group-hover/token:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 disabled:hidden',
+  'field-corner': 'absolute end-1 top-1',
+  'hide-split': 'column-split:hidden',
+  'rail-toggle':
+    'rail:inline-flex not-labelled:size-rail-button hidden shrink-0 self-center in-data-[nav-drawer]:hidden',
+} as const;
+
+type ButtonFrameProps = ComponentPropsWithoutRef<'button'> & {
   variant?: ButtonVariant;
-  size?: ButtonSize;
   asChild?: boolean;
+  shape?: keyof typeof SHAPE;
+  look?: keyof typeof LOOK;
   pending?: boolean;
   pendingLabel?: ReactNode;
   ref?: Ref<HTMLButtonElement>;
 };
 
+export type ButtonProps = Omit<ButtonFrameProps, 'className' | 'style'> & {
+  box?: keyof typeof BUTTON_BOX;
+};
+
+const ICON_SHAPE = 'w-control-md gap-0 px-0';
+
+const SHAPE = {
+  label: undefined,
+  icon: ICON_SHAPE,
+  floating: cn(ICON_SHAPE, 'shadow-sheet rounded-full'),
+  close: cn(
+    ICON_SHAPE,
+    'size-target min-h-target pointer-coarse:min-h-target press-firm [--button-hit:var(--spacing-target)]',
+  ),
+} as const;
+
+const LOOK = {
+  launcher: 'text-ink-2 text-left shrink-0 justify-start',
+  cta: undefined,
+} as const;
+
 function SlottedButton({
   className,
+  shape = 'label',
+  look,
   variant = 'secondary',
-  size = 'md',
   pending = false,
   ref,
   children,
@@ -74,14 +116,16 @@ function SlottedButton({
   type: _type,
   asChild: _asChild,
   ...props
-}: Readonly<ButtonProps>) {
+}: Readonly<ButtonFrameProps>) {
   return (
     <Slot
       ref={ref}
       {...props}
       data-button-variant={variant}
+      data-button-look={look}
+      data-button-shape={shape === 'label' ? undefined : shape}
       aria-busy={pending || undefined}
-      className={buttonClasses(variant, className, size)}
+      className={buttonClasses(variant, cn(SHAPE[shape], look && LOOK[look], className))}
     >
       {children}
     </Slot>
@@ -90,25 +134,42 @@ function SlottedButton({
 
 function NativeButton({
   className,
+  shape = 'label',
+  look,
   variant = 'secondary',
-  size = 'md',
   pending = false,
   pendingLabel,
   type,
   ref,
   children,
+  disabled,
+  onClick,
   asChild: _asChild,
   ...props
-}: Readonly<ButtonProps>) {
+}: Readonly<ButtonFrameProps>) {
   return (
     <button
       ref={ref}
       {...props}
       type={type ?? 'button'}
       data-button-variant={variant}
+      data-button-look={look}
+      data-button-shape={shape === 'label' ? undefined : shape}
       aria-busy={pending || undefined}
-      disabled={props.disabled || pending}
-      className={buttonClasses(variant, cn(pending && 'pointer-events-none', className), size)}
+      aria-disabled={pending || props['aria-disabled']}
+      disabled={pending ? undefined : disabled}
+      onClick={(event) => {
+        if (!pending) {
+          onClick?.(event);
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+      className={buttonClasses(
+        variant,
+        cn(pending && 'pointer-events-none', SHAPE[shape], look && LOOK[look], className),
+      )}
     >
       <span
         aria-hidden={pending || undefined}
@@ -118,7 +179,7 @@ function NativeButton({
       </span>
       {pending ? (
         <span className="absolute inset-0 inline-flex items-center justify-center gap-1 overflow-hidden">
-          <Spinner />
+          <Spinner tone="inherit" />
           <span className="inline-flex min-w-0 items-center gap-2 truncate">
             {pendingLabel ?? children}
           </span>
@@ -128,18 +189,40 @@ function NativeButton({
   );
 }
 
-export function Button(props: Readonly<ButtonProps>) {
-  return props.asChild ? <SlottedButton {...props} /> : <NativeButton {...props} />;
+type Emphasis = Partial<Record<ButtonVariant, ButtonVariant>>;
+
+export const DEMOTE: Emphasis = { primary: 'secondary' };
+export const PROMOTE: Emphasis = { secondary: 'primary' };
+export const ButtonEmphasis = createContext<Emphasis | null>(null);
+
+type SlotClass = { className?: string };
+
+function SlotMergedButton({
+  box,
+  className: slotClass,
+  variant = 'secondary',
+  ...props
+}: Readonly<ButtonProps & SlotClass>) {
+  const shown = useContext(ButtonEmphasis)?.[variant] ?? variant;
+  const className = cn(slotClass, box && BUTTON_BOX[box]) || undefined;
+  return props.asChild ? (
+    <SlottedButton {...props} variant={shown} className={className} />
+  ) : (
+    <NativeButton {...props} variant={shown} className={className} />
+  );
 }
+
+export const Button: (props: Readonly<ButtonProps>) => ReactElement = SlotMergedButton;
 
 type IconButtonProps = Omit<ButtonProps, 'variant' | 'children' | 'asChild' | 'aria-label'> & {
   icon: IconGlyph;
   label: string;
-  variant?: Extract<ButtonVariant, 'quiet' | 'secondary' | 'primary'>;
+  variant?: Extract<ButtonVariant, 'quiet' | 'secondary' | 'primary' | 'danger'>;
   shortcut?: string;
   tooltipSide?: 'top' | 'right' | 'bottom' | 'left';
   tooltip?: boolean;
   href?: string;
+  shape?: Exclude<keyof typeof SHAPE, 'label'>;
 };
 
 function IconLinkTarget({
@@ -173,12 +256,11 @@ export function IconButton({
   shortcut,
   tooltipSide = 'top',
   tooltip = true,
-  className,
+  shape = 'icon',
   ...props
 }: Readonly<IconButtonProps>) {
-  const classes = cn('w-[var(--control-md)] gap-0 px-0', className);
   const control = href ? (
-    <Button {...props} variant={variant} className={classes} asChild>
+    <Button {...props} variant={variant} shape={shape} asChild>
       <IconLinkTarget href={href} label={label}>
         <Icon icon={icon} />
       </IconLinkTarget>
@@ -187,7 +269,7 @@ export function IconButton({
     <Button
       {...props}
       variant={variant}
-      className={classes}
+      shape={shape}
       aria-label={label}
       pendingLabel={<span className="sr-only">{props.pendingLabel ?? label}</span>}
     >

@@ -26,8 +26,8 @@ const AGGREGATE_KINDS = new Set<string>([
   'destination_pages',
 ]);
 
-export async function demandSnapshot({ db, scope }: ProjectRead): Promise<Evidence> {
-  const row = await new WorkspaceScope(scope.workspaceId)
+export function latestDemandSnapshot({ db, scope }: ProjectRead) {
+  return new WorkspaceScope(scope.workspaceId)
     .selectFrom(db, 'demand_snapshots')
     .selectAll()
     .select([
@@ -39,6 +39,10 @@ export async function demandSnapshot({ db, scope }: ProjectRead): Promise<Eviden
     .orderBy('created_at', 'desc')
     .orderBy('id', 'desc')
     .executeTakeFirst();
+}
+
+export async function demandSnapshot(read: ProjectRead): Promise<Evidence> {
+  const row = await latestDemandSnapshot(read);
   if (!row) return unavailable('no_demand_snapshot');
   return {
     state: 'available',
@@ -207,6 +211,22 @@ export async function promptPortfolio(
     active: enabled && row.status === 'active',
     record_uri: `citeladder://prompt/${row.id}`,
   }));
+  return {
+    state: 'available',
+    ...(await portfolioTopics({ db, scope }, args.cursor)),
+    items,
+    pagination: pagination(
+      items,
+      rows.length > count && last ? encodeCursor(filters, last.cursor_at, last.id) : null,
+    ),
+  };
+}
+
+async function portfolioTopics(
+  { db, scope }: Pick<ProjectRead, 'db' | 'scope'>,
+  cursor: string | null | undefined,
+) {
+  if (cursor) return {};
   const topics = await new WorkspaceScope(scope.workspaceId)
     .selectFrom(db, 'projects')
     .innerJoin('topics as t', 't.project_id', 'projects.id')
@@ -217,14 +237,8 @@ export async function promptPortfolio(
     .limit(mcpPolicy.max_list_limit + 1)
     .execute();
   return {
-    state: 'available',
     topics: topics.slice(0, mcpPolicy.max_list_limit),
     topics_truncated: topics.length > mcpPolicy.max_list_limit,
-    items,
-    pagination: pagination(
-      items,
-      rows.length > count && last ? encodeCursor(filters, last.cursor_at, last.id) : null,
-    ),
   };
 }
 
@@ -327,10 +341,12 @@ export async function searchDataset(
       intent: '',
     },
   );
-  const items = page.rows.map((row) => ({
-    ...row,
-    record_uri: `citeladder://search_row/${row.id}`,
-  }));
+  const items = page.rows.map(
+    ({ auxiliary: _auxiliary, dataset_id: _dataset, call_id: _call, ...row }) => ({
+      ...row,
+      record_uri: `citeladder://search_row/${row.id}`,
+    }),
+  );
   return {
     state: 'available',
     dataset: page.dataset,

@@ -1,11 +1,43 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 
-import { IconButton } from '@/components/ui/button';
-import { SCRIM, useReturnFocus } from '@/components/ui/dialog';
+import { ButtonEmphasis, IconButton } from '@/components/ui/button';
+import { OverlayFooter, SCRIM } from '@/components/ui/dialog';
+import { useReturnFocus } from '@/components/ui/return-focus';
 import { X } from '@/lib/icons';
 import { cn } from '@/lib/utils';
+import { SurfaceContext } from '@/components/ui/section';
 import { SHEET_FACE } from '@/components/ui/slip';
+
+const DRAWER_PANE =
+  'grid min-h-0 flex-1 grid-cols-1 content-start gap-panel-inset overflow-x-hidden overflow-y-auto overscroll-contain p-panel-inset';
+
+export function DrawerNav({ children }: Readonly<{ children: ReactNode }>) {
+  return (
+    <div className="border-rule phone:border-e-0 phone:border-b py-panel-inset border-e px-3">
+      {children}
+    </div>
+  );
+}
+
+export function DrawerPane({
+  children,
+  label,
+  scrollRef,
+}: Readonly<{ children: ReactNode; label?: string; scrollRef?: RefObject<HTMLElement | null> }>) {
+  return (
+    <section ref={scrollRef} aria-label={label} className={DRAWER_PANE}>
+      {children}
+    </section>
+  );
+}
+
+const DRAWER_WIDTH = {
+  narrow: 'max-w-narrow',
+  wide: 'max-w-form',
+  split: 'max-w-prose',
+  rail: 'max-w-220',
+} as const;
 
 export function Drawer({
   open,
@@ -13,6 +45,7 @@ export function Drawer({
   title,
   eyebrow,
   description,
+  actions,
   children,
   footer,
   body = 'scroll',
@@ -26,64 +59,63 @@ export function Drawer({
   title: ReactNode;
   eyebrow?: string;
   description?: ReactNode;
+  actions?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   body?: 'scroll' | 'dock';
   closeLabel?: string;
   side?: 'left' | 'right';
   hideHeader?: boolean;
-  width?: 'narrow' | 'wide';
+  width?: keyof typeof DRAWER_WIDTH;
 }>) {
   const returnFocus = useReturnFocus(open);
-  const close = (
+  const closeButton = (
     <DialogPrimitive.Close asChild>
-      <IconButton
-        icon={X}
-        label={closeLabel}
-        tooltip={false}
-        className={hideHeader ? 'absolute top-3 right-3 z-1' : '-me-2 shrink-0'}
-      />
+      <IconButton icon={X} label={closeLabel} tooltip={false} shape="close" box="fixed" />
     </DialogPrimitive.Close>
+  );
+  const close = hideHeader ? (
+    <span className="z-base absolute top-4 right-4 flex">{closeButton}</span>
+  ) : (
+    closeButton
   );
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className={cn('drawer-overlay', SCRIM)} />
-        <DialogPrimitive.Content
-          {...(description ? {} : { 'aria-describedby': undefined })}
-          onCloseAutoFocus={returnFocus}
-          data-side={side}
-          className={cn(
-            SHEET_FACE,
-            'drawer-panel z-modal fixed inset-y-2 flex w-[calc(100vw-1rem)] flex-col overflow-hidden',
-            side === 'left' ? 'left-2 max-w-68' : 'right-2',
-            side === 'right' && (width === 'wide' ? 'max-w-form' : 'max-w-narrow'),
-          )}
-        >
-          <DrawerHeader
-            title={title}
-            eyebrow={eyebrow}
-            description={description}
-            hidden={hideHeader}
-            close={close}
-          />
-          <div
+        <ButtonEmphasis value={null}>
+          <DialogPrimitive.Overlay className={cn('drawer-overlay', SCRIM)} />
+          <DialogPrimitive.Content
+            {...(description ? {} : { 'aria-describedby': undefined })}
+            onCloseAutoFocus={returnFocus}
+            data-overlay=""
+            data-side={side}
             className={cn(
-              'min-h-0 flex-1',
-              body === 'dock'
-                ? 'flex flex-col overflow-hidden'
-                : 'flex flex-col gap-[var(--workspace-gap)] overflow-x-hidden overflow-y-auto overscroll-contain p-[var(--card-padding)]',
+              SHEET_FACE,
+              'drawer-panel z-modal fixed inset-y-2 flex w-[calc(100vw_-_1rem)] flex-col overflow-hidden',
+              side === 'left' ? 'left-2 max-w-68' : 'right-2',
+              side === 'right' && DRAWER_WIDTH[width],
             )}
           >
-            {children}
-          </div>
-          {footer ? (
-            <footer className="border-rule flex items-center justify-end gap-2 border-t px-[var(--card-padding)] py-3">
-              {footer}
-            </footer>
-          ) : null}
-        </DialogPrimitive.Content>
+            <DrawerHeader
+              title={title}
+              eyebrow={eyebrow}
+              description={description}
+              actions={actions}
+              hidden={hideHeader}
+              close={close}
+            />
+            <div
+              className={cn(
+                'flex min-h-0 flex-1 flex-col panel-inset-modal',
+                body === 'dock' ? 'overflow-hidden' : DRAWER_PANE,
+              )}
+            >
+              <SurfaceContext value="surface">{children}</SurfaceContext>
+            </div>
+            {footer ? <OverlayFooter>{footer}</OverlayFooter> : null}
+          </DialogPrimitive.Content>
+        </ButtonEmphasis>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
@@ -93,12 +125,14 @@ function DrawerHeader({
   title,
   eyebrow,
   description,
+  actions,
   hidden,
   close,
 }: Readonly<{
   title: ReactNode;
   eyebrow?: string;
   description?: ReactNode;
+  actions?: ReactNode;
   hidden: boolean;
   close: ReactNode;
 }>) {
@@ -116,17 +150,22 @@ function DrawerHeader({
     );
   }
   return (
-    <header className="border-rule flex items-start justify-between gap-4 border-b px-[var(--card-padding)] py-4">
+    <header className="px-modal pt-modal flex items-start justify-between gap-4">
       <div className="min-w-0">
-        {eyebrow ? <p className="type-caption-strong mb-1">{eyebrow}</p> : null}
-        <DialogPrimitive.Title className="type-heading truncate">{title}</DialogPrimitive.Title>
+        {eyebrow ? <p className="text-caption-strong text-ink-2 mb-1">{eyebrow}</p> : null}
+        <DialogPrimitive.Title className="text-heading text-ink truncate">
+          {title}
+        </DialogPrimitive.Title>
         {description ? (
           <DialogPrimitive.Description asChild>
-            <div className="text-body-sm text-ink-2 mt-1">{description}</div>
+            <div className="text-body text-ink-2 mt-1">{description}</div>
           </DialogPrimitive.Description>
         ) : null}
       </div>
-      {close}
+      <div className="flex shrink-0 items-center gap-2">
+        {actions}
+        {close}
+      </div>
     </header>
   );
 }

@@ -5,6 +5,7 @@ import type { AuditTasks } from '../generated/db-schema.ts';
 import { policy } from '../config.ts';
 import { auditPolicy } from '../audits/config.ts';
 import { auditEvent, transitionAudit } from '../audits/state.ts';
+import type { ClaimValues, LeaseWriter } from '../schedules/leased.ts';
 import { AUDIT_LANE, TaskQueue, type ClaimFilter } from './task-queue.ts';
 
 export type AuditTask = Selectable<AuditTasks>;
@@ -29,50 +30,13 @@ function auditScope(scope: AuditClaimScope | readonly AuditClaimScope[]): ClaimF
       : sql<boolean>`false`;
 }
 
-export function claimDueSchedules(
-  db: Database,
-  options: { owner: string; at: Date; limit: number; leaseSeconds: number },
-) {
-  return db.transaction().execute(async (trx) => {
-    const schedules = await trx
-      .selectFrom('audit_schedules')
-      .selectAll()
-      .where('enabled', '=', true)
-      .where('next_run_at', '<=', options.at)
-      .where((eb) =>
-        eb.or([
-          eb('lease_expires_at', 'is', null),
-          eb('lease_expires_at', '<=', sql<Date>`clock_timestamp()`),
-        ]),
-      )
-      .orderBy('next_run_at')
-      .orderBy('id')
-      .limit(options.limit)
-      .forUpdate()
-      .skipLocked()
-      .execute();
-    if (schedules.length)
-      await trx
-        .updateTable('audit_schedules')
-        .set({
-          lease_owner: options.owner,
-          lease_expires_at: sql<Date>`clock_timestamp() + ${options.leaseSeconds} * interval '1 second'`,
-          updated_at: options.at,
-        })
-        .where(
-          'id',
-          'in',
-          schedules.map((schedule) => schedule.id),
-        )
-        .execute();
-    return schedules.map((schedule) => ({
-      id: schedule.id,
-      workspaceId: schedule.workspace_id,
-      projectId: schedule.project_id,
-      scheduledFor: schedule.next_run_at ?? options.at,
-    }));
-  });
-}
+export const writeAuditLease: LeaseWriter<ClaimValues> = (trx, target, values) =>
+  trx
+    .updateTable('audit_schedules')
+    .set(values)
+    .where('workspace_id', 'in', target.workspaceIds)
+    .where('id', 'in', target.ids)
+    .execute();
 
 export async function ownedAuditTask(db: Database, claimed: AuditTask, owner: string) {
   const audit = await db

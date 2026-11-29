@@ -5,7 +5,7 @@ import { useLocation } from 'react-router-dom';
 import { GoalStrip } from '@/components/agent/actions-goal-strip';
 import { ActionsPageContext, useActionsPageContext } from '@/components/agent/actions-page-context';
 import { groupAnchor, levelKey, StatusSection } from '@/components/agent/actions-status-tree';
-import { ActionsToolbar } from '@/components/agent/actions-toolbar';
+import { actionsToolbar, CreateMenu } from '@/components/agent/actions-toolbar';
 import { useActionFilters } from '@/components/agent/use-action-filters';
 import {
   useBulkDecision,
@@ -15,10 +15,10 @@ import {
 } from '@/components/agent/use-actions-page';
 import { ReportPage } from '@/components/templates/report-page';
 import { Button, IconButton } from '@/components/ui/button';
-import { Stack } from '@/components/ui/layout';
+import { Section, SectionContent } from '@/components/ui/section';
 import { SelectionDock } from '@/components/ui/selection-dock';
-import { textRole } from '@/components/ui/typography';
-import { X } from '@/lib/icons';
+import { StateBlock } from '@/components/ui/state-block';
+import { ListChecks, X } from '@/lib/icons';
 import { listJumpSchema, type ListJump } from '@/lib/agent/action-crumbs';
 import type { ActionStatus, ActionTree } from '@/lib/api/actions';
 import { formatCount } from '@/lib/format';
@@ -63,20 +63,29 @@ export function ActionsScreen() {
     view.setGroupBy('goal');
   };
 
+  if (!view.filtered && counts && Object.values(counts).every((count) => count === 0))
+    return (
+      <ReportPage>
+        <StateBlock
+          kind="empty"
+          icon={ListChecks}
+          heading="No actions yet"
+          action={<CreateMenu />}
+        />
+      </ReportPage>
+    );
+
   return (
     <ActionsPageContext value={{ scope, view, levels, selection }}>
-      <ReportPage filters={<ActionsToolbar scope={scope} view={view} newCount={counts?.open} />}>
-        <Stack gap="workspace" className="min-w-0">
-          <Stack gap="tight">
-            <h2 className={textRole('heading')}>Close the gaps keeping you out of AI answers</h2>
-          </Stack>
-          <GoalStrip goals={primary.data?.goals} failed={primary.isError} onJump={jump} />
-          <div>
+      <ReportPage filters={actionsToolbar({ scope, view, newCount: counts?.open })}>
+        <GoalStrip goals={primary.data?.goals} failed={primary.isError} onJump={jump} />
+        <Section>
+          <SectionContent>
             {view.statuses.map((status) => (
               <StatusSection key={status} status={status} count={counts?.[status]} />
             ))}
-          </div>
-        </Stack>
+          </SectionContent>
+        </Section>
         <BulkBar />
       </ReportPage>
     </ActionsPageContext>

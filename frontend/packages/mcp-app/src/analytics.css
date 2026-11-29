@@ -1,5 +1,12 @@
 @import 'tailwindcss' source(none);
 @import '../../../apps/app/src/globals.css';
+@import '../../../apps/app/src/app-type.css';
+
+:root {
+  --font-sans: ui-sans-serif, system-ui;
+  --font-display: ui-sans-serif, system-ui;
+  --font-mono: 'CiteLadder Geist Mono', ui-monospace, monospace;
+}
 
 @source "./";
 @source "../../../components/ui";
@@ -9,10 +16,4 @@
   src: local('Geist Mono'), local('GeistMono-Regular');
   font-weight: 400 600;
   font-style: normal;
-}
-
-:root {
-  --font-sans: ui-sans-serif, system-ui;
-  --font-display: ui-sans-serif, system-ui;
-  --font-mono: 'CiteLadder Geist Mono', ui-monospace, monospace;
 }

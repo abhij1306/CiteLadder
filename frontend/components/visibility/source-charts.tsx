@@ -26,7 +26,7 @@ export function UsageCard({
   const urls = dimension === 'url';
   const title = heading ?? (urls ? 'Source usage by URL' : 'Source usage by domain');
   return (
-    <Section className="relative">
+    <Section>
       <BusyRung active={query.isFetching} label="Updating usage" />
       <SectionHeader>
         <SectionTitle>{title}</SectionTitle>
@@ -61,9 +61,9 @@ function UsagePlot({
   const [first, ...rest] = series;
   if (!first) {
     return (
-      <div className="grid place-items-center">
+      <ChartFrame centred>
         <StateBlock kind="empty" inline message="No sources were used in this period." />
-      </div>
+      </ChartFrame>
     );
   }
   return (
@@ -157,7 +157,7 @@ export function TypesCard({
   query: ReadState;
 }>) {
   return (
-    <Section className="relative">
+    <Section>
       <BusyRung active={query.isFetching} label="Updating source types" />
       <SectionHeader>
         <SectionTitle>Source types</SectionTitle>
@@ -193,9 +193,9 @@ function TypesMix({
   if (query.isPending) return <Skeleton variant="chart" />;
   if (!slices.length && total <= 0) {
     return (
-      <div className="grid place-items-center">
+      <ChartFrame centred>
         <StateBlock kind="empty" inline message="No citations in this selection." />
-      </div>
+      </ChartFrame>
     );
   }
   return (

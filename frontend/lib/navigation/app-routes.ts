@@ -10,7 +10,7 @@ import type {
   Screen,
   SidebarGroup,
 } from './route-types';
-import { CONTEXT_TABS } from '../agent/context-tabs.ts';
+import { CONTEXT_FILL_TAB, CONTEXT_TABS } from '../agent/context-tabs.ts';
 import { TRAFFIC_TABS } from '../ai-traffic/tabs.ts';
 import { PUBLIC_PERCEPTION_TABS } from '../perception/tabs.ts';
 import { SEARCH_INTELLIGENCE_TABS } from '../search-intelligence/tabs.ts';
@@ -21,9 +21,9 @@ import { VISIBILITY_TABS } from '../visibility/tabs.ts';
 export const DASHBOARD_SIDEBAR_GROUPS = [
   { group: 'home', title: 'Home' },
   { group: 'brand', title: 'Brand' },
-  { group: 'tracking', title: 'Tracking' },
+  { group: 'tracking', title: 'AI visibility' },
   { group: 'website', title: 'Website' },
-  { group: 'search', title: 'Search' },
+  { group: 'search', title: 'SEO' },
   { group: 'commerce', title: 'Commerce' },
 ] as const satisfies readonly { group: SidebarGroup; title: string }[];
 
@@ -60,8 +60,11 @@ const screens = {
   ),
   projects: pick(() => import('@/components/projects/projects-screen'), 'ProjectsScreen'),
   site: pick(() => import('@/components/site-health/site-health-screen'), 'SiteHealthScreen'),
-  pageDetail: pick(() => import('@/components/site-health/url-detail'), 'PageDetailScreen'),
   issues: pick(() => import('@/components/site-health/issues-screen'), 'IssuesScreen'),
+  aeoReadiness: pick(
+    () => import('@/components/site-health/aeo-readiness-screen'),
+    'AeoReadinessScreen',
+  ),
   keywords: pick(
     () => import('@/components/search-intelligence/search-intelligence-page'),
     'SearchIntelligencePage',
@@ -80,7 +83,6 @@ const screens = {
   chat: pick(() => import('@/components/agent/chat-screen'), 'ChatScreen'),
   actions: pick(() => import('@/components/agent/actions-list-screen'), 'ActionsScreen'),
   action: pick(() => import('@/components/agent/action-detail-screen'), 'ActionDetailScreen'),
-  actionUrl: pick(() => import('@/components/agent/action-url-screen'), 'ActionUrlScreen'),
   skills: pick(() => import('@/components/agent/skills-screen'), 'SkillsScreen'),
   context: pick(() => import('@/components/agent/context-screen'), 'ContextScreen'),
   insights: pick(() => import('@/components/brand/insights-screen'), 'InsightsScreen'),
@@ -100,6 +102,10 @@ const screens = {
   runs: pick(() => import('@/components/runs/runs-screen'), 'RunsScreen'),
   run: pick(() => import('@/components/runs/run-detail-screen'), 'RunDetailScreen'),
   aiTraffic: pick(() => import('@/components/ai-traffic/ai-traffic-screen'), 'AiTrafficScreen'),
+  pageExplorer: pick(
+    () => import('@/components/page-explorer/page-explorer-screen'),
+    'PageExplorerScreen',
+  ),
   settings: pick(() => import('@/components/settings/settings-screen'), 'SettingsScreen'),
 } satisfies Record<string, Screen>;
 
@@ -145,12 +151,11 @@ export const APP_ROUTES = [
     nav: [listed('Site health', 'site', 'website')],
   }),
   page({
-    path: '/site/crawls/:crawlId/pages/:siteUrlId',
-    width: 'narrow',
-    title: 'Page detail',
-    collection: '/site',
-    screen: screens.pageDetail,
-    loading: cards([facts(3, [1]), figures(3)]),
+    path: '/aeo-readiness',
+    title: 'AEO readiness',
+    screen: screens.aeoReadiness,
+    loading: cards([figures(), table(6)]),
+    nav: [listed('AEO readiness', 'aeoReadiness', 'website')],
   }),
   page({
     path: '/issues',
@@ -215,19 +220,11 @@ export const APP_ROUTES = [
   }),
   page({
     path: '/actions/:actionId',
-    width: 'narrow',
+    width: 'detail',
     title: 'Action',
     collection: '/actions',
     screen: screens.action,
     loading: cards([facts(5)]),
-  }),
-  page({
-    path: '/actions/urls/:siteUrlId',
-    width: 'narrow',
-    title: 'URL',
-    collection: '/actions',
-    screen: screens.actionUrl,
-    loading: cards([facts(3)]),
   }),
   page({
     path: '/insights',
@@ -297,7 +294,9 @@ export const APP_ROUTES = [
     width: 'narrow',
     title: 'Context',
     screen: screens.context,
-    loading: cards([facts(5)], { rail: held('tab', CONTEXT_TABS) }),
+    loading: cards([facts(5)], {
+      rail: { ...held('tab', CONTEXT_TABS), fillTab: CONTEXT_FILL_TAB },
+    }),
     nav: [listed('Context', 'context', 'agent')],
   }),
   page({
@@ -338,7 +337,7 @@ export const APP_ROUTES = [
     nav: [
       listed('Sources', 'visibility', 'tracking'),
       {
-        label: 'Query fanouts',
+        label: 'Query fan-outs',
         icon: 'queryFanouts',
         search: 'tab=query-fanout',
         placements: ['palette:tracking'],
@@ -347,7 +346,7 @@ export const APP_ROUTES = [
   }),
   page({
     path: '/runs',
-    width: 'narrow',
+    width: 'reading',
     title: 'Runs',
     screen: screens.runs,
     loading: cards([table(5)], {
@@ -377,6 +376,13 @@ export const APP_ROUTES = [
     }),
     nav: [listed('AI traffic', 'aiTraffic', 'website')],
   }),
+  page({
+    path: '/pages',
+    title: 'Page explorer',
+    screen: screens.pageExplorer,
+    loading: cards([table(9)], { filters: true }),
+    nav: [listed('Page explorer', 'pageExplorer', 'website')],
+  }),
 
   page({
     path: '/settings',
@@ -384,7 +390,7 @@ export const APP_ROUTES = [
     title: 'Settings',
     scope: 'workspace',
     screen: screens.settings,
-    loading: cards([facts(3)], { rail: held('tab', SETTINGS_TABS) }),
+    loading: cards([facts(3)], { rail: { ...held('tab', SETTINGS_TABS), fillTab: null } }),
     nav: [
       {
         label: 'Integrations',

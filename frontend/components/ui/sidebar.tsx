@@ -2,15 +2,14 @@ import {
   useEffect,
   useId,
   useRef,
-  useState,
   type ComponentPropsWithoutRef,
   type ReactNode,
   type Ref,
-  type RefObject,
 } from 'react';
 
+import { Slot } from '@radix-ui/react-slot';
+
 import { IconButton } from '@/components/ui/button';
-import { isTextCut, Tooltip } from '@/components/ui/tooltip';
 import {
   ChevronDown,
   ChevronsUpDown,
@@ -20,6 +19,7 @@ import {
 } from '@/lib/icons';
 import { setSidebarCollapsed, useSidebarCollapsed } from '@/lib/sidebar-width';
 import { cn } from '@/lib/utils';
+import './sidebar.css';
 
 export function SidebarFrame({
   ident,
@@ -38,11 +38,11 @@ export function SidebarFrame({
     <div className="h-full overflow-hidden">
       <div
         data-sidebar-frame=""
-        className="rail:in-data-[sidebar-state=expanded]:w-[var(--sidebar-width-compact)] shell:in-data-[sidebar-state=expanded]:w-[var(--sidebar-width)] rail:in-data-[sidebar-state=collapsed]:w-[var(--sidebar-rail-width)] labelled:gap-2 flex h-full flex-col gap-1 p-2"
+        className="rail:in-data-[sidebar-state=expanded]:w-sidebar-compact shell:in-data-[sidebar-state=expanded]:w-sidebar rail:in-data-[sidebar-state=collapsed]:w-sidebar-rail labelled:gap-2 flex h-full flex-col gap-1 p-2"
       >
         <div
           data-sidebar-ident-cell=""
-          className="labelled:h-[var(--masthead-height)] labelled:flex-row flex shrink-0 flex-col items-center gap-1 in-data-[nav-drawer]:pe-10"
+          className="labelled:h-masthead labelled:flex-row flex shrink-0 flex-col items-center gap-1 in-data-[nav-drawer]:pe-10"
         >
           {ident}
         </div>
@@ -60,47 +60,14 @@ export function SidebarFrame({
   );
 }
 
-type ScrollEnds = Readonly<{ top: boolean; bottom: boolean }>;
-
-function useScrollEnds(ref: RefObject<HTMLElement | null>): ScrollEnds {
-  const [ends, setEnds] = useState<ScrollEnds>({ top: false, bottom: false });
-  useEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    const update = () => {
-      const hidden = node.scrollHeight - node.clientHeight;
-      const top = hidden > 1 && node.scrollTop > 1;
-      const bottom = hidden > 1 && node.scrollTop < hidden - 1;
-      setEnds((current) =>
-        current.top === top && current.bottom === bottom ? current : { top, bottom },
-      );
-    };
-    update();
-    node.addEventListener('scroll', update, { passive: true });
-    const observer = new ResizeObserver(update);
-    observer.observe(node);
-    const content = node.firstElementChild;
-    if (content) {
-      observer.observe(content);
-      for (const group of content.children) observer.observe(group);
-    }
-    void document.fonts?.ready.then(update);
-    return () => {
-      node.removeEventListener('scroll', update);
-      observer.disconnect();
-    };
-  }, [ref]);
-  return ends;
-}
-
-const LIST_FADE = 32;
+const REVEAL_INSET = 32;
 
 function revealCurrent(list: HTMLElement) {
   const current = list.querySelector<HTMLElement>('[aria-current="page"]');
   if (!current) return;
   const listBox = list.getBoundingClientRect();
   const rowBox = current.getBoundingClientRect();
-  const inset = Math.max(0, Math.min(LIST_FADE, (listBox.height - rowBox.height) / 2));
+  const inset = Math.max(0, Math.min(REVEAL_INSET, (listBox.height - rowBox.height) / 2));
   const above = listBox.top + inset - rowBox.top;
   const below = rowBox.bottom - (listBox.bottom - inset);
   if (above > 0) list.scrollTop -= above;
@@ -113,7 +80,6 @@ export function SidebarScrollList({
   children,
 }: Readonly<{ label: string; revealKey: string; children: ReactNode }>) {
   const ref = useRef<HTMLDivElement>(null);
-  const ends = useScrollEnds(ref);
   useEffect(() => {
     const list = ref.current;
     if (!list) return;
@@ -130,8 +96,6 @@ export function SidebarScrollList({
     <div
       ref={ref}
       data-sidebar-scroll=""
-      data-fade-top={ends.top || undefined}
-      data-fade-bottom={ends.bottom || undefined}
       className="-mx-2 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-1"
     >
       <nav aria-label={label} className="flex flex-col gap-4">
@@ -162,9 +126,9 @@ export function SidebarNavGroup({
           aria-expanded={expanded}
           aria-controls={listId}
           onClick={onToggle}
-          className="focus-ring type-caption-strong text-ink-2 hover:overlay-hover hover:text-ink rounded-control flex h-[var(--nav-row-height)] w-full min-w-0 items-center gap-2 px-2 text-left transition-colors"
+          className="focus-ring text-caption-strong text-nav-section-ink hover:overlay-hover hover:text-ink rounded-control h-nav-row flex w-full min-w-0 items-center gap-2 px-2 text-left transition-colors"
         >
-          <span className="min-w-0 flex-1 truncate">{title}</span>
+          <span className="min-w-0 truncate">{title}</span>
           <ChevronDown
             aria-hidden
             className={cn(
@@ -181,15 +145,14 @@ export function SidebarNavGroup({
   );
 }
 
-const CURRENT_FILL = 'bg-[var(--nav-current-fill)]';
-const CURRENT_TILE = cn(CURRENT_FILL, 'text-ink before:bg-accent');
+const CURRENT_FILL = 'bg-nav-current shadow-card';
+const CURRENT_TILE = cn(CURRENT_FILL, 'text-ink');
 const AT_REST = 'text-ink-2 hover:overlay-hover hover:text-ink';
-const NAV_AT_REST = 'text-ink hover:overlay-hover';
+const NAV_AT_REST = 'text-nav-ink hover:overlay-hover hover:shadow-card';
 
 export function sidebarNavRowClasses(active: boolean, className?: string) {
   return cn(
-    'focus-ring type-label rounded-control relative flex font-normal h-[var(--nav-row-height)] w-full min-w-0 shrink-0 items-center gap-2 px-2 text-left transition-colors',
-    'before:rounded-mark before:absolute before:inset-y-2 before:start-0 before:w-[var(--mark-width)]',
+    'focus-ring text-body text-ink rounded-control relative flex h-nav-row w-full min-w-0 shrink-0 items-center gap-2 px-2 text-left transition-colors',
     active ? CURRENT_TILE : NAV_AT_REST,
     className,
   );
@@ -216,27 +179,84 @@ export function SidebarNavRowContent({
 }
 
 const RAIL_BUTTON = cn(
-  'focus-ring rounded-control relative flex size-[var(--rail-button)] shrink-0 items-center justify-center transition-colors [&_svg]:size-3.5',
-  'before:rounded-mark before:absolute before:inset-y-2.5 before:start-0 before:w-[var(--mark-width)]',
+  'focus-ring rounded-control relative flex size-rail-button shrink-0 items-center justify-center transition-colors [&_svg]:size-3.5',
   'data-[state=open]:overlay-pressed',
 );
 
-export function sidebarRailButtonClasses(current: boolean) {
-  return cn(RAIL_BUTTON, current ? CURRENT_TILE : NAV_AT_REST);
-}
+type FaceProps = Readonly<ComponentPropsWithoutRef<'span'> & { asChild?: boolean }>;
 
-export function sidebarModeTrackClasses(rail: boolean) {
-  return rail
-    ? 'flex flex-col items-center'
-    : 'bg-state-hover rounded-control flex h-[var(--control-md)] w-full min-w-0 shrink-0 p-0.5';
-}
-
-export function sidebarModeSegmentClasses(current: boolean, rail: boolean) {
-  if (rail) return cn(RAIL_BUTTON, current ? cn('text-ink', CURRENT_FILL) : AT_REST);
-  return cn(
-    'focus-ring type-label rounded-mark relative flex h-full min-w-0 flex-1 basis-0 items-center justify-center px-3 transition-colors',
-    current ? 'text-ink bg-raised shadow-card' : AT_REST,
+export function SidebarRowFace({
+  active,
+  still = false,
+  asChild = false,
+  ...props
+}: FaceProps & Readonly<{ active: boolean; still?: boolean }>) {
+  const Root = asChild ? Slot : 'span';
+  return (
+    <Root
+      {...props}
+      className={sidebarNavRowClasses(active, still ? 'pointer-events-none' : undefined)}
+    />
   );
+}
+
+export function SidebarRailFace({
+  current,
+  asChild = false,
+  ...props
+}: FaceProps & Readonly<{ current: boolean }>) {
+  const Root = asChild ? Slot : 'span';
+  return <Root {...props} className={cn(RAIL_BUTTON, current ? CURRENT_TILE : NAV_AT_REST)} />;
+}
+
+export function SidebarModeTrack({
+  rail,
+  as: Root = 'div',
+  ...props
+}: Readonly<ComponentPropsWithoutRef<'div'> & { rail: boolean; as?: 'div' | 'nav' }>) {
+  return (
+    <Root
+      {...props}
+      className={
+        rail
+          ? 'flex flex-col items-center'
+          : 'rounded-track h-tray bg-state-fill p-tray-inset flex w-full min-w-0 shrink-0'
+      }
+    />
+  );
+}
+
+export function SidebarModeSegment({
+  current,
+  rail,
+  asChild = false,
+  ...props
+}: FaceProps & Readonly<{ current: boolean; rail: boolean }>) {
+  const Root = asChild ? Slot : 'span';
+  const shape = rail
+    ? RAIL_BUTTON
+    : 'focus-ring text-label text-ink rounded-tray-item relative flex h-full min-w-0 flex-1 basis-0 items-center justify-center px-2 transition-colors';
+  return <Root {...props} className={cn(shape, current ? CURRENT_TILE : AT_REST)} />;
+}
+
+export function SidebarFootList({
+  rail,
+  children,
+}: Readonly<{ rail: boolean; children: ReactNode }>) {
+  return (
+    <ul className={rail ? 'flex flex-col items-center' : 'flex flex-col gap-0.5'}>{children}</ul>
+  );
+}
+
+export function SidebarRowLabel({
+  muted,
+  children,
+}: Readonly<{ muted: boolean; children: ReactNode }>) {
+  return <span className={cn('truncate', muted && 'text-ink-2')}>{children}</span>;
+}
+
+export function SidebarMarkPlaceholder() {
+  return <span aria-hidden className="bg-well rounded-mark size-5 shrink-0" />;
 }
 
 export function RailFlyoutSlot({ children }: Readonly<{ children: ReactNode }>) {
@@ -250,7 +270,7 @@ export function SidebarRailList({
   return (
     <nav
       aria-label={label}
-      className="min-h-0 flex-1 [scrollbar-width:none] overflow-y-auto overscroll-contain [&::-webkit-scrollbar]:hidden"
+      className="min-h-0 flex-1 scrollbar-none overflow-y-auto overscroll-contain [&::-webkit-scrollbar]:hidden"
     >
       <ul className="flex flex-col items-center">{children}</ul>
     </nav>
@@ -283,7 +303,7 @@ export function SidebarIdentButton({
       data-sidebar-ident=""
       aria-current={current ? 'page' : undefined}
       className={cn(
-        'focus-ring text-ink not-data-[state=open]:hover:overlay-hover data-[state=open]:overlay-pressed disabled:text-ink-2 labelled:w-full labelled:h-[var(--control-lg)] labelled:justify-start labelled:px-2 rounded-control flex h-[var(--rail-button)] w-[var(--rail-button)] min-w-0 items-center justify-center gap-2 text-left transition-colors disabled:pointer-events-none',
+        'focus-ring text-ink not-data-[state=open]:hover:overlay-hover data-[state=open]:overlay-pressed disabled:text-ink-2 labelled:w-full labelled:h-control-lg labelled:justify-start labelled:px-2 rounded-control flex h-rail-button w-rail-button min-w-0 items-center justify-center gap-2 text-left transition-colors disabled:pointer-events-none',
         current && CURRENT_FILL,
         className,
       )}
@@ -298,11 +318,11 @@ export function SidebarIdentButton({
           </>
         ) : (
           <>
-            <span data-sidebar-text="title" className="type-label text-ink truncate">
+            <span data-sidebar-text="title" className="text-label text-ink truncate">
               {title}
             </span>
             {meta ? (
-              <span data-sidebar-text="meta" className="type-caption text-ink-2 truncate">
+              <span data-sidebar-text="meta" className="text-caption text-ink-2 truncate">
                 {meta}
               </span>
             ) : null}
@@ -324,71 +344,9 @@ function SidebarCollapseToggle() {
       tooltipSide={collapsed ? 'right' : 'top'}
       aria-keyshortcuts="Meta+Backslash Control+Backslash"
       onClick={() => setSidebarCollapsed(!collapsed)}
-      className="rail:inline-flex not-labelled:size-[var(--rail-button)] hidden shrink-0 self-center in-data-[nav-drawer]:hidden"
+      box="rail-toggle"
     />
   );
 }
 
 const COLLAPSE_SHORTCUT = 'Ctrl \\';
-
-function isRail(trigger: HTMLElement) {
-  if (trigger.closest('[data-nav-drawer]')) return false;
-  return Boolean(trigger.closest('[data-sidebar-state="collapsed"]'));
-}
-
-export function SidebarRowTooltip({
-  label,
-  children,
-}: Readonly<{ label: string; children: ReactNode }>) {
-  const shouldOpen = (trigger: HTMLElement) => {
-    if (isRail(trigger)) return true;
-    const text = trigger.querySelector<HTMLElement>('[data-sidebar-text]');
-    return text !== null && isTextCut(text);
-  };
-  return (
-    <Tooltip content={label} side="right" describe={false} shouldOpen={shouldOpen}>
-      {children}
-    </Tooltip>
-  );
-}
-
-type SidebarTextLine = { line: string; text: string };
-
-export function SidebarTextTooltip({
-  inRail = false,
-  children,
-}: Readonly<{ inRail?: boolean | 'only'; children: ReactNode }>) {
-  const [lines, setLines] = useState<readonly SidebarTextLine[]>([]);
-  const openWhenCut = (trigger: HTMLElement) => {
-    const parts = [...trigger.querySelectorAll<HTMLElement>('[data-sidebar-text]')];
-    const rail = inRail !== false && isRail(trigger);
-    if (!rail && (inRail === 'only' || !parts.some(isTextCut))) return false;
-    const next = parts
-      .map((part) => ({
-        line: part.dataset.sidebarText ?? '',
-        text: part.textContent?.trim() ?? '',
-      }))
-      .filter(({ text }) => text !== '');
-    if (next.length === 0) return false;
-    setLines(next);
-    return true;
-  };
-  return (
-    <Tooltip
-      content={
-        <span className="flex min-w-0 flex-col">
-          {lines.map(({ line, text }) => (
-            <span key={line} className="break-words">
-              {text}
-            </span>
-          ))}
-        </span>
-      }
-      side="right"
-      describe={false}
-      shouldOpen={openWhenCut}
-    >
-      {children}
-    </Tooltip>
-  );
-}

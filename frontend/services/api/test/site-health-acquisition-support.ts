@@ -172,7 +172,7 @@ export function acquisitionHarness(db: Database, fixtures: SiteFixtures) {
   const entries = (seed: SiteSeed) =>
     db
       .selectFrom('site_sitemap_entries')
-      .select(['listed_url', 'lastmod'])
+      .select(['listed_url', 'lastmod', 'declared_kind'])
       .where('crawl_id', '=', seed.crawlId)
       .orderBy('listed_url')
       .execute();
@@ -191,4 +191,37 @@ export function acquisitionHarness(db: Database, fixtures: SiteFixtures) {
     observations,
     entries,
   };
+}
+
+export async function sitemapListing(
+  db: Database,
+  fixtures: SiteFixtures,
+  seed: SiteSeed,
+  page: { siteUrlId: string; url: string },
+  kind: string,
+) {
+  const observationId = randomUUID();
+  await db
+    .insertInto('site_url_observations')
+    .values({
+      id: observationId,
+      workspace_id: seed.workspaceId,
+      project_id: seed.projectId,
+      crawl_id: seed.crawlId,
+      site_url_id: page.siteUrlId,
+      observed_url: page.url,
+      final_url: page.url,
+      depth: 1,
+      source_kind: 'sitemap',
+      rewrite_reason: '',
+      rewrite_version: '',
+      title: '',
+      content_type: '',
+      value_kind: 'page',
+      value_priority: 0,
+      created_at: new Date(),
+    })
+    .execute();
+  await fixtures.sitemapEntry(seed, page, kind);
+  return observationId;
 }

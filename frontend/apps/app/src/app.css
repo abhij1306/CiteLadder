@@ -12,11 +12,13 @@
  */
 @import 'tailwindcss' source(none);
 @import './globals.css';
+@import './app-type.css';
 
 @source '../../../apps/app/src';
 @source '../../../components/agent';
 @source '../../../components/ai-traffic';
 @source '../../../components/brand';
+@source '../../../components/customer-voice';
 @source '../../../components/demand';
 @source '../../../components/integrations';
 @source '../../../components/knowledge-base';
@@ -24,6 +26,7 @@
 @source '../../../components/mcp';
 @source '../../../components/onboarding';
 @source '../../../components/opportunities';
+@source '../../../components/page-explorer';
 @source '../../../components/perception';
 @source '../../../components/performance';
 @source '../../../components/products';

@@ -11,7 +11,7 @@ import {
 import { createPortal } from 'react-dom';
 
 import { MoreHorizontal } from '@/lib/icons';
-import { IconButton } from '@/components/ui/button';
+import { ButtonEmphasis, DEMOTE, IconButton } from '@/components/ui/button';
 import {
   Menu,
   MenuContent,
@@ -29,11 +29,7 @@ export function MastheadPrimary({ children }: Readonly<{ children: ReactNode }>)
   const slot = useContext(MastheadPrimarySlot);
   const demoted = useContext(PageEmptyOffer)?.shown ?? false;
   if (slot === undefined) return children;
-  const control = (
-    <span data-demoted={demoted ? '' : undefined} className="contents">
-      {children}
-    </span>
-  );
+  const control = <ButtonEmphasis value={demoted ? DEMOTE : null}>{children}</ButtonEmphasis>;
   return slot ? createPortal(control, slot) : null;
 }
 
@@ -100,7 +96,7 @@ export function MastheadOverflow({
         <MoreMenu
           id={moreId}
           label={label}
-          trigger={more === 'always' ? undefined : 'rail:hidden'}
+          hideOnRail={more !== 'always'}
           read={() => foldedEntries([foldedSlot, group], menus)}
         />
       )}
@@ -150,12 +146,12 @@ function foldOf({
 function MoreMenu({
   id,
   label,
-  trigger,
+  hideOnRail,
   read,
 }: Readonly<{
   id: string;
   label: string;
-  trigger: string | undefined;
+  hideOnRail: boolean;
   read: () => FoldedEntry[];
 }>) {
   const [entries, setEntries] = useState<readonly FoldedEntry[]>([]);
@@ -171,8 +167,7 @@ function MoreMenu({
           data-folds={id}
           icon={MoreHorizontal}
           label={label}
-          variant="secondary"
-          className={trigger}
+          box={hideOnRail ? 'rail-hidden' : undefined}
         />
       </MenuTrigger>
       <MenuContent align="end">
@@ -201,13 +196,13 @@ function FoldedItem({ entry }: Readonly<{ entry: FoldedEntry }>) {
     <MenuItem
       icon={icon}
       disabled={entry.disabled}
-      className="data-[disabled]:text-ink-2"
+      quietWhenDisabled
       onSelect={() => control.click()}
     >
       {entry.reason ? (
         <span className="grid min-w-0">
           <span>{entry.label}</span>
-          <span className="type-caption">{entry.reason}</span>
+          <span className="text-caption text-ink-2">{entry.reason}</span>
         </span>
       ) : (
         entry.label

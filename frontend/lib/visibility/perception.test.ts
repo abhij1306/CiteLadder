@@ -5,6 +5,8 @@ import {
   formatNet,
   categoryShare,
   filterCategories,
+  filterDrivers,
+  filterSegments,
   rankCategories,
   sampleNote,
   sampleShare,
@@ -144,6 +146,41 @@ describe('perception derivations', () => {
     ]);
   });
 
+  it('finds topics by name across the breakdown: quote themes, topic rows and sources', () => {
+    const themed = [
+      {
+        ...category('Fit', 1, 0, ['Runs small']),
+        attributes: [
+          {
+            attribute: 'Runs small',
+            negative: 1,
+            positive: 0,
+            quotes: [{ ...RUN_QUOTE, theme: 'Kids pyjamas', polarity: 'negative' as const }],
+          },
+        ],
+      },
+      category('Price', 0, 3, ['Cheap basics']),
+    ];
+    expect(
+      filterCategories(themed, { query: 'pyjamas', polarity: 'all' }).map((c) => c.category),
+    ).toEqual(['Fit']);
+    const topic = (key: string, label: string, positive: number, negative: number) => ({
+      key,
+      label,
+      score: score(positive, 0, negative),
+      coverage: cover(positive + negative, positive + negative),
+    });
+    const topics = [topic('t1', 'Kids pyjamas', 2, 0), topic('t2', 'Adult robes', 0, 2)];
+    expect(filterSegments(topics, { query: 'PYJAMAS', polarity: 'all' }).map((t) => t.key)).toEqual(
+      ['t1'],
+    );
+    expect(filterSegments(topics, { query: '', polarity: 'negative' }).map((t) => t.key)).toEqual([
+      't2',
+    ]);
+    const drivers = [{ domain: 'reddit.com' }, { domain: 'quora.com' }];
+    expect(filterDrivers(drivers, 'red')).toEqual([{ domain: 'reddit.com' }]);
+  });
+
   it('shows a share as counts below the sample size and as a percentage from it', () => {
     expect(
       [category('a', 1, 3), category('b', 2, 3), category('c', 0, 0)].map((c) => categoryShare(c)),
@@ -235,7 +272,7 @@ describe('perception derivations', () => {
         point('15', -20, false),
         point('22', 100, true, 3),
       ],
-      (iso) => iso.slice(5, 10),
+      (iso) => ({ label: iso.slice(5, 10) }),
     );
     expect(series.map(({ label, value, breakBefore }) => [label, value, breakBefore])).toEqual([
       ['11-01', 10, false],

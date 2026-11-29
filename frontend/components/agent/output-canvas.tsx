@@ -1,16 +1,15 @@
 import { useMutation } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactNode } from 'react';
 
-import { JUMP_LINK } from '@/components/agent/jump-link';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
 import { Inline, Stack } from '@/components/ui/layout';
-import { Pressable } from '@/components/ui/pressable';
 import { Textarea } from '@/components/ui/textarea';
-import { textRole } from '@/components/ui/typography';
-import { treeBranchClasses } from '@/components/ui/workspace';
+import { HoverActions } from '@/components/ui/actions';
+import { JumpList } from '@/components/ui/tree-branch';
 import { Pencil, Sparkles, X } from '@/lib/icons';
+import { scrollBehavior } from '@/lib/accessibility/use-reduced-motion';
 import { agentWriteFailure } from '@/lib/agent/errors';
 import { replaceSection, splitSections, type OutputSection } from '@/lib/agent/sections';
 import {
@@ -49,30 +48,25 @@ export function OutputCanvas({
   const titled = sections.filter((section) => section.heading !== null);
   const knownHosts = useAgentLinkHosts(revision.web_sources);
   return (
-    <Stack gap="workspace">
+    <>
       {titled.length >= CONTENTS_MIN_SECTIONS ? (
-        <Stack as="nav" gap="tight" aria-label="Contents">
-          <span className={textRole('body', 'text-ink-2')}>Contents</span>
-          <Stack as="ol" gap="tight" className={treeBranchClasses()}>
-            {sections.map((section, index) =>
-              section.heading === null ? null : (
-                <li key={section.start}>
-                  <Pressable
-                    className={textRole('caption', `${JUMP_LINK} w-auto`)}
-                    onClick={() =>
-                      document.getElementById(sectionId(revision.id, index))?.scrollIntoView?.({
-                        block: 'start',
-                        behavior: 'smooth',
-                      })
-                    }
-                  >
-                    {section.heading}
-                  </Pressable>
-                </li>
-              ),
-            )}
-          </Stack>
-        </Stack>
+        <JumpList
+          label="Contents"
+          items={sections.flatMap((section, index) =>
+            section.heading === null
+              ? []
+              : [
+                  {
+                    key: section.start,
+                    label: section.heading,
+                    onJump: () =>
+                      document
+                        .getElementById(sectionId(revision.id, index))
+                        ?.scrollIntoView?.({ block: 'start', behavior: scrollBehavior() }),
+                  },
+                ],
+          )}
+        />
       ) : null}
       {sections.map((section, index) => (
         <SectionBlock
@@ -101,7 +95,7 @@ export function OutputCanvas({
           }
         />
       ))}
-    </Stack>
+    </>
   );
 }
 
@@ -145,14 +139,14 @@ function SectionBlock({
   if (!section.text.trim()) return null;
   const name = sectionName(section);
   return (
-    <Stack as="section" gap="compact" id={id} aria-label={name} className="group scroll-mt-4">
+    <Stack as="section" gap="compact" id={id} aria-label={name} anchor>
       {mode === 'edit' ? (
         editor
       ) : (
         <ContentMarkdown markdown={section.text} density="compact" knownHosts={knownHosts} />
       )}
       {locked || mode === 'edit' ? null : (
-        <Inline className="flex-wrap transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-100">
+        <HoverActions>
           <Button
             variant="quiet"
             disabled={!canSend}
@@ -167,7 +161,7 @@ function SectionBlock({
             <Icon icon={Pencil} />
             Edit
           </Button>
-        </Inline>
+        </HoverActions>
       )}
       {mode === 'revise' ? (
         <ReviseForm name={name} onCancel={() => onMode(null)} onSubmit={onRevise} />
@@ -190,7 +184,7 @@ function ReviseForm({
   return (
     <Inline
       as="form"
-      className="flex-wrap"
+      wrap
       onSubmit={(event: FormEvent) => {
         event.preventDefault();
         if (instruction.trim()) onSubmit(instruction);
@@ -201,7 +195,7 @@ function ReviseForm({
       </label>
       <Input
         id={inputId}
-        className="min-w-0 flex-1"
+        width="grow"
         value={instruction}
         placeholder="e.g. Add a pricing comparison table"
         onChange={(event) => setInstruction(event.target.value)}
@@ -265,7 +259,7 @@ function SectionEditor({
       {save.isError ? (
         <Notice kind="mutation" notice={agentWriteFailure(save.error, 'save the section')} />
       ) : null}
-      <Inline className="justify-end">
+      <Inline justify="end">
         <Button type="button" variant="quiet" onClick={done} disabled={save.isPending}>
           <Icon icon={X} />
           Cancel

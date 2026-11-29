@@ -12,10 +12,11 @@ import type {
   CitationClassification,
   ExecutionStatus,
 } from '@citeladder/contracts';
-import type { ClassificationValue, RunStatusValue, StatusValue } from '@/components/ui/status-mark';
+import type { ClassificationValue, RunStatusValue, StatusTone } from '@/components/ui/status-mark';
 import { ACTIVE_RUN_POLL_MS } from '@/lib/config/operational';
 import { pollWhileActive, type JobStates } from '@/lib/jobs/poll';
 import { formatDisplayDate } from '@/lib/format';
+import { auditStatusSchema } from '@citeladder/contracts/audits';
 
 export const AUDIT_STATES = {
   draft: { label: 'Draft', badge: 'draft', active: true },
@@ -30,6 +31,20 @@ export const AUDIT_STATES = {
   cancelled: { label: 'Cancelled', badge: 'cancelled', active: false },
 } as const satisfies JobStates<AuditStatus, RunStatusValue>;
 
+export const ACTIVE_AUDIT_STATUSES: readonly AuditStatus[] = auditStatusSchema.options.filter(
+  (status) => AUDIT_STATES[status].active,
+);
+
+type StatusCounts = Readonly<Record<AuditStatus, number>>;
+
+export function countedStatuses(counts: StatusCounts | undefined): AuditStatus[] {
+  return counts ? auditStatusSchema.options.filter((status) => counts[status] > 0) : [];
+}
+
+export function statusCount(counts: StatusCounts, statuses: readonly AuditStatus[]): number {
+  return statuses.reduce((sum, status) => sum + counts[status], 0);
+}
+
 export const pollAudits = (statuses: AuditStatus | readonly AuditStatus[] | undefined) =>
   pollWhileActive(AUDIT_STATES, ACTIVE_RUN_POLL_MS, statuses);
 
@@ -38,14 +53,14 @@ export const EXECUTION_STATES = {
   queued: { label: 'Queued', badge: 'info', active: true },
   leased: { label: 'Leased', badge: 'info', active: true },
   running: { label: 'Running', badge: 'info', active: true },
-  succeeded: { label: 'Succeeded', badge: 'success', active: false },
+  succeeded: { label: 'Succeeded', badge: 'positive', active: false },
   retry_wait: { label: 'Retry Wait', badge: 'warning', active: true },
   capacity_wait: { label: 'Capacity Wait', badge: 'warning', active: true },
   awaiting_provider_result: { label: 'Waiting for the provider', badge: 'info', active: true },
   submission_uncertain: { label: 'Reconciling', badge: 'warning', active: true },
-  failed: { label: 'Failed', badge: 'danger', active: false },
-  cancelled: { label: 'Cancelled', badge: 'danger', active: false },
-} as const satisfies JobStates<ExecutionStatus, StatusValue>;
+  failed: { label: 'Failed', badge: 'negative', active: false },
+  cancelled: { label: 'Cancelled', badge: 'negative', active: false },
+} as const satisfies JobStates<ExecutionStatus, StatusTone>;
 
 export function executionStatusLabel(status: ExecutionStatus, engine?: string): string {
   if (status === 'awaiting_provider_result' && engine) return `Waiting for ${engine}`;
@@ -56,7 +71,7 @@ const FAILURE_REASONS: Record<string, string> = {
   provider_connection_missing: 'No provider key is connected for this engine. Add one in Settings.',
   credential_unavailable_for_retrieval:
     'The provider key used for this answer was removed or changed. Reconnect it in Settings.',
-  auth_failure: 'The provider rejected the key. Check it in Settings.',
+  auth_failure: 'The provider rejected the key.',
   provider_account_unavailable:
     'The provider account is paused or out of funds, so this engine was stopped for the run. Try again later.',
   connection_changed: 'The provider key changed during the run. Run it again.',
@@ -113,12 +128,15 @@ const RUN_SCOPES: Record<Audit['audit_scope'], string> = {
   probe: 'Market',
 };
 
+export function runKind(audit: Pick<Audit, 'audit_scope' | 'parent_audit_id'>): string {
+  const scope = RUN_SCOPES[audit.audit_scope];
+  const noun = audit.audit_scope === 'probe' ? 'probe' : 'audit';
+  return audit.parent_audit_id ? `${scope} repair run` : `${scope} ${noun}`;
+}
+
 export function runTitle(
   audit: Pick<Audit, 'audit_scope' | 'parent_audit_id' | 'created_at'>,
   timeZone = 'UTC',
 ): string {
-  const scope = RUN_SCOPES[audit.audit_scope];
-  const noun = audit.audit_scope === 'probe' ? 'probe' : 'audit';
-  const kind = audit.parent_audit_id ? `${scope} repair run` : `${scope} ${noun}`;
-  return `${kind} · ${formatDisplayDate(audit.created_at, timeZone)}`;
+  return `${runKind(audit)} · ${formatDisplayDate(audit.created_at, timeZone)}`;
 }

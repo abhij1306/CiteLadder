@@ -1,13 +1,20 @@
 import type { ExecutionClaim } from '@citeladder/contracts/fact-checking';
+import { useState } from 'react';
+
+import { VerdictDialog } from '@/components/perception/verdict-dialog';
+import { Button } from '@/components/ui/button';
+import { Icon } from '@/components/ui/icon';
+import { Tooltip } from '@/components/ui/tooltip';
+import { PenLine } from '@/lib/icons';
 
 import { Absence } from '@/components/ui/absence';
 import { StatusMark } from '@/components/ui/status-mark';
 import { Tag } from '@/components/ui/tag';
 import { Inline, Stack } from '@/components/ui/layout';
-import { Label, textRole } from '@/components/ui/typography';
+import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
+import { Text } from '@/components/ui/typography';
 import type { Highlight } from '@/lib/markdown/highlight';
 import { TOPIC_LABELS, VERDICT_LABELS, VERDICT_TONE } from '@/lib/visibility/accuracy';
-import { wellClasses } from '@/components/ui/slip';
 
 export function claimHighlights(claims: readonly ExecutionClaim[]): Highlight[] {
   return claims.flatMap((claim): Highlight[] => {
@@ -35,34 +42,51 @@ export function VerdictChip({
   return <Tag>{claim.status === 'verdict' ? 'Unchecked' : STATE_WORDS[claim.status]}</Tag>;
 }
 
+export function EditedMark({ edited }: Readonly<{ edited: ExecutionClaim['edited'] }>) {
+  if (!edited) return null;
+  return (
+    <Tooltip content={`Model said ${VERDICT_LABELS[edited.model_verdict]}`}>
+      <span className="inline-flex">
+        <Tag>Edited</Tag>
+      </span>
+    </Tooltip>
+  );
+}
+
 export function EvidenceClaims({ claims }: Readonly<{ claims: readonly ExecutionClaim[] }>) {
+  const [editing, setEditing] = useState<ExecutionClaim | null>(null);
   if (!claims.length) return null;
   return (
-    <Stack as="section" gap="item">
-      <Label>Fact checks</Label>
-      <Stack as="ul" gap="item">
+    <Section>
+      <SectionHeader>
+        <SectionTitle level={3}>Fact checks</SectionTitle>
+      </SectionHeader>
+      <SectionBleed as="ul" rows>
         {claims.map((claim) => (
-          <Stack
-            as="li"
-            gap="tight"
-            key={`${claim.start}:${claim.end}:${claim.topic}`}
-            className={wellClasses('min-w-0')}
-          >
-            <Inline as="span" className="flex-wrap">
-              <span className={textRole('emphasis')}>“{claim.quote}”</span>
+          <Stack as="li" gap="tight" key={`${claim.start}:${claim.end}:${claim.topic}`}>
+            <Inline as="span" wrap>
+              <Text variant="label">“{claim.quote}”</Text>
               <VerdictChip claim={claim} />
+              <EditedMark edited={claim.edited} />
+              {claim.verdict_id ? (
+                <Button variant="quiet" onClick={() => setEditing(claim)}>
+                  <Icon icon={PenLine} />
+                  Change verdict
+                </Button>
+              ) : null}
             </Inline>
-            <span className="type-caption text-ink-2">
+            <Text variant="caption">
               {TOPIC_LABELS[claim.topic]}: {claim.claim}
-            </span>
+            </Text>
             {claim.facts.map((fact) => (
-              <span key={fact.statement} className="type-caption text-ink-2">
+              <Text key={fact.statement} variant="caption">
                 Your fact: {fact.statement}
-              </span>
+              </Text>
             ))}
           </Stack>
         ))}
-      </Stack>
-    </Stack>
+      </SectionBleed>
+      {editing ? <VerdictDialog claim={editing} onClose={() => setEditing(null)} /> : null}
+    </Section>
   );
 }

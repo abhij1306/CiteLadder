@@ -101,7 +101,7 @@ function ChoiceMenu<Value extends string>({
         aria-disabled
       >
         {shown ?? label}
-        <Icon icon={Lock} className="opacity-80" />
+        <Icon icon={Lock} muted />
       </Button>
     );
   const name = `${label}: ${shown ?? ''}`;
@@ -112,7 +112,7 @@ function ChoiceMenu<Value extends string>({
           {shown ?? label}
         </Button>
       </MenuTrigger>
-      <MenuContent align="start" side="top">
+      <MenuContent align="end" side="top">
         <MenuRadioGroup value={value ?? ''}>
           {options.map((option) => (
             <MenuRadioItem

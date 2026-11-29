@@ -7,6 +7,7 @@ import { useProjectCreation } from '@/components/layout/use-project-creation';
 import type { Project } from '@citeladder/contracts';
 import { ChevronDown, Pencil, Plus } from '@/lib/icons';
 import { newProjectDestination } from '@/lib/navigation/project-destination';
+import { TitleCaption } from '@/components/ui/title-caption';
 
 export function ProjectControls({
   activeProject,
@@ -24,7 +25,7 @@ export function ProjectControls({
     <Menu>
       <MenuTrigger asChild>
         <Button variant="secondary">
-          Manage project <Icon icon={ChevronDown} className="opacity-80" />
+          Manage project <Icon icon={ChevronDown} muted />
         </Button>
       </MenuTrigger>
       <MenuContent align="end">
@@ -39,7 +40,10 @@ export function ProjectControls({
             disabled={!canAddProject}
             onSelect={() => router(newProjectDestination(activeWorkspaceId))}
           >
-            <span className="min-w-0 flex-1 truncate">Add project</span>
+            <TitleCaption
+              title="Add project"
+              caption={remainingProjectSlots === 0 ? 'Project limit reached' : null}
+            />
           </MenuItem>
         ) : null}
       </MenuContent>

@@ -11,13 +11,11 @@ import {
   joinProviderLabels,
   type GrantFamily,
 } from '@/components/settings/grant-model';
-import { ActionButton } from '@/components/ui/actions';
 import { Button } from '@/components/ui/button';
 import { ClampText } from '@/components/ui/clamp-text';
 import { Icon } from '@/components/ui/icon';
 import { Inline, Stack } from '@/components/ui/layout';
-import { InlineFigure, textRole } from '@/components/ui/typography';
-import { ledgerClasses, ledgerItemClasses } from '@/components/ui/workspace';
+import { Text } from '@/components/ui/typography';
 import {
   integrationsApi,
   refreshImportedReads,
@@ -29,10 +27,15 @@ import { projectDestination } from '@/lib/navigation/project-destination';
 import { useSetUrlParams, useUrlParam, useUrlSearch } from '@/lib/navigation/url-params';
 import { useProjectContext, useWorkspaceCapability } from '@/lib/project/project-context';
 
+import {
+  CONNECT_ADMIN_ONLY,
+  ConnectProviderButton,
+} from '@/components/settings/connect-provider-button';
+
 import { usePropertyChoice } from './property-choice';
 import { oauthErrorMessage, useDataSources, type SourceStep } from './data-sources';
 import { Notice } from '@/components/ui/notice';
-import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
+import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { StateBlock } from '@/components/ui/state-block';
 
 function useOAuthReturn() {
@@ -96,19 +99,24 @@ function RowFrame({
   children?: ReactNode;
 }>) {
   return (
-    <Stack as="li" gap="compact" className={ledgerItemClasses()}>
-      <Inline
-        gap="compact"
-        className="desktop:flex-row desktop:items-center flex-col items-stretch"
-      >
-        <Inline gap="compact" className="flex-1 items-start">
-          <Icon icon={glyph} className="text-ink-2" />
+    <Stack as="li" gap="compact">
+      <Inline gap="compact" stackBelowDesktop>
+        <Inline gap="compact" align="start" box="fill">
+          <Icon icon={glyph} tone="ink-2" />
           <div className="min-w-0">
-            <div className={textRole('body', 'truncate')}>{title}</div>
-            <div className="type-caption">{status}</div>
+            <Text as="div" variant="body" wrap="truncate">
+              {title}
+            </Text>
+            <Text as="div" variant="caption">
+              {status}
+            </Text>
           </div>
         </Inline>
-        {action ? <Inline className="max-w-full shrink-0 flex-wrap">{action}</Inline> : null}
+        {action ? (
+          <Inline wrap box="fixed-full">
+            {action}
+          </Inline>
+        ) : null}
       </Inline>
       {children}
     </Stack>
@@ -132,19 +140,6 @@ function setupTitle(
   return 'Data sources';
 }
 
-function ConnectButton({
-  family,
-  onConnect,
-}: Readonly<{ family: GrantFamily; onConnect: () => void }>) {
-  if (family === 'google') return <ActionButton action="connectGoogle" onClick={onConnect} />;
-  return (
-    <Button variant="secondary" onClick={onConnect}>
-      <Icon icon={Plug} />
-      Connect {FAMILY_META[family].title}
-    </Button>
-  );
-}
-
 function ConnectRow({
   family,
   providers,
@@ -165,9 +160,9 @@ function ConnectRow({
       status={required ? 'Not connected' : 'Optional'}
       action={
         canManage ? (
-          <ConnectButton family={family} onConnect={() => startConnect(family)} />
+          <ConnectProviderButton family={family} onConnect={() => startConnect(family)} />
         ) : (
-          <span className="type-caption">Ask a workspace owner or admin</span>
+          <Text variant="caption">{CONNECT_ADMIN_ONLY}</Text>
         )
       }
     />
@@ -213,9 +208,11 @@ function SourceRow({
         Icon={source.Icon}
         title={source.label}
         status={
-          <Inline as="span" gap="meta" className="min-w-0">
+          <Inline as="span" gap="meta">
             {step.connection.provider === 'ga4' ? (
-              <InlineFigure>{step.mapping.property_ref}</InlineFigure>
+              <Text variant="caption" numeric>
+                {step.mapping.property_ref}
+              </Text>
             ) : (
               <ClampText>{step.mapping.property_ref}</ClampText>
             )}
@@ -231,7 +228,9 @@ function SourceRow({
   if (!canManage)
     return (
       <RowFrame Icon={source.Icon} title={source.label} status={status}>
-        <p className="type-caption">Ask a workspace owner or admin to choose it.</p>
+        <Text as="p" variant="caption">
+          {CONNECT_ADMIN_ONLY}
+        </Text>
       </RowFrame>
     );
   return (
@@ -279,12 +278,14 @@ function unconnectedFamilies({
 function UnconnectedState({
   heading,
   icon,
+  connect,
   families,
   canManage,
   startConnect,
 }: Readonly<{
   heading: string;
   icon?: IconGlyph;
+  connect?: string;
   families: readonly GrantFamily[];
   canManage: boolean;
   startConnect: (family: GrantFamily) => void;
@@ -293,7 +294,7 @@ function UnconnectedState({
   const action =
     canManage && lead ? (
       <>
-        <ConnectButton family={lead} onConnect={() => startConnect(lead)} />
+        <ConnectProviderButton family={lead} label={connect} onConnect={() => startConnect(lead)} />
         {rest.slice(0, 1).map((family) => (
           <Button key={family} variant="quiet" onClick={() => startConnect(family)}>
             <Icon icon={Plug} />
@@ -302,7 +303,7 @@ function UnconnectedState({
         ))}
       </>
     ) : (
-      <span className="type-caption">Ask a workspace owner or admin to connect it.</span>
+      <Text variant="caption">{CONNECT_ADMIN_ONLY}</Text>
     );
   return <StateBlock kind="empty" icon={icon} heading={heading} action={action} />;
 }
@@ -318,7 +319,7 @@ export function DataSourceSetup({
   optional?: readonly IntegrationProvider[];
   title: string;
   whenReady?: ReactNode;
-  unconnected?: Readonly<{ heading: string; icon?: IconGlyph }>;
+  unconnected?: Readonly<{ heading: string; icon?: IconGlyph; connect?: string }>;
 }>) {
   const { activeProject, activeWorkspaceId } = useProjectContext();
   const canManage = useWorkspaceCapability('manage_credentials');
@@ -386,55 +387,50 @@ function SetupCard({
   startConnect: (family: GrantFamily) => void;
 }>) {
   return (
-    <Section
-      data-testid="data-source-setup"
-      className="mx-auto w-full max-w-[var(--container-prose)]"
-    >
+    <Section data-testid="data-source-setup">
       <SectionHeader>
         <SectionTitle>
           {sources.error ? 'Data sources' : setupTitle(required, sources.steps, title)}
         </SectionTitle>
       </SectionHeader>
-      <Stack gap="compact">
-        {oauth.error ? <Notice tone="negative">{oauthErrorMessage(oauth.error)}</Notice> : null}
-        {oauth.connected ? (
-          <Notice tone="positive">{FAMILY_META[oauth.connected].title} connected.</Notice>
-        ) : null}
-        {sources.error ? (
-          <Notice
-            kind="read"
-            title="Couldn't load your data sources"
-            error={sources.error}
-            fallback="Couldn't load your data sources. The request failed or timed out."
-            onRetry={sources.retry}
-          />
-        ) : (
-          <ul className={ledgerClasses()}>
-            {rows.map((row) =>
-              row.kind === 'connect' ? (
-                <ConnectRow
-                  key={`connect-${row.family}`}
-                  family={row.family}
-                  providers={row.providers}
-                  required={row.providers.some((provider) => required.includes(provider))}
-                  canManage={canManage}
-                  startConnect={startConnect}
-                />
-              ) : (
-                <SourceRow
-                  key={row.provider}
-                  provider={row.provider}
-                  step={row.step}
-                  projectId={projectId}
-                  canManage={canManage}
-                  autoStart={oauth.connected === GRANT_FAMILY[row.provider]}
-                  startConnect={startConnect}
-                />
-              ),
-            )}
-          </ul>
-        )}
-      </Stack>
+      {oauth.error ? <Notice tone="negative">{oauthErrorMessage(oauth.error)}</Notice> : null}
+      {oauth.connected ? (
+        <Notice tone="positive">{FAMILY_META[oauth.connected].title} connected.</Notice>
+      ) : null}
+      {sources.error ? (
+        <Notice
+          kind="read"
+          title="Couldn't load your data sources"
+          error={sources.error}
+          fallback="Couldn't load your data sources. The request failed or timed out."
+          onRetry={sources.retry}
+        />
+      ) : (
+        <SectionBleed as="ul" rows>
+          {rows.map((row) =>
+            row.kind === 'connect' ? (
+              <ConnectRow
+                key={`connect-${row.family}`}
+                family={row.family}
+                providers={row.providers}
+                required={row.providers.some((provider) => required.includes(provider))}
+                canManage={canManage}
+                startConnect={startConnect}
+              />
+            ) : (
+              <SourceRow
+                key={row.provider}
+                provider={row.provider}
+                step={row.step}
+                projectId={projectId}
+                canManage={canManage}
+                autoStart={oauth.connected === GRANT_FAMILY[row.provider]}
+                startConnect={startConnect}
+              />
+            ),
+          )}
+        </SectionBleed>
+      )}
     </Section>
   );
 }

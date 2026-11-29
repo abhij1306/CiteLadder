@@ -5,7 +5,7 @@ import {
   searchDatasetKindsWith,
   type SearchDatasetKind,
 } from '@citeladder/contracts/search-intelligence';
-import { PRESET_OWNED_KINDS } from '@/lib/config/search-intelligence';
+import { PRESET_KINDS } from '@/lib/config/search-intelligence';
 import { matchesCompetitor } from './search-intelligence-competitors';
 
 export const selectionKey = (selection: SearchDatasetSelectionRequest) =>
@@ -15,7 +15,7 @@ function depthFor(data: SearchIntelligenceReadiness, kind: SearchDatasetKind) {
   return data.preferences.depths[kind] ?? 1;
 }
 
-export function reviewCompetitors(data: SearchIntelligenceReadiness): string[] {
+function reviewCompetitors(data: SearchIntelligenceReadiness): string[] {
   const all = data.competitors.map(({ identity }) => identity);
   const preferred = data.preferences.competitor_ids.filter((id) => all.includes(id));
   return [...preferred, ...all.filter((id) => !preferred.includes(id))];
@@ -73,11 +73,8 @@ export function defaultSelections(
     );
     if (current.length) return current;
   }
-  const [first] = reviewCompetitors(data);
-  return available.filter(({ kind, competitor_id }) =>
-    competitor_id
-      ? competitor_id === first && SEARCH_DATASET_KINDS[kind].comparison
-      : PRESET_OWNED_KINDS.includes(kind),
+  return available.filter(
+    ({ kind }) => PRESET_KINDS.includes(kind) || SEARCH_DATASET_KINDS[kind].comparison,
   );
 }
 

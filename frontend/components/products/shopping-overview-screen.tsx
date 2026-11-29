@@ -2,14 +2,13 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 
 import { ReportPage } from '@/components/templates/report-page';
 import { Button } from '@/components/ui/button';
-import { FilterBar } from '@/components/ui/filter-bar';
 import { ProjectLink } from '@/components/ui/project-link';
 import { AppGrid } from '@/components/ui/app-grid';
 import { ClampText } from '@/components/ui/clamp-text';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { DisplayTime } from '@/components/ui/display-time';
 import { TableCell, TableCellLines, TableRow } from '@/components/ui/table';
-import { SegmentedControl } from '@/components/ui/tabs';
+import { FilterChoice } from '@/components/ui/filter-bar';
 import { TextLink } from '@/components/ui/text-link';
 import { Absence } from '@/components/ui/absence';
 import { Value } from '@/components/ui/value';
@@ -23,8 +22,7 @@ import { ShoppingBag } from '@/lib/icons';
 import { commerceQueries } from '@/lib/api/commerce';
 import { PRODUCT_WINDOW_DAYS, type ProductWindowDays } from '@/lib/config/commerce';
 import { categoryFilter, windowFilter } from './product-scope-filters';
-import { formatCount, formatMean, pluralCount } from '@/lib/format';
-import { formatRate } from '@/lib/products/product-columns';
+import { formatCount, formatMean, formatPercent, pluralCount } from '@/lib/format';
 import { targetHref } from '@/lib/products/targets';
 import {
   overviewSearch,
@@ -35,7 +33,7 @@ import { stringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
-import { SectionContent, TitledSection } from '@/components/ui/section';
+import { TitledSection } from '@/components/ui/section';
 import { FigureStrip } from '@/components/ui/figure-strip';
 
 const WIDEST_WINDOW = PRODUCT_WINDOW_DAYS.at(-1) ?? '90';
@@ -93,10 +91,10 @@ function MetricCells({ row }: Readonly<{ row: CommerceOverviewProduct | Commerce
   return (
     <>
       <TableCell>
-        <Measured value={row.visibility} format={formatRate} />
+        <Measured value={row.visibility} format={formatPercent} />
       </TableCell>
       <TableCell>
-        <Measured value={row.win_rate} format={formatRate} />
+        <Measured value={row.win_rate} format={formatPercent} />
       </TableCell>
       <TableCell>
         <Measured value={row.position} format={formatMean} />
@@ -120,19 +118,13 @@ function RankingTable({
     <DataTable
       title="Ranking"
       actions={
-        <SegmentedControl
-          ariaLabel="Ranking shown"
-          value={ranking}
-          options={RANKINGS}
-          onChange={setRanking}
-        />
+        <FilterChoice label="Rank" value={ranking} options={RANKINGS} onChange={setRanking} />
       }
       columns={[
         { key: 'name', label: brands ? 'Brand' : 'Product', kind: 'identity' },
         ...METRIC_COLUMNS,
         ...(brands ? [SHARE_COLUMN] : []),
       ]}
-      rowCount={count}
       state={count ? undefined : empty}
     >
       {brands
@@ -147,7 +139,7 @@ function RankingTable({
               </TableCell>
               <MetricCells row={row} />
               <TableCell>
-                <Measured value={row.share_of_shelf} format={formatRate} />
+                <Measured value={row.share_of_shelf} format={formatPercent} />
               </TableCell>
             </TableRow>
           ))
@@ -187,7 +179,6 @@ function ProductList({
         },
         VISIBILITY,
       ]}
-      rowCount={rows.length}
       state={rows.length ? undefined : emptyTable(empty)}
     >
       {rows.map((row) => (
@@ -199,7 +190,7 @@ function ProductList({
             <Value value={formatCount(row.appearances)} />
           </TableCell>
           <TableCell>
-            <Measured value={row.visibility} format={formatRate} />
+            <Measured value={row.visibility} format={formatPercent} />
           </TableCell>
         </TableRow>
       ))}
@@ -216,7 +207,6 @@ function MerchantTable({ rows }: Readonly<{ rows: Overview['merchants'] }>) {
         { key: 'answers', label: 'Answers', kind: 'number' },
         { key: 'products', label: 'Products', kind: 'number' },
       ]}
-      rowCount={rows.length}
       state={rows.length ? undefined : emptyTable('No merchant yet')}
     >
       {rows.map((row) => (
@@ -257,7 +247,6 @@ function FanoutTable({ fanout }: Readonly<{ fanout: Overview['fanout'] }>) {
         { key: 'query', label: 'Query', kind: 'identity' },
         { key: 'answers', label: 'Answers', kind: 'number' },
       ]}
-      rowCount={fanout.queries.length}
       state={fanout.queries.length ? undefined : empty}
     >
       {fanout.queries.map((row) => (
@@ -274,7 +263,7 @@ function FanoutTable({ fanout }: Readonly<{ fanout: Overview['fanout'] }>) {
   );
 }
 
-const shelfPercent = (value: number | null) => (value === null ? null : formatRate(value));
+const shelfPercent = (value: number | null) => (value === null ? null : formatPercent(value));
 
 function CategoryShelf({
   shelf,
@@ -317,15 +306,13 @@ function CategoryShelf({
         )
       }
     >
-      <SectionContent>
-        <FigureStrip
-          segments={segments.map(({ label, value }) => ({
-            key: label,
-            label,
-            value: value ?? <Absence state={missing} />,
-          }))}
-        />
-      </SectionContent>
+      <FigureStrip
+        segments={segments.map(({ label, value }) => ({
+          key: label,
+          label,
+          value: value ?? <Absence state={missing} />,
+        }))}
+      />
     </TitledSection>
   );
 }
@@ -437,20 +424,20 @@ export function ShoppingOverviewScreen() {
     <ReportPage
       actions={
         query.data?.executions === 0 ? null : (
-          <Button asChild variant="secondary">
-            <ProjectLink href="/products">Open Products</ProjectLink>
-          </Button>
+          <TextLink underline="hover" box="go" href="/products">
+            Open Products
+          </TextLink>
         )
       }
       filters={
-        neverAnswered ? undefined : (
-          <FilterBar
-            filters={[
-              windowFilter(filters.window, overviewFilters.setWindow),
-              categoryFilter(category, catalog.data, overviewFilters.setCategory),
-            ]}
-          />
-        )
+        neverAnswered
+          ? undefined
+          : {
+              filters: [
+                windowFilter(filters.window, overviewFilters.setWindow),
+                categoryFilter(category, catalog.data, overviewFilters.setCategory),
+              ],
+            }
       }
     >
       <OverviewSections query={query} windowDays={filters.window} />

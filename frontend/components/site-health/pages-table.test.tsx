@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { fireEvent, render as raw, screen, within } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
+import { PageOpenContext } from './page-open-context';
 import { PagesTable } from './pages-table';
 import {
   SITE_HEALTH_UUID as UUID,
@@ -26,21 +27,34 @@ function RouterTestWrapper({ children }: Readonly<{ children: ReactNode }>) {
   );
 }
 
+const opened: string[] = [];
+
 function renderPages(ui: ReactElement) {
-  return raw(ui, { wrapper: RouterTestWrapper });
+  return raw(
+    <PageOpenContext value={(target) => opened.push(`${target.crawlId}:${target.siteUrlId}`)}>
+      {ui}
+    </PageOpenContext>,
+    { wrapper: RouterTestWrapper },
+  );
 }
 
 describe('PagesTable', () => {
-  it('exposes scores as cells in a native row and keeps keyboard navigation', () => {
-    renderPages(<PagesTable pages={[page()]} crawlId={CRAWL} />);
+  beforeEach(() => {
+    opened.length = 0;
+  });
+
+  it('exposes scores as cells in a native row and opens the page from a cell or its link', () => {
+    renderPages(<PagesTable pages={[page()]} />);
     const row = screen.getByRole('row', { name: /Homepage/ });
-    expect(within(row).getByRole('cell', { name: '46' })).toBeInTheDocument();
-    fireEvent.keyDown(row, { key: 'Enter' });
-    expect(screen.getByTestId('location')).toHaveTextContent(`/site/crawls/${CRAWL}/pages/${UUID}`);
+    expect(row).not.toHaveAttribute('tabindex');
+    fireEvent.click(within(row).getByRole('cell', { name: '46' }));
+    expect(opened).toEqual([`${CRAWL}:${UUID}`]);
+    fireEvent.click(within(row).getByRole('link', { name: /^View Homepage, / }));
+    expect(opened).toEqual([`${CRAWL}:${UUID}`, `${CRAWL}:${UUID}`]);
   });
 
   it('leads with the page, its title the link to its detail', () => {
-    renderPages(<PagesTable pages={[page()]} crawlId={CRAWL} />);
+    renderPages(<PagesTable pages={[page()]} />);
     expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual([
       'Page',
       'Status',
@@ -54,13 +68,12 @@ describe('PagesTable', () => {
     ]);
     const link = screen.getByRole('link', { name: /^View Homepage, / });
     expect(link).toHaveTextContent('Homepage');
-    expect(link).toHaveAttribute('href', `/site/crawls/${CRAWL}/pages/${UUID}`);
+    expect(link).toHaveAttribute('href', `/site?tab=pages&site_page=${CRAWL}_${UUID}`);
   });
 
   it('shows each page’s analysis status in its Status column', () => {
     renderPages(
       <PagesTable
-        crawlId={CRAWL}
         pages={[
           page({ title: 'Fine page' }),
           page({ site_url_id: SOURCE_CRAWL, title: 'Queued page', analysis_status: 'pending' }),
@@ -77,7 +90,6 @@ describe('PagesTable', () => {
   it('marks only a page fetched despite a robots.txt exclusion', () => {
     renderPages(
       <PagesTable
-        crawlId={CRAWL}
         pages={[
           page({ title: 'Open page' }),
           page({ site_url_id: SOURCE_CRAWL, title: 'Private page', robots_excluded: true }),
@@ -93,7 +105,6 @@ describe('PagesTable', () => {
   it('keeps a limited-evidence score from reading as fully measured', () => {
     renderPages(
       <PagesTable
-        crawlId={CRAWL}
         pages={[
           page({
             web_fundamentals_state: 'limited_evidence',
@@ -108,7 +119,7 @@ describe('PagesTable', () => {
     const row = screen.getByText('Homepage').closest('tr');
     expect(row).not.toBeNull();
     expect(within(row!).getByRole('cell', { name: 'Excluded' })).toBeInTheDocument();
-    expect(within(row!).getByRole('cell', { name: '46' })).toBeInTheDocument();
+    expect(within(row!).getByRole('cell', { name: '46 Not every check ran' })).toBeInTheDocument();
     expect(within(row!).queryByText('Limited evidence')).not.toBeInTheDocument();
     expect(within(row!).queryByText(/confidence/i)).not.toBeInTheDocument();
   });
@@ -116,7 +127,6 @@ describe('PagesTable', () => {
   it('tells a page not reached from home apart from one without link metrics', () => {
     renderPages(
       <PagesTable
-        crawlId={CRAWL}
         pages={[
           page({ title: 'Linked page', inbound_count: 4, depth_from_home: 2 }),
           page({
@@ -139,12 +149,12 @@ describe('PagesTable', () => {
       return cells[6]!.textContent;
     };
     expect(depthOf(/Linked page/)).toBe('2');
-    expect(depthOf(/Orphan page/)).toBe('Not reached');
+    expect(depthOf(/Orphan page/)).toBe('—Not reached');
     expect(depthOf(/Unmeasured page/)).toContain('Not measured');
   });
 
   it('renders the not-measured state for an unclassified page (null page_kind)', () => {
-    renderPages(<PagesTable pages={[page({ page_kind: null })]} crawlId={CRAWL} />);
+    renderPages(<PagesTable pages={[page({ page_kind: null })]} />);
     expect(screen.queryByText('Article')).not.toBeInTheDocument();
     expect(screen.getAllByText('Not measured').length).toBeGreaterThan(0);
   });
@@ -152,7 +162,6 @@ describe('PagesTable', () => {
   it('uses the persisted unresolved-purpose reason for Other pages', () => {
     renderPages(
       <PagesTable
-        crawlId={CRAWL}
         pages={[
           page({
             page_kind: 'other',
@@ -174,7 +183,6 @@ describe('PagesTable', () => {
   it('renders the not-measured state for a blocked page — never a fabricated zero', () => {
     renderPages(
       <PagesTable
-        crawlId={CRAWL}
         pages={[
           page({
             site_url_id: '33333333-3333-4333-8333-333333333333',
@@ -207,7 +215,6 @@ describe('PagesTable', () => {
     ];
     renderPages(
       <PagesTable
-        crawlId={CRAWL}
         pages={[
           page({
             display_url: 'https://example.com/gone',
@@ -227,36 +234,32 @@ describe('PagesTable', () => {
     ]);
   });
 
-  it('navigates to the per-URL detail when the row is clicked', () => {
-    renderPages(<PagesTable pages={[page()]} crawlId={CRAWL} />);
+  it('opens the page drawer in place when the row or its title is clicked', () => {
+    renderPages(<PagesTable pages={[page()]} />);
     fireEvent.click(screen.getByText('Homepage'));
-    expect(screen.getByTestId('location')).toHaveTextContent(`/site/crawls/${CRAWL}/pages/${UUID}`);
+    expect(opened).toEqual([`${CRAWL}:${UUID}`]);
+    expect(screen.getByTestId('location')).not.toHaveTextContent('site_page=');
   });
 
   it('links an inherited discovered row to the crawl that owns its detail', () => {
     renderPages(
-      <PagesTable
-        pages={[page({ crawl_id: SOURCE_CRAWL, analysis_status: 'not_selected' })]}
-        crawlId={CRAWL}
-      />,
+      <PagesTable pages={[page({ crawl_id: SOURCE_CRAWL, analysis_status: 'not_selected' })]} />,
     );
     expect(screen.getByRole('link', { name: /^View Homepage, / })).toHaveAttribute(
       'href',
-      `/site/crawls/${SOURCE_CRAWL}/pages/${UUID}`,
+      `/site?tab=pages&site_page=${SOURCE_CRAWL}_${UUID}`,
     );
   });
 
   it('asks the server to order by URL from the Page header, and back to the default', () => {
     const onSortChange = vi.fn();
     const { rerender } = renderPages(
-      <PagesTable pages={[page()]} crawlId={CRAWL} sort="status" onSortChange={onSortChange} />,
+      <PagesTable pages={[page()]} sort="status" onSortChange={onSortChange} />,
     );
     fireEvent.click(screen.getByRole('button', { name: /^Page/ }));
     expect(onSortChange).toHaveBeenLastCalledWith('url');
 
-    rerender(
-      <PagesTable pages={[page()]} crawlId={CRAWL} sort="url" onSortChange={onSortChange} />,
-    );
+    rerender(<PagesTable pages={[page()]} sort="url" onSortChange={onSortChange} />);
     expect(screen.getByRole('columnheader', { name: /^Page/ })).toHaveAttribute(
       'aria-sort',
       'ascending',
@@ -266,7 +269,7 @@ describe('PagesTable', () => {
   });
 
   it('renders a plain Page header where the table cannot reorder', () => {
-    renderPages(<PagesTable pages={[page()]} crawlId={CRAWL} />);
+    renderPages(<PagesTable pages={[page()]} />);
     expect(screen.queryByRole('button', { name: /^Page/ })).not.toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Page' })).toBeInTheDocument();
   });

@@ -4,11 +4,12 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Stack } from '@/components/ui/layout';
-import { SettingField, SettingRows, SettingsGroup } from '@/components/ui/setting-row';
+import { SectionStack } from '@/components/ui/section';
+import { SettingField, SettingRow, SettingRows, SettingsGroup } from '@/components/ui/setting-row';
 import { SplitBar } from '@/components/ui/split-bar';
 import { StateBlock } from '@/components/ui/state-block';
 import { SegmentedControl } from '@/components/ui/tabs';
-import { textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
 import type { PromptFormLimits, SeedQueries, Topic } from '@citeladder/contracts';
 import { Search, Users } from '@/lib/icons';
 import { PROMPT_BUILDER } from '@/lib/config/prompts';
@@ -20,6 +21,7 @@ import {
   type RunSettings,
   type SeedChoice,
 } from '@/lib/prompts/builder-run';
+import { LegendRow } from '@/components/ui/legend-row';
 
 const INTENT_SEGMENTS = [
   { key: 'informational', label: 'Informational' },
@@ -99,7 +101,7 @@ function PersonaChoices({
     );
   const full = selected.length >= max;
   return (
-    <SettingRows label="Personas">
+    <Stack as="fieldset" aria-label="Personas" gap="tight">
       {choices.map((persona) => {
         const checked = selected.includes(persona);
         return (
@@ -116,7 +118,7 @@ function PersonaChoices({
           />
         );
       })}
-    </SettingRows>
+    </Stack>
   );
 }
 
@@ -150,19 +152,22 @@ function SeedList({
     onChange({ ...settings, unticked });
   };
   return (
-    <SettingRows label="Search queries">
+    <Stack as="fieldset" aria-label="Search queries">
       {topics.flatMap((topic) => {
         const own = queries.filter((query) => query.topic_id === topic.id);
         if (!own.length) return [];
         const kept = own.filter((query) => !settings.unticked.has(query.id)).length;
         return [
           <Stack key={topic.id} as="fieldset" gap="tight">
-            <legend className={textRole('label', 'flex w-full justify-between gap-2 pb-1')}>
+            <LegendRow
+              end={
+                <Text variant="caption" numeric>
+                  {`${formatCount(kept)} of ${formatCount(own.length)}`}
+                </Text>
+              }
+            >
               {topic.name}
-              <span className={textRole('caption', 'tabular-nums')}>
-                {`${formatCount(kept)} of ${formatCount(own.length)}`}
-              </span>
-            </legend>
+            </LegendRow>
             {own.map((query) => (
               <Checkbox
                 key={query.id}
@@ -174,7 +179,7 @@ function SeedList({
           </Stack>,
         ];
       })}
-    </SettingRows>
+    </Stack>
   );
 }
 
@@ -223,33 +228,33 @@ export function BuilderDistributionStep({
 >) {
   const { settings, onChange, limits } = props;
   return (
-    <Stack gap="section" className="max-w-[var(--container-prose)]">
+    <SectionStack>
       {notices}
-      <SettingsGroup title="What to generate">
-        <SegmentedControl<GenerationMode>
-          ariaLabel="What to generate"
-          value={mode}
-          options={MODE_OPTIONS}
-          onChange={onModeChange}
-        />
-      </SettingsGroup>
-      {mode === 'brand' ? (
-        <SettingsGroup
-          title="Size"
-          status={
-            <span className={textRole('caption', 'tabular-nums')}>
-              {`AI credits: up to ${formatCount(limits.brand_generation_calls)} model calls`}
-            </span>
-          }
-        >
-          <SettingRows>
+      <SettingsGroup
+        title="What to generate"
+        description={
+          mode === 'brand'
+            ? `AI credits: up to ${formatCount(limits.brand_generation_calls)} model calls`
+            : undefined
+        }
+        action={
+          <SegmentedControl<GenerationMode>
+            ariaLabel="What to generate"
+            value={mode}
+            options={MODE_OPTIONS}
+            onChange={onModeChange}
+          />
+        }
+      >
+        <SettingRows density="roomy">
+          {mode === 'brand' ? (
             <CountField settings={settings} onChange={onChange} max={limits.brand_prompts_max} />
-          </SettingRows>
-        </SettingsGroup>
-      ) : (
-        <MarketSettings {...props} />
-      )}
-    </Stack>
+          ) : (
+            <MarketSettings {...props} />
+          )}
+        </SettingRows>
+      </SettingsGroup>
+    </SectionStack>
   );
 }
 
@@ -284,21 +289,23 @@ function MarketSettings({
     });
   return (
     <>
-      <SettingsGroup title="Size and share">
-        <SettingRows>
-          <CountField settings={settings} onChange={onChange} max={limits.generation_count_max} />
+      <CountField settings={settings} onChange={onChange} max={limits.generation_count_max} />
+      <SettingRow
+        label="Branded share"
+        wide
+        control={
           <ShareMix settings={settings} onChange={onChange} hasCompetitors={hasCompetitors} />
-        </SettingRows>
-      </SettingsGroup>
-      <SettingsGroup
-        title="Intent mix"
+        }
+      />
+      <SettingRow
+        label="Intent mix"
+        wide
         action={
           <Button variant="quiet" onClick={resetIntent}>
             Reset
           </Button>
         }
-      >
-        <SettingRows>
+        control={
           <SplitBar
             label="Intent mix"
             segments={INTENT_SEGMENTS}
@@ -314,38 +321,40 @@ function MarketSettings({
               })
             }
           />
-        </SettingRows>
-      </SettingsGroup>
-      <SettingsGroup
-        title="Personas"
-        status={
-          <span className={textRole('caption', 'tabular-nums')}>
-            {`${formatCount(settings.personas.length)} of ${formatCount(limits.distribution_personas_max)}`}
-          </span>
         }
-      >
-        <PersonaChoices
-          choices={personaChoices}
-          selected={settings.personas}
-          max={limits.distribution_personas_max}
-          onChange={(personas) => onChange({ ...settings, personas })}
-        />
-      </SettingsGroup>
-      <SettingsGroup title="Search data">
-        {seeds.data ? (
-          <Stack gap="compact">
+      />
+      <SettingRow
+        label="Personas"
+        wide
+        description={`${formatCount(settings.personas.length)} of ${formatCount(limits.distribution_personas_max)}`}
+        control={
+          <PersonaChoices
+            choices={personaChoices}
+            selected={settings.personas}
+            max={limits.distribution_personas_max}
+            onChange={(personas) => onChange({ ...settings, personas })}
+          />
+        }
+      />
+      <SettingRow
+        label="Search data"
+        action={
+          seeds.data ? (
             <SegmentedControl<SeedChoice>
               ariaLabel="Search data source"
               value={seedSourceOf(settings, seeds.data)}
               options={sources.map((source) => ({ value: source, label: SOURCE_LABELS[source] }))}
               onChange={(seedSource) => onChange({ ...settings, seedSource, unticked: new Set() })}
             />
-            <SeedList seeds={seeds.data} settings={settings} topics={topics} onChange={onChange} />
-          </Stack>
+          ) : undefined
+        }
+      >
+        {seeds.data ? (
+          <SeedList seeds={seeds.data} settings={settings} topics={topics} onChange={onChange} />
         ) : (
           seeds.status
         )}
-      </SettingsGroup>
+      </SettingRow>
     </>
   );
 }

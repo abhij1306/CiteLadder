@@ -2,11 +2,9 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 
 import { MastheadOverflow, MastheadPrimarySlot } from '@/components/ui/masthead-actions';
 import { isTextCut, Tooltip } from '@/components/ui/tooltip';
-import { textRole } from '@/components/ui/typography';
 import { ChevronRight } from '@/lib/icons';
 import { cn } from '@/lib/utils';
-
-export const MASTHEAD_LABELLED = 'shrink-0 justify-start';
+import './masthead.css';
 
 export function Masthead({
   title,
@@ -40,16 +38,14 @@ export function Masthead({
     <header
       data-masthead=""
       ref={header}
-      className="bg-page border-rule z-sticky rail:h-[var(--masthead-height)] sticky top-0 -mx-[var(--page-pad-inline)] flex min-h-[var(--masthead-height)] min-w-0 items-center gap-2 border-b px-[var(--page-pad-inline)]"
+      className="bg-page border-rule z-sticky rail:h-masthead -mx-page-inline min-h-masthead px-page-inline sticky top-0 flex min-w-0 items-center gap-2 border-b"
     >
       <div data-masthead-title="" className="rail:min-w-0 me-2 flex flex-1 items-center gap-2">
         {lead}
         {section ? (
-          <span
-            className={textRole('body', 'text-ink-2 rail:flex hidden shrink-0 items-center gap-2')}
-          >
+          <span className="text-body text-ink-2 rail:flex hidden shrink-0 items-center gap-2">
             {section.title}
-            <ChevronRight aria-hidden className="size-3" />
+            <CrumbSeparator />
           </span>
         ) : null}
         {crumb ?? (
@@ -58,7 +54,10 @@ export function Masthead({
               ref={heading}
               data-masthead-name=""
               tabIndex={cut ? 0 : undefined}
-              className={textRole('label', cn('w-0 min-w-28 flex-1 truncate', cut && 'focus-ring'))}
+              className={cn(
+                'text-label text-ink w-0 min-w-28 flex-1 truncate',
+                cut && 'focus-ring',
+              )}
             >
               {title}
             </Name>
@@ -73,8 +72,10 @@ export function Masthead({
           <MastheadPrimarySlot value={primarySlot}>
             <MastheadOverflow>
               {actions}
-              {search ? <div className="rail:order-1 flex flex-col">{search}</div> : null}
-              {end ? <div className="rail:order-1 flex flex-col">{end}</div> : null}
+              {search ? (
+                <div className="rail:order-1 flex flex-col empty:hidden">{search}</div>
+              ) : null}
+              {end ? <div className="rail:order-1 flex flex-col empty:hidden">{end}</div> : null}
             </MastheadOverflow>
           </MastheadPrimarySlot>
         ) : null}
@@ -117,4 +118,8 @@ function useIsCut(ref: RefObject<HTMLElement | null>, text: string) {
     return () => observer.disconnect();
   }, [ref, text]);
   return cut;
+}
+
+export function CrumbSeparator() {
+  return <ChevronRight aria-hidden className="text-ink-2 block size-3 shrink-0" />;
 }

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { X } from '@/lib/icons';
 import { formatWindowDate } from '@/lib/format';
+import { isIsoDay } from '@/lib/iso-day';
 import { Dialog } from '@/components/ui/dialog';
 import { DateField } from '@/components/ui/date-field';
 import { Field } from '@/components/ui/field';
@@ -15,26 +16,14 @@ import {
   DIALOG_RANGE_OPTIONS,
   type RangeSelection,
 } from '@/lib/performance/performance';
-
-function isoDay(value: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return false;
-  const [, year, month, day] = match;
-  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), 12));
-  return (
-    !Number.isNaN(date.getTime()) &&
-    date.getUTCFullYear() === Number(year) &&
-    date.getUTCMonth() === Number(month) - 1 &&
-    date.getUTCDate() === Number(day)
-  );
-}
+import { Text } from '@/components/ui/typography';
 
 function isUsableWindow(
   from: string,
   to: string,
   coverage: { earliest: string | null; latest: string | null },
 ): boolean {
-  if (!isoDay(from) || !isoDay(to) || to < from) return false;
+  if (!isIsoDay(from) || !isIsoDay(to) || to < from) return false;
   if (coverage.earliest && from < coverage.earliest) return false;
   if (coverage.latest && to > coverage.latest) return false;
   return true;
@@ -75,31 +64,15 @@ function DateRangeFields({
   return (
     <Stack as="fieldset" gap="compact" onFocus={onActivate}>
       <legend className="sr-only">{legend}</legend>
-      <Inline gap="compact" className="flex-wrap">
+      <Inline gap="compact" wrap>
         <Field label="Start date">
-          {(props) => (
-            <DateField
-              {...props}
-              ariaLabel="Start date"
-              value={from}
-              min={min}
-              max={max}
-              onChange={onFrom}
-            />
-          )}
+          {(props) => <DateField {...props} value={from} min={min} max={max} onChange={onFrom} />}
         </Field>
-        <span className="text-ink-2">–</span>
+        <Text variant="body" tone="ink-2">
+          –
+        </Text>
         <Field label="End date">
-          {(props) => (
-            <DateField
-              {...props}
-              ariaLabel="End date"
-              value={to}
-              min={min}
-              max={max}
-              onChange={onTo}
-            />
-          )}
+          {(props) => <DateField {...props} value={to} min={min} max={max} onChange={onTo} />}
         </Field>
       </Inline>
     </Stack>

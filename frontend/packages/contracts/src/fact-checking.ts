@@ -34,12 +34,33 @@ export const brandFactListSchema = responseObject({
   }),
 });
 
+export const factCheckPromptListSchema = responseObject({
+  prompts: z.array(
+    responseObject({
+      id: uuid(),
+      text: z.string(),
+      topic: z.string().nullable(),
+      checked: z.boolean(),
+    }),
+  ),
+});
+
 export const claimVerdictSchema = z.enum([
   'supported',
   'contradicted',
   'inconclusive',
   'not_covered',
 ]);
+
+export const claimStateFilterSchema = z.enum([
+  'decided',
+  'inconclusive',
+  'not_covered',
+  'low_confidence',
+  'pending',
+  'unavailable',
+]);
+export type ClaimStateFilter = z.infer<typeof claimStateFilterSchema>;
 
 export const claimUnavailableReasonSchema = z.enum([
   'model_not_configured',
@@ -178,8 +199,6 @@ export const executionClaimSchema = accuracyClaimSchema
     run_id: true,
     execution_id: true,
     observed_at: true,
-    verdict_id: true,
-    edited: true,
   })
   .extend({
     start: z.number().int(),
@@ -208,6 +227,7 @@ export type FactTopic = z.infer<typeof factTopicSchema>;
 export type FactStatus = z.infer<typeof factStatusSchema>;
 export type BrandFact = z.infer<typeof brandFactSchema>;
 export type BrandFactList = z.infer<typeof brandFactListSchema>;
+export type FactCheckPromptList = z.infer<typeof factCheckPromptListSchema>;
 export type ClaimVerdict = z.infer<typeof claimVerdictSchema>;
 export type AccuracyResponse = z.infer<typeof accuracyResponseSchema>;
 export type AccuracyCoverage = z.infer<typeof accuracyCoverageSchema>;

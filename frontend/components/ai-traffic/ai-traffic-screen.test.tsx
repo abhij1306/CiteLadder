@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { mswServer } from '@/test/msw-server';
-import { chooseFilterOption, openFilterOptions, openFilterRow } from '@/test/all-filters';
+import { openFilterOptions, openFilterRow } from '@/test/all-filters';
 import { projectScope, renderWithProviders } from '@/test/render';
 import { makeProject } from '@/test/fixtures/project';
 import { AiTrafficScreen } from './ai-traffic-screen';
@@ -52,8 +52,7 @@ const sourceBody = (availability: string, items: Record<string, unknown>[] = [])
 async function openEmptySetup() {
   const user = userEvent.setup();
   renderWithProviders(<CrawlLogConnections />, { projectSelection: projectScope(project) });
-  await screen.findByRole('heading', { name: 'No crawl logs connected' });
-  await user.click(screen.getByRole('button', { name: 'Connect crawl logs' }));
+  await user.click(await screen.findByRole('button', { name: 'Connect crawl logs' }));
   return user;
 }
 const STALLED_SOURCE = {
@@ -177,7 +176,7 @@ describe('AI Traffic state and navigation', () => {
     await user.click(await screen.findByRole('radio', { name: /Upload file/ }));
     expect(screen.getByText('Create an upload source first.')).toBeVisible();
     expect(screen.queryByRole('combobox', { name: 'Upload source' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Create source' }));
+    await user.click(screen.getByRole('button', { name: 'Connect' }));
     expect(await screen.findByRole('combobox', { name: 'Upload source' })).toHaveTextContent(
       'example.test',
     );
@@ -224,14 +223,11 @@ describe('AI Traffic state and navigation', () => {
     const user = await openEmptySetup();
     const dialog = await screen.findByRole('dialog', { name: 'Connect crawl logs' });
     await user.click(within(dialog).getByRole('radio', { name: /Amazon CloudFront/ }));
-    expect(
-      within(dialog).getByText(/In us-east-1, create an Amazon Data Firehose stream/),
-    ).toBeVisible();
     expect(within(dialog).queryByRole('combobox', { name: 'Sampling' })).not.toBeInTheDocument();
     const interval = within(dialog).getByLabelText('Firehose buffer interval (seconds)');
     await user.clear(interval);
     await user.type(interval, '300');
-    await user.click(within(dialog).getByRole('button', { name: 'Create source' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Connect' }));
     expect(await within(dialog).findByText(/\/v1\/crawl-logs\/firehose\/9{8}-/)).toBeVisible();
     expect(created).toEqual({
       setup: 'aws_firehose',
@@ -301,7 +297,7 @@ describe('AI Traffic state and navigation', () => {
       within(dialog).getByLabelText('Pub/Sub subscription'),
       'projects/acme-prod/subscriptions/crawlers-sub',
     );
-    await user.click(within(dialog).getByRole('button', { name: 'Create source' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Connect' }));
     expect(
       await within(dialog).findByText(/--labels=citeladder-source=abcdefghijklmnopqrstuvwxyz/),
     ).toBeVisible();
@@ -320,7 +316,7 @@ describe('AI Traffic state and navigation', () => {
     expect(await within(dialog).findByText(/^Verified\./)).toBeVisible();
     expect(await screen.findByText(/Google Cloud · Awaiting data · Active/)).toBeVisible();
   });
-  it('disables the Google Cloud option where no reader service account is configured', async () => {
+  it('hides the Google Cloud option where no reader service account is configured', async () => {
     mswServer.use(
       http.get(root + '/crawl-logs/sources', () =>
         HttpResponse.json({
@@ -336,9 +332,8 @@ describe('AI Traffic state and navigation', () => {
     );
     await openEmptySetup();
     const dialog = await screen.findByRole('dialog', { name: 'Connect crawl logs' });
-    const option = await within(dialog).findByRole('radio', { name: /Google Cloud/ });
-    expect(option).toBeDisabled();
-    expect(within(dialog).getByText('Not available in this environment.')).toBeVisible();
+    expect(await within(dialog).findByRole('radio', { name: /Amazon CloudFront/ })).toBeVisible();
+    expect(within(dialog).queryByRole('radio', { name: /Google Cloud/ })).toBeNull();
   });
   it('asks for the new sink filter after a catalog change and records the confirmation', async () => {
     const id = '99999999-9999-4999-8999-999999999999';
@@ -423,7 +418,7 @@ describe('AI Traffic state and navigation', () => {
     );
     const user = await openEmptySetup();
     const dialog = await screen.findByRole('dialog', { name: 'Connect crawl logs' });
-    const create = within(dialog).getByRole('button', { name: 'Create source' });
+    const create = within(dialog).getByRole('button', { name: 'Connect' });
     await waitFor(() => expect(create).toBeEnabled());
     await user.click(create);
     await within(dialog).findByRole('button', { name: 'Copy token' });
@@ -434,10 +429,10 @@ describe('AI Traffic state and navigation', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await user.click(screen.getByRole('button', { name: 'Connect crawl logs' }));
-    expect(screen.getByRole('button', { name: 'Create source' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Connect' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Copy token' })).not.toBeInTheDocument();
   });
-  it('carries the insight project and filters into the Pages destination', async () => {
+  it('carries the insight project and filters into Page explorer', async () => {
     mswServer.use(
       http.get(root + '/ai-traffic/insights', () =>
         HttpResponse.json({
@@ -449,7 +444,7 @@ describe('AI Traffic state and navigation', () => {
             {
               pattern: 'key_event_concentration',
               copy: 'Key events co-occurred on these pages.',
-              url_hashes: [],
+              pages: [],
               numbers: { key_events: 10 },
               coverage: { ga4: 'complete' },
             },
@@ -464,9 +459,9 @@ describe('AI Traffic state and navigation', () => {
     );
     const link = await screen.findByRole('link', { name: /Inspect pages/ });
     const destination = new URL(link.getAttribute('href')!, window.location.origin);
+    expect(destination.pathname).toBe('/pages');
     expect(Object.fromEntries(destination.searchParams)).toEqual({
       project: project.id,
-      tab: 'pages',
       range: '90d',
       sort: 'key_events_desc',
       pattern: 'key_event_concentration',
@@ -504,27 +499,6 @@ describe('AI Traffic state and navigation', () => {
   });
   it('persists tab selection, renders accessible activity and exports the selected filters', async () => {
     let exportStatus: string | null = null;
-    const exportedPages = { value: null as URLSearchParams | null };
-    const page = {
-      url_hash: 'a'.repeat(64),
-      canonical_url: 'https://example.test/page',
-      display_path: '/page',
-      folder: '/page',
-      resource_class: 'page',
-      crawl: { state: 'zero', value: 0, coverage: 'complete', reason: null },
-      referrals: { state: 'flagged', value: null, coverage: 'partial', reason: 'thresholding' },
-      citations: { state: 'not_connected', value: null, coverage: null, reason: null },
-      findings: {
-        state: 'unavailable',
-        value: null,
-        coverage: null,
-        reason: 'incomplete_coverage',
-      },
-      key_events: null,
-      errors_4xx: 0,
-      errors_5xx: 0,
-      last_crawl: null,
-    };
     mswServer.use(
       http.get(root + '/ai-traffic/overview', () =>
         HttpResponse.json({
@@ -582,46 +556,8 @@ describe('AI Traffic state and navigation', () => {
           },
         }),
       ),
-      http.get(root + '/ai-traffic/pages', () =>
-        HttpResponse.json({
-          window_start: '2026-10-01',
-          window_end: '2026-10-04',
-          items: [page],
-          next_cursor: null,
-          observed_crawl_coverage: {
-            state: 'unavailable',
-            share: null,
-            known_pages: 10,
-            observed_pages: null,
-            inventory_date: null,
-            inventory_complete: false,
-            sample_mode: true,
-            label: 'Observed crawl coverage',
-          },
-        }),
-      ),
-      http.get(root + '/ai-traffic/pages/' + page.url_hash, () =>
-        HttpResponse.json({
-          page: {
-            ...page,
-            crawl: { state: 'flagged', value: 3, coverage: 'partial', reason: null },
-            referrals: { ...page.referrals, reason: 'projection_pending' },
-            key_events: 2,
-          },
-          window_start: '2026-10-01',
-          window_end: '2026-10-04',
-          crawls: [],
-          referrals: [],
-          citations: [],
-          provenance: { crawl_id: null, formula_version: '1', bounded: false },
-        }),
-      ),
-      http.get(root + '/ai-traffic/pages/export', ({ request }) => {
-        exportedPages.value = new URL(request.url).searchParams;
-        return new HttpResponse('path\n/page', { headers: { 'content-type': 'text/csv' } });
-      }),
     );
-    const view = renderWithProviders(<AiTrafficScreen />, {
+    renderWithProviders(<AiTrafficScreen />, {
       projectSelection: projectScope(project),
     });
     await screen.findByText(/No matching requests were observed/);
@@ -638,13 +574,13 @@ describe('AI Traffic state and navigation', () => {
     expect(screen.getByRole('button', { name: /^Period:/ })).toBeVisible();
     await openFilterOptions(user, 'Status code');
     const statusField = await screen.findByRole('spinbutton', { name: 'Response status' });
-    const statusRow = () => screen.getByRole('menuitem', { name: /^Status code:/ });
+    const statusRow = () => screen.getByRole('button', { name: /^Status code:/, hidden: true });
     fireEvent.change(statusField, { target: { value: '40' } });
     expect(statusRow()).toHaveAccessibleName('Status code: Any status');
     fireEvent.change(statusField, { target: { value: '404' } });
     expect(statusRow()).toHaveAccessibleName('Status code: 404');
     await user.keyboard('{Escape}');
-    expect(await screen.findByRole('button', { name: 'Filters (1)' })).toHaveAttribute(
+    expect(await screen.findByRole('button', { name: 'Status code: 404' })).toHaveAttribute(
       'data-active',
     );
     await user.click(screen.getByRole('button', { name: 'Export CSV' }));
@@ -656,54 +592,6 @@ describe('AI Traffic state and navigation', () => {
     await user.click(screen.getByRole('tab', { name: 'Referrals' }));
     expect(await openFilterRow(user, 'Chart interval', 'Week')).toBeVisible();
     await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('tab', { name: 'Pages' }));
-    await screen.findByRole('table', { name: 'Path-level AI traffic with separate signal units' });
-    await chooseFilterOption(user, 'Resource class', 'Page');
-    await waitFor(() =>
-      expect(new URLSearchParams(window.location.search).get('resource')).toBe('page'),
-    );
-    await openFilterOptions(user, 'Folder');
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Folder' }), {
-      target: { value: '/page' },
-    });
-    await user.keyboard('{Escape}');
-    expect(await screen.findByRole('button', { name: 'Filters (2)' })).toHaveAttribute(
-      'data-active',
-    );
-    await user.click(screen.getByRole('button', { name: /^Requests/ }));
-    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
-    await waitFor(() => expect(exportedPages.value?.get('folder')).toBe('/page'));
-    expect(exportedPages.value?.get('resource_class')).toBe('page');
-    expect(exportedPages.value?.get('sort')).toBe('requests_desc');
-    await user.click(
-      screen.getByRole('button', { name: 'View AI traffic for https://example.test/page' }),
-    );
-    const panel = await screen.findByRole('dialog', { name: '/page' });
-    expect(
-      new URL(
-        within(panel).getByRole('link', { name: 'Referrals' }).getAttribute('href')!,
-        window.location.origin,
-      ).searchParams.get('project'),
-    ).toBe(project.id);
-    const record = (name: string) =>
-      within(panel).queryByText(name, { selector: 'dt' })?.nextElementSibling?.textContent;
-    expect(within(panel).getByText(/^Sources:/)).toHaveTextContent(
-      'Sources: Crawlers · Referrals · Visibility · Site health',
-    );
-    expect(record('Crawler requests')).toBeUndefined();
-    expect(
-      within(panel).getByRole('heading', { name: 'First and last observations' }).parentElement,
-    ).toHaveTextContent('First and last observations—None');
-    mswServer.use(
-      http.get(
-        root + '/ai-traffic/pages/' + page.url_hash,
-        () => new HttpResponse(null, { status: 403 }),
-      ),
-    );
-    await view.queryClient.refetchQueries({ predicate: (q) => q.queryKey.includes('url') });
-    await waitFor(() =>
-      expect(within(panel).queryByText('First and last observations')).not.toBeInTheDocument(),
-    );
   }, 20_000);
   it('leads with Referrals and drops crawl-only views when crawl logs are unavailable', async () => {
     const dashboards: URLSearchParams[] = [];

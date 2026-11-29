@@ -1,39 +1,25 @@
 import { clsx, type ClassValue } from 'clsx';
 import { extendTailwindMerge } from 'tailwind-merge';
 
+import { MERGE_ROLES } from '@/lib/merge-roles.gen';
+
 const twMerge = extendTailwindMerge({
   extend: {
-    theme: { radius: ['mark', 'control', 'card', 'overlay'] },
+    theme: {
+      radius: MERGE_ROLES.radius,
+      spacing: MERGE_ROLES.spacing,
+      container: MERGE_ROLES.container,
+      ease: MERGE_ROLES.ease,
+    },
     classGroups: {
-      'font-size': [
-        {
-          text: [
-            'display-lg',
-            'display-md',
-            'title',
-            'title-sm',
-            'stat',
-            'lead',
-            'body-lg',
-            'body',
-            'body-sm',
-            'label',
-            'label-lg',
-            'heading',
-            'caption',
-            'eyebrow',
-            'data',
-            'code',
-            'display',
-            'subheading',
-            'prose',
-            'screen-label',
-            'figure-xl',
-            'figure',
-            'data-sm',
-          ],
-        },
-      ],
+      duration: [{ duration: MERGE_ROLES.duration }],
+      transition: [{ transition: MERGE_ROLES.transition }],
+      opacity: [{ opacity: MERGE_ROLES.opacity }],
+      z: [{ z: MERGE_ROLES.z }],
+      'grid-cols': [{ 'grid-cols': MERGE_ROLES.gridCols }],
+      'font-weight': [{ font: MERGE_ROLES.fontWeight }],
+      'font-family': [{ font: MERGE_ROLES.fontFamily }],
+      'font-size': [{ text: MERGE_ROLES.fontSize }],
     },
   },
 });
@@ -54,7 +40,8 @@ export function isOneOf<T extends string | number>(
   allowed: readonly T[],
   value: unknown,
 ): value is T {
-  return allowed.some((item) => item === value);
+  const options: readonly unknown[] = allowed;
+  return options.includes(value);
 }
 
 export function emailInitials(email: string) {

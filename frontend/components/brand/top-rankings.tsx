@@ -5,9 +5,8 @@ import type { VisibilityMatrix } from '@citeladder/contracts/visibility-matrix';
 import { Absence } from '@/components/ui/absence';
 import { BrandMark } from '@/components/ui/brand-mark';
 import { GridTableSkeleton, RankLegend, RankTable } from '@/components/ui/heat-table';
-import { Stack } from '@/components/ui/layout';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
-import { Select } from '@/components/ui/select';
+import { FilterChoice, HeadControls } from '@/components/ui/filter-bar';
 import { MATRIX_DIMENSIONS, RANKING_DIMENSIONS } from '@/lib/config/visibility';
 import { stringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
 import { formatRate } from '@/lib/visibility/dashboard';
@@ -68,29 +67,26 @@ export function TopRankings({
     <Section aria-labelledby="insights-rankings">
       <SectionHeader
         actions={
-          <Select
-            ariaLabel="Rank by"
-            value={by}
-            options={RANKING_DIMENSIONS}
-            onValueChange={setBy}
+          <HeadControls
+            view={
+              <FilterChoice label="Rank" value={by} options={RANKING_DIMENSIONS} onChange={setBy} />
+            }
           />
         }
       >
         <SectionTitle id="insights-rankings">Top rankings</SectionTitle>
       </SectionHeader>
-      <Stack>
-        {matrixBodyState(
-          query,
-          'rankings',
-          <GridTableSkeleton
-            label="Loading the rankings…"
-            variant="rank"
-            rows={pendingAxisLength(selected, by)}
-            columns={PLACES}
-          />,
-        ) ?? body()}
-        <RankLegend />
-      </Stack>
+      {matrixBodyState(
+        query,
+        'rankings',
+        <GridTableSkeleton
+          label="Loading the rankings…"
+          variant="rank"
+          rows={pendingAxisLength(selected, by)}
+          columns={PLACES}
+        />,
+      ) ?? body()}
+      <RankLegend />
     </Section>
   );
 }

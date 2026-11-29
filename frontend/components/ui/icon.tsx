@@ -1,27 +1,61 @@
-import type { ComponentPropsWithoutRef, ComponentType } from 'react';
+import type { ReactNode } from 'react';
 
 import type { IconGlyph } from '@/lib/icons';
+import { TEXT_TONE_CLASS, type TextTone } from '@/components/ui/text-role';
 import { cn } from '@/lib/utils';
 
-type GlyphProps = Readonly<{
-  className?: string;
-  'aria-hidden'?: true;
-  'aria-label'?: string;
-  role?: 'img';
-  'data-icon'?: '';
-}>;
+const ICON_SIZE = {
+  text: 'my-0.75 size-3.5',
+  field: 'my-0.5 size-4',
+  flush: 'size-3.5',
+  control: 'size-4',
+  lead: 'size-5',
+  feature: 'size-9',
+} as const;
 
-export type BrandGlyph = ComponentType<GlyphProps>;
+const ICON_TONE = { ...TEXT_TONE_CLASS, accent: 'text-accent' } as const;
+
+type IconSize = keyof typeof ICON_SIZE;
+
+const ICON_FLAGS = [
+  ['muted', 'opacity-muted'],
+  ['dim', 'opacity-[70%]'],
+  ['flipOnOpen', 'turn group-data-[state=open]:rotate-180 motion-reduce:transition-none'],
+  ['revealOnHover', 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'],
+  ['turnOnOpen', 'group-open:rotate-90'],
+  ['handle', 'cursor-grab'],
+  ['appOnly', 'site:hidden'],
+] as const;
+
+type IconFlags = Partial<Record<(typeof ICON_FLAGS)[number][0], boolean>>;
 
 export function Icon({
   icon: Glyph,
   label,
-  className,
-}: Readonly<{ icon: IconGlyph | BrandGlyph; label?: string; className?: string }>) {
+  tone,
+  size = 'text',
+  flip,
+  ...flags
+}: Readonly<
+  {
+    icon: IconGlyph;
+    label?: string;
+    tone?: TextTone | 'accent';
+    size?: IconSize;
+    flip?: boolean;
+  } & IconFlags
+>) {
   return (
     <Glyph
       data-icon=""
-      className={cn('my-0.75 size-3.5 shrink-0', className)}
+      className={cn(
+        ICON_SIZE[size],
+        'shrink-0',
+        tone && ICON_TONE[tone],
+        flip !== undefined && 'turn',
+        flip && 'rotate-180',
+        ICON_FLAGS.map(([name, classes]) => flags[name] && classes),
+      )}
       aria-hidden={label ? undefined : true}
       aria-label={label}
       role={label ? 'img' : undefined}
@@ -29,15 +63,10 @@ export function Icon({
   );
 }
 
-export function Dot({
-  className,
-  ...props
-}: Readonly<Omit<ComponentPropsWithoutRef<'span'>, 'children'>>) {
-  return (
-    <span
-      {...props}
-      className={cn('inline-block size-1.5 shrink-0 rounded-full', className)}
-      aria-hidden
-    />
-  );
+export function LineMark({ children }: Readonly<{ children: ReactNode }>) {
+  return <span className="h-body-line flex shrink-0 items-center">{children}</span>;
+}
+
+export function TitleMark({ children }: Readonly<{ children: ReactNode }>) {
+  return <span className="flex h-(--text-title--line-height) items-center">{children}</span>;
 }

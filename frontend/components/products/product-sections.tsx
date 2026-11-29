@@ -1,43 +1,24 @@
-import { useAnswerDialog } from '@/components/runs/answer-link';
 import { BrandMark } from '@/components/ui/brand-mark';
-import { IconButton } from '@/components/ui/button';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+import { LineMark } from '@/components/ui/icon';
 import { Inline } from '@/components/ui/layout';
-import { StatusMark, type StatusValue } from '@/components/ui/status-mark';
-import { DisplayTime } from '@/components/ui/display-time';
-import { TableActionsCell, TableCell, TableCellLines, TableRow } from '@/components/ui/table';
+import { TableCell, TableCellLines, TableRow } from '@/components/ui/table';
 import { TextLink } from '@/components/ui/text-link';
-import { Value } from '@/components/ui/value';
 import type { CommerceProductDetail } from '@citeladder/contracts/commerce-suite';
-import { FileSearch } from '@/lib/icons';
-import { formatCount, formatMean } from '@/lib/format';
-import { formatRate, holderCaption } from '@/lib/products/product-columns';
+import { formatCount } from '@/lib/format';
+import { holderCaption } from '@/lib/products/product-columns';
+
+import { meanValue } from './product-values';
 import { productHref, type ProductScopeFilters } from '@/lib/products/product-filters';
-import { useEngineCatalog } from '@/lib/providers/engines';
-
-type Answer = CommerceProductDetail['answers'][number];
-
-const OUTCOMES: Record<Answer['outcome'], { label: string; tone: StatusValue }> = {
-  won: { label: 'Won', tone: 'success' },
-  lost: { label: 'Lost', tone: 'danger' },
-  unranked: { label: 'Unranked', tone: 'info' },
-};
 
 const emptyWhen = (rows: readonly unknown[], message: string) =>
   rows.length ? undefined : ({ kind: 'empty', inline: true, message } as const);
 
-const answers = { key: 'answers', label: 'Answers', kind: 'number' } as const;
-
-const mean = (value: number | null) => (
-  <Value value={value === null ? null : formatMean(value)} absent="unavailable" />
-);
-const rate = (value: number | null) => (
-  <Value value={value === null ? null : formatRate(value)} absent="unavailable" />
-);
+const runs = { key: 'runs', label: 'Prompt runs', kind: 'number' } as const;
 
 const COMPETING_COLUMNS: readonly DataTableColumn[] = [
   { key: 'product', label: 'Product', kind: 'identity' },
-  { key: 'shared', label: 'Shared answers', kind: 'number' },
+  { key: 'shared', label: 'Named together', kind: 'number' },
   { key: 'ahead', label: 'Ranked above it', kind: 'number', priority: 'low' },
   { key: 'position', label: 'Position', kind: 'number' },
 ];
@@ -51,13 +32,15 @@ export function CompetingProducts({
     <DataTable
       title="Competing products"
       columns={COMPETING_COLUMNS}
-      state={emptyWhen(rows, 'No other product was named in its answers.')}
+      state={emptyWhen(rows, 'No other product was named beside it.')}
     >
       {rows.map((row) => (
         <TableRow key={row.holder_id}>
           <TableCell>
-            <Inline as="span">
-              {row.brand ? <BrandMark name={row.brand} placement="inline" /> : null}
+            <Inline as="span" align="start">
+              <LineMark>
+                <BrandMark name={row.brand || row.name} placement="inline" />
+              </LineMark>
               <TableCellLines
                 primary={
                   <TextLink
@@ -74,24 +57,21 @@ export function CompetingProducts({
           </TableCell>
           <TableCell numeric>{formatCount(row.shared)}</TableCell>
           <TableCell numeric>{formatCount(row.ahead)}</TableCell>
-          <TableCell numeric>{mean(row.position)}</TableCell>
+          <TableCell numeric>{meanValue(row.position)}</TableCell>
         </TableRow>
       ))}
     </DataTable>
   );
 }
 
-const MERCHANT_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'merchant', label: 'Merchant' },
-  answers,
-];
+const MERCHANT_COLUMNS: readonly DataTableColumn[] = [{ key: 'merchant', label: 'Merchant' }, runs];
 
 export function Merchants({ detail }: Readonly<{ detail: CommerceProductDetail }>) {
   return (
     <DataTable
       title="Merchants"
       columns={MERCHANT_COLUMNS}
-      state={emptyWhen(detail.merchants, 'No answer named a merchant for it.')}
+      state={emptyWhen(detail.merchants, 'No prompt run named a merchant for it.')}
     >
       {detail.merchants.map((row) => (
         <TableRow key={row.domain}>
@@ -108,7 +88,7 @@ export function Merchants({ detail }: Readonly<{ detail: CommerceProductDetail }
 const SEEN_IN_COLUMNS: readonly DataTableColumn[] = [
   { key: 'name', label: 'Shopping prompt' },
   { key: 'kind', label: 'Kind', width: 'category', priority: 'low' },
-  answers,
+  runs,
 ];
 
 export function SeenIn({
@@ -119,7 +99,7 @@ export function SeenIn({
     <DataTable
       title="Seen in"
       columns={SEEN_IN_COLUMNS}
-      state={emptyWhen(detail.seen_in, 'No shopping prompt’s answer named it.')}
+      state={emptyWhen(detail.seen_in, 'No shopping prompt named it.')}
     >
       {detail.seen_in.map((row) => (
         <TableRow key={row.target_id}>
@@ -142,7 +122,7 @@ export function SeenIn({
 
 const SOURCE_COLUMNS: readonly DataTableColumn[] = [
   { key: 'page', label: 'Page', kind: 'url' },
-  answers,
+  runs,
 ];
 
 export function Sources({ detail }: Readonly<{ detail: CommerceProductDetail }>) {
@@ -150,7 +130,7 @@ export function Sources({ detail }: Readonly<{ detail: CommerceProductDetail }>)
     <DataTable
       title="Sources"
       columns={SOURCE_COLUMNS}
-      state={emptyWhen(detail.sources, 'The answers that named it cited no pages.')}
+      state={emptyWhen(detail.sources, 'The prompt runs that named it cited no pages.')}
     >
       {detail.sources.map((row) => (
         <TableRow key={row.url}>
@@ -171,16 +151,16 @@ export function Sources({ detail }: Readonly<{ detail: CommerceProductDetail }>)
   );
 }
 
-const QUERY_COLUMNS: readonly DataTableColumn[] = [{ key: 'query', label: 'Query' }, answers];
+const QUERY_COLUMNS: readonly DataTableColumn[] = [{ key: 'query', label: 'Query' }, runs];
 
 export function FanOutQueries({ detail }: Readonly<{ detail: CommerceProductDetail }>) {
   return (
     <DataTable
-      title="Fan-out queries"
+      title="Query fan-outs"
       columns={QUERY_COLUMNS}
       state={emptyWhen(
         detail.fan_out_queries,
-        'No search queries were captured for the answers that named it.',
+        'No query fan-outs were captured for the prompt runs that named it.',
       )}
     >
       {detail.fan_out_queries.map((row) => (
@@ -192,95 +172,5 @@ export function FanOutQueries({ detail }: Readonly<{ detail: CommerceProductDeta
         </TableRow>
       ))}
     </DataTable>
-  );
-}
-
-const PROMPT_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'prompt', label: 'Prompt' },
-  { key: 'visibility', label: 'Visibility', kind: 'number' },
-  { key: 'appearances', label: 'Named in', kind: 'number', priority: 'low' },
-  { key: 'win', label: 'Win rate', kind: 'number', priority: 'low' },
-  { key: 'position', label: 'Position', kind: 'number' },
-];
-
-export function PromptMetrics({ detail }: Readonly<{ detail: CommerceProductDetail }>) {
-  return (
-    <DataTable
-      title="Prompts"
-      columns={PROMPT_COLUMNS}
-      state={emptyWhen(detail.prompts, 'No prompt named it in this window.')}
-    >
-      {detail.prompts.map((row) => (
-        <TableRow key={row.prompt_id ?? row.text}>
-          <TableCell>
-            <TableCellLines primary={row.text} />
-          </TableCell>
-          <TableCell numeric>{rate(row.visibility)}</TableCell>
-          <TableCell numeric>
-            {formatCount(row.appearances)} of {formatCount(row.executions)}
-          </TableCell>
-          <TableCell numeric>{rate(row.win_rate)}</TableCell>
-          <TableCell numeric>{mean(row.position)}</TableCell>
-        </TableRow>
-      ))}
-    </DataTable>
-  );
-}
-
-const ANSWER_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'prompt', label: 'Prompt' },
-  { key: 'engine', label: 'Engine', width: 'name', priority: 'low' },
-  { key: 'date', label: 'Date', kind: 'date', priority: 'low' },
-  { key: 'rank', label: 'Rank', kind: 'number', width: 'index' },
-  { key: 'outcome', label: 'Outcome', kind: 'status' },
-  { key: 'open', label: 'Open answer', kind: 'actions', width: 'action' },
-];
-
-export function Answers({ detail }: Readonly<{ detail: CommerceProductDetail }>) {
-  const answerDialog = useAnswerDialog();
-  const engines = useEngineCatalog();
-  const more = detail.answer_total - detail.answers.length;
-  return (
-    <>
-      <DataTable
-        title="Answers"
-        description={
-          more > 0
-            ? `Newest ${formatCount(detail.answers.length)} of ${formatCount(detail.answer_total)}`
-            : undefined
-        }
-        columns={ANSWER_COLUMNS}
-        state={emptyWhen(detail.answers, 'No answer named it in this window.')}
-      >
-        {detail.answers.map((row) => (
-          <TableRow key={row.task_id}>
-            <TableCell>
-              <TableCellLines primary={row.prompt_text} />
-            </TableCell>
-            <TableCell>{engines.label(row.engine)}</TableCell>
-            <TableCell>
-              <DisplayTime value={row.completed_at} dateOnly />
-            </TableCell>
-            <TableCell numeric>
-              <Value value={row.rank === null ? null : `#${row.rank}`} absent="unavailable" />
-            </TableCell>
-            <TableCell>
-              <StatusMark variant="status" value={OUTCOMES[row.outcome].tone}>
-                {OUTCOMES[row.outcome].label}
-              </StatusMark>
-            </TableCell>
-            <TableActionsCell>
-              <IconButton
-                icon={FileSearch}
-                variant="secondary"
-                onClick={() => answerDialog.open({ id: row.task_id, prompt_text: row.prompt_text })}
-                label={`Open the answer to ${row.prompt_text}`}
-              />
-            </TableActionsCell>
-          </TableRow>
-        ))}
-      </DataTable>
-      {answerDialog.dialog}
-    </>
   );
 }

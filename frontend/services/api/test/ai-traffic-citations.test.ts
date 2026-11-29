@@ -35,7 +35,10 @@ async function overview(t: Tenant, projectId: string, query = 'range=30d') {
 
 type Leg = { state: string; value: number | null; reason: string | null };
 type PageRow = { url_hash: string; canonical_url: string; citations: Leg };
-type UrlDetail = { page: PageRow | null; citations: { citation_id: string; audit_id: string }[] };
+type UrlDetail = {
+  page: PageRow | null;
+  citations: { citation_ids: string[]; audit_id: string }[];
+};
 
 async function trafficRead<T>(t: Tenant, projectId: string, path: string) {
   const response = await app.request(`/api/v1/projects/${projectId}/ai-traffic/${path}`, {
@@ -108,9 +111,13 @@ describe('AI Traffic Pages citations', () => {
     });
     const detail = await trafficRead<UrlDetail>(t, t.projectId, `pages/${guideHash}?range=30d`);
     expect(detail.body!.page?.citations.value).toBe(guide.length);
-    expect(detail.body!.citations.map((c) => [c.citation_id, c.audit_id])).toEqual(
-      guide.map((r) => [r.id, auditId]),
-    );
+    expect(detail.body!.citations).toEqual([
+      expect.objectContaining({
+        audit_id: auditId,
+        citations: guide.length,
+        citation_ids: guide.map((r) => r.id),
+      }),
+    ]);
   });
 
   it('reads each scope’s newest run in the window, so an older run’s citations drop out', async () => {
@@ -122,10 +129,10 @@ describe('AI Traffic Pages citations', () => {
     await db.updateTable('audits').set({ audit_scope: 'probe' }).where('id', '=', probe).execute();
     expect(
       (await trafficRead<UrlDetail>(t, t.projectId, path)).body!.citations.map((c) => [
-        c.citation_id,
+        c.citation_ids,
         c.audit_id,
       ]),
-    ).toEqual(guide.map((r) => [r.id, older]));
+    ).toEqual([[guide.map((r) => r.id), older]]);
     await finalizedRun(t, ['https://competitor.test/review']);
     const detail = await trafficRead<UrlDetail>(t, t.projectId, path);
     expect(detail.body).toMatchObject({ page: null, citations: [] });
@@ -148,7 +155,7 @@ describe('AI Traffic Pages citations', () => {
       other.projectId,
       `pages/${guide[0]!.url_hash}?range=30d`,
     );
-    expect(own.body!.citations.map((c) => c.citation_id)).toEqual(guide.map((r) => r.id));
+    expect(own.body!.citations.flatMap((c) => c.citation_ids)).toEqual(guide.map((r) => r.id));
   });
 });
 

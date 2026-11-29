@@ -9,15 +9,14 @@ import {
   HeatTable,
   type HeatValue,
 } from '@/components/ui/heat-table';
-import { Inline, Stack } from '@/components/ui/layout';
+import { InfoHint } from '@/components/ui/info-hint';
+import { FilterChoice, HeadControls } from '@/components/ui/filter-bar';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
-import { Select } from '@/components/ui/select';
 import { StateBlock } from '@/components/ui/state-block';
-import { SegmentedControl } from '@/components/ui/tabs';
-import { textRole } from '@/components/ui/typography';
+import { Text } from '@/components/ui/typography';
+import { ExportAction } from '@/components/ui/export-action';
 import { downloadCsv } from '@/lib/csv/download';
-import { MATRIX_DIMENSIONS, MATRIX_METRICS } from '@/lib/config/visibility';
-import { pluralCount } from '@/lib/format';
+import { MATRIX_DIMENSIONS, MATRIX_METRICS, POSITION_HINT } from '@/lib/config/visibility';
 import { setUrlParams, stringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
 import {
   cellAt,
@@ -28,9 +27,8 @@ import {
   READING_LABELS,
   type CellReading,
 } from '@/lib/visibility/matrix';
+import { todayIso } from '@/lib/iso-day';
 import { AxisLabel, matrixBodyState, pendingAxisLength, useAxisText } from './matrix-parts';
-
-const today = () => new Date().toISOString().slice(0, 10);
 
 const DIMENSIONS = MATRIX_DIMENSIONS.map((option) => option.value);
 const metricCodec = stringUrlCodec(
@@ -73,7 +71,7 @@ export function PerformanceMatrix({
     MATRIX_DIMENSIONS.filter((option) => option.value !== skip);
   const exportCsv = () =>
     downloadCsv(
-      `citeladder-matrix-${rows}-${columns}-${today()}`,
+      `citeladder-matrix-${rows}-${columns}-${todayIso()}`,
       [
         dimensionLabel(rows),
         dimensionLabel(columns),
@@ -90,7 +88,7 @@ export function PerformanceMatrix({
       ? {
           kind: 'value',
           text: reading.text,
-          detail: pluralCount(reading.answers, 'answer'),
+          detail: null,
           tint: place(reading.value),
         }
       : {
@@ -138,48 +136,61 @@ export function PerformanceMatrix({
 
   return (
     <Section aria-labelledby="insights-matrix">
-      <SectionHeader>
+      <SectionHeader
+        actions={
+          <HeadControls
+            view={
+              <>
+                <FilterChoice
+                  label="Metric"
+                  value={metric}
+                  options={MATRIX_METRICS}
+                  onChange={setMetric}
+                />
+                {metric === 'avg_position' ? (
+                  <InfoHint label="Position">{POSITION_HINT}</InfoHint>
+                ) : null}
+                <FilterChoice
+                  label="Rows"
+                  value={rows}
+                  options={options(columns)}
+                  onChange={setRows}
+                />
+                <Text variant="caption">vs</Text>
+                <FilterChoice
+                  label="Columns"
+                  value={columns}
+                  options={options(rows)}
+                  onChange={setColumns}
+                />
+                <Button
+                  variant="quiet"
+                  onClick={() =>
+                    setUrlParams({
+                      matrix_rows: rowsCodec.serialize(columns),
+                      matrix_columns: columnsCodec.serialize(rows),
+                    })
+                  }
+                >
+                  Switch axis
+                </Button>
+              </>
+            }
+            actions={
+              <ExportAction
+                scope="table"
+                formats={['csv']}
+                disabled={!readings.length}
+                onExport={async () => exportCsv()}
+              />
+            }
+          />
+        }
+      >
         <SectionTitle id="insights-matrix">Performance matrix</SectionTitle>
       </SectionHeader>
-      <Stack>
-        <Inline className="flex-wrap">
-          <SegmentedControl
-            ariaLabel="Matrix metric"
-            value={metric}
-            options={MATRIX_METRICS}
-            onChange={setMetric}
-          />
-          <span className="flex-1" />
-          <Select
-            ariaLabel="Rows"
-            value={rows}
-            options={options(columns)}
-            onValueChange={setRows}
-          />
-          <span className={textRole('caption')}>vs</span>
-          <Select
-            ariaLabel="Columns"
-            value={columns}
-            options={options(rows)}
-            onValueChange={setColumns}
-          />
-          <Button
-            onClick={() =>
-              setUrlParams({
-                matrix_rows: rowsCodec.serialize(columns),
-                matrix_columns: columnsCodec.serialize(rows),
-              })
-            }
-          >
-            Switch axis
-          </Button>
-          <Button onClick={exportCsv} disabled={!readings.length}>
-            Export CSV
-          </Button>
-        </Inline>
-        {body()}
-        <HeatScale note="Up to 10 per axis" />
-      </Stack>
+      {body()}
+      <HeatScale note="Up to 10 per axis" />
     </Section>
   );
 }

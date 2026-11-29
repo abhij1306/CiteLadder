@@ -8,7 +8,7 @@ import type { VisibilityEvidenceResponse } from '@citeladder/contracts';
 import { visibilityApi } from '@/lib/api/visibility';
 import { ActiveProjectScopeProvider } from '@/lib/project/active-project-scope';
 import { makeProject } from '@/test/fixtures/project';
-import { FiltersMenu } from '@/components/ui/filters-menu';
+import { AllFiltersMenu } from '@/components/ui/filter-bar';
 import { chooseFilterOption } from '@/test/all-filters';
 import { renderWithProviders } from '@/test/render';
 import { FanoutEvidence, useFanoutGroupFilter } from './fanout-evidence';
@@ -86,7 +86,7 @@ function Panel({
 }
 
 function PageGroupFilter() {
-  return <FiltersMenu filters={[useFanoutGroupFilter()]} />;
+  return <AllFiltersMenu filters={[useFanoutGroupFilter()]} />;
 }
 
 function EmptyPanel({ onClearFilters }: Readonly<{ onClearFilters?: () => void }>) {
@@ -119,7 +119,7 @@ describe('Fanout empty states', () => {
     vi.spyOn(visibilityApi, 'getFanoutSummary').mockReturnValue(new Promise(() => {}));
     const onClear = vi.fn();
     const view = renderWithProviders(<EmptyPanel />);
-    expect(screen.getByText('No searches recorded yet')).toBeVisible();
+    expect(screen.getByText('No query fan-outs recorded yet')).toBeVisible();
     expect(screen.getByRole('link', { name: 'View Runs' })).toHaveAttribute('href', '/runs');
     expect(screen.queryByRole('button', { name: /Clear filters/ })).toBeNull();
 
@@ -199,7 +199,7 @@ describe('Fanout paging', () => {
     await user.click(screen.getByRole('button', { name: 'Next page' }));
     expect(screen.getByText('11–15 of 15')).toBeVisible();
 
-    await user.type(screen.getByLabelText('Filter searches by text'), 'query');
+    await user.type(screen.getByLabelText('Filter query fan-outs by text'), 'query');
     expect(screen.getByText('1–10 of 15')).toBeVisible();
   });
 });
@@ -221,20 +221,12 @@ describe('Fanout grouping', () => {
     expect(new URLSearchParams(window.location.search).get('group')).toBe('prompt');
   });
 
-  it('keeps a cut surface list on one line, its whole list in a tooltip and a tab stop', async () => {
+  it('shows the surfaces of a query as logos named on hover and for screen readers', () => {
     vi.spyOn(visibilityApi, 'getFanoutSummary').mockReturnValue(new Promise(() => {}));
-    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (
-      this: HTMLElement,
-    ) {
-      return this.hasAttribute('data-scroll-content') ? 0 : 1000;
-    });
-    const user = userEvent.setup();
     renderWithProviders(<Panel projectId={A} />);
 
-    const surfaces = screen.getByText('ChatGPT API');
-    expect(surfaces).toHaveAttribute('data-truncated');
-    expect(surfaces).toHaveAttribute('tabindex', '0');
-    await user.hover(surfaces);
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('ChatGPT API');
+    const surfaces = screen.getByTitle('ChatGPT API');
+    expect(surfaces.querySelector('[data-engine-mark="chatgpt"]')).not.toBeNull();
+    expect(surfaces).toHaveTextContent('ChatGPT API');
   });
 });

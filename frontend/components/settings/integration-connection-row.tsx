@@ -78,7 +78,8 @@ function SyncButton({
   const reasonId = useId();
   const button = (
     <Button
-      className="min-w-22"
+      variant="quiet"
+      box="action"
       onClick={onSync}
       disabled={disabled}
       pending={pending}
@@ -129,7 +130,12 @@ function ConnectionActions({
   return (
     <>
       {picker.allowed && !hasProperty ? (
-        <Button onClick={picker.open} disabled={busy || picker.pending} aria-label={picker.label}>
+        <Button
+          variant="quiet"
+          onClick={picker.open}
+          disabled={busy || picker.pending}
+          aria-label={picker.label}
+        >
           {picker.verb}
         </Button>
       ) : null}
@@ -248,12 +254,8 @@ function ConnectionStatus({
   if (actionError) {
     return (
       <MarkLine
-        mark={
-          <StatusMark variant="status" value="danger">
-            Failed
-          </StatusMark>
-        }
-        text={humanizeApiError(actionError).message}
+        mark={<StatusMark tone="negative">Failed</StatusMark>}
+        text={humanizeApiError(actionError, "Couldn't update the connection. Try again.").message}
       />
     );
   }
@@ -261,7 +263,7 @@ function ConnectionStatus({
     return (
       <MarkLine
         mark={
-          <StatusMark variant="status" value={testState.ok ? 'success' : 'danger'}>
+          <StatusMark tone={testState.ok ? 'positive' : 'negative'}>
             {testState.ok ? 'Test passed' : 'Test failed'}
           </StatusMark>
         }
@@ -269,12 +271,7 @@ function ConnectionStatus({
       />
     );
   if (activeRun) return <RunSummary run={activeRun} runActive={runActive} />;
-  if (!grantConnected)
-    return (
-      <StatusMark variant="status" value="warning">
-        Reconnect to sync
-      </StatusMark>
-    );
+  if (!grantConnected) return <StatusMark tone="warning">Reconnect to sync</StatusMark>;
   return <StatusMark>Ready to sync</StatusMark>;
 }
 
@@ -324,7 +321,7 @@ function ConnectionRowView({
   return (
     <ItemRow
       data-testid={`connection-row-${connection.provider}`}
-      icon={<Icon icon={SourceIcon} className="text-ink-2" />}
+      icon={<Icon icon={SourceIcon} tone="ink-2" />}
       title={label}
       caption={
         <>
@@ -410,7 +407,11 @@ export function ConnectionRow({
             },
       );
     },
-    onError: (error) => setTestState({ ok: false, message: humanizeApiError(error).message }),
+    onError: (error) =>
+      setTestState({
+        ok: false,
+        message: humanizeApiError(error, "Couldn't test the connection. Try again.").message,
+      }),
   });
   // react-doctor-disable-next-line
   const syncMutation = useMutation(

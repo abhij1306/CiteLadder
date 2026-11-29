@@ -1,0 +1,237 @@
+@property --panel-top {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --panel-bottom {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+:root {
+  --spacing-panel-inset: var(--spacing-card);
+}
+
+[data-panel] {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--spacing-card);
+  min-width: 0;
+}
+
+[data-panel='card'] {
+  --spacing-panel-inset: var(--spacing-card);
+  padding: var(--spacing-panel-inset);
+}
+
+[data-panel='card'][data-accent] {
+  box-shadow:
+    inset 0 var(--spacing-mark) 0 var(--color-accent),
+    var(--shadow-card);
+}
+
+[data-panel='card'],
+[data-panel-frame] {
+  border-radius: var(--radius-card);
+  background-color: var(--color-panel);
+  color: var(--text-color-ink);
+  box-shadow: var(--shadow-card);
+  overflow: clip;
+}
+
+[data-panel='card'] > :nth-child(1 of :not([data-rung], [hidden])) {
+  --panel-top: 1;
+}
+[data-panel='card'] > :nth-last-child(1 of :not([data-rung], [hidden])) {
+  --panel-bottom: 1;
+}
+:is([data-panel='flat'], [data-slot-host]) > :nth-child(1 of :not([data-rung], [hidden])) {
+  --panel-top: inherit;
+}
+:is([data-panel='flat'], [data-slot-host]) > :nth-last-child(1 of :not([data-rung], [hidden])) {
+  --panel-bottom: inherit;
+}
+
+[data-panel]:has(> [data-slot-fill]) {
+  display: flex;
+  flex-direction: column;
+}
+[data-panel]:has(> [data-slot-fill]) > * {
+  min-width: 0;
+}
+[data-slot-fill] {
+  flex: 1 1 auto;
+}
+
+[data-slot-host] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-card);
+  min-width: 0;
+}
+
+[data-section-heading]:has(> [data-section-description]) {
+  display: flex;
+  flex-grow: 1;
+  align-items: center;
+  column-gap: var(--spacing-item);
+}
+
+[data-section-heading] > [data-section-description] {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  width: 0;
+  min-width: 0;
+  height: var(--spacing-body-line);
+  overflow: clip;
+  white-space: nowrap;
+  &::before {
+    content: '';
+  }
+}
+
+[data-bleed] {
+  min-width: 0;
+  margin-inline: calc(-1 * var(--spacing-panel-inset));
+  margin-top: calc(var(--panel-top) * -1 * var(--spacing-panel-inset));
+  margin-bottom: calc(var(--panel-bottom) * -1 * var(--spacing-panel-inset));
+  border-top: calc((1 - var(--panel-top)) * var(--rule-width)) solid var(--color-rule);
+}
+
+[data-bleed-rows] > * {
+  padding: calc((var(--spacing-row) - var(--spacing-body-line)) / 2) var(--spacing-panel-inset);
+}
+
+[data-bleed-rows] > [data-flush-row] {
+  padding: 0;
+}
+
+[data-bleed-rows] > * [data-button-shape='icon'] {
+  margin-block: calc((var(--spacing-body-line) - var(--spacing-control-md)) / 2);
+}
+
+[data-bleed] .table-frame tr > :first-child {
+  padding-inline-start: calc(var(--spacing-panel-inset) + var(--cell-indent, 0px));
+}
+[data-bleed] .table-frame tr > :last-child:not([data-tile-cell]) {
+  padding-inline-end: var(--spacing-panel-inset);
+}
+
+[data-app-grid='pair'] > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+:root:not([data-public-surface]) :is([data-panel='card'], [data-panel-frame]) {
+  --card-edge: var(--color-edge-card);
+  --card-frame: 0px;
+  position: relative;
+  box-shadow: none;
+}
+:root:not([data-public-surface]) :is([data-panel='card'], [data-panel-frame])::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--card-frame));
+  z-index: 2;
+  border: var(--rule-width) solid var(--card-edge);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+:root:not([data-public-surface]) [data-tray] {
+  border: var(--spacing-tray-frame) solid var(--color-tray);
+  border-top-width: 0;
+  border-radius: var(--radius-tray);
+  --card-edge: transparent;
+  --card-frame: var(--spacing-tray-frame);
+}
+:root:not([data-public-surface]) [data-tray='head-only'] {
+  padding-bottom: 0;
+}
+:root:not([data-public-surface])
+  :is(
+    [data-tray] > header,
+    [data-tray] > [data-panel='flat']:only-child > header:first-child,
+    [data-tray] > [data-slot-host]:only-child > [data-tab-head]:first-child
+  ) {
+  --text-heading: var(--text-label);
+  --text-heading--line-height: var(--text-label--line-height);
+  --text-title: var(--text-label);
+  --text-title--line-height: var(--text-label--line-height);
+  position: relative;
+  z-index: 1;
+  margin: calc(-1 * var(--spacing-panel-inset)) calc(-1 * var(--spacing-panel-inset)) 0;
+  padding: var(--spacing-tray-head-top) var(--spacing-tray-head-end) var(--spacing-tray-head-bottom)
+    var(--spacing-tray-head-start);
+  background: var(--color-tray);
+}
+:root:not([data-public-surface])
+  :is(
+    [data-tray] > header,
+    [data-tray] > [data-panel='flat']:only-child > header:first-child,
+    [data-tray] > [data-slot-host]:only-child > [data-tab-head]:first-child
+  )::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  inset-inline: 0;
+  height: var(--radius-tray-inner);
+  background:
+    radial-gradient(
+        circle at 100% 100%,
+        transparent calc(var(--radius-tray-inner) - var(--rule-width)),
+        var(--color-tray) var(--radius-tray-inner)
+      )
+      left top / var(--radius-tray-inner) var(--radius-tray-inner) no-repeat,
+    radial-gradient(
+        circle at 0 100%,
+        transparent calc(var(--radius-tray-inner) - var(--rule-width)),
+        var(--color-tray) var(--radius-tray-inner)
+      )
+      right top / var(--radius-tray-inner) var(--radius-tray-inner) no-repeat;
+  pointer-events: none;
+}
+:root:not([data-public-surface]) [data-tray='head-only'] > header::after {
+  display: none;
+}
+:root:not([data-public-surface])
+  :is(
+    [data-tray] > header + [data-bleed],
+    [data-tray] > header + [data-panel='flat'] > [data-bleed]:first-child,
+    [data-tray] > [data-panel='flat']:only-child > header:first-child + [data-bleed],
+    [data-tray]
+      > [data-panel='flat']:only-child
+      > header:first-child
+      + [data-panel='flat']
+      > [data-bleed]:first-child,
+    [data-tray]
+      > [data-slot-host]:only-child
+      > [data-tab-head]:first-child
+      ~ [role='tabpanel']
+      > [data-panel='flat']:first-child
+      > [data-bleed]:first-child
+  ) {
+  margin-top: calc(-1 * var(--spacing-card));
+  border-top-width: 0;
+}
+
+:root:not([data-public-surface]) [data-section-description] > span:has(> button) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+}
+:root:not([data-public-surface]) [data-section-description] button[data-button-variant] {
+  margin-block: calc((var(--spacing-body-line) - var(--spacing-control-md)) / 2);
+}
+
+@media (forced-colors: active) {
+  :is([data-panel='card'], [data-panel-frame], [data-main-column], .shadow-card):not(
+    :focus-visible
+  ) {
+    outline: var(--rule-width) solid transparent;
+  }
+}

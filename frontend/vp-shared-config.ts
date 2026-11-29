@@ -1,3 +1,6 @@
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
 import type { OxlintConfig } from 'vite-plus/lint';
 import type { OxfmtConfig } from 'vite-plus/fmt';
 
@@ -72,10 +75,16 @@ const apiTypeAssertionBaseline = [
   'services/api/src/visibility/dashboard.ts',
   'services/api/src/visibility/surface.ts',
   'services/api/src/web-evidence/acquisition.ts',
-  'services/api/src/workers/analytics-worker.ts',
   'services/api/src/workers/integration-dispatcher.ts',
   'services/api/src/workers/integration-worker.ts',
 ];
+
+const maxParamsBaseline = Object.keys(
+  createRequire(import.meta.url)('./scripts/max-params-baseline.json'),
+);
+const PARAMETER_SOURCES = ['apps', 'components', 'lib', 'packages', 'services'].map(
+  (root) => `${root}/**/*.{ts,tsx}`,
+);
 
 const ICONS_IMPORT = { name: '@tabler/icons-react', message: 'Import glyphs from @/lib/icons.' };
 const SEARCH_PARAMS_IMPORT = {
@@ -99,19 +108,54 @@ const CONSOLE_FILES = [
   '**/public/templates/**',
 ];
 const TEST_FILES = ['**/*.{test,spec}.{ts,tsx}', 'test/**', 'e2e/**', '**/test/**'];
+const RADIX_IMPORT = {
+  group: ['@radix-ui/*'],
+  message: 'Feature code uses the primitives in components/ui instead of importing Radix.',
+};
+const DESIGN_CANARY = 'scripts/design-lint/canary/**';
+const DESIGN_SOURCES = [
+  'components/**',
+  'apps/*/src/**',
+  'lib/**',
+  'packages/mcp-app/src/**',
+  DESIGN_CANARY,
+];
+const DESIGN_SCRIPTS = DESIGN_SOURCES.map((glob) => `${glob}/*.{ts,tsx}`);
+type LintRules = NonNullable<OxlintConfig['rules']>;
+const DESIGN_RULES = {
+  'shadcn/no-raw-colors': 'error',
+  'shadcn/no-arbitrary-values': ['error', { scanAllStrings: true }],
+  'shadcn/no-inline-styles': 'error',
+  'shadcn/no-unknown-classes': 'error',
+  'shadcn/require-static-classes': 'error',
+  'shadcn/no-restyle': ['error', { allow: ['layout'] }],
+  'design/reset-survivor': 'error',
+  'design/colour-literal': 'error',
+  'design/monochrome-colour': 'error',
+  'design/arbitrary-breakpoint': 'error',
+  'design/static-class': 'error',
+} satisfies LintRules;
+const SCREEN_RULES = {
+  'design/plain-element': 'error',
+  'design/surface-variant': 'error',
+  'design/raw-media': 'error',
+} satisfies LintRules;
+const WEBSITE_SOURCES = ['components/marketing/**', 'apps/marketing/**', 'apps/docs/**'];
+const offRules = (rules: LintRules): LintRules =>
+  Object.fromEntries(Object.keys(rules).map((rule) => [rule, 'off']));
 
 export const lintConfig: OxlintConfig = {
   plugins: ['typescript'],
-  // Central strictness contract (previously CLI flags on the lint script):
-  // warnings fail the gate and unused-disable directives are errors, for every
-  // entry point (`vp check`, `vp lint`, the pre-commit staged command) because
-  // CLI flags would otherwise take precedence and scatter the policy.
-  // `lint.options.typeAware`/`typeCheck` are deliberately NOT enabled: they are
-  // coupled in vite-plus 0.3.1, and verification against this repo surfaced 47
-  // pre-existing type-aware findings (mostly deliberate fire-and-forget
-  // `router()`/`invalidateQueries()` calls and test stubs). TypeScript
-  // diagnostics stay on `tsc --noEmit`; revisit type-aware adoption as a
-  // separate change.
+  jsPlugins: [
+    createRequire(import.meta.url).resolve('@shadcn/lint'),
+    fileURLToPath(new URL('./scripts/design-lint/plugin.mjs', import.meta.url)),
+  ],
+  settings: {
+    shadcn: {
+      ui: '@/components/ui',
+      note: 'Design values come from role tokens; a new look adds a role token (docs/design.md#design-values).',
+    },
+  },
   options: {
     denyWarnings: true,
     reportUnusedDisableDirectives: 'error',
@@ -134,10 +178,12 @@ export const lintConfig: OxlintConfig = {
     '**/test-results/**',
     '**/services/*/src/generated/**',
     '**/packages/*/src/generated/**',
+    DESIGN_CANARY,
   ],
   rules: {
     'no-array-constructor': 'error',
     'no-console': 'error',
+    'no-nested-ternary': 'error',
     'no-unused-expressions': 'warn',
     'no-unused-vars': [
       'error',
@@ -169,16 +215,32 @@ export const lintConfig: OxlintConfig = {
     'typescript/prefer-as-const': 'error',
     'typescript/prefer-namespace-keyword': 'error',
     'typescript/triple-slash-reference': 'error',
-    'no-restricted-imports': ['error', { paths: [ICONS_IMPORT, SEARCH_PARAMS_IMPORT] }],
+    'no-restricted-imports': [
+      'error',
+      { paths: [ICONS_IMPORT, SEARCH_PARAMS_IMPORT], patterns: [RADIX_IMPORT] },
+    ],
   },
   overrides: [
     {
       files: ['**/lib/icons.ts'],
-      rules: { 'no-restricted-imports': ['error', { paths: [SEARCH_PARAMS_IMPORT] }] },
+      rules: {
+        'no-restricted-imports': [
+          'error',
+          { paths: [SEARCH_PARAMS_IMPORT], patterns: [RADIX_IMPORT] },
+        ],
+      },
     },
     {
       files: ['**/lib/navigation/**'],
-      rules: { 'no-restricted-imports': ['error', { paths: [ICONS_IMPORT] }] },
+      rules: {
+        'no-restricted-imports': ['error', { paths: [ICONS_IMPORT], patterns: [RADIX_IMPORT] }],
+      },
+    },
+    {
+      files: ['components/ui/**'],
+      rules: {
+        'no-restricted-imports': ['error', { paths: [ICONS_IMPORT, SEARCH_PARAMS_IMPORT] }],
+      },
     },
     {
       files: BROWSER_FILES,
@@ -220,6 +282,11 @@ export const lintConfig: OxlintConfig = {
     {
       files: apiTypeAssertionBaseline,
       rules: { 'typescript/consistent-type-assertions': 'off' },
+    },
+    { files: PARAMETER_SOURCES, rules: { 'max-params': ['error', { max: 3 }] } },
+    {
+      files: [...TEST_FILES, '**/e2e/**', '**/*.d.ts', ...maxParamsBaseline],
+      rules: { 'max-params': 'off' },
     },
     {
       files: ['**/*.{js,jsx,mjs,ts,tsx,mts,cts}'],
@@ -268,6 +335,17 @@ export const lintConfig: OxlintConfig = {
         node: true,
       },
     },
+    { files: DESIGN_SCRIPTS, rules: { ...DESIGN_RULES, ...SCREEN_RULES } },
+    {
+      files: ['components/ui/**'],
+      rules: { ...offRules(SCREEN_RULES), 'shadcn/no-arbitrary-values': 'off' },
+    },
+    { files: WEBSITE_SOURCES, rules: { 'design/raw-media': 'off' } },
+    {
+      files: DESIGN_SOURCES.map((glob) => `${glob}/*.astro`),
+      rules: { 'design/astro-class': 'error' },
+    },
+    { files: TEST_FILES, rules: offRules({ ...DESIGN_RULES, ...SCREEN_RULES }) },
     {
       files: ['**/*.ts', '**/*.tsx', '**/*.mts', '**/*.cts'],
       rules: {
@@ -309,6 +387,5 @@ export const fmtConfig: OxfmtConfig = {
     '**/pnpm-lock.yaml',
     '**/services/*/src/generated/**',
     '**/packages/*/src/generated/**',
-    '**/apps/app/src/globals.css',
   ],
 };

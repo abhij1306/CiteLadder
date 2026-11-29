@@ -191,6 +191,7 @@
     "opportunity_orders": ["src/opportunities/order.ts"],
     "opportunity_snapshots": ["src/opportunities/refresh.ts"],
     "opportunity_verification_events": ["src/opportunities/verification.ts"],
+    "organic_landing_daily": ["src/traffic/page-days.ts"],
     "overview_layouts": ["src/projects/overview-layout.ts"],
     "page_snapshots": ["src/page-documents/fetch-task.ts"],
     "performance_dimension_stats": ["src/traffic/snapshot.ts"],
@@ -229,6 +230,7 @@
     "response_analyses": ["src/analysis/execution.ts"],
     "retrieved_sources": ["src/analysis/execution.ts"],
     "robots_snapshots": ["src/site-health/robots-snapshots.ts"],
+    "search_console_page_daily": ["src/traffic/page-days.ts"],
     "search_intelligence_calls": [
       "src/search-intelligence/acquisition-state.ts",
       "src/search-intelligence/maintenance.ts"

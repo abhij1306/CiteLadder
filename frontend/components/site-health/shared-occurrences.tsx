@@ -1,9 +1,9 @@
+import { PageLink } from '@/components/site-health/page-link';
 import { AskAgentLink } from '@/components/agent/ask-agent-link';
 import { EvidenceLine } from '@/components/site-health/issue-evidence';
 import { Inline, Stack } from '@/components/ui/layout';
-import { TextLink } from '@/components/ui/text-link';
-import { textRole } from '@/components/ui/typography';
-import { insetClasses, ledgerClasses, ledgerItemClasses } from '@/components/ui/workspace';
+import { UrlText } from '@/components/ui/table';
+import { Text } from '@/components/ui/typography';
 import type { SiteIssue } from '@citeladder/contracts';
 import { issueTitle } from '@/lib/site-health/issues';
 import {
@@ -37,10 +37,10 @@ export function SharedOccurrences({
   scope: SharedScope;
 }>) {
   return (
-    <Stack as="li" gap="workspace" className={ledgerItemClasses()}>
-      <div className={insetClasses()}>
+    <Stack as="li" gap="item">
+      <Stack gap="tight">
         <EvidenceLine lead={sharedEvidenceLead(entry.ruleId)} facts={entry.facts} text="body" />
-        <span className="type-caption">{sharedPagesLabel(scope)}</span>
+        <Text variant="caption">{sharedPagesLabel(scope)}</Text>
         <AskAgentLink
           appearance="text"
           handoff={{
@@ -51,10 +51,10 @@ export function SharedOccurrences({
         >
           Ask agent about these pages
         </AskAgentLink>
-      </div>
-      <ul className={ledgerClasses()}>
+      </Stack>
+      <Stack as="ul" gap="item">
         {entry.occurrences.map((occurrence) => (
-          <li key={occurrence.occurrence_id} className={ledgerItemClasses()}>
+          <Inline as="li" key={occurrence.occurrence_id} box="target">
             <AffectedPageLink
               crawlId={crawlId}
               siteUrlId={occurrence.site_url_id}
@@ -62,9 +62,9 @@ export function SharedOccurrences({
               url={occurrence.display_url}
               pageKind={occurrence.page_kind}
             />
-          </li>
+          </Inline>
         ))}
-      </ul>
+      </Stack>
     </Stack>
   );
 }
@@ -83,27 +83,22 @@ export function AffectedPageLink({
   pageKind: string | null;
 }>) {
   return (
-    <TextLink
-      text="body"
-      className="block min-w-0"
-      href={`/site/crawls/${crawlId}/pages/${siteUrlId}`}
-    >
-      <Stack as="span" gap="tight" className="min-w-0">
-        <Inline as="span" className="items-baseline justify-between">
-          <span
-            className={textRole('body', 'min-w-0 truncate')}
-            title={pageDisplayTitle(title, url)}
-          >
+    <PageLink text="body" box="block" crawlId={crawlId} siteUrlId={siteUrlId}>
+      <Stack as="span" gap="tight" box="shrink">
+        <Inline as="span" align="baseline" justify="between">
+          <Text variant="body" box="shrink" wrap="truncate" title={pageDisplayTitle(title, url)}>
             {pageDisplayTitle(title, url)}
-          </span>
+          </Text>
           {pageKind ? (
-            <span className="type-caption shrink-0">{pageKindLabel(pageKind)}</span>
+            <Text variant="caption" box="fixed">
+              {pageKindLabel(pageKind)}
+            </Text>
           ) : null}
         </Inline>
-        <span className="type-caption min-w-0 truncate" title={url}>
-          {url}
-        </span>
+        <Text variant="caption" box="row">
+          <UrlText url={url} />
+        </Text>
       </Stack>
-    </TextLink>
+    </PageLink>
   );
 }

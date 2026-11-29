@@ -7,7 +7,6 @@ import {
   TEXT_WIDTHS,
 } from '@/components/ui/skeleton-block';
 import type { ChartHeight } from '@/components/ui/chart';
-import { cn } from '@/lib/utils';
 
 type SkeletonProps = Readonly<{
   label?: string;
@@ -18,7 +17,6 @@ type SkeletonProps = Readonly<{
     | Readonly<{ variant: 'table'; columns: number; rows?: number }>
     | Readonly<{ variant: 'stat'; count?: number }>
     | Readonly<{ variant: 'facts'; rows?: number }>
-    | Readonly<{ variant: 'list'; rows?: number }>
     | Readonly<{ variant: 'chart'; height?: ChartHeight }>
   );
 
@@ -42,8 +40,6 @@ function SkeletonBody(props: SkeletonProps) {
       return <FigureBlocks count={props.count ?? 4} />;
     case 'facts':
       return <ShapeBlocks shape={{ kind: 'facts', rows: props.rows }} />;
-    case 'list':
-      return <ShapeBlocks shape={{ kind: 'list', rows: props.rows }} />;
     case 'chart':
       return <ShapeBlocks shape={{ kind: 'chart', height: props.height }} />;
     case 'text':
@@ -60,7 +56,7 @@ function TextBlocks({ lines = 3 }: Readonly<{ lines?: 1 | 2 | 3 }>) {
   return (
     <span className="grid gap-2">
       {TEXT_WIDTHS.slice(0, lines).map((width) => (
-        <SkeletonBlock key={width} className={cn('h-4', width)} />
+        <SkeletonBlock key={width} height="4" width={width} />
       ))}
     </span>
   );

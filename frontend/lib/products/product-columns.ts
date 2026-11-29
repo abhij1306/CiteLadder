@@ -8,26 +8,26 @@ export const PRODUCT_COLUMNS = [
   {
     key: 'visibility',
     label: 'Visibility',
-    hint: 'Share of answers in the window that named the product.',
+    hint: 'Share of prompt runs in the window that named the product.',
   },
-  { key: 'appearances', label: 'Appearances', hint: 'Answers that named the product.' },
+  { key: 'appearances', label: 'Appearances', hint: 'Prompt runs that named the product.' },
   {
     key: 'win_rate',
     label: 'Win rate',
-    hint: 'Of the ranked answers that named it, the share that ranked it first.',
+    hint: 'Of the ranked prompt runs that named it, the share that ranked it first.',
   },
   {
     key: 'position',
     label: 'Position',
-    hint: 'Its mean rank in the answers that ranked it; a carousel rank counts first.',
+    hint: 'Its mean rank in the prompt runs that ranked it; a carousel rank counts first.',
   },
   {
     key: 'mentioned_price',
     label: 'Mentioned price',
-    hint: 'Median price the answers quoted; other currencies are counted, not converted.',
+    hint: 'Median price the prompt runs quoted; other currencies are counted, not converted.',
   },
   { key: 'catalog_price', label: 'Catalog price', hint: 'The price in your catalog.' },
-  { key: 'merchants', label: 'Merchants', hint: 'Where the answers send shoppers to buy it.' },
+  { key: 'merchants', label: 'Merchants', hint: 'Where the prompt runs send shoppers to buy it.' },
 ] as const;
 
 export type ProductColumnKey = (typeof PRODUCT_COLUMNS)[number]['key'];
@@ -43,8 +43,6 @@ const missing = (state: MissingState, note?: string): ProductCell => ({
   state,
   ...(note ? { note } : {}),
 });
-
-export const formatRate = (value: number) => formatPercent(value);
 
 const figureCell = (value: number | null, format: (value: number) => string): ProductCell =>
   value === null ? missing('unavailable') : { kind: 'value', text: format(value) };
@@ -76,11 +74,11 @@ function merchantList(row: CommerceProductRow): ProductCell {
 export function productCell(row: CommerceProductRow, key: ProductColumnKey): ProductCell {
   switch (key) {
     case 'visibility':
-      return figureCell(row.visibility, formatRate);
+      return figureCell(row.visibility, formatPercent);
     case 'appearances':
       return { kind: 'value', text: formatCount(row.appearances) };
     case 'win_rate':
-      return figureCell(row.win_rate, formatRate);
+      return figureCell(row.win_rate, formatPercent);
     case 'position':
       return figureCell(row.position, formatMean);
     case 'mentioned_price':
@@ -99,7 +97,7 @@ export function productCell(row: CommerceProductRow, key: ProductColumnKey): Pro
 const HOLDER_LABELS = {
   owned: 'Your product',
   approved_competitor: 'Competitor',
-  ai_observed_competitor: 'Seen in answers',
+  ai_observed_competitor: 'Seen in prompts',
 } as const satisfies Record<CommerceProductRow['kind'], string>;
 
 const holderLabel = (kind: CommerceProductRow['kind']) => HOLDER_LABELS[kind];

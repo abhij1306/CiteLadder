@@ -22,58 +22,82 @@ import { cn } from '@/lib/utils';
 export type MeterTone = 'ink' | 'accent' | 'warning' | 'negative';
 
 const METER_FILL = {
-  ink: 'bg-ink',
+  ink: 'bg-accent',
   accent: 'bg-data-you',
   warning: 'bg-warning',
   negative: 'bg-negative',
 } as const satisfies Record<MeterTone, string>;
 
-const FILL_MOTION =
-  'block h-full [transition:width_var(--motion-slide)_var(--ease-standard),background-color_var(--motion-open)_var(--ease-standard)]';
+const FILL_MOTION = 'block h-full fill-share transition-meter';
 
 function percentOf(value: number | null, max: number) {
   if (value === null || max <= 0) return null;
   return (Math.min(max, Math.max(0, value)) / max) * 100;
 }
 
-function MeterTrack({
+const TRACK_SHAPE = {
+  meter: 'rounded-mark app:h-2 h-1.5 w-full site:bg-rule',
+  cell: 'rounded-mark h-2 w-30',
+  bar: 'rounded-mark h-2',
+  score: 'rounded-mark h-2 min-w-24',
+  progress: 'rounded-full h-1',
+} as const;
+
+type TrackSemantics =
+  | Readonly<{ kind: 'meter'; labelledBy?: string; label?: string; valueText: string }>
+  | Readonly<{ kind: 'decorative' }>;
+
+export function MeterTrack({
   value,
   max,
   fill,
-  labelledBy,
-  label,
-  valueText,
+  shape,
+  semantics,
+  toneName,
 }: Readonly<{
   value: number | null;
   max: number;
   fill: string;
-  labelledBy?: string;
-  label?: string;
-  valueText: string;
+  shape: keyof typeof TRACK_SHAPE;
+  semantics: TrackSemantics;
+  toneName?: string;
 }>) {
   const percent = percentOf(value, max);
+  const bar = (
+    <>
+      {percent === null ? null : (
+        <span className={cn(FILL_MOTION, fill)} style={{ '--share': `${percent}%` }} />
+      )}
+    </>
+  );
+  const track = cn('bg-well block overflow-hidden', TRACK_SHAPE[shape]);
+  if (semantics.kind === 'decorative')
+    return (
+      <span aria-hidden className={track}>
+        {bar}
+      </span>
+    );
   return (
     <div // NOSONAR
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
       role="meter"
-      aria-labelledby={labelledBy}
-      aria-label={labelledBy ? undefined : label}
+      aria-labelledby={semantics.labelledBy}
+      aria-label={semantics.labelledBy ? undefined : semantics.label}
       aria-valuemin={0}
       aria-valuemax={max}
       aria-valuenow={value === null ? undefined : Math.min(max, Math.max(0, value))}
-      aria-valuetext={valueText}
-      className="bg-well [[data-public-surface]_&]:bg-rule rounded-mark block h-1.5 w-full overflow-hidden"
+      aria-valuetext={semantics.valueText}
+      data-meter-tone={toneName}
+      className={track}
     >
-      {percent === null ? null : (
-        <span className={cn(FILL_MOTION, fill)} style={{ width: `${percent}%` }} />
-      )}
+      {bar}
     </div>
   );
 }
 
 function MeterLabelRow({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 [[data-public-surface]_&]:flex-nowrap">
+    <div className="site:flex-nowrap flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
       {children}
     </div>
   );
@@ -102,13 +126,10 @@ export function Meter({
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <MeterLabelRow>
-        <span
-          id={labelId}
-          className="text-body-sm text-ink [[data-public-surface]_&]:min-w-0 [[data-public-surface]_&]:break-words"
-        >
+        <span id={labelId} className="text-body text-ink site:min-w-0 site:break-words">
           {label}
         </span>
-        <span className="text-body-sm text-ink-2 whitespace-nowrap tabular-nums">
+        <span className="text-body text-ink-2 whitespace-nowrap tabular-nums">
           {valueLabel === undefined && value === null ? <Absence state="not_measured" /> : shown}
         </span>
       </MeterLabelRow>
@@ -116,8 +137,8 @@ export function Meter({
         value={value}
         max={METER_MAX}
         fill={METER_FILL[tone]}
-        labelledBy={labelId}
-        valueText={shown}
+        shape="meter"
+        semantics={{ kind: 'meter', labelledBy: labelId, valueText: shown }}
       />
     </div>
   );
@@ -130,26 +151,19 @@ export function CellMeter({
   valueText,
   tone,
 }: Readonly<{ label: string; value: number; max: number; valueText: string; tone: MeterTone }>) {
-  const shown = Math.min(max, Math.max(0, value));
-  const percent = max > 0 ? (shown / max) * 100 : 100;
   return (
-    <div // NOSONAR
-      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
-      role="meter"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={max}
-      aria-valuenow={shown}
-      aria-valuetext={valueText}
-      data-meter-tone={tone}
-      className="bg-well rounded-mark block h-2 w-30 overflow-hidden"
-    >
-      <span className={cn(FILL_MOTION, METER_FILL[tone])} style={{ width: `${percent}%` }} />
-    </div>
+    <MeterTrack
+      value={value}
+      max={max}
+      fill={METER_FILL[tone]}
+      shape="cell"
+      semantics={{ kind: 'meter', label, valueText }}
+      toneName={tone}
+    />
   );
 }
 
-const ROW_FILL = { neutral: 'bg-control-line', accent: 'bg-data-you' } as const;
+const ROW_FILL = { neutral: 'bg-data-other', accent: 'bg-data-you' } as const;
 
 export function MeterRow({
   name,
@@ -174,12 +188,15 @@ export function MeterRow({
         value={value}
         max={max}
         fill={ROW_FILL[tone]}
-        label={label}
-        valueText={
-          percent === null ? availabilityLabel('not_measured') : formatPercent(percent / 100)
-        }
+        shape="meter"
+        semantics={{
+          kind: 'meter',
+          label,
+          valueText:
+            percent === null ? availabilityLabel('not_measured') : formatPercent(percent / 100),
+        }}
       />
-      <span className="text-body-sm text-ink text-right tabular-nums">{figure}</span>
+      <span className="text-body text-ink text-right tabular-nums">{figure}</span>
     </div>
   );
 }
