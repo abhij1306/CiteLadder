@@ -71,7 +71,11 @@ describe('UserMenu', () => {
     await user.click(screen.getByRole('button', { name: /local@citeladder\.local/i }));
 
     const items = within(await screen.findByRole('menu')).getAllByRole('menuitem');
-    expect(items.map((item) => item.textContent)).toEqual(['Settings', 'MCP connections']);
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Settings',
+      'MCP connections',
+      'Appearance',
+    ]);
     // asChild renders the menuitem as the Link anchor itself.
     expect(items[0]).toHaveAttribute('href', `/settings?workspace=${WORKSPACE}`);
     expect(items[1]).toHaveAttribute('href', `/settings?tab=connections&workspace=${WORKSPACE}`);

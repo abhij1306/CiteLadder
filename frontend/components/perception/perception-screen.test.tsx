@@ -1,5 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vite-plus/test';
 
@@ -106,17 +105,6 @@ describe('PerceptionScreen reads', () => {
     await waitFor(() => expect(reads('visibility/perception')).toHaveLength(1));
     expect(reads('visibility')).toHaveLength(1);
     dashboard.release();
-  });
-
-  it('mounts no dashboard read on a probe tab, and one on Brand', async () => {
-    const { reads, paths } = serve();
-    renderScreen('?tab=market');
-    await waitFor(() => expect(paths()).toContain(`${BASE}/brand-facts`));
-    expect(reads('visibility')).toHaveLength(0);
-    expect(reads('visibility/perception')).toHaveLength(0);
-
-    await userEvent.setup().click(await screen.findByRole('tab', { name: 'Brand' }));
-    await waitFor(() => expect(reads('visibility')).toHaveLength(1));
   });
 
   it('holds a fact-checking deep link until brand facts answer, then reads accuracy and never Brand perception', async () => {

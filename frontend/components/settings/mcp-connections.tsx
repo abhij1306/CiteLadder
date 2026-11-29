@@ -8,7 +8,7 @@ import { claudeCodeCommand, MCP_SERVER_URL, mcpServersJson } from '@/lib/config/
 function Snippet({ label, value }: Readonly<{ label: string; value: string }>) {
   return (
     <Stack as="section" gap="compact">
-      <Inline className="flex-wrap justify-between">
+      <Inline wrap>
         <Text as="h3" variant="label">
           {label}
         </Text>

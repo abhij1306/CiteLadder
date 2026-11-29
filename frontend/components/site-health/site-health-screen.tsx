@@ -378,9 +378,9 @@ function screenBlockingState({
   return null;
 }
 
-function FullCrawlsUsedUp({ scope, allowed }: Readonly<{ scope: ProjectScope; allowed: boolean }>) {
+function FullCrawlsUsedUp({ scope }: Readonly<{ scope: ProjectScope }>) {
   const canRun = useWorkspaceCapability('run');
-  const { usedUp } = useCrawlBudget(scope, 'full_crawls', allowed && canRun);
+  const { usedUp } = useCrawlBudget(scope, 'full_crawls', canRun);
   return usedUp ? <Notice tone="warning">{usedUp}</Notice> : null;
 }
 

@@ -18,7 +18,6 @@ import { Columns, Stack } from '@/components/ui/layout';
 import { Text } from '@/components/ui/typography';
 import { RadioGroup } from '@/components/ui/radio-group';
 import { CopyButton } from '@/components/ui/copy-button';
-import { TextLink } from '@/components/ui/text-link';
 import { Checkbox } from '@/components/ui/checkbox';
 import { GcpFields, GcpSourceSetup } from './gcp-pull-setup';
 import { Notice } from '@/components/ui/notice';
@@ -31,7 +30,6 @@ export function CrawlLogSetup({
   model,
 }: Readonly<{ model: ReturnType<typeof useCrawlConnections> }>) {
   const { setup, setSetup, origin, setOrigin, setSampling, setFilter, setPoint, mutation } = model;
-  const chosen = CRAWL_LOG_SETUPS.find((s) => s.value === setup) ?? CRAWL_LOG_SETUPS[0];
   const firehose = setup === 'aws_firehose';
   const gcp = setup === 'gcp_pubsub_pull';
   const pullUnavailable = model.sources.data?.gcp_pull.availability !== 'available';
@@ -57,9 +55,6 @@ export function CrawlLogSetup({
           (s) => s.value !== 'gcp_pubsub_pull' || !pullUnavailable,
         ).map((s) => ({ value: s.value, label: s.label }))}
       />
-      <TextLink variant="external" href={chosen.guide} box="fit">
-        Setup guide: {chosen.label}
-      </TextLink>
       <Columns template="halves-desktop" gap="workspace">
         <Field label="Site origin" wide>
           {(field) => (

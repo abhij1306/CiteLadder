@@ -149,9 +149,9 @@ describe('SettingsScreen', () => {
     desktop(false);
     window.history.replaceState(null, '', '/settings');
     renderScreen();
-    screen.getByRole('tab', { name: 'Account' }).focus();
+    screen.getByRole('tab', { name: 'General' }).focus();
     await ue.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'Workspace' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Providers' })).toHaveAttribute('aria-selected', 'true');
     vi.unstubAllGlobals();
   });
 

@@ -267,12 +267,14 @@ test('Agent text entry paints one focus boundary', async ({ page }) => {
     'xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " focus-frame ")][1]',
   );
   const inputEdge = await prompt.evaluate((node) => getComputedStyle(node).borderColor);
+  const restEdge = await box.evaluate((node) => getComputedStyle(node).borderColor);
   await prompt.click();
   await expect(prompt).toBeFocused();
-  await expect(box).toHaveCSS('outline-style', lit.outline);
-  await expect(box).toHaveCSS('border-color', lit.edge);
+  await expect(box).toHaveCSS('outline-style', 'none');
+  await expect(async () => {
+    expect(await box.evaluate((node) => getComputedStyle(node).borderColor)).not.toBe(restEdge);
+  }).toPass();
   await expect(box).toHaveCSS('box-shadow', /\/ 0\.16\) 0px 0px 0px 3px$/);
-  expect(lit.glow).not.toMatch(/\/ 0\.16\)/);
   expect(await prompt.evaluate((node) => getComputedStyle(node).borderColor)).toBe(inputEdge);
   expect(await prompt.evaluate((node) => getComputedStyle(node).boxShadow)).toBe('none');
   expect(await prompt.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe('none');

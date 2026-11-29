@@ -7,7 +7,6 @@ import { useProjectCreation } from '@/components/layout/use-project-creation';
 import type { Project } from '@citeladder/contracts';
 import { ChevronDown, Pencil, Plus } from '@/lib/icons';
 import { newProjectDestination } from '@/lib/navigation/project-destination';
-import { TitleCaption } from '@/components/ui/title-caption';
 
 export function ProjectControls({
   activeProject,
@@ -40,10 +39,7 @@ export function ProjectControls({
             disabled={!canAddProject}
             onSelect={() => router(newProjectDestination(activeWorkspaceId))}
           >
-            <TitleCaption
-              title="Add project"
-              caption={remainingProjectSlots === 0 ? 'Project limit reached' : null}
-            />
+            Add project
           </MenuItem>
         ) : null}
       </MenuContent>

@@ -328,7 +328,7 @@ export function ReviewSummary({ review }: Readonly<{ review: SearchIntelligenceR
             { key: 'results', label: 'Results, at most', value: formatCount(review.planned_rows) },
             {
               key: 'estimate',
-              label: review.credential_mode === 'funded' ? 'AI credits' : 'DataForSEO estimate',
+              label: 'DataForSEO estimate',
               value: runEstimate(review),
             },
           ]}

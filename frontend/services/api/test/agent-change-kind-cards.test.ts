@@ -154,18 +154,18 @@ const METERED: [TabledKind, string, Spend | null][] = [
     'Page fetches use your own site crawl; nothing is metered',
     {
       holds: {},
-      budgets: { 'site_health.crawl_create': 1 },
+      budgets: { 'site_health.full_crawl': 1 },
     },
   ],
   [
     'rerun_page',
     'Page fetches use your own site crawl; nothing is metered',
-    { holds: {}, budgets: {} },
+    { holds: {}, budgets: { 'site_health.page_crawl': 1 } },
   ],
   [
     'rerun_issue_group',
     'Page fetches use your own site crawl; nothing is metered',
-    { holds: {}, budgets: {} },
+    { holds: {}, budgets: { 'site_health.page_crawl': 1 } },
   ],
   [
     'start_link_analysis',
@@ -320,7 +320,7 @@ it('start_crawl says it crawls the whole site, how many pages, and the full craw
     { label: 'Website', value: 'https://example.test/' },
     {
       label: 'Pages',
-      value: 'Up to 5 pages: your 1 tracked page, then new ones until the set is full',
+      value: 'Up to 500 pages: your 1 tracked page, then new ones until the set is full',
     },
     { label: 'Full crawls', value: '1 of 10 this period, counting this one' },
   ]);

@@ -23,7 +23,6 @@ import {
 import { useProjectContext } from '@/lib/project/project-context';
 
 import { useProjectCreation } from '@/components/layout/use-project-creation';
-import { TitleCaption } from '@/components/ui/title-caption';
 
 /**
  * ProjectSwitcher — brand avatar + active project name with a dropdown of
@@ -145,10 +144,7 @@ export function ProjectSwitcher() {
               disabled={!canAddProject}
               onSelect={() => router(newProjectDestination(activeWorkspaceId))}
             >
-              <TitleCaption
-                title="New project"
-                caption={remainingProjectSlots === 0 ? 'Project limit reached' : null}
-              />
+              New project
             </MenuItem>
           </>
         ) : null}
