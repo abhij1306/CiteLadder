@@ -15,7 +15,7 @@ Know what ChatGPT, Gemini, Claude and Google AI Overviews tell your buyers. Fix 
 ![Docker Compose](https://img.shields.io/badge/self--host-docker%20compose-2496ED?logo=docker&logoColor=white&style=flat-square)
 ![MCP server](https://img.shields.io/badge/MCP-server-6E56CF?style=flat-square)
 
-[Why CiteLadder](#why-citeladder) · [Features](#features) · [Quick start](#quick-start) · [MCP](#connect-an-ai-assistant-mcp) · [Hosted version](https://citeladder.com) · [Contributing](CONTRIBUTING.md)
+[Why CiteLadder](#why-citeladder) · [Features](#features) · [Quick start](#quick-start) · [MCP](#connect-an-ai-assistant-mcp) · [Hosted version](https://citeladder.com) · [Skills](https://github.com/abhij1306/CiteLadder-skills) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -85,8 +85,22 @@ claude mcp add --transport http citeladder http://localhost:8100/mcp \
   --header "Authorization: Bearer <MCP_TOKEN>"
 ```
 
-*Settings → MCP* shows the snippet for other clients. The bundled [agent plugin](plugins/citeladder)
-adds review skills.
+*Settings → MCP* shows the snippet for other clients.
+
+### CiteLadder Cloud plugin
+
+The official [CiteLadder plugin](plugins/citeladder) connects Claude, ChatGPT, Codex, Cursor and
+Grok to [CiteLadder Cloud](https://citeladder.com) at `https://api.citeladder.com/mcp`, with
+review skills. In ChatGPT, install it from the
+[plugin directory](https://chatgpt.com/plugins/plugin_asdk_app_6b04f8e29ee481919d3827248811c8f4);
+in Claude Code, run `/plugin marketplace add abhij1306/CiteLadder`. Other clients:
+[plugins/citeladder](plugins/citeladder#install).
+
+### CiteLadder Skills
+
+[CiteLadder Skills](https://github.com/abhij1306/CiteLadder-skills) is the free, MIT-licensed
+plugin with the CiteLadder method as agent skills. It needs no server: it runs on your own
+DataForSEO and Firecrawl connections.
 
 ## Contributing
 
