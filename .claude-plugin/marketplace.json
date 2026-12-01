@@ -1,0 +1,15 @@
+{
+  "name": "citeladder",
+  "description": "The official CiteLadder plugin for AI search visibility",
+  "owner": {
+    "name": "CiteLadder",
+    "url": "https://citeladder.com"
+  },
+  "plugins": [
+    {
+      "name": "citeladder",
+      "source": "./plugins/citeladder",
+      "description": "Review AI visibility, cited sources and Site Health from your CiteLadder Cloud projects. Read-only."
+    }
+  ]
+}

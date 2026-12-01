@@ -1,0 +1,20 @@
+{
+  "name": "citeladder",
+  "interface": {
+    "displayName": "CiteLadder"
+  },
+  "plugins": [
+    {
+      "name": "citeladder",
+      "source": {
+        "source": "local",
+        "path": "./plugins/citeladder"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Data & Analytics"
+    }
+  ]
+}

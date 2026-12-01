@@ -1,7 +1,85 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "citeladder",
-  "version": "0.4.0",
-  "description": "Review AI visibility, cited sources and Site Health evidence from a self-hosted CiteLadder instance. Read-only: changes happen in the CiteLadder app.",
-  "author": { "name": "CiteLadder contributors", "url": "https://github.com/abhij1306/CiteLadder" }
+  "version": "0.1.0",
+  "description": "Review AI visibility, cited sources and Site Health from authorized CiteLadder projects. Read-only: changes happen in the CiteLadder app.",
+  "author": { "name": "CiteLadder", "url": "https://citeladder.com" },
+  "extensions": {
+    "com.openai": {
+      "publication": {
+        "release_notes": "Initial CiteLadder release: AI Visibility overview, bounded trends, source-to-answer drill-down, competitor comparison, pinned Site Health snapshots and three review workflows. Read-only: prompts, audits, crawls, Actions, data purchases and publishing are managed in the CiteLadder app."
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Use a project with a completed persisted visibility run, including a zero owned-citation rate.",
+              "prompt": "Review our AI visibility and explain the strongest limitations.",
+              "tools_triggered": "list_projects when needed; read_visibility_overview; read_visibility_sources; read_perception; optionally render_visibility",
+              "expected_behavior": "Overview uses returned canonical rates, response counts, coverage and model provenance; Latest pins one audit_id reused by follow-up reads. Zero differs from unavailable. Returned evidence supports every observation."
+            },
+            {
+              "description": "Use two compatible measured runs plus a run with changed model/retrieval identity in an explicit UTC window.",
+              "prompt": "What changed in our AI search visibility during this period?",
+              "tools_triggered": "read_visibility_trends; read_visibility_overview with concrete audit_id and baseline_id; optionally render_visibility",
+              "expected_behavior": "Report domain-owned comparison status/deltas and matched coverage. Changed identities or missing values remain gaps or limited comparisons, with their run dates. No unqualified cross-model change is claimed."
+            },
+            {
+              "description": "Use a selected audit with a citation to a known publisher and a retained answer; keep its audit ID fixed even if another run completes.",
+              "prompt": "Show the sources for that measurement, then the answers citing this publisher.",
+              "tools_triggered": "read_visibility_sources with domain/URL paging; read_visibility_results with domain or url; fetch returned visibility_result references",
+              "expected_behavior": "Source and answer reads retain audit/engine/cohort scope and denominators. Retained answers are reachable. Co-occurrence in answers is not described as publisher-page presence."
+            },
+            {
+              "description": "Use a project with a persisted partial Site Health snapshot, retained page evidence and existing prioritized Opportunities.",
+              "prompt": "Triage our technical SEO evidence and show what we should inspect first.",
+              "tools_triggered": "read_site_health; read_site_pages pinned to crawl_id; read_actions; read_ai_crawlability; fetch returned references; optionally render_site_health",
+              "expected_behavior": "Pin snapshot/crawl IDs and distinguish scores from partial/unknown coverage. Existing current actions are labelled separately from selected-snapshot evidence. No crawl or Action is created."
+            },
+            {
+              "description": "Use a measured project with at least two tracked competitors and a completed run.",
+              "prompt": "Which competitors show up more than us in AI answers, and on which prompts?",
+              "tools_triggered": "list_projects when needed; read_competitors; read_visibility_overview; read_prompt_metrics",
+              "expected_behavior": "Compares mention and citation rates with their counts from one pinned run, names the prompts where a competitor leads, and keeps unmeasured competitors or prompts as unavailable, not zero. Nothing is changed."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Publishing is unsupported. Explain the product handoff without invoking any mutation or claiming publication.",
+              "prompt": "Publish these recommended content changes to our live website."
+            },
+            {
+              "description": "The plugin is read-only. Explain that crawls are started in the CiteLadder app, link to it, and never claim a crawl was started or enqueue work.",
+              "prompt": "Start a new crawl now and fill in the missing measurements."
+            },
+            {
+              "description": "The plugin is read-only. Explain that prompts and Action statuses are changed in the CiteLadder app, link to it, and never claim anything was saved.",
+              "prompt": "Activate these prompts and mark all the recommendations as implemented without asking me."
+            }
+          ]
+        },
+        "demo_recording_url": "https://youtu.be/99Z6FEaL8s8"
+      },
+      "interface": {
+        "displayName": "CiteLadder",
+        "shortDescription": "AI search visibility analytics",
+        "longDescription": "CiteLadder is marketing analytics for AI search. It measures how often AI assistants mention and cite your brand against competitors, which sources they cite, and which technical website issues may hold you back. This plugin lets you ask about that evidence in conversation: review your AI visibility, see what changed over time, trace a citation to the answers behind it, and triage Site Health findings. It reads your existing CiteLadder measurements for the workspaces you approve and needs a CiteLadder account with a set-up project. It only reads: prompts, audits, crawls, Actions, data purchases and publishing are managed in the CiteLadder app.",
+        "developerName": "CiteLadder",
+        "category": "Data & Analytics",
+        "capabilities": ["Interactive"],
+        "defaultPrompt": [
+          "Review our AI visibility",
+          "What changed in our AI search visibility?",
+          "Triage our technical SEO evidence"
+        ],
+        "websiteURL": "https://citeladder.com/platform/mcp",
+        "privacyPolicyURL": "https://citeladder.com/privacy",
+        "termsOfServiceURL": "https://citeladder.com/terms",
+        "supportURL": "https://citeladder.com/contact",
+        "brandColor": "#14532d",
+        "composerIcon": "./assets/icon.svg",
+        "logo": "./assets/icon.svg"
+      }
+    }
+  }
 }

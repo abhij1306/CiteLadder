@@ -53,7 +53,7 @@ frontend/services/api/src/config/   tunable product policy (JSON + typed loaders
 frontend/services/api/migrations/   the SQL schema
 frontend/packages/contracts/    API contracts shared by the app and the API
 frontend/packages/mcp-app/      the MCP Apps view embedded by the MCP server
-plugins/citeladder/             a Claude Code / agent plugin with review skills
+plugins/citeladder/             the official CiteLadder Cloud plugin (hosted MCP and review skills)
 docker/, Dockerfile             the self-hosted image
 ```
 

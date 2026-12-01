@@ -1,0 +1,14 @@
+{
+  "name": "citeladder",
+  "displayName": "CiteLadder",
+  "version": "0.1.0",
+  "description": "Review AI visibility, cited sources and Site Health from authorized CiteLadder projects. Read-only: changes happen in the CiteLadder app.",
+  "author": {
+    "name": "CiteLadder",
+    "url": "https://citeladder.com"
+  },
+  "homepage": "https://citeladder.com/platform/mcp",
+  "repository": "https://github.com/abhij1306/CiteLadder",
+  "mcpServers": "./mcp.json",
+  "privacyPolicyUrl": "https://citeladder.com/privacy"
+}
