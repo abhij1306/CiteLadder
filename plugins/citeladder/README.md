@@ -25,7 +25,7 @@ https://api.citeladder.com/mcp
 | Claude | **Customize → Connectors → Add custom connector**, name `CiteLadder`, the URL above, then **Connect**. |
 | Claude Code | `/plugin marketplace add abhij1306/CiteLadder`, then `/plugin install citeladder@citeladder`, and `/mcp` to sign in. |
 | Codex | `codex plugin marketplace add abhij1306/CiteLadder`, or add the URL under `[mcp_servers.citeladder]` in `~/.codex/config.toml` and run `codex mcp login citeladder`. |
-| Cursor | Add `{ "mcpServers": { "citeladder": { "url": "https://api.citeladder.com/mcp" } } }` to `~/.cursor/mcp.json`, then sign in when prompted. |
+| Cursor | Install the CiteLadder plugin from the Cursor marketplace, or add `{ "mcpServers": { "citeladder": { "url": "https://api.citeladder.com/mcp" } } }` to `~/.cursor/mcp.json`. Sign in when prompted. |
 | Grok | [grok.com/connectors](https://grok.com/connectors) → **New Connector → Custom**, paste the URL and sign in. |
 
 Any client that supports remote MCP servers (Streamable HTTP) with browser sign-in works the
@@ -41,4 +41,5 @@ Self-hosting CiteLadder? Its own MCP server is at `/mcp`; see the [main README](
 
 - `plugin.json` and `mcp.json`: the portable manifest (ChatGPT, Codex and other Agent Plugins hosts)
 - `.claude-plugin/plugin.json`: the Claude Code manifest, pointing at the same `mcp.json`
+- `.cursor-plugin/plugin.json`: the Cursor manifest, with the same server URL inline; the repo-root `.cursor-plugin/marketplace.json` points Cursor at this folder
 - `skills/`: the review skills
