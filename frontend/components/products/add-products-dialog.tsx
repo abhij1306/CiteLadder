@@ -331,6 +331,8 @@ export function AddProductsDialog({
           Back
         </Button>
         <Button
+          pending={apply.isPending}
+          pendingLabel="Importing…"
           variant="primary"
           disabled={apply.isPending || staged.products === 0}
           onClick={() =>
@@ -340,7 +342,7 @@ export function AddProductsDialog({
             })
           }
         >
-          {apply.isPending ? 'Importing…' : `Import ${pluralCount(staged.products, 'product')}`}
+          {`Import ${pluralCount(staged.products, 'product')}`}
         </Button>
       </>
     );
@@ -367,8 +369,14 @@ export function AddProductsDialog({
           <Icon icon={X} />
           Cancel
         </Button>
-        <Button variant="primary" disabled={!ready || busy} onClick={() => void submit()}>
-          {busy ? 'Reading…' : 'Review categories'}
+        <Button
+          pending={busy}
+          pendingLabel="Reading…"
+          variant="primary"
+          disabled={!ready || busy}
+          onClick={() => void submit()}
+        >
+          Review categories
         </Button>
       </>
     );

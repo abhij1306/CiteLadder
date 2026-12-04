@@ -136,8 +136,14 @@ function stageActions(
     return {
       back: <StepBack onClick={() => flow.setStep(0)} />,
       next: (
-        <Button variant="primary" onClick={() => flow.setStep(2)} disabled={!discoveryReady}>
-          {flow.discovery.isRunning ? 'Searching…' : 'Review'}
+        <Button
+          pending={flow.discovery.isRunning}
+          pendingLabel="Searching…"
+          variant="primary"
+          onClick={() => flow.setStep(2)}
+          disabled={!discoveryReady}
+        >
+          Review
         </Button>
       ),
     };

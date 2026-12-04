@@ -168,7 +168,7 @@ function RungRow({
         </span>
       </span>
       <span aria-hidden className={cn('flex items-center', geometry.line)}>
-        {step.status === 'running' ? <Spinner /> : <StepGlyph status={step.status} />}
+        <StepGlyph status={step.status} />
       </span>
       <span className={cn('flex min-w-0 flex-col', !last && geometry.gap)}>
         <span

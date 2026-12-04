@@ -216,4 +216,13 @@ it('takes a first connect through both workers to analysis_ready without provide
     backfill_state: 'complete',
     imported_through: WINDOW[1],
   });
+  await db
+    .updateTable('integration_sync_runs')
+    .set({ sync_kind: 'on_demand' })
+    .where('workspace_id', '=', t.workspaceId)
+    .execute();
+  expect(await readProjectReadiness(db, t)).toMatchObject({
+    stage: 'analysis_ready',
+    backfill_state: 'not_started',
+  });
 }, 30_000);

@@ -203,6 +203,7 @@ export function Inline({
 const COLUMN_TEMPLATE = {
   'label-value': 'grid-cols-label-value phone:grid-cols-1',
   'fields-action': 'grid-cols-[1fr_1fr_auto]',
+  'fields-stepper': 'desktop:grid-cols-[minmax(0,3fr)_minmax(0,2fr)_auto]',
   'body-field': 'grid-cols-[minmax(0,1fr)_96px]',
   choices: 'grid-cols-[auto_auto] justify-start',
   'rail-panel': 'desktop:grid-cols-label-value',

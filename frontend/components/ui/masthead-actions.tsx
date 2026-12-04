@@ -2,8 +2,8 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -277,7 +277,7 @@ function useFoldStage(header: HTMLElement | null, steps: number, controls: numbe
   );
   const need = fold?.controls === controls ? fold.need : UNFOLDED;
   const stage = need.length;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!header) return;
     const measure = () => {
       const last = need.at(-1);
@@ -318,7 +318,7 @@ function rowDeficit(header: HTMLElement): number {
 
 function useChildCount(node: HTMLElement | null) {
   const [count, setCount] = useState(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!node) return;
     const update = () =>
       setCount(

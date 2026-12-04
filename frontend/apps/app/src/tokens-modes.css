@@ -96,7 +96,6 @@
   --color-link: var(--ramp-zinc-47-a50);
   --scrollbar-thumb: var(--ramp-zinc-21-a15);
   --color-scrim: var(--ramp-black-a50);
-  --color-chart-grid: var(--color-rule);
   --color-rule-strong: var(--color-control-line);
   --radius-mark: 5px;
   --radius-control: 4px;
@@ -120,7 +119,7 @@
   --spacing-control-coarse: 44px;
   --button-hit: 40px;
   --spacing-sidebar: 240px;
-  --spacing-sidebar-rail: 56px;
+  --spacing-sidebar-rail: calc(2 * var(--spacing-sidebar-pad) + var(--spacing-nav-row));
   --spacing-page-tabs: 40px;
   --sticky-header-offset: calc(
     var(--masthead-block-size, var(--spacing-masthead)) + var(--strips-block-size, 0px)
@@ -145,8 +144,9 @@
   --shadow-nav-current: 0 0 0 0 var(--ramp-black-a4);
   --shadow-segment-thumb: 0 0 0 var(--rule-width) var(--color-edge-card);
   --spacing-sidebar-pad: 12px;
-  --spacing-nav-row-x: 10px;
   --spacing-nav-icon: 16px;
+  --spacing-nav-gap: 8px;
+  --spacing-nav-row-x: calc((var(--spacing-nav-row) - var(--spacing-nav-icon)) / 2);
   --spacing-cell-x: 14px;
   --spacing-tray-frame: 5px;
   --spacing-tray-head-top: 12px;
@@ -200,7 +200,6 @@
   --color-edge-field: oklch(from var(--ramp-grey-90_1) calc(1 - (1 - l) * var(--grey-dim)) c h);
   --color-edge-control: oklch(from var(--ramp-grey-89_4) calc(1 - (1 - l) * var(--grey-dim)) c h);
   --color-tray: oklch(from var(--ramp-grey-97_3) calc(1 - (1 - l) * var(--grey-dim)) c h);
-  --color-chart-grid: oklch(from var(--ramp-neutral-94_3) calc(1 - (1 - l) * var(--grey-dim)) c h);
   --color-data-other: oklch(from var(--ramp-neutral-81_4) calc(1 - (1 - l) * var(--grey-dim)) c h);
   --color-button-edge: oklch(from var(--ramp-stone-87_3) calc(1 - (1 - l) * var(--grey-dim)) c h);
   --color-control-edge: oklch(

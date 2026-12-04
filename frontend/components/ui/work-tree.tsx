@@ -84,12 +84,12 @@ export function TreeGroupingRow({
 }
 
 export function TreeIndent({ children }: Readonly<{ children: ReactNode }>) {
-  return <div className="phone:ml-2 ml-5 grid gap-1 pb-2">{children}</div>;
+  return <div className="phone:ml-0 ml-5 grid gap-1 pb-2">{children}</div>;
 }
 
 export function TreeLine({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <div className="border-rule phone:ml-2 phone:pl-1 ml-5 grid border-l pl-3">{children}</div>
+    <div className="border-rule phone:ml-0 phone:pl-1 ml-5 grid border-l pl-3">{children}</div>
   );
 }
 
@@ -99,7 +99,7 @@ export function TreeLeaf({ children }: Readonly<{ children: ReactNode }>) {
 
 export function TreeQuiet({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <p className="text-body text-ink-2 phone:ml-2 min-h-row ml-5 flex items-center px-2">
+    <p className="text-body text-ink-2 phone:ml-0 min-h-row ml-5 flex items-center px-2">
       {children}
     </p>
   );
@@ -107,7 +107,7 @@ export function TreeQuiet({ children }: Readonly<{ children: ReactNode }>) {
 
 export function TreeLoading({ label }: Readonly<{ label: string }>) {
   return (
-    <div aria-busy className="phone:ml-2 ml-5 grid gap-1">
+    <div aria-busy className="phone:ml-0 ml-5 grid gap-1">
       <span className="sr-only">{label}</span>
       {[0, 1, 2].map((row) => (
         <SkeletonBlock key={row} shape="control" height="10" />

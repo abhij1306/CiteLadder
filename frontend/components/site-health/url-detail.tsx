@@ -93,8 +93,14 @@ export function UrlDetail({
     );
   const detail = detailQuery.data;
   const rerunButton = (
-    <Button variant="primary" onClick={startRerun} disabled={rerun.isPending || usedUp !== null}>
-      {rerun.isPending ? 'Re-auditing…' : 'Re-audit this page'}
+    <Button
+      pending={rerun.isPending}
+      pendingLabel="Re-auditing…"
+      variant="primary"
+      onClick={startRerun}
+      disabled={rerun.isPending || usedUp !== null}
+    >
+      Re-audit this page
     </Button>
   );
   const rerunAction = left ? <Tooltip content={left}>{rerunButton}</Tooltip> : rerunButton;

@@ -291,25 +291,25 @@ describe('Inline provider setup', () => {
     );
     const { rerender } = renderWithProviders(dialog(true));
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Claude API, not connected' }));
+    const claude = await screen.findByRole('button', { name: 'Claude API, not connected' });
+    fireEvent.click(claude);
 
-    const setup = await screen.findByRole('region', { name: 'Connect a provider' });
+    const setup = await screen.findByRole('region', { name: 'Connect Anthropic' });
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
-    expect(await within(setup).findByRole('button', { name: 'Close Anthropic' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
+    expect(claude).toHaveAttribute('aria-expanded', 'true');
     expect(within(setup).getByLabelText(/api key/i)).toBeInTheDocument();
+    expect(within(setup).queryByText('OpenAI')).toBeNull();
 
-    fireEvent.click(within(setup).getByRole('button', { name: 'Close provider setup' }));
-    expect(screen.queryByRole('region', { name: 'Connect a provider' })).toBeNull();
+    fireEvent.click(within(setup).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('region', { name: 'Connect Anthropic' })).toBeNull();
+    expect(claude).toHaveAttribute('aria-expanded', 'false');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Claude API, not connected' }));
-    await screen.findByRole('region', { name: 'Connect a provider' });
+    fireEvent.click(claude);
+    await screen.findByRole('region', { name: 'Connect Anthropic' });
     rerender(dialog(false));
     rerender(dialog(true));
     await screen.findByRole('button', { name: 'Launch run' });
-    expect(screen.queryByRole('region', { name: 'Connect a provider' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Connect Anthropic' })).toBeNull();
   });
 });
 

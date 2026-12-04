@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
-import type { EventKind } from '@/components/ui/series-palette';
+import type { EventKind, SeriesTone } from '@/components/ui/series-palette';
+import { ShareSwatch } from '@/components/ui/share-bar';
 import { ChartTable } from '@/components/ui/chart-frame';
 
 import { Value } from '@/components/ui/value';
@@ -114,28 +115,37 @@ export function SingleMeasurements({
 }: Readonly<{
   label: string;
   point: TrendPoint;
-  lines: readonly Readonly<{ name: string; values: readonly (number | null)[] }>[];
+  lines: readonly Readonly<{
+    name: string;
+    tone: SeriesTone;
+    values: readonly (number | null)[];
+  }>[];
   format: (value: number) => string;
 }>) {
   return (
-    <div data-single-measurement="" className="flex min-w-0 flex-col gap-2">
-      <ul aria-label={label} className="flex min-w-0 flex-col">
+    <div data-single-measurement="" className="flex min-w-0 flex-col gap-3">
+      <ul aria-label={label} className="flex min-w-0 flex-wrap gap-x-12 gap-y-3">
         {lines.map((line) => {
           const value = line.values[0];
           return (
-            <li key={line.name} className="flex min-w-0 items-center justify-between gap-4 py-1">
-              <span className="text-body text-ink-2 min-w-0 truncate" title={line.name}>
-                {line.name}
+            <li key={line.name} className="flex max-w-60 min-w-0 flex-col gap-1">
+              <span className="text-caption text-ink-2 flex min-w-0 items-center gap-1.5">
+                <ShareSwatch tone={line.tone} />
+                <span className="truncate" title={line.name}>
+                  {line.name}
+                </span>
               </span>
-              <Value
-                className="shrink-0"
-                value={value === null || value === undefined ? null : format(value)}
-              />
+              <span className="text-figure font-figure text-ink tabular-nums">
+                <Value
+                  text="figure"
+                  value={value === null || value === undefined ? null : format(value)}
+                />
+              </span>
             </li>
           );
         })}
       </ul>
-      <p className="text-caption text-ink-2">{`Measured ${point.label}`}</p>
+      <p className="text-caption text-ink-2">{`Measured ${point.axisLabel ?? point.label}`}</p>
     </div>
   );
 }

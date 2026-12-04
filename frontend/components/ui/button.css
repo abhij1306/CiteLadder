@@ -39,3 +39,12 @@
 :root:not([data-public-surface]) button.face:not([data-button-variant])[data-state='open'] {
   color: var(--text-color-ink);
 }
+
+@keyframes busy-sweep {
+  from {
+    translate: -100% 0;
+  }
+  to {
+    translate: 200% 0;
+  }
+}

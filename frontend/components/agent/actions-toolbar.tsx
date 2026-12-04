@@ -23,6 +23,7 @@ import {
   MenuRadioItem,
   MenuTrigger,
 } from '@/components/ui/menu';
+import { CountPlaceholder } from '@/components/ui/skeleton-block';
 import { useToast } from '@/components/ui/toast';
 import { Check, ChevronDown, Plus } from '@/lib/icons';
 import { agentHandoffHref } from '@/lib/agent/handoff';
@@ -155,7 +156,17 @@ function AcceptAll({
   return (
     <Button variant="quiet" onClick={run} pending={accept.isPending} disabled={!newCount}>
       <Icon icon={Check} />
-      {newCount ? `Accept ${pluralCount(newCount, 'action')}` : 'Accept actions'}
+      {acceptLabel(newCount)}
     </Button>
   );
+}
+
+function acceptLabel(newCount: number | undefined) {
+  if (newCount === undefined)
+    return (
+      <span>
+        Accept <CountPlaceholder /> actions
+      </span>
+    );
+  return newCount ? `Accept ${pluralCount(newCount, 'action')}` : 'Accept actions';
 }

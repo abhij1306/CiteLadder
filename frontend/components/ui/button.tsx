@@ -11,7 +11,6 @@ import {
 import { Slot } from '@radix-ui/react-slot';
 import { Icon } from '@/components/ui/icon';
 import { ProjectLink } from '@/components/ui/project-link';
-import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 
 import type { IconGlyph } from '@/lib/icons';
@@ -59,7 +58,6 @@ const BUTTON_BOX = {
   middle: 'align-middle',
   fill: 'w-full',
   shrink: 'min-w-0 shrink',
-  share: 'flex-1',
   'rail-hidden': 'rail:hidden',
   'rail-hidden-fixed': 'rail:hidden shrink-0',
   corner: 'absolute top-6 right-6',
@@ -172,18 +170,21 @@ function NativeButton({
       )}
     >
       <span
-        aria-hidden={pending || undefined}
-        className={cn('inline-flex items-center gap-2', pending && 'invisible')}
+        aria-hidden={(pending && pendingLabel !== undefined) || undefined}
+        className="inline-flex items-center gap-2"
       >
         {children}
       </span>
       {pending ? (
-        <span className="absolute inset-0 inline-flex items-center justify-center gap-1 overflow-hidden">
-          <Spinner tone="inherit" />
-          <span className="inline-flex min-w-0 items-center gap-2 truncate">
-            {pendingLabel ?? children}
+        <>
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] motion-reduce:bg-current/10"
+          >
+            <span className="animate-busy-sweep absolute inset-y-0 left-0 w-1/2 bg-linear-to-r from-transparent via-current/20 to-transparent motion-reduce:hidden" />
           </span>
-        </span>
+          {pendingLabel === undefined ? null : <span className="sr-only">{pendingLabel}</span>}
+        </>
       ) : null}
     </button>
   );

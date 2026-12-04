@@ -102,8 +102,6 @@ export const MERGE_ROLES = {
     'page-title',
     'figure',
     'display',
-    'screen-eyebrow',
-    'screen-label',
     'data',
     'site-body',
     'title-sm',

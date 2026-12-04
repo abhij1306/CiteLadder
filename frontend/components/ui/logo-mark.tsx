@@ -14,7 +14,6 @@ import { cn } from '@/lib/utils';
 export const BRAND_LOGO_SIZES = {
   brand: 18,
   compact: 16,
-  mini: 14,
 } as const;
 
 export type BrandLogoVariant = keyof typeof BRAND_LOGO_SIZES;

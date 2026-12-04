@@ -13,7 +13,7 @@
     opacity: 0;
     overflow-y: clip;
     transition:
-      block-size var(--transition-duration-open) var(--ease-quad),
+      block-size var(--transition-duration-open) var(--ease-standard),
       opacity var(--transition-duration-open) var(--ease-standard),
       content-visibility var(--transition-duration-open) allow-discrete;
   }

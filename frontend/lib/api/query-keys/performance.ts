@@ -10,4 +10,5 @@ export const performanceKeys = {
     performance.read('table', scope, filters),
   rangeTask: (scope: ProjectScope, taskId: string) => performance.read('range-task', scope, taskId),
   readiness: (scope: ProjectScope) => performance.read('readiness', scope),
+  syncBatch: (scope: ProjectScope) => ['performance-sync-batch', scope] as const,
 };

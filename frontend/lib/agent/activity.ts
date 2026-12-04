@@ -59,6 +59,7 @@ const TOOL_ACTIVITY: Record<string, { verb: Verb; noun: string }> = {
   read_ai_traffic_url: { verb: VERB.read, noun: 'AI traffic for a page' },
   read_ai_traffic_insights: { verb: VERB.read, noun: 'AI traffic insights' },
   read_ai_referrals: { verb: VERB.read, noun: 'AI referral traffic' },
+  read_web_analytics: { verb: VERB.read, noun: 'web analytics' },
   read_performance: { verb: VERB.read, noun: 'search performance' },
   read_query_evidence: { verb: VERB.read, noun: 'queries by page' },
   read_demand: { verb: VERB.read, noun: 'search demand' },

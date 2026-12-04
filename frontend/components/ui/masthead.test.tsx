@@ -75,6 +75,24 @@ describe('Masthead', () => {
     expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
   });
 
+  it('keeps its published height through a page change and drops it after the last masthead', async () => {
+    const root = document.documentElement;
+    const { rerender, unmount } = render(<Masthead key="first" title="First" />);
+    const changes: MutationRecord[] = [];
+    const writes = new MutationObserver((records) => changes.push(...records));
+    writes.observe(root, { attributeFilter: ['style'] });
+
+    rerender(<Masthead key="second" title="Second" />);
+    await act(async () => {});
+    expect(changes).toEqual([]);
+    expect(root.style.getPropertyValue('--masthead-block-size')).toBe('0px');
+
+    unmount();
+    await act(async () => {});
+    expect(root.style.getPropertyValue('--masthead-block-size')).toBe('');
+    writes.disconnect();
+  });
+
   it('folds the actions before the title keeps less than min(360px, 40%) of the masthead', async () => {
     const user = userEvent.setup();
     render(<Masthead title={RECORD} actions={<Button>Export</Button>} />);

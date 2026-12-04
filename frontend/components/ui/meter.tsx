@@ -29,6 +29,7 @@ const METER_FILL = {
 } as const satisfies Record<MeterTone, string>;
 
 const FILL_MOTION = 'block h-full fill-share transition-meter';
+const SLIDE_MOTION = 'block h-full rounded-full fill-slide transition-fill-slide';
 
 function percentOf(value: number | null, max: number) {
   if (value === null || max <= 0) return null;
@@ -40,7 +41,7 @@ const TRACK_SHAPE = {
   cell: 'rounded-mark h-2 w-30',
   bar: 'rounded-mark h-2',
   score: 'rounded-mark h-2 min-w-24',
-  progress: 'rounded-full h-1',
+  progress: 'rounded-full h-1.5',
 } as const;
 
 type TrackSemantics =
@@ -66,7 +67,10 @@ export function MeterTrack({
   const bar = (
     <>
       {percent === null ? null : (
-        <span className={cn(FILL_MOTION, fill)} style={{ '--share': `${percent}%` }} />
+        <span
+          className={cn(shape === 'progress' ? SLIDE_MOTION : FILL_MOTION, fill)}
+          style={{ '--share': `${percent}%` }}
+        />
       )}
     </>
   );

@@ -10,10 +10,13 @@ export function ProgressMeter({ label, value }: Readonly<{ label: string; value:
   const clamped = Math.min(MAX, Math.max(0, value));
   const shown = formatPercent(clamped / MAX);
   return (
-    <div className="grid-cols-lead-body-end grid min-w-0 items-center gap-3">
-      <span id={labelId} className="text-caption text-ink-2 truncate">
-        {label}
-      </span>
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0 items-baseline justify-between gap-3">
+        <span id={labelId} className="text-body text-ink truncate">
+          {label}
+        </span>
+        <span className="text-body text-ink-2 whitespace-nowrap tabular-nums">{shown}</span>
+      </div>
       <progress
         className="sr-only"
         aria-labelledby={labelId}
@@ -28,7 +31,6 @@ export function ProgressMeter({ label, value }: Readonly<{ label: string; value:
         shape="progress"
         semantics={{ kind: 'decorative' }}
       />
-      <span className="text-caption text-ink whitespace-nowrap tabular-nums">{shown}</span>
     </div>
   );
 }

@@ -37,6 +37,7 @@ export const mcp = {
     answer_excerpt_chars: 400,
     insight_pattern_paths: 10,
     referral_landing_pages: 20,
+    web_analytics_top_rows: 10,
     protocol_cleanup_batch: 100,
     last_used_resolution_seconds: 300,
     tool_call_window_seconds: 60,

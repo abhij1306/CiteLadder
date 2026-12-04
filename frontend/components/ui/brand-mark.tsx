@@ -30,6 +30,15 @@ const PLACEMENT = {
 
 export type BrandMarkPlacement = keyof typeof PLACEMENT;
 
+const FAILURE_RETRY_MS = 5 * 60 * 1000;
+const failedSources = new Map<string, number>();
+
+function recentlyFailed(src: string) {
+  const failedAt = failedSources.get(src);
+  return failedAt !== undefined && Date.now() - failedAt < FAILURE_RETRY_MS;
+}
+const loadedSources = new Set<string>();
+
 export type LogoSource = Readonly<{
   kind?: 'logo';
   name: string;
@@ -69,10 +78,10 @@ function LogoImage({
   source: { name, logoUrl, websiteUrl, entity = 'brand' },
   placement,
 }: Readonly<{ source: LogoSource; placement: BrandMarkPlacement }>) {
-  const [failed, setFailed] = useState<Record<string, true>>({});
+  const [failedHere, setFailedHere] = useState<readonly string[]>([]);
   const spec = PLACEMENT[placement];
   const src = brandMarkSources({ logoUrl, websiteUrl, pixels: spec.pixels }).find(
-    (candidate) => !failed[candidate],
+    (candidate) => !failedHere.includes(candidate) && !recentlyFailed(candidate),
   );
   const [letter = '?'] = brandInitials(name.replace(/^www\./u, ''));
   if (src)
@@ -83,8 +92,13 @@ function LogoImage({
         alt=""
         width={spec.pixels}
         height={spec.pixels}
+        decoding={loadedSources.has(src) ? 'sync' : 'async'}
         className={cn('block object-contain', spec.image, placement !== 'header' && 'rounded-mark')}
-        onError={() => setFailed((prev) => ({ ...prev, [src]: true }))}
+        onLoad={() => loadedSources.add(src)}
+        onError={() => {
+          failedSources.set(src, Date.now());
+          setFailedHere((current) => [...current, src]);
+        }}
       />
     );
   return (

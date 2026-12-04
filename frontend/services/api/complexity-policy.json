@@ -97,7 +97,6 @@
       "services/api/src/visibility/sources.ts::getVisibilitySources": 19,
       "services/api/src/visibility/sources.ts::sourcePosition": 15,
       "services/api/src/web-evidence/acquisition.ts::robotsPolicy": 15,
-      "services/api/src/workers/integration-worker.ts::fail": 15,
       "services/api/test/crawl-gcp-pull.test.ts::transport": 15,
       "services/api/test/opportunity-fixtures.ts::angleRun": 14,
       "services/api/test/traffic-fixtures.ts::metric": 13,

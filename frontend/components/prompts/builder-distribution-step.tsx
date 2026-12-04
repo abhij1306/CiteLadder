@@ -292,14 +292,14 @@ function MarketSettings({
       <CountField settings={settings} onChange={onChange} max={limits.generation_count_max} />
       <SettingRow
         label="Branded share"
-        wide
+        width="wide"
         control={
           <ShareMix settings={settings} onChange={onChange} hasCompetitors={hasCompetitors} />
         }
       />
       <SettingRow
         label="Intent mix"
-        wide
+        width="wide"
         action={
           <Button variant="quiet" onClick={resetIntent}>
             Reset
@@ -325,7 +325,7 @@ function MarketSettings({
       />
       <SettingRow
         label="Personas"
-        wide
+        width="wide"
         description={`${formatCount(settings.personas.length)} of ${formatCount(limits.distribution_personas_max)}`}
         control={
           <PersonaChoices

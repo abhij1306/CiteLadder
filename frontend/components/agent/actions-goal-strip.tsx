@@ -26,13 +26,14 @@ export function GoalStrip({
     <FigureStrip
       label="Goals"
       twoLineLabels
+      labelRole="body"
       segments={actionGoalSchema.options.map((goal) => {
         const entry = failed ? undefined : goals?.find((candidate) => candidate.goal === goal);
         const label = ACTION_GOAL_LABEL[goal];
         const phrase = entry ? goalCountPhrase(goal, entry.count) : null;
         return {
           key: goal,
-          label: <Text variant="body">{label}</Text>,
+          label,
           loading: !failed && !goals,
           value: entry ? (
             <Inline as="span" align="baseline" title={phrase ?? undefined}>

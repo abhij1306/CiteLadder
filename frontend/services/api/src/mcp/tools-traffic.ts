@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { performanceDimensionSchema } from '@citeladder/contracts/performance';
+import {
+  webAnalyticsBreakdownKindSchema,
+  webAnalyticsRangeSchema,
+} from '@citeladder/contracts/web-analytics';
 import { policy } from '../config.ts';
 import { crawlLogs } from '../config/crawl-logs.ts';
 import { mcpPolicy } from './config.ts';
@@ -12,6 +16,7 @@ import {
   performanceRead,
   queryEvidence,
   referrals,
+  webAnalyticsRead,
 } from './evidence-traffic.ts';
 import { withCsvExport, sameNames } from './views-exports.ts';
 import {
@@ -138,6 +143,24 @@ export const trafficTools = {
     description: `Visits that arrived from AI assistants such as ChatGPT, from GA4: sessions, share of all traffic, key events and the top ${mcpPolicy.referral_landing_pages} landing pages by sessions (landing_page_count counts them all) for a range. These are people clicking through; read_crawl_logs has crawler requests. unavailable no_ai_referrals_snapshot means no referral snapshot is saved for the range, which is not zero; read_integration_status says why.`,
     schema: z.strictObject({ ...project, range: analyticsRange, ...dates }),
     read: referrals,
+  }),
+  read_web_analytics: projectTool({
+    title: 'Read web analytics',
+    description: `Read the site's Google Analytics 4 traffic as the Web analytics screens show it, for one preset range: unique visitors, visits, views, engagement rate and average visit length, a daily series, and breakdowns by channel, source, medium, campaign, term, content, page, country, city, browser, operating system and device. Without breakdown each breakdown returns its top ${mcpPolicy.web_analytics_top_rows} rows and total_rows; with breakdown it returns that breakdown's rows (up to ${policy.analytics.web_analytics.breakdown_rows}). Pass channel, one of channel_options, to see every report for one GA4 default channel group; a filtered report has visits per day but no daily visitors or views, which are null, not zero. Unique visitors never add up across rows or days. A breakdown with kind not_synced has not been imported yet, which is not zero. capped true means a GA4 report hit the per-sync row cap and the tail is missing. unavailable not_connected means GA4 is not connected; web_analytics_not_synced means no report is saved yet for this range or channel. Use read_ai_referrals for AI assistant visits and read_performance for Search Console.`,
+    schema: z.strictObject({
+      ...project,
+      range: optional(webAnalyticsRangeSchema.describe('The preset window; 30d when omitted.')),
+      channel: optional(
+        z
+          .string()
+          .max(128)
+          .describe('A GA4 default channel group from channel_options; omit for all traffic.'),
+      ),
+      breakdown: optional(
+        webAnalyticsBreakdownKindSchema.describe('Return every row of this one breakdown.'),
+      ),
+    }),
+    read: webAnalyticsRead,
   }),
   read_performance: projectTool({
     title: 'Read search performance',

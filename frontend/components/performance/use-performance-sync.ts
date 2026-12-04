@@ -1,5 +1,11 @@
-import { useEffect, useState } from 'react';
-import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import {
+  skipToken,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 
 import { humanizeApiError } from '@/lib/api/errors';
 import {
@@ -8,28 +14,36 @@ import {
   type IntegrationSyncRun,
 } from '@/lib/api/integrations';
 import { performanceMutations, type PerformanceSyncEnqueueResponse } from '@/lib/api/performance';
+import { queryKeys } from '@/lib/api/query-keys';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { isSyncInFlight, pollSyncRun } from '@/lib/integrations/status';
 
+type SyncBatch = { runs: PerformanceSyncEnqueueResponse; startedAt: string };
+
 export function usePerformanceSync() {
   const { workspaceId, projectId } = useProjectScope();
-  const scopeKey = `${workspaceId}:${projectId}`;
-  const [batch, setBatch] = useState<{
-    scopeKey: string;
-    runs: PerformanceSyncEnqueueResponse;
-    startedAt: string;
-  } | null>(null);
-  const currentBatch = batch?.scopeKey === scopeKey ? batch : null;
+  const client = useQueryClient();
+  const batchKey = queryKeys.performance.syncBatch({ workspaceId, projectId });
+  const { data: currentBatch = null } = useQuery<SyncBatch>({
+    queryKey: batchKey,
+    queryFn: skipToken,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
   const runs = currentBatch?.runs ?? [];
   const startedAt = currentBatch?.startedAt ?? null;
   const notice = currentBatch && !runs.length ? 'Nothing to sync yet.' : null;
   const mutation = useMutation(performanceMutations.syncNow({ workspaceId, projectId }));
   const start = () => {
-    const requested = scopeKey;
-    mutation.mutate(undefined, {
-      onSuccess: (enqueued) =>
-        setBatch({ scopeKey: requested, runs: enqueued, startedAt: new Date().toISOString() }),
-    });
+    mutation
+      .mutateAsync()
+      .then((enqueued) =>
+        client.setQueryData<SyncBatch>(batchKey, {
+          runs: enqueued,
+          startedAt: new Date().toISOString(),
+        }),
+      )
+      .catch(() => undefined);
   };
   const runQueries = useQueries({
     queries: runs.map((run) => ({

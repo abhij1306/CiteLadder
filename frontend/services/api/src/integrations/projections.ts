@@ -51,6 +51,21 @@ export async function enqueuePostSyncProjections(
   }
   if (failed || artifacts.some((artifact) => trafficDatasets.has(artifact.dataset)))
     await enqueueTrafficRefresh(trx, run);
+  const webAnalytics = policy.analytics.web_analytics;
+  const webAnalyticsDatasets = [
+    webAnalytics.site_daily_dataset,
+    webAnalytics.channel_dataset,
+    webAnalytics.source_dataset,
+  ];
+  if (artifacts.some((artifact) => webAnalyticsDatasets.includes(artifact.dataset)))
+    await enqueueCoalesced(trx, {
+      workspaceId: run.workspace_id,
+      projectId: run.project_id,
+      kind: 'web_analytics_snapshot_refresh',
+      payload: {},
+      delaySeconds: 0,
+      keyParts: [run.project_id, run.id],
+    });
   const chained = artifacts.some((artifact) => referralDatasets.has(artifact.dataset));
   if (!chained && (failed || artifacts.some((a) => referralExtraDatasets.has(a.dataset))))
     await enqueueTask(trx, {

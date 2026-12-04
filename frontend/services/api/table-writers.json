@@ -336,6 +336,8 @@
     "usage_windows": ["src/abuse/usage.ts"],
     "users": ["src/auth/local.ts"],
     "web_acquisition_controls": ["src/web-evidence/control.ts"],
+    "web_analytics_snapshots": ["src/web-analytics/snapshot.ts"],
+    "web_analytics_views": ["src/web-analytics/views.ts"],
     "workspace_members": ["src/auth/local.ts"],
     "workspace_site_health_runtime": ["src/site-health/planner.ts"],
     "workspaces": ["src/auth/local.ts"]

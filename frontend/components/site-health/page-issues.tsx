@@ -1,23 +1,18 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 import { AskAgentLink } from '@/components/agent/ask-agent-link';
 import { askAgentPrompt, buildFixPrompt } from '@/lib/site-health/issue-prompts';
 import { IssueEvidence } from '@/components/site-health/issue-evidence';
 import { IssueSeverityMark } from '@/components/site-health/issue-severity-mark';
 import { Tag } from '@/components/ui/tag';
-import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
-import { Inline, Stack } from '@/components/ui/layout';
+import { Inline } from '@/components/ui/layout';
 import { DisclosureList, DisclosureRow } from '@/components/ui/list-row';
-import { Icon } from '@/components/ui/icon';
 import type { PageIssue } from '@citeladder/contracts';
 import { dimensionLabel, scoreRoleLabels, severityRank } from '@/lib/site-health/issues';
 import { StateBlock } from '@/components/ui/state-block';
-import { ChevronDown, ChevronUp } from '@/lib/icons';
 import { TitledSection } from '@/components/ui/section';
 import { Text } from '@/components/ui/typography';
-
-const PREVIEW_COUNT = 5;
 
 export function PageIssues({
   issues,
@@ -48,24 +43,14 @@ function IssueList({
   issues,
   crawlId,
 }: Readonly<{ issues: readonly PageIssue[]; crawlId: string }>) {
-  const [expanded, setExpanded] = useState(false);
-  const shown = expanded ? issues : issues.slice(0, PREVIEW_COUNT);
   return (
-    <Stack gap="item">
-      <DisclosureList>
-        {shown.map((issue) => (
-          <IssueRow key={issue.occurrence_id} issue={issue}>
-            <IssueBody issue={issue} crawlId={crawlId} />
-          </IssueRow>
-        ))}
-      </DisclosureList>
-      {issues.length > PREVIEW_COUNT ? (
-        <Button variant="quiet" box="fit" onClick={() => setExpanded(!expanded)}>
-          <Icon icon={expanded ? ChevronUp : ChevronDown} />
-          {expanded ? 'Show fewer issues' : `View all ${issues.length} issues`}
-        </Button>
-      ) : null}
-    </Stack>
+    <DisclosureList>
+      {issues.map((issue) => (
+        <IssueRow key={issue.occurrence_id} issue={issue}>
+          <IssueBody issue={issue} crawlId={crawlId} />
+        </IssueRow>
+      ))}
+    </DisclosureList>
   );
 }
 

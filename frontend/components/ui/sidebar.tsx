@@ -158,8 +158,6 @@ export function sidebarNavRowClasses(active: boolean, className?: string) {
   );
 }
 
-const ROW_ICON = 'size-3.5 shrink-0 in-data-[nav-drawer]:size-5';
-
 export function SidebarNavRowContent({
   icon: Icon,
   label,
@@ -167,7 +165,7 @@ export function SidebarNavRowContent({
 }: Readonly<{ icon: IconGlyph; label: string; count?: ReactNode }>) {
   return (
     <>
-      <Icon className={ROW_ICON} aria-hidden />
+      <Icon className="shrink-0" aria-hidden />
       <span data-sidebar-text="title" className="min-w-0 flex-1 truncate">
         {label}
       </span>
@@ -179,7 +177,7 @@ export function SidebarNavRowContent({
 }
 
 const RAIL_BUTTON = cn(
-  'focus-ring rounded-control relative flex size-rail-button shrink-0 items-center justify-center transition-colors [&_svg]:size-3.5',
+  'focus-ring rounded-control relative flex size-rail-button shrink-0 items-center justify-center transition-colors [&_svg]:size-(--spacing-nav-icon)',
   'data-[state=open]:overlay-pressed',
 );
 
@@ -303,13 +301,18 @@ export function SidebarIdentButton({
       data-sidebar-ident=""
       aria-current={current ? 'page' : undefined}
       className={cn(
-        'focus-ring text-ink not-data-[state=open]:hover:overlay-hover data-[state=open]:overlay-pressed disabled:text-ink-2 labelled:w-full labelled:h-control-lg labelled:justify-start labelled:px-2 rounded-control flex h-rail-button w-rail-button min-w-0 items-center justify-center gap-2 text-left transition-colors disabled:pointer-events-none',
+        'focus-ring text-ink not-data-[state=open]:hover:overlay-hover data-[state=open]:overlay-pressed disabled:text-ink-2 labelled:w-full labelled:h-control-lg labelled:justify-start labelled:px-(--spacing-nav-row-x) rounded-control flex h-rail-button w-rail-button min-w-0 items-center justify-center gap-(--spacing-nav-gap) text-left transition-colors disabled:pointer-events-none',
         current && CURRENT_FILL,
         className,
       )}
       {...props}
     >
-      {lead}
+      <span
+        data-sidebar-lead=""
+        className="flex w-(--spacing-nav-icon) shrink-0 justify-center *:shrink-0"
+      >
+        {lead}
+      </span>
       <span className="labelled:flex hidden min-w-0 flex-1 flex-col">
         {pending ? (
           <>
@@ -329,7 +332,10 @@ export function SidebarIdentButton({
           </>
         )}
       </span>
-      <ChevronsUpDown className="text-ink-2 labelled:block hidden size-3.5 shrink-0" aria-hidden />
+      <ChevronsUpDown
+        className="text-ink-2 labelled:block hidden size-(--spacing-nav-icon) shrink-0"
+        aria-hidden
+      />
     </button>
   );
 }

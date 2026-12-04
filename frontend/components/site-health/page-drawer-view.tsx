@@ -90,6 +90,7 @@ export function PageDrawerView({
         <LinkTable
           label="Linked from"
           first="Source page"
+          noun="source pages"
           rows={links?.top_inbound}
           total={links?.inbound_count}
           crawlId={detail.crawl_id}
@@ -99,6 +100,7 @@ export function PageDrawerView({
         <LinkTable
           label="Links out"
           first="Destination"
+          noun="destinations"
           rows={links?.top_outbound}
           total={links?.outbound_count}
           crawlId={detail.crawl_id}
@@ -288,12 +290,14 @@ function linkColumns(first: string): readonly DataTableColumn[] {
 function LinkTable({
   label,
   first,
+  noun,
   rows,
   total,
   crawlId,
 }: Readonly<{
   label: string;
   first: string;
+  noun: string;
   rows: readonly Neighbour[] | undefined;
   total: number | undefined;
   crawlId: string;
@@ -305,7 +309,7 @@ function LinkTable({
       columns={linkColumns(first)}
       footer={
         total !== undefined && total > shown.length && shown.length > 0
-          ? `Showing ${formatCount(shown.length)} of ${formatCount(total)}`
+          ? `Top ${formatCount(shown.length)} of ${formatCount(total)} ${noun}`
           : undefined
       }
       state={

@@ -11,7 +11,12 @@ import { getLogger } from '../logging.ts';
 import type { ImportPage } from '../integrations/client.ts';
 import type { Dataset, IntegrationProvider } from '../integrations/config.ts';
 import { IntegrationClient, IntegrationError } from '../integrations/client.ts';
-import { integrationPolicy, integrationSettings } from '../integrations/config.ts';
+import {
+  integrationPolicy,
+  integrationSettings,
+  pageRows,
+  rowCap,
+} from '../integrations/config.ts';
 import { freshAccessToken } from '../integrations/tokens.ts';
 import { normalizedRows } from '../integrations/normalize.ts';
 import { extractMetadata } from '../integrations/partitions.ts';
@@ -25,8 +30,16 @@ import {
   selectedItemDataset,
 } from '../integrations/sync-state.ts';
 import { enqueuePostSyncProjections } from '../integrations/projections.ts';
-import { INTEGRATION_LANE, TaskQueue, type TaskFor } from '../queue/task-queue.ts';
+import { INTEGRATION_LANE, TaskQueue, type FenceStrength } from '../queue/task-queue.ts';
 import { fitsIndexKey } from '../db/index-key.ts';
+import {
+  failureCode,
+  failureDetail,
+  retryableFailure,
+  importTemplates,
+  startedEvents,
+  templateRange,
+} from './integration-worker-support.ts';
 
 const logger = getLogger('workers.integrations');
 const statuses = policy.task_queue.statuses;
@@ -50,31 +63,7 @@ type Run = {
   max_attempts: number;
 };
 
-function valueDate(value: string): string {
-  return value.slice(0, 10);
-}
-
 type Artifact = { dataset: string; query_snapshot: unknown; row_count: number };
-function failureDetail(failure: unknown): string {
-  try {
-    return JSON.stringify(failure) ?? 'Unknown integration failure';
-  } catch {
-    return 'Unserializable integration failure';
-  }
-}
-
-function startedEvents(trx: Database, runs: readonly TaskFor<'integration_sync_runs'>[]) {
-  return recordIntegrationEvents(
-    trx,
-    runs.map((run) => ({
-      workspaceId: run.workspace_id,
-      connectionId: run.connection_id,
-      type: 'integration.sync_started',
-      message: 'Integration sync started',
-      payload: { sync_run_id: run.id },
-    })),
-  );
-}
 
 export class IntegrationWorker {
   readonly #db: Database;
@@ -161,8 +150,8 @@ export class IntegrationWorker {
     return this.#queue.nextDue();
   }
 
-  #held(db: Database, run: Run) {
-    return this.#queue.fence(db, run, this.#owner, [statuses.running]);
+  #held(db: Database, run: Run, strength: FenceStrength = 'update') {
+    return this.#queue.fence(db, run, this.#owner, [statuses.running], strength);
   }
 
   async #execute(run: Run, signal: AbortSignal): Promise<void> {
@@ -198,7 +187,9 @@ export class IntegrationWorker {
       run,
       provider,
       connection.grant_id,
-      this.#selectedTemplates(provider, connection.dataset_capabilities),
+      this.#selectedTemplates(provider, connection.dataset_capabilities).flatMap((template) =>
+        importTemplates(template, run.sync_kind),
+      ),
       artifacts,
       signal,
     );
@@ -240,6 +231,8 @@ export class IntegrationWorker {
     signal: AbortSignal,
   ): Promise<void> {
     let template = initial;
+    const size = pageRows(this.#settings, template);
+    const cap = rowCap(this.#settings, template);
     const previousPages = artifacts.filter((item) => item.dataset === template.dataset);
     const offsets = new Set(previousPages.map((item) => artifactOffset(item.query_snapshot)));
     if (provider === 'bing' && offsets.has(0)) return;
@@ -249,15 +242,16 @@ export class IntegrationWorker {
         (item) =>
           artifactOffset(item.query_snapshot) >= 0 &&
           artifactOffset(item.query_snapshot) === lastOffset &&
-          item.row_count < this.#settings.sync_page_size,
+          item.row_count < size,
       )
     )
       return;
-    let offset = offsets.size ? lastOffset + this.#settings.sync_page_size : 0;
+    let offset = offsets.size ? lastOffset + size : 0;
     for (let pageNumber = 0; pageNumber < this.#settings.sync_max_pages; pageNumber += 1) {
       signal.throwIfAborted();
+      if (offset >= cap) return;
       if (offsets.has(offset)) {
-        offset += this.#settings.sync_page_size;
+        offset += size;
         continue;
       }
       await this.#db.transaction().execute(async (trx) => {
@@ -277,8 +271,8 @@ export class IntegrationWorker {
       await this.#persistPage(run, provider, template, offset, fetched.page);
       offsets.add(offset);
       this.#committedPages += 1;
-      if (provider === 'bing' || fetched.page.rawRowCount < this.#settings.sync_page_size) return;
-      offset += this.#settings.sync_page_size;
+      if (provider === 'bing' || fetched.page.rawRowCount < size) return;
+      offset += size;
       if (pageNumber === this.#settings.sync_max_pages - 1)
         throw new IntegrationError(
           'provider_api_error',
@@ -331,8 +325,8 @@ export class IntegrationWorker {
         token,
         run.property_ref,
         template,
-        valueDate(run.window_start),
-        valueDate(run.window_end),
+        templateRange(run, template).start,
+        templateRange(run, template).end,
         offset,
       );
     };
@@ -365,17 +359,18 @@ export class IntegrationWorker {
     const snapshot = {
       dimensions: template.dimensions,
       metrics: template.metrics,
-      date_range: { start: valueDate(run.window_start), end: valueDate(run.window_end) },
+      date_range: templateRange(run, template),
       startRow: offset,
-      partition_complete: provider === 'bing' || page.rawRowCount < this.#settings.sync_page_size,
+      partition_complete:
+        provider === 'bing' || page.rawRowCount < pageRows(this.#settings, template),
     };
     const normalized = normalizedRows(
       provider,
       template.dataset,
       template,
       page.payload,
-      valueDate(run.window_start),
-      valueDate(run.window_end),
+      templateRange(run, template).start,
+      templateRange(run, template).end,
     );
     const rows = normalized.rows.filter((row) => fitsIndexKey(run.property_ref, row.dimension_key));
     const invalid = normalized.invalid + normalized.rows.length - rows.length;
@@ -386,7 +381,7 @@ export class IntegrationWorker {
       provider,
     );
     await this.#db.transaction().execute(async (trx) => {
-      await this.#ownedTarget(trx, run);
+      await this.#ownedTarget(trx, run, 'keyShare');
       const hosts =
         template.dataset === 'ga4_landing_daily'
           ? await projectHosts(trx, run.workspace_id, run.project_id)
@@ -421,6 +416,9 @@ export class IntegrationWorker {
           payload: encoded,
           extract_metadata: JSON.stringify({
             ...metadata,
+            capped:
+              page.rawRowCount >= pageRows(this.#settings, template) &&
+              offset + pageRows(this.#settings, template) >= rowCap(this.#settings, template),
             excluded_host_rows: excludedRows.length,
             excluded_host_rows_by_date: excludedByDate,
           }),
@@ -490,8 +488,8 @@ export class IntegrationWorker {
     });
   }
 
-  async #ownedTarget(db: Database, run: Run) {
-    if (!(await this.#held(db, run)))
+  async #ownedTarget(db: Database, run: Run, strength: FenceStrength = 'update') {
+    if (!(await this.#held(db, run, strength)))
       throw new IntegrationError('provider_api_error', 'Integration sync lease was lost');
     return activeSyncTarget(db, run);
   }
@@ -609,7 +607,7 @@ export class IntegrationWorker {
 
   async #fail(trx: Database, run: Run, now: Date, failure: unknown): Promise<void> {
     const error = failure instanceof Error ? failure : new Error(failureDetail(failure));
-    const retryable = failure instanceof IntegrationError && failure.retryable;
+    const retryable = retryableFailure(failure);
     const retry = retryable && run.attempt_count < run.max_attempts;
     const retryDelay = this.#retryDelay(run, failure);
     await trx
@@ -621,7 +619,7 @@ export class IntegrationWorker {
         lease_owner: null,
         lease_expires_at: null,
         updated_at: now,
-        error_code: failure instanceof IntegrationError ? failure.code : 'provider_api_error',
+        error_code: failureCode(failure),
         error_detail: error.message.slice(0, 512),
       })
       .where('id', '=', run.id)
@@ -642,7 +640,7 @@ export class IntegrationWorker {
         message: retry ? 'Integration sync will retry' : 'Integration sync failed',
         payload: {
           sync_run_id: run.id,
-          error_code: failure instanceof IntegrationError ? failure.code : 'provider_api_error',
+          error_code: failureCode(failure),
           retry,
         },
         at: now,
@@ -661,6 +659,8 @@ export class IntegrationWorker {
   #retryDelay(run: Run, failure: unknown): number {
     if (failure instanceof IntegrationError && failure.retryAfter !== null)
       return Math.min(failure.retryAfter, this.#settings.retry_max_delay_seconds);
+    if (failure instanceof IntegrationError && failure.httpStatus === 429)
+      return this.#settings.retry_max_delay_seconds;
     return Math.min(
       this.#settings.retry_base_delay_seconds * 2 ** Math.max(0, run.attempt_count - 1),
       this.#settings.retry_max_delay_seconds,

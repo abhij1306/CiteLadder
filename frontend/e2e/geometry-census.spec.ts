@@ -53,6 +53,8 @@ const PROMPT_SETS = {
 const SHELL_ROLES = [
   'masthead.bottom',
   'nav-row.height',
+  'sidebar.icon-center',
+  'sidebar.text-start',
   'header-cluster.height',
   'main.padding-x',
   'button.height',
@@ -177,6 +179,27 @@ function measure({ route }: { route: string }) {
     add('sidebar-ident.height', element, element.getBoundingClientRect().height);
   for (const element of all('[data-sidebar-ident-cell], [data-masthead]'))
     add('masthead.bottom', element, element.getBoundingClientRect().bottom);
+  for (const frame of all('[data-sidebar-state="expanded"] [data-sidebar-frame]')) {
+    const edge = frame.getBoundingClientRect();
+    const inFrame = (selector: string) =>
+      Array.from(frame.querySelectorAll(selector)).filter(visible);
+    const center = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.left + rect.width / 2;
+    };
+    for (const element of inFrame('li a > svg, [data-sidebar-lead]'))
+      add('sidebar.icon-center', element, center(element) - edge.left);
+    for (const element of inFrame(
+      '[data-sidebar-ident-cell] a, [aria-keyshortcuts], [data-sidebar-ident]:not([data-sidebar-ident-cell] *) > svg',
+    ))
+      add('sidebar.icon-center', element, edge.right - center(element));
+    for (const element of inFrame(
+      'li a > [data-sidebar-text="title"], [data-sidebar-ident] [data-sidebar-text="title"]',
+    ))
+      add('sidebar.text-start', element, element.getBoundingClientRect().left - edge.left);
+    for (const element of inFrame('li a > svg, [data-sidebar-group-toggle] > span'))
+      add('sidebar.icon-start', element, element.getBoundingClientRect().left - edge.left);
+  }
   for (const element of all('aside a, nav a, [data-sidebar-group-toggle]')) {
     if (element.closest('[role="radiogroup"], [role="tablist"], [data-segmented-track]')) continue;
     if (element.closest('nav[aria-label="Breadcrumb"]')) continue;

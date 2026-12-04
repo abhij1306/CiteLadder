@@ -42,6 +42,20 @@ const warmVisibilitySelection: Warm<Awaited<ReturnType<typeof visibilitySelectio
   warmQuery(client, visibilityQueries.project(scope, INITIAL_VISIBILITY_PARAMS));
 };
 
+const webAnalyticsReads = routeReads(
+  () => Promise.all([import('@/lib/api/web-analytics'), import('@/lib/web-analytics/views')]),
+  ([{ webAnalyticsQueries }, { DEFAULT_WEB_ANALYTICS_RANGE, WEB_ANALYTICS_RANGES }], context) => {
+    const asked = context.search.get('range');
+    const range =
+      WEB_ANALYTICS_RANGES.find((option) => option.value === asked)?.value ??
+      DEFAULT_WEB_ANALYTICS_RANGE;
+    warmQuery(
+      context.client,
+      webAnalyticsQueries.report(context.scope, range, context.search.get('channel')),
+    );
+  },
+);
+
 const ROUTE_READS: Readonly<Partial<Record<AppRoutePath, RouteReads>>> = {
   '/projects': routeReads(
     () => Promise.all([import('@/lib/api/projects'), import('@/lib/overview/widget-queries')]),
@@ -171,6 +185,10 @@ const ROUTE_READS: Readonly<Partial<Record<AppRoutePath, RouteReads>>> = {
     ({ runsQueries, RUNS_SCREEN_PARAMS }, { client, scope }) =>
       warmQuery(client, runsQueries.list(scope, RUNS_SCREEN_PARAMS)),
   ),
+  '/web-analytics': webAnalyticsReads,
+  '/web-analytics/sources': webAnalyticsReads,
+  '/web-analytics/geography': webAnalyticsReads,
+  '/web-analytics/systems': webAnalyticsReads,
   '/ai-traffic': routeReads(
     () => Promise.all([import('@/lib/api/ai-traffic'), import('@/lib/config/crawl-logs')]),
     ([{ aiTrafficQueries }, { TRAFFIC_RANGES }], { client, scope, search }) => {

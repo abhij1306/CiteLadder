@@ -66,7 +66,9 @@ export function FilterBar({ view, filters = [], status, actions }: FilterBarProp
       <div
         className={cn(
           'flex min-w-0 flex-wrap items-center gap-2',
-          view ? 'min-w-[min(100%,16rem)] grow basis-0 justify-end' : 'contents',
+          view
+            ? 'phone:justify-start min-w-[min(100%,16rem)] grow basis-0 justify-end'
+            : 'contents',
         )}
       >
         {filters.length > 0 ? (
@@ -136,7 +138,7 @@ function ChipGroup({
       data-filter-chips=""
       className={cn(
         'phone:basis-full flex min-w-0 grow basis-0 flex-wrap items-center gap-2',
-        end && 'justify-end',
+        end && 'phone:justify-start justify-end',
       )}
     >
       {lead ? (

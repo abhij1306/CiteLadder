@@ -19,11 +19,11 @@ describe('LogoMark', () => {
   });
 
   it('draws the square mark alone when the wordmark is off', () => {
-    const { container } = render(<LogoMark variant="mini" wordmark={false} />);
+    const { container } = render(<LogoMark variant="compact" wordmark={false} />);
 
     const svg = container.querySelector('svg');
     expect(svg?.getAttribute('viewBox')).toBe('0 0 98 100');
-    expect(svg?.getAttribute('width')).toBe(String(BRAND_LOGO_SIZES.mini));
+    expect(svg?.getAttribute('width')).toBe('16');
   });
 
   it('is hidden from assistive technology unless it is named', () => {

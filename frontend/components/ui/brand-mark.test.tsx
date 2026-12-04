@@ -29,6 +29,37 @@ describe('BrandMark', () => {
     expect(container.textContent).toBe('A');
   });
 
+  it('shows the letter at once when a remounted mark meets a logo that already failed', () => {
+    const first = render(<BrandMark name="Initech" logoUrl="/api/v1/projects/initech/logo" />);
+    fireEvent.error(first.container.querySelector('img')!);
+    first.unmount();
+
+    const { container } = render(
+      <BrandMark name="Initech" logoUrl="/api/v1/projects/initech/logo" />,
+    );
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.textContent).toBe('I');
+  });
+
+  it('tries a failed logo again once the retry window has passed', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-03T10:00:00Z') });
+    try {
+      const first = render(<BrandMark name="Umbrella" logoUrl="/api/v1/projects/umbrella/logo" />);
+      fireEvent.error(first.container.querySelector('img')!);
+      first.unmount();
+      vi.setSystemTime(new Date('2026-12-03T10:05:01Z'));
+
+      const { container } = render(
+        <BrandMark name="Umbrella" logoUrl="/api/v1/projects/umbrella/logo" />,
+      );
+      expect(container.querySelector('img')?.getAttribute('src')).toBe(
+        '/api/v1/projects/umbrella/logo',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('renders the letter immediately when no cache entry exists', () => {
     const { container } = render(<BrandMark name="Globex" logoUrl={null} />);
     expect(container.querySelector('img')).toBeNull();

@@ -95,7 +95,7 @@ export function FieldCount({ used, max }: Readonly<{ used: number; max: number }
   );
 }
 
-export function FieldRow({
+function FieldRow({
   label,
   required,
   labelFor,

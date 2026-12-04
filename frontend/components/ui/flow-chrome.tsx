@@ -9,11 +9,13 @@ export function FlowBar({
   progress,
   end,
   sticky = false,
+  brand = true,
 }: Readonly<{
   center?: ReactNode;
   progress?: Readonly<{ step: number; of: number }>;
   end?: ReactNode;
   sticky?: boolean;
+  brand?: boolean;
 }>) {
   return (
     <header
@@ -23,13 +25,7 @@ export function FlowBar({
       )}
     >
       <div className="min-h-masthead px-gutter grid-cols-lead-body-end grid items-center gap-4">
-        <a
-          href="/"
-          aria-label="CiteLadder home"
-          className="focus-ring text-ink rounded-control -ms-1 inline-flex justify-self-start p-1"
-        >
-          <LogoMark size={22} />
-        </a>
+        {brand ? <HomeLink size={22} box="-ms-1 justify-self-start" /> : <span />}
         {center ?? <span />}
         <div className="flex items-center justify-end gap-2">
           {end}
@@ -47,6 +43,21 @@ export function FlowBar({
         </div>
       ) : null}
     </header>
+  );
+}
+
+export function HomeLink({
+  size,
+  box,
+}: Readonly<{ size: number; box: '-ms-1 justify-self-start' | 'justify-self-center' }>) {
+  return (
+    <a
+      href="/"
+      aria-label="CiteLadder home"
+      className={cn('focus-ring text-ink rounded-control inline-flex p-1', box)}
+    >
+      <LogoMark size={size} />
+    </a>
   );
 }
 

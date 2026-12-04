@@ -9,6 +9,7 @@ import { RouteLoadingScreen } from '@/components/layout/page-shell';
 import { UserMenuController } from '@/components/layout/user-menu';
 import { ToastProvider } from '@/components/ui/toast';
 import { SessionGuard } from '@/lib/auth/session-guard';
+import { useUrlStateCommit } from '@/lib/navigation/url-state';
 import { ProjectProvider } from '@/lib/project/project-context';
 import { useEngineCatalog } from '@/lib/providers/engines';
 
@@ -26,6 +27,7 @@ import { useEngineCatalog } from '@/lib/providers/engines';
  */
 export function PrivateRouteLayout() {
   useEngineCatalog();
+  useUrlStateCommit();
   return (
     <Suspense fallback={<FirstFrame />}>
       <ProjectProvider>

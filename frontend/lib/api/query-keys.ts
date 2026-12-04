@@ -37,6 +37,7 @@ import { integrationKeys } from './query-keys/integrations';
 import { runKeys, visibilityKeys } from './query-keys/runs';
 import { siteHealthKeys } from './query-keys/site-health';
 import { performanceKeys } from './query-keys/performance';
+import { webAnalyticsKeys } from './query-keys/web-analytics';
 
 export const queryKeys = {
   auth: authKeys,
@@ -55,6 +56,7 @@ export const queryKeys = {
   demand: demandKeys,
   searchIntelligence: searchIntelligenceKeys,
   aiTraffic: aiTrafficKeys,
+  webAnalytics: webAnalyticsKeys,
   actions: actionKeys,
   agent: agentKeys,
   commerce: commerceKeys,

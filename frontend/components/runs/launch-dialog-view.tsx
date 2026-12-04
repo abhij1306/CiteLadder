@@ -4,13 +4,14 @@ import { ProviderList } from '@/components/providers/provider-list';
 import { ACTIONS } from '@/components/ui/actions';
 import { Button, IconButton } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { EngineLabel } from '@/components/ui/engine-mark';
-import { Field, FieldRow } from '@/components/ui/field';
+import { ChoiceTile, ChoiceTileGroup } from '@/components/ui/choice-tile';
+import { EngineBrandMark } from '@/components/ui/engine-mark';
+import { Field } from '@/components/ui/field';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
-import { Inline, Stack } from '@/components/ui/layout';
+import { Columns, Inline, Stack } from '@/components/ui/layout';
 import { Select } from '@/components/ui/select';
-import { Check, Plus, X, type IconGlyph } from '@/lib/icons';
+import { Check, Minus, Plus, X } from '@/lib/icons';
 import type { MutationNotice as MutationNoticeData } from '@/lib/api/mutation-notice';
 import type { LogicalEngine, Prompt, PromptSet } from '@citeladder/contracts';
 import type { ProjectMarket } from '@citeladder/contracts/markets';
@@ -18,6 +19,7 @@ import { useEngineCatalog } from '@/lib/providers/engines';
 import {
   batchLabel,
   clampRepetitions,
+  stepRepetitions,
   toggleEngine,
   toggleMarket,
   type RepetitionLimits,
@@ -25,6 +27,7 @@ import {
 import { Text } from '@/components/ui/typography';
 import { Notice, readErrorProps, type RetryableRead } from '@/components/ui/notice';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
+import { ProviderConnectStrip } from '@/components/providers/provider-connect-strip';
 
 type PromptSetsRead = RetryableRead & Readonly<{ status: 'pending' | 'error' | 'success' }>;
 
@@ -55,7 +58,7 @@ function PromptSetField({
     promptSets.find((set) => set.id === promptSetId)?.name ??
     'Commerce Product Visibility';
   return (
-    <Field label="Prompt set" required layout="row">
+    <Field label="Prompt set" required>
       {(props) => {
         if (locked) {
           return (
@@ -109,7 +112,7 @@ function BatchField({
   if (batches.length < 2 && batchIndex === null) return null;
   const total = batches.reduce((count, batch) => count + batch.length, 0);
   return (
-    <Field label="Prompts to run" layout="row">
+    <Field label="Prompts to run">
       {(props) => (
         <Select
           {...props}
@@ -128,12 +131,7 @@ function BatchField({
   );
 }
 
-export function InlineProviderSetup({
-  connecting,
-  onClose,
-  compact = false,
-}: Readonly<{ connecting: LogicalEngine | 'any'; onClose: () => void; compact?: boolean }>) {
-  const engine = connecting === 'any' ? null : connecting;
+export function InlineProviderSetup({ onClose }: Readonly<{ onClose: () => void }>) {
   return (
     <Section aria-label="Connect a provider">
       <SectionHeader
@@ -143,7 +141,7 @@ export function InlineProviderSetup({
       >
         <SectionTitle level={3}>Connect a provider</SectionTitle>
       </SectionHeader>
-      <ProviderList key={engine ?? 'any'} expandEngine={engine} compact={compact} />
+      <ProviderList />
     </Section>
   );
 }
@@ -181,29 +179,27 @@ function MarketsField({
 function ChoiceRow({ label, children }: Readonly<{ label: string; children: React.ReactNode }>) {
   const labelId = useId();
   return (
-    <FieldRow label={label} required labelId={labelId}>
-      <Stack as="fieldset" gap="item" aria-labelledby={labelId}>
-        {children}
-      </Stack>
-    </FieldRow>
+    <Stack as="fieldset" gap="item" aria-labelledby={labelId}>
+      <Text as="span" id={labelId} variant="label">
+        {label} *
+      </Text>
+      {children}
+    </Stack>
   );
 }
 
 function ChoiceChip({
   selected,
   onClick,
-  leading,
   children,
 }: Readonly<{
   selected: boolean;
   onClick: () => void;
-  leading?: IconGlyph;
   children: React.ReactNode;
 }>) {
-  const glyph = selected ? Check : leading;
   return (
     <Button variant="secondary" aria-pressed={selected} onClick={onClick}>
-      {glyph ? <Icon icon={glyph} /> : null}
+      {selected ? <Icon icon={Check} /> : null}
       {children}
     </Button>
   );
@@ -212,33 +208,39 @@ function ChoiceChip({
 function LaunchFooter({
   blocker,
   pending,
+  estimate,
   onLaunch,
   onCancel,
 }: Readonly<{
   blocker: string | null;
   pending: boolean;
+  estimate?: Estimate;
   onLaunch: () => void;
   onCancel: () => void;
 }>) {
   const reasonId = useId();
   return (
     <>
+      <Stack gap="none" box="fill">
+        {estimate ? <EstimateNote estimate={estimate} /> : null}
+      </Stack>
       {blocker ? (
         <span id={reasonId} className="sr-only">
           {blocker}
         </span>
       ) : null}
       <Button variant="quiet" onClick={onCancel}>
-        <Icon icon={X} />
         Cancel
       </Button>
       <Button
+        pending={pending}
+        pendingLabel="Launching…"
         variant="primary"
         onClick={onLaunch}
         disabled={blocker !== null || pending}
         aria-describedby={blocker ? reasonId : undefined}
       >
-        {pending ? 'Launching…' : ACTIONS.launchRun.label}
+        {ACTIONS.launchRun.label}
       </Button>
     </>
   );
@@ -254,19 +256,36 @@ function RepetitionsField({
   limits: RepetitionLimits | null;
 }>) {
   return (
-    <Field label="Repetitions" layout="row">
+    <Field label="Repetitions">
       {(props) => (
-        <Input
-          {...props}
-          type="number"
-          min={limits?.audit_repetitions_min}
-          max={limits?.audit_repetitions_max}
-          value={repetitions}
-          onChange={(event) => setRepetitions(Number(event.target.value))}
-          onBlur={() => {
-            if (limits) setRepetitions((current) => clampRepetitions(current, limits));
-          }}
-        />
+        <Inline gap="tight" nowrap>
+          <IconButton
+            icon={Minus}
+            label="Fewer repetitions"
+            variant="secondary"
+            disabled={repetitions <= (limits?.audit_repetitions_min ?? 1)}
+            onClick={() => setRepetitions((current) => stepRepetitions(current, -1, limits))}
+          />
+          <Input
+            {...props}
+            type="number"
+            width="quantity"
+            min={limits?.audit_repetitions_min}
+            max={limits?.audit_repetitions_max}
+            value={repetitions}
+            onChange={(event) => setRepetitions(Number(event.target.value))}
+            onBlur={() => {
+              if (limits) setRepetitions((current) => clampRepetitions(current, limits));
+            }}
+          />
+          <IconButton
+            icon={Plus}
+            label="More repetitions"
+            variant="secondary"
+            disabled={limits !== null && repetitions >= limits.audit_repetitions_max}
+            onClick={() => setRepetitions((current) => stepRepetitions(current, 1, limits))}
+          />
+        </Inline>
       )}
     </Field>
   );
@@ -342,24 +361,26 @@ export function LaunchDialogView({
   launchPending: boolean;
   launchNotice: MutationNoticeData | null;
   onLaunch: () => void;
-  connecting: LogicalEngine | 'any' | null;
-  setConnecting: (target: LogicalEngine | 'any' | null) => void;
+  connecting: LogicalEngine | null;
+  setConnecting: (target: LogicalEngine | null) => void;
   promptSetLocked?: boolean;
   promptSelectionLabel?: string;
   blocker: string | null;
 }>) {
   const catalog = useEngineCatalog();
   const selected = new Set(engines);
+  const stripId = useId();
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
       title="Launch a run"
-      width="prose"
+      width="detail"
       footer={
         <LaunchFooter
           blocker={blocker}
           pending={launchPending}
+          estimate={estimate}
           onLaunch={onLaunch}
           onCancel={() => onOpenChange(false)}
         />
@@ -367,61 +388,66 @@ export function LaunchDialogView({
     >
       {launchNotice ? <Notice kind="mutation" notice={launchNotice} onRetry={onLaunch} /> : null}
       <Stack gap="workspace">
-        <PromptSetField
-          promptSets={promptSets}
-          promptSetsRead={promptSetsRead}
-          promptSetId={promptSetId}
-          setPromptSetId={setPromptSetId}
-          promptSetLocked={promptSetLocked}
-          promptSelectionLabel={promptSelectionLabel}
-        />
-        <BatchField batches={batches} batchIndex={batchIndex} setBatchIndex={setBatchIndex} />
-        <RepetitionsField
-          repetitions={repetitions}
-          setRepetitions={setRepetitions}
-          limits={repetitionLimits}
-        />
+        <Columns template="fields-stepper" gap="compact" align="start">
+          <PromptSetField
+            promptSets={promptSets}
+            promptSetsRead={promptSetsRead}
+            promptSetId={promptSetId}
+            setPromptSetId={setPromptSetId}
+            promptSetLocked={promptSetLocked}
+            promptSelectionLabel={promptSelectionLabel}
+          />
+          <BatchField batches={batches} batchIndex={batchIndex} setBatchIndex={setBatchIndex} />
+          <RepetitionsField
+            repetitions={repetitions}
+            setRepetitions={setRepetitions}
+            limits={repetitionLimits}
+          />
+        </Columns>
         <ChoiceRow label="Engines">
-          {[true, false].map((consumer) => (
-            <Stack key={String(consumer)} gap="item">
-              <Text as="p" variant="caption-strong">
-                {consumer ? 'Consumer experiences' : 'APIs'}
-              </Text>
-              <Inline wrap>
-                {catalog.order
-                  .filter((engine) => catalog.isObserved(engine) === consumer)
-                  .map((engine) => {
-                    const connected = configuredEngines.includes(engine);
-                    return (
-                      <ChoiceChip
-                        key={engine}
-                        selected={selected.has(engine)}
-                        leading={connected ? undefined : Plus}
-                        onClick={() =>
-                          connected
-                            ? setEngines((current) => toggleEngine(current, engine))
-                            : setConnecting(engine)
-                        }
-                      >
-                        <EngineLabel engine={engine} />
-                        {connected ? null : <span className="sr-only">, not connected</span>}
-                      </ChoiceChip>
-                    );
-                  })}
-              </Inline>
-            </Stack>
-          ))}
-          {connecting ? (
-            <InlineProviderSetup
-              connecting={connecting}
-              onClose={() => setConnecting(null)}
-              compact
-            />
-          ) : null}
+          {[true, false].map((consumer) => {
+            const group = catalog.order.filter((engine) => catalog.isObserved(engine) === consumer);
+            const column = connecting ? group.indexOf(connecting) : -1;
+            return (
+              <ChoiceTileGroup key={String(consumer)} label={consumer ? 'Consumer apps' : 'APIs'}>
+                {group.map((engine) => {
+                  const connected = configuredEngines.includes(engine);
+                  return (
+                    <ChoiceTile
+                      key={engine}
+                      lead={<EngineBrandMark engine={engine} />}
+                      label={catalog.label(engine)}
+                      status={engineStatus(connected, selected.has(engine))}
+                      srStatus={connected ? undefined : 'not connected'}
+                      expanded={connected ? undefined : connecting === engine}
+                      controls={stripId}
+                      onClick={() => {
+                        if (connected) setEngines((current) => toggleEngine(current, engine));
+                        else setConnecting(connecting === engine ? null : engine);
+                      }}
+                    />
+                  );
+                })}
+                {connecting && column >= 0 ? (
+                  <ProviderConnectStrip
+                    key={connecting}
+                    id={stripId}
+                    engine={connecting}
+                    column={column}
+                    onClose={() => setConnecting(null)}
+                  />
+                ) : null}
+              </ChoiceTileGroup>
+            );
+          })}
         </ChoiceRow>
         <MarketsField markets={markets} marketIds={marketIds} setMarketIds={setMarketIds} />
       </Stack>
-      {estimate ? <EstimateNote estimate={estimate} /> : null}
     </Dialog>
   );
+}
+
+function engineStatus(connected: boolean, selected: boolean) {
+  if (!connected) return 'connect';
+  return selected ? 'selected' : 'available';
 }

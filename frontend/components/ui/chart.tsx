@@ -6,13 +6,6 @@ import { percentText } from '@/lib/format';
 
 export type ChartTone = 1 | 2 | 3 | 4 | 5;
 
-const LEADING_TONES: readonly ChartTone[] = [1, 2, 3];
-
-export function chartTone(item: Readonly<{ other?: boolean }>, index: number): ChartTone {
-  if (item.other) return 4;
-  return LEADING_TONES[index] ?? 5;
-}
-
 const CHART_SERIES = {
   1: 'you',
   2: 'rival-1',
@@ -28,18 +21,6 @@ export const chartFill = (tone: ChartTone) => SERIES_FILL[CHART_SERIES[tone]];
 export const seriesWeight = (you: boolean) => SERIES_WEIGHT[you ? 'you' : 'series'];
 
 export const SERIES_FILL_OPACITY = { you: 0.28, faint: 0.12 } as const;
-
-export const CHART_AXIS_TEXT = 'fill-ink-2 text-caption tabular-nums';
-
-export const CHART_PLOT_FRAME = 'focus-ring relative w-full rounded-control';
-
-export const CHART_DASH: Record<ChartTone, string | undefined> = {
-  1: undefined,
-  2: undefined,
-  3: undefined,
-  4: '4 3',
-  5: '0.01 4.5',
-};
 
 export function chartPercent(value: number, total: number): string {
   if (!total) return '0%';

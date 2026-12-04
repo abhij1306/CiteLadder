@@ -391,12 +391,19 @@ export const integrationRoutes = [
       const workspaceId = c.get('workspace').workspaceId;
       const mapping = await db
         .selectFrom('integration_property_mappings')
-        .select(['id', 'project_id'])
+        .select(['id', 'project_id', 'connection_id'])
         .where('id', '=', path.mapping_id)
         .where('workspace_id', '=', workspaceId)
         .executeTakeFirst();
       if (mapping === undefined) throw notFound('Integration property mapping');
       await db.transaction().execute(async (trx) => {
+        await trx
+          .selectFrom('integration_connections')
+          .select('id')
+          .where('id', '=', mapping.connection_id)
+          .where('workspace_id', '=', workspaceId)
+          .forKeyShare()
+          .execute();
         const now = new Date();
         const retired = await trx
           .updateTable('integration_property_mappings')

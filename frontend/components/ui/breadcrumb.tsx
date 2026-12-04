@@ -15,7 +15,7 @@ export function Breadcrumb({ parts }: Readonly<{ parts: readonly Crumb[] }>) {
   const current = parts.at(-1);
   return (
     <nav aria-label="Breadcrumb" className="not-rail:w-0 flex min-w-28 flex-1">
-      <ol className="text-body text-ink-2 flex min-w-0 items-center gap-2">
+      <ol className="text-body text-ink-2 not-rail:[&>li:nth-last-child(n+4)]:sr-only flex min-w-0 items-center gap-2">
         {parts.slice(0, -1).map((part, index) => (
           <Fragment key={part.label}>
             <li className={index === 0 ? 'shrink-last min-w-6' : 'min-w-6 shrink'}>

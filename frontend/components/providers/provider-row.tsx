@@ -23,18 +23,16 @@ import { ProviderConnectionFields } from './provider-connection-fields';
 
 type ConnectionState = ReturnType<typeof useProviderConnection>;
 
-const TRANSPORT_LOGOS: Partial<Record<ProviderGroup['transport'], string>> = {
+export const TRANSPORT_LOGOS: Partial<Record<ProviderGroup['transport'], string>> = {
   anthropic: ENGINE_LOGOS.claude,
 };
 
 function StatusBadge({
   group,
   connection,
-  compact,
 }: Readonly<{
   group: ProviderGroup;
   connection: ProviderConnection | undefined;
-  compact: boolean;
 }>) {
   if (group.engines.some((engine) => engine.state === 'connected')) {
     return <StatusMark tone="positive">Connected</StatusMark>;
@@ -48,7 +46,7 @@ function StatusBadge({
   if (isConfigured(connection)) {
     return <StatusMark tone="warning">Not verified</StatusMark>;
   }
-  return compact ? null : <StatusMark>Not connected</StatusMark>;
+  return <StatusMark>Not connected</StatusMark>;
 }
 
 const PAUSE_REASONS: Record<string, string> = {
@@ -100,7 +98,6 @@ function CredentialForm({ id, state }: Readonly<{ id: string; state: ConnectionS
   const [confirming, setConfirming] = useState(false);
   const noun = state.credentialShape === 'basic' ? 'credentials' : 'key';
   const saveVerb = configured ? 'Update' : 'Save';
-  const saveLabel = saveMutation.isPending ? 'Saving & testing…' : `${saveVerb} ${noun}`;
   return (
     <Stack gap="compact" id={id}>
       <ProviderConnectionFields state={state} />
@@ -119,18 +116,22 @@ function CredentialForm({ id, state }: Readonly<{ id: string; state: ConnectionS
         <Button
           type="button"
           variant="quiet"
+          pending={testMutation.isPending}
+          pendingLabel="Testing…"
           onClick={() => testMutation.mutate()}
           disabled={busy || !state.connection}
         >
-          {testMutation.isPending ? 'Testing…' : 'Test connection'}
+          Test connection
         </Button>
         <Button
           type="button"
           variant="primary"
+          pending={saveMutation.isPending}
+          pendingLabel="Saving & testing…"
           onClick={() => saveMutation.mutate()}
           disabled={busy || hasPartialCredentialInput || (!hasCredentialInput && !configured)}
         >
-          {saveLabel}
+          {saveVerb} {noun}
         </Button>
       </Inline>
       <ConfirmDialog
@@ -156,23 +157,19 @@ function CredentialForm({ id, state }: Readonly<{ id: string; state: ConnectionS
 export function ProviderRow({
   group,
   connections,
-  defaultOpen = false,
-  compact = false,
 }: Readonly<{
   group: ProviderGroup;
   connections: ProviderConnection[];
-  defaultOpen?: boolean;
-  compact?: boolean;
 }>) {
   const canManage = useWorkspaceCapability('manage_credentials');
-  const [open, setOpen] = useState(defaultOpen && canManage);
+  const [open, setOpen] = useState(false);
   const formId = useId();
   const state = useProviderConnection({ group, connections, onSaved: () => setOpen(false) });
   const closedAction = state.configured ? 'Manage' : 'Connect';
   const toggleLabel = open ? 'Close' : closedAction;
   return (
     <Stack as="li" gap="compact">
-      <Inline gap="workspace" wrap>
+      <Inline gap="workspace" wrap stackBelowDesktop>
         <Inline gap="compact" align="start" box="fill">
           <BrandMark
             name={group.label}
@@ -183,15 +180,13 @@ export function ProviderRow({
             <Text as="h3" variant="label">
               {group.label}
             </Text>
-            {compact ? null : (
-              <Text as="p" variant="caption">
-                {group.engines.map((engine) => engine.label).join(' · ')}
-              </Text>
-            )}
+            <Text as="p" variant="caption">
+              {group.engines.map((engine) => engine.label).join(' · ')}
+            </Text>
           </div>
         </Inline>
         <Inline box="line">
-          <StatusBadge group={group} connection={state.connection} compact={compact} />
+          <StatusBadge group={group} connection={state.connection} />
           {canManage ? (
             <Button
               type="button"

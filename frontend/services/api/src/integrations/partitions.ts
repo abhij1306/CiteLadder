@@ -23,27 +23,32 @@ const complete = sql<boolean>`a.id is not null and (r.status = 'succeeded' or a.
 
 export function selectedPartition(alias = 'integration_metric_rows') {
   const col = (name: string) => aliased(alias, name);
-  return sql<boolean>`${col('resync_seq')} = (
-    select max(r.resync_seq) from integration_sync_runs r
-    join integration_import_artifacts a on a.workspace_id=r.workspace_id and a.sync_run_id=r.id
-    where r.workspace_id=${col('workspace_id')} and r.project_id=${col('project_id')}
-      and r.property_ref=${col('property_ref')} and a.provider=${col('provider')}
-      and a.dataset=${col('dataset')} and ${col('date')} between r.window_start and r.window_end
-      and ${complete})`;
+  return sql<boolean>`(${col('workspace_id')},${col('project_id')},${col('property_ref')},${col('provider')},
+      ${col('dataset')},${col('date')},${col('resync_seq')}) in (
+    select p.workspace_id,p.project_id,p.property_ref,p.provider,p.dataset,d.day::date,max(p.resync_seq)
+    from (select distinct r.workspace_id,r.project_id,r.property_ref,a.provider,a.dataset,r.resync_seq,
+        r.window_start,r.window_end
+      from integration_sync_runs r
+      join integration_import_artifacts a on a.workspace_id=r.workspace_id and a.sync_run_id=r.id
+      where ${complete}) p
+    cross join lateral generate_series(p.window_start::date - 1,p.window_end::date + 1,interval '1 day') d(day)
+    where d.day::date between p.window_start and p.window_end
+    group by p.workspace_id,p.project_id,p.property_ref,p.provider,p.dataset,d.day::date)`;
 }
 
 export type PartitionScope = { workspaceId: string; projectId: string; start: string; end: string };
 export async function partitionEpoch(
   db: Database,
   scope: Pick<PartitionScope, 'workspaceId' | 'projectId'>,
+  datasets?: readonly string[],
 ) {
+  const consumed = datasets ? sql`a.dataset = any(${[...datasets]}::text[])` : sql`true`;
   const result = await sql<{ epoch: string }>`select md5(coalesce(string_agg(
-    r.id::text || ':' || r.status || ':' || coalesce(a.id::text,''), ',' order by r.id,a.id),'')) as epoch
-    from integration_sync_runs r left join integration_import_artifacts a
+    r.id::text || ':' || r.status || ':' || a.id::text, ',' order by r.id,a.id),'')) as epoch
+    from integration_sync_runs r join integration_import_artifacts a
       on a.workspace_id=r.workspace_id and a.sync_run_id=r.id
-    where r.workspace_id=${scope.workspaceId}::uuid and r.project_id=${scope.projectId}::uuid`.execute(
-    db,
-  );
+    where r.workspace_id=${scope.workspaceId}::uuid and r.project_id=${scope.projectId}::uuid
+      and ${consumed} and ${complete}`.execute(db);
   return firstOf(result.rows, 'the partition epoch aggregate row').epoch;
 }
 export async function partitionAnchor(

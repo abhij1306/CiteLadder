@@ -19,6 +19,7 @@ import {
   sortUrlCodec,
   stringUrlCodec,
   subscribeToUrlState,
+  useUrlStateCommit,
 } from './url-state';
 
 beforeEach(() => window.history.replaceState(null, '', '/projects'));
@@ -183,6 +184,41 @@ describe('router registration', () => {
     scrollPanelTo(200);
     await act(() => router.navigate('/issues#%'));
     expect(scrollTop).toBe(0);
+    router.dispose();
+  });
+
+  it('tells URL-state readers about a new page once it shows, and about a filter write at once', async () => {
+    window.history.replaceState(null, '', '/site');
+    let release = () => {};
+    const gate = new Promise<null>((resolve) => {
+      release = () => resolve(null);
+    });
+    function Commit() {
+      useUrlStateCommit();
+      return <Outlet />;
+    }
+    const router = createBrowserRouter([
+      {
+        element: <Commit />,
+        children: [
+          { path: '/site', element: <p>site page</p> },
+          { path: '/issues', loader: () => gate, element: <p>issues page</p> },
+        ],
+      },
+    ]);
+    setUrlStateRouter(router);
+    render(<RouterProvider router={router} />);
+    const seen: string[] = [];
+    const unsubscribe = subscribeToUrlState(() =>
+      seen.push(`${readUrlState()} on ${document.querySelector('p')?.textContent}`),
+    );
+
+    act(() => void router.navigate('/issues'));
+    await act(async () => release());
+    await act(async () => setUrlParams({ severity: 'high' }));
+
+    expect(seen).toEqual(['/issues on issues page', '/issues?severity=high on issues page']);
+    unsubscribe();
     router.dispose();
   });
 

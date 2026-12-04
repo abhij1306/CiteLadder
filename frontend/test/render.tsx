@@ -105,7 +105,7 @@ export function ResolvedProjectRoute({ children }: Readonly<{ children: ReactNod
   );
 }
 
-function testQueryClient() {
+export function testQueryClient() {
   const queryClient = createAppQueryClient();
   queryClient.setQueryData(queryKeys.providers.catalog(), providerCatalogFixture);
   return queryClient;

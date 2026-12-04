@@ -306,7 +306,6 @@ export function ComposerBlocks() {
 }
 
 const FRAME_LAYOUT = {
-  workspace: 'flex flex-col gap-workspace',
   section: 'flex flex-col gap-section',
   report: 'flex flex-col gap-page-top',
   opening: THREAD_OPENING,

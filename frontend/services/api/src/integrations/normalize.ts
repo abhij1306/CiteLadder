@@ -27,7 +27,7 @@ export function normalizedRows(
   const source = Array.isArray(payload.rows) ? payload.rows : [];
   let invalid = 0;
   const rows = source.flatMap((item) => {
-    const row = parsedRow(provider, dataset, template, item);
+    const row = parsedRow({ provider, dataset, template, item, windowEnd: end });
     if (row === null) {
       invalid += 1;
       return [];
@@ -37,7 +37,19 @@ export function normalizedRows(
   return { rows, invalid, received: source.length };
 }
 
-function parsedRow(provider: string, dataset: string, template: Dataset, item: unknown) {
+function parsedRow({
+  provider,
+  dataset,
+  template,
+  item,
+  windowEnd,
+}: Readonly<{
+  provider: string;
+  dataset: string;
+  template: Dataset;
+  item: unknown;
+  windowEnd: string;
+}>) {
   if (!isRecord(item)) return null;
   let row = item;
   if (provider === 'ga4') {
@@ -68,8 +80,8 @@ function parsedRow(provider: string, dataset: string, template: Dataset, item: u
   const dateIndex = template.dimensions.findIndex(
     (dimension) => dimension.toLowerCase() === 'date',
   );
-  if (dateIndex < 0) return null;
-  const date = isoDate(keys[dateIndex]);
+  if (dateIndex < 0 && template.window_days === undefined) return null;
+  const date = dateIndex < 0 ? windowEnd : isoDate(keys[dateIndex]);
   if (date === null) return null;
   const metrics = Object.fromEntries(
     template.metrics.flatMap((name) => {

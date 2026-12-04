@@ -168,16 +168,15 @@ export function TabRow<T extends string>({ items, ariaLabel, onIntent }: TabRowP
 }
 
 const railRow = (current: boolean, onPage: boolean) =>
-  sidebarNavRowClasses(
-    current,
-    cn('desktop:w-full w-auto', !onPage && current && 'bg-state-fill shadow-none'),
-  );
+  sidebarNavRowClasses(current, cn('w-full', !onPage && current && 'bg-state-fill shadow-none'));
 
-const RAIL_LIST = 'desktop:flex-col desktop:overflow-visible flex min-w-0 gap-0.5 overflow-x-auto';
+const RAIL_LIST = 'flex min-w-0 flex-col gap-0.5';
 
 export function TabRail<T extends string>({ items, ariaLabel, onIntent }: TabRowProps<T>) {
   const active = useContext(ActiveTabContext);
   const onPage = useOnPage();
+  if (!useMediaQuery(MEDIA.desktop))
+    return <TabRow items={items} ariaLabel={ariaLabel} onIntent={onIntent} />;
   return (
     <TabsPrimitive.List aria-label={ariaLabel} className={RAIL_LIST}>
       {items.map((item) => (
@@ -204,6 +203,7 @@ export function HeldTabRail({
 }: Readonly<{ labels: readonly string[]; selected?: string }>) {
   const current = selected !== undefined && labels.includes(selected) ? selected : labels[0];
   const onPage = useOnPage();
+  if (!useMediaQuery(MEDIA.desktop)) return <HeldTabRow labels={labels} selected={selected} />;
   return (
     <div aria-hidden data-held-tabs="" className={cn('pointer-events-none', RAIL_LIST)}>
       {labels.map((label) => (

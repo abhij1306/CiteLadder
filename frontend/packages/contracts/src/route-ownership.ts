@@ -31,6 +31,7 @@ export const ROUTE_FAMILIES = [
   'site-health-crawls',
   'site-health-internal-links',
   'visibility',
+  'web-analytics',
   'workspaces',
 ] as const;
 

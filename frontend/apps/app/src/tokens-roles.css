@@ -47,7 +47,6 @@
   --color-data-other: var(--ramp-neutral-81_4);
   --color-image-edge: var(--ramp-black-a10);
   --color-scrim: oklch(from var(--color-mark-ink) l c h / 32%);
-  --color-chart-grid: var(--ramp-neutral-94_3);
   --color-raised: var(--color-panel);
   --color-raised-2: var(--color-well);
   --color-face-from: var(--color-ground);
@@ -72,7 +71,6 @@
   --color-thumb-checked: var(--text-color-on-primary);
   --fill-ink: var(--text-color-ink);
   --fill-ink-2: var(--text-color-ink-2);
-  --fill-accent-text: var(--text-color-accent-text);
   --color-metric-clicks: var(--ramp-blue-68);
   --color-metric-impressions: var(--ramp-violet-58);
   --color-metric-ctr: var(--ramp-teal-62);
@@ -139,6 +137,7 @@
   --default-transition-duration: var(--transition-duration-fast);
   --default-transition-timing-function: var(--ease-standard);
   --animate-live-rung: live-rung 1200ms linear infinite;
+  --animate-busy-sweep: busy-sweep 1400ms var(--ease-fluid) infinite;
 
   --opacity-disabled: 50%;
   --opacity-muted: 80%;

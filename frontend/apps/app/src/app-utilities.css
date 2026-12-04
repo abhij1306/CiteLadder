@@ -142,6 +142,13 @@
   transform-origin: left;
   scale: var(--share) 1;
 }
+@utility fill-slide {
+  width: 100%;
+  translate: calc(var(--share) - 100%) 0;
+}
+@utility transition-fill-slide {
+  transition: translate var(--transition-duration-slide) var(--ease-standard);
+}
 @utility transition-meter {
   transition:
     scale var(--transition-duration-slide) var(--ease-standard),

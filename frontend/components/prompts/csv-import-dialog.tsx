@@ -83,13 +83,15 @@ export function CsvImportDialog({
             Cancel
           </Button>
           <Button
+            pending={importing}
+            pendingLabel="Importing…"
             variant="primary"
             onClick={confirm}
             disabled={
               importing || reading || importable.length === 0 || Boolean(parsed?.errors.length)
             }
           >
-            {importing ? 'Importing…' : `Import ${importable.length} ${importNoun}`}
+            {`Import ${importable.length} ${importNoun}`}
           </Button>
         </>
       }

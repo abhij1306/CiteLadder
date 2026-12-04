@@ -35,6 +35,7 @@ export function PageGround({
 
 const FLOW_MAIN = {
   frame: 'max-w-flow px-gutter pt-flow-gap mx-auto w-full',
+  top: 'max-w-flow px-gutter pb-flow-gap controls-lg mx-auto flex w-full flex-1 flex-col',
   page: 'max-w-flow px-gutter pb-flow-gap pt-[max(var(--spacing-flow-gap),calc(20dvh_-_var(--spacing-masthead)))] controls-lg mx-auto flex w-full flex-1 flex-col',
 } as const;
 

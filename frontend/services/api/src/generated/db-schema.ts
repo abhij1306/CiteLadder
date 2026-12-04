@@ -3310,6 +3310,32 @@ export interface WebAcquisitionControls {
   updated_at: Timestamp;
 }
 
+export interface WebAnalyticsSnapshots {
+  channel: Generated<string>;
+  created_at: Timestamp;
+  formula_version: string;
+  id: string;
+  preset_window_days: number;
+  project_id: string;
+  report: Json;
+  source_revision: string;
+  window_end: Timestamp;
+  window_start: Timestamp;
+  workspace_id: string;
+}
+
+export interface WebAnalyticsViews {
+  channel: Generated<string>;
+  created_at: Timestamp;
+  id: string;
+  name: string;
+  path: string;
+  project_id: string;
+  range: string;
+  tab: Generated<string>;
+  workspace_id: string;
+}
+
 export interface WorkspaceMembers {
   created_at: Timestamp;
   id: string;
@@ -3520,6 +3546,8 @@ export interface DB {
   user_identities: UserIdentities;
   users: Users;
   web_acquisition_controls: WebAcquisitionControls;
+  web_analytics_snapshots: WebAnalyticsSnapshots;
+  web_analytics_views: WebAnalyticsViews;
   workspace_members: WorkspaceMembers;
   workspace_site_health_runtime: WorkspaceSiteHealthRuntime;
   workspaces: Workspaces;

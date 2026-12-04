@@ -55,7 +55,7 @@ export function PageHeadingRow({
       ref={ref}
       data-page-heading=""
       className={cn(
-        'flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 pt-page-block',
+        'rail:pt-page-block flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2',
         strips && 'pb-rhythm',
         pageColumn(width),
       )}

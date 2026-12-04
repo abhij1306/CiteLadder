@@ -1,4 +1,4 @@
-[data-bleed-rows][data-setting-rows='compact'] > * {
+[data-bleed-rows][data-setting-rows='compact'] > :not([data-flush-row]) {
   padding-block: calc(var(--spacing) * 2);
 }
 

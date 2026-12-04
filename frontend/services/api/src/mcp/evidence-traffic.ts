@@ -16,6 +16,12 @@ import { ApiError } from '../errors.ts';
 import { readProjectReadiness } from '../integrations/readiness.ts';
 import { getPerformance, getPerformanceTable } from '../traffic/performance.ts';
 import { canonicalPage, pathIdentity } from '../page-identity.ts';
+import { readWebAnalytics } from '../web-analytics/read.ts';
+import type {
+  webAnalyticsBreakdownKindSchema,
+  webAnalyticsRangeSchema,
+} from '@citeladder/contracts/web-analytics';
+import type { z } from 'zod';
 import { mcpPolicy } from './config.ts';
 import { pagination, reference, unavailable } from './data.ts';
 import { latestDemandSnapshot } from './evidence.ts';
@@ -315,4 +321,42 @@ export async function aiTrafficUrl(
   if (await aiTrafficNotConnected(db, scope, args)) return unavailable('not_connected');
   const result = await urlRead(db, scope, identity.url_hash, crawlOptions(args));
   return { state: result.page ? 'available' : 'unavailable', ...result };
+}
+
+export async function webAnalyticsRead(
+  { db, scope }: ProjectRead,
+  args: {
+    range?: z.infer<typeof webAnalyticsRangeSchema> | null;
+    channel?: string | null;
+    breakdown?: z.infer<typeof webAnalyticsBreakdownKindSchema> | null;
+  },
+): Promise<Evidence> {
+  const report = await readWebAnalytics(db, {
+    ...scope,
+    range: args.range ?? '30d',
+    channel: args.channel ?? null,
+  });
+  if (report.kind === 'not_synced') {
+    const { stage } = await readProjectReadiness(db, scope);
+    return {
+      ...unavailable(stage === 'not_connected' ? 'not_connected' : 'web_analytics_not_synced'),
+      readiness_stage: stage,
+    };
+  }
+  const { breakdowns, ...rest } = report;
+  if (args.breakdown) {
+    return { state: 'available', ...rest, breakdown: breakdowns[args.breakdown] };
+  }
+  return {
+    state: 'available',
+    ...rest,
+    breakdowns: Object.fromEntries(
+      Object.entries(breakdowns).map(([kind, breakdown]) => [
+        kind,
+        breakdown.kind === 'ready'
+          ? { ...breakdown, rows: breakdown.rows.slice(0, mcpPolicy.web_analytics_top_rows) }
+          : breakdown,
+      ]),
+    ),
+  };
 }

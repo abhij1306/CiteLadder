@@ -186,6 +186,7 @@ export async function markGrantNeedsReauth(
     .select('grant_id')
     .where('id', '=', input.connectionId)
     .where('workspace_id', '=', input.workspaceId)
+    .forKeyShare()
     .executeTakeFirstOrThrow();
   const updated = await trx
     .updateTable('integration_oauth_grants')

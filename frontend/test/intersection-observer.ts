@@ -38,3 +38,7 @@ export function installIntersectionObserver() {
   globalThis.IntersectionObserver ??=
     IntersectionObserverStub as unknown as typeof IntersectionObserver;
 }
+
+export function emitIntersection(isIntersecting: boolean) {
+  for (const observer of IntersectionObserverStub.instances) observer.emit(isIntersecting);
+}

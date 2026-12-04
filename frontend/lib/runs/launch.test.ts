@@ -8,6 +8,7 @@ import {
   buildLaunchPayload as buildWithLimits,
   clampRepetitions,
   launchBlocker,
+  stepRepetitions,
   launchReadiness,
   promptBatches,
   PROMPT_BATCH_SIZE,
@@ -41,6 +42,17 @@ describe('clampRepetitions', () => {
     expect(clampRepetitions(0, limits)).toBe(2);
     expect(clampRepetitions(99, limits)).toBe(6);
     expect(clampRepetitions(4, limits)).toBe(4);
+  });
+
+  it('steps one at a time inside the range, and never below one before limits load', () => {
+    const limits = { audit_repetitions_min: 2, audit_repetitions_max: 6 };
+    expect([
+      stepRepetitions(2, -1, limits),
+      stepRepetitions(5, 1, limits),
+      stepRepetitions(6, 1, limits),
+      stepRepetitions(1, -1, null),
+      stepRepetitions(Number.NaN, 1, null),
+    ]).toEqual([2, 6, 6, 1, 2]);
   });
 });
 

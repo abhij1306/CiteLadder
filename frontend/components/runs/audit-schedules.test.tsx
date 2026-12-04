@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
@@ -29,6 +29,7 @@ const tested = (...engines: string[]) =>
 const createSchedule = vi.spyOn(runsApi, 'createSchedule');
 const listSchedules = vi.spyOn(runsApi, 'listSchedules');
 const updateSchedule = vi.spyOn(runsApi, 'updateSchedule');
+const deleteSchedule = vi.spyOn(runsApi, 'deleteSchedule');
 const WORKSPACE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 let workspaceId = WORKSPACE_ID;
 
@@ -48,6 +49,7 @@ describe('AuditSchedules', () => {
     createSchedule.mockReset();
     listSchedules.mockReset();
     updateSchedule.mockReset();
+    deleteSchedule.mockReset();
     listSchedules.mockResolvedValue([]);
     createSchedule.mockResolvedValue(null as never);
     listConnections.mockReset();
@@ -82,6 +84,10 @@ describe('AuditSchedules', () => {
     await user.type(screen.getByLabelText('Minutes'), '15');
     await user.click(await screen.findByRole('checkbox', { name: 'Gemini API' }));
     await user.click(screen.getByRole('button', { name: 'Schedule audit' }));
+    expect(createSchedule).not.toHaveBeenCalled();
+    const confirm = screen.getByRole('dialog', { name: 'Schedule this audit?' });
+    expect(confirm).toHaveTextContent('Every 15 minutes · Core prompts · Brand visibility');
+    await user.click(within(confirm).getByRole('button', { name: 'Schedule audit' }));
 
     await waitFor(() =>
       expect(createSchedule).toHaveBeenCalledWith(
@@ -214,6 +220,110 @@ describe('AuditSchedules', () => {
     );
   });
 
+  it('pauses, edits and deletes a schedule from its menu', async () => {
+    const user = userEvent.setup();
+    const projectId = '11111111-1111-4111-8111-111111111111';
+    const scheduleId = '44444444-4444-4444-8444-444444444444';
+    listSchedules.mockResolvedValue([
+      {
+        id: scheduleId,
+        prompt_set_id: '22222222-2222-4222-8222-222222222222',
+        cadence: 'weekly',
+        interval_minutes: null,
+        timezone: 'Asia/Kolkata',
+        engines: ['chatgpt'],
+        market_ids: [null],
+        enabled: true,
+        failure_count: 0,
+        last_error: '',
+        audit_scope: 'brand',
+        next_run_at: '2026-12-10T00:00:00Z',
+      } as never,
+    ]);
+    updateSchedule.mockResolvedValue(null as never);
+    deleteSchedule.mockResolvedValue(undefined);
+    renderWithProviders(
+      <RoutedSchedules
+        projectId={projectId}
+        promptSets={[
+          {
+            id: '22222222-2222-4222-8222-222222222222',
+            name: 'Core prompts',
+            kind: 'brand',
+            created_at: '2026-01-01T00:00:00Z',
+          } as never,
+        ]}
+      />,
+    );
+    const scope = { workspaceId: WORKSPACE_ID };
+
+    await user.click(await screen.findByRole('button', { name: 'Schedule actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Pause' }));
+    await waitFor(() =>
+      expect(updateSchedule).toHaveBeenCalledWith(projectId, scheduleId, { enabled: false }, scope),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Schedule actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    const editor = screen.getByRole('dialog', { name: 'Edit schedule' });
+    await user.click(within(editor).getByRole('combobox', { name: 'Cadence' }));
+    await user.click(screen.getByRole('option', { name: 'Daily' }));
+    await user.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(updateSchedule).toHaveBeenLastCalledWith(
+        projectId,
+        scheduleId,
+        {
+          prompt_set_id: '22222222-2222-4222-8222-222222222222',
+          audit_scope: 'brand',
+          cadence: 'daily',
+          interval_minutes: null,
+          timezone: 'Asia/Kolkata',
+          engines: ['chatgpt'],
+          market_ids: [null],
+        },
+        scope,
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await user.click(screen.getByRole('button', { name: 'Schedule actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(deleteSchedule).not.toHaveBeenCalled();
+    await user.click(
+      within(screen.getByRole('alertdialog', { name: 'Delete this schedule?' })).getByRole(
+        'button',
+        {
+          name: 'Delete schedule',
+        },
+      ),
+    );
+    await waitFor(() => expect(deleteSchedule).toHaveBeenCalledWith(projectId, scheduleId, scope));
+  });
+
+  it('offers no Edit for the market probe schedule, which Perception owns', async () => {
+    const user = userEvent.setup();
+    listSchedules.mockResolvedValue([
+      {
+        id: '33333333-3333-4333-8333-333333333333',
+        cadence: 'weekly',
+        engines: ['chatgpt'],
+        market_ids: [null],
+        enabled: true,
+        failure_count: 0,
+        last_error: '',
+        audit_scope: 'probe',
+        next_run_at: '2026-12-10T00:00:00Z',
+      } as never,
+    ]);
+    renderWithProviders(
+      <RoutedSchedules projectId="11111111-1111-4111-8111-111111111111" promptSets={[]} />,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Schedule actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Pause' })).toBeVisible();
+    expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull();
+  });
+
   it('shows a viewer the schedules and why one paused, with nothing to schedule or resume', async () => {
     listSchedules.mockResolvedValue([
       {
@@ -248,6 +358,7 @@ describe('AuditSchedules', () => {
       'Weekly · Core prompts · Commerce AI Shelf · ChatGPT APIPausedNo provider key is connected for its engines',
     );
     expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Schedule actions' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Schedule audit' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Cadence' })).toBeNull();
   });

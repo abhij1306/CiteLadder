@@ -110,7 +110,19 @@
     "sync_page_size": {
       "env": ["INTEGRATION_SYNC_PAGE_SIZE"],
       "type": "int",
+      "default": 5000,
+      "exclusive_minimum": 0
+    },
+    "sync_max_rows_per_dataset": {
+      "env": ["INTEGRATION_SYNC_MAX_ROWS_PER_DATASET"],
+      "type": "int",
       "default": 25000,
+      "exclusive_minimum": 0
+    },
+    "sync_max_rows_per_window": {
+      "env": ["INTEGRATION_SYNC_MAX_ROWS_PER_WINDOW"],
+      "type": "int",
+      "default": 1000,
       "exclusive_minimum": 0
     },
     "sync_max_pages": {
@@ -176,7 +188,7 @@
     "max_inline_payload_bytes": {
       "env": ["INTEGRATION_MAX_INLINE_PAYLOAD_BYTES"],
       "type": "int",
-      "default": 1000000,
+      "default": 16000000,
       "exclusive_minimum": 0
     },
     "gsc_requests_per_minute": {
@@ -297,6 +309,211 @@
       "dimensions": ["landingPage", "sessionSource", "sessionMedium", "hostName", "date"],
       "metrics": ["sessions", "engagedSessions", "keyEvents"]
     },
+    "ga4_site_daily": {
+      "dataset": "ga4_site_daily",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "dimensions": ["date"],
+      "metrics": [
+        "sessions",
+        "totalUsers",
+        "screenPageViews",
+        "engagedSessions",
+        "userEngagementDuration"
+      ]
+    },
+    "ga4_site_window": {
+      "dataset": "ga4_site_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": [],
+      "metrics": ["totalUsers", "sessions"]
+    },
+    "ga4_page_window": {
+      "dataset": "ga4_page_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["pagePath"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_channel_window": {
+      "dataset": "ga4_channel_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["sessionDefaultChannelGroup"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_source_window": {
+      "dataset": "ga4_source_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["sessionSource"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_medium_window": {
+      "dataset": "ga4_medium_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["sessionMedium"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_campaign_window": {
+      "dataset": "ga4_campaign_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["sessionCampaignName"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_term_window": {
+      "dataset": "ga4_term_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["sessionManualTerm"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_content_window": {
+      "dataset": "ga4_content_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["sessionManualAdContent"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_country_window": {
+      "dataset": "ga4_country_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["country"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_city_window": {
+      "dataset": "ga4_city_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["city", "country"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_browser_window": {
+      "dataset": "ga4_browser_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["browser"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_os_window": {
+      "dataset": "ga4_os_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["operatingSystem"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_device_window": {
+      "dataset": "ga4_device_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["deviceCategory"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_channel_source_window": {
+      "dataset": "ga4_channel_source_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["sessionDefaultChannelGroup", "sessionSource"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_channel_medium_window": {
+      "dataset": "ga4_channel_medium_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["sessionDefaultChannelGroup", "sessionMedium"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_channel_campaign_window": {
+      "dataset": "ga4_channel_campaign_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["sessionDefaultChannelGroup", "sessionCampaignName"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_channel_term_window": {
+      "dataset": "ga4_channel_term_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["sessionDefaultChannelGroup", "sessionManualTerm"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_channel_content_window": {
+      "dataset": "ga4_channel_content_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["sessionDefaultChannelGroup", "sessionManualAdContent"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_channel_page_window": {
+      "dataset": "ga4_channel_page_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["sessionDefaultChannelGroup", "pagePath"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_channel_country_window": {
+      "dataset": "ga4_channel_country_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["sessionDefaultChannelGroup", "country"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_channel_city_window": {
+      "dataset": "ga4_channel_city_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["sessionDefaultChannelGroup", "city", "country"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_channel_browser_window": {
+      "dataset": "ga4_channel_browser_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["sessionDefaultChannelGroup", "browser"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_channel_os_window": {
+      "dataset": "ga4_channel_os_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["sessionDefaultChannelGroup", "operatingSystem"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
+    "ga4_channel_device_window": {
+      "dataset": "ga4_channel_device_window",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "window": true,
+      "dimensions": ["sessionDefaultChannelGroup", "deviceCategory"],
+      "metrics": ["sessions", "totalUsers", "screenPageViews", "engagedSessions"]
+    },
     "ga4_ecommerce_source_medium_daily": {
       "dataset": "ga4_ecommerce_source_medium_daily",
       "provider": "ga4",
@@ -344,7 +561,8 @@
     "classify_referrals",
     "traffic_snapshot_refresh",
     "demand_snapshot_refresh",
-    "ai_referrals_snapshot_refresh"
+    "ai_referrals_snapshot_refresh",
+    "web_analytics_snapshot_refresh"
   ],
   "importer_version": "integrations-importer-1"
 }
