@@ -90,11 +90,13 @@ export function CategoryMatrixSheet({
       footer={
         canRun ? (
           <Button
+            pending={generate.isPending}
+            pendingLabel="Generating…"
             variant="primary"
             disabled={busy}
             onClick={() => generateMatrix({ targets: [{ kind: 'category', id: categoryId }] })}
           >
-            {generate.isPending ? 'Generating…' : 'Generate matrix'}
+            Generate matrix
           </Button>
         ) : undefined
       }

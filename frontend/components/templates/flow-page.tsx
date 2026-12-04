@@ -12,6 +12,8 @@ import type { IconGlyph } from '@/lib/icons';
 export function FlowPage({
   label,
   kicker = label,
+  brand = true,
+  top = false,
   barEnd,
   footer,
   aside,
@@ -19,6 +21,8 @@ export function FlowPage({
 }: Readonly<{
   label: string;
   kicker?: string | null;
+  brand?: boolean;
+  top?: boolean;
   barEnd?: ReactNode;
   footer?: ReactNode;
   aside?: ReactNode;
@@ -27,8 +31,8 @@ export function FlowPage({
   return (
     <PageGround layout="grid" split={Boolean(aside)}>
       <div className="flex min-h-dvh min-w-0 flex-col">
-        <FlowBar end={barEnd} />
-        <FlowMain id="main" aria-label={label} variant="page">
+        <FlowBar end={barEnd} brand={brand} />
+        <FlowMain id="main" aria-label={label} variant={top ? 'top' : 'page'}>
           {aside ? (
             <Stack gap="loose">
               <FlowCardBody kicker={kicker}>{children}</FlowCardBody>

@@ -55,11 +55,10 @@ function readinessStage(
   imported: boolean,
 ) {
   if (!connected) return 'not_connected';
-  if (backfill === null || backfill === 'not_started') {
-    return performance ? 'core_data_ready' : 'connected';
-  }
+  const ready = demand ? 'analysis_ready' : 'core_data_ready';
+  if (backfill === null || backfill === 'not_started') return performance ? ready : 'connected';
   if (backfill === 'importing') return 'importing';
-  if (performance) return demand ? 'analysis_ready' : 'core_data_ready';
+  if (performance) return ready;
   return imported ? 'importing' : 'import_failed';
 }
 

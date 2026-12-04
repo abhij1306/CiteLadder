@@ -85,6 +85,8 @@ export function Masthead({
   );
 }
 
+const publishers = new Map<string, number>();
+
 export function usePublishedHeight(
   ref: RefObject<HTMLElement | null>,
   property = '--masthead-block-size',
@@ -93,14 +95,23 @@ export function usePublishedHeight(
     const node = ref.current;
     if (!node) return;
     const root = document.documentElement;
-    const update = () =>
-      root.style.setProperty(property, `${node.getBoundingClientRect().height}px`);
+    publishers.set(property, (publishers.get(property) ?? 0) + 1);
+    const update = () => {
+      const height = `${node.getBoundingClientRect().height}px`;
+      if (root.style.getPropertyValue(property) !== height)
+        root.style.setProperty(property, height);
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(node);
     return () => {
       observer.disconnect();
-      root.style.removeProperty(property);
+      const remaining = (publishers.get(property) ?? 1) - 1;
+      if (remaining > 0) publishers.set(property, remaining);
+      else publishers.delete(property);
+      queueMicrotask(() => {
+        if (!publishers.has(property)) root.style.removeProperty(property);
+      });
     };
   }, [ref, property]);
 }

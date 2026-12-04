@@ -51,7 +51,6 @@ const TEXT_BOX = {
   prose: 'max-w-prose',
   clip: 'min-w-0 overflow-hidden',
   stretch: 'min-w-0 justify-self-stretch',
-  'scroll-x': 'max-w-full overflow-x-auto',
   indent: 'ps-6',
   meta: 'flex h-6 items-center',
   'fill-row': 'flex min-w-0 flex-1',

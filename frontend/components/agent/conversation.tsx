@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, lazy, useEffect, useState, type ReactNode } from 'react';
 
 import { ActionChip } from '@/components/agent/action-chip';
 import { ActivityChain } from '@/components/agent/activity-chain';
@@ -6,7 +6,6 @@ import { EvidenceChips } from '@/components/agent/evidence-chips';
 import { LiveActivity } from '@/components/agent/live-activity';
 import { ProposalCards } from '@/components/agent/proposal-cards';
 import { skillLabel } from '@/components/agent/skill-picker';
-import { ThreadViews } from '@/components/agent/thread-views';
 import { threadItems } from '@/components/agent/thread-items';
 import { TurnFailure } from '@/components/agent/turn-failure';
 import { turnParts } from '@/components/agent/turn-parts';
@@ -22,6 +21,7 @@ import { Inline, Stack } from '@/components/ui/layout';
 import { ProjectLink } from '@/components/ui/project-link';
 import { Text } from '@/components/ui/typography';
 import { JumpList } from '@/components/ui/tree-branch';
+import { LazyIsland } from '@/components/ui/lazy-island';
 import { ArrowRight, Pencil, RotateCcw, Sparkles } from '@/lib/icons';
 import { scrollBehavior } from '@/lib/accessibility/use-reduced-motion';
 import { documentAnchor, latestOutput, outputPlacements } from '@/lib/agent/documents';
@@ -34,6 +34,10 @@ import { useAgentLinkHosts } from '@/lib/agent/link-hosts';
 import { ContentMarkdown, MarkdownText } from '@/lib/markdown/markdown';
 
 import './conversation.css';
+
+const ThreadViews = lazy(() =>
+  import('@/components/agent/thread-views').then(({ ThreadViews }) => ({ default: ThreadViews })),
+);
 
 export function Conversation({
   workspaceId,
@@ -103,10 +107,14 @@ export function Conversation({
                       proposals={item.message.proposals}
                       actions={detail.actions}
                     />
-                    <ThreadViews
-                      scope={{ workspaceId, projectId: detail.chat.project_id }}
-                      views={item.message.views}
-                    />
+                    {item.message.views.length > 0 ? (
+                      <LazyIsland failed={null} label="thread-views" defects="surface">
+                        <ThreadViews
+                          scope={{ workspaceId, projectId: detail.chat.project_id }}
+                          views={item.message.views}
+                        />
+                      </LazyIsland>
+                    ) : null}
                     {documents(byMessage.get(item.message.id))}
                   </>
                 }

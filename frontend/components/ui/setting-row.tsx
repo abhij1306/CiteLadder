@@ -90,19 +90,21 @@ export function SettingFlushRow({ children }: Readonly<{ children: ReactNode }>)
   return <div data-flush-row="">{children}</div>;
 }
 
+const CONTROL_WIDTH = { narrow: 'w-56', standard: 'w-80', wide: 'w-120' } as const;
+
 export function SettingRow({
   label,
   description,
   value,
   action,
   control,
-  wide = false,
+  width = 'standard',
   children,
 }: Readonly<{
   label: ReactNode;
   description?: ReactNode;
   control?: ReactNode;
-  wide?: boolean;
+  width?: keyof typeof CONTROL_WIDTH;
   value?: ReactNode;
   action?: ReactNode;
   children?: ReactNode;
@@ -113,15 +115,17 @@ export function SettingRow({
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <RowName label={label} description={description} />
         {hasValue || action ? (
-          <div className="ms-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
+          <div className="phone:ms-0 phone:justify-start ms-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
             {hasValue ? (
-              <div className="text-body text-ink-2 min-w-0 text-end break-words">{value}</div>
+              <div className="text-body text-ink-2 phone:text-start min-w-0 text-end break-words">
+                {value}
+              </div>
             ) : null}
             {action}
           </div>
         ) : null}
         {control ? (
-          <div className={cn('grid max-w-full min-w-0 *:w-full', wide ? 'w-120' : 'w-80')}>
+          <div className={cn('grid max-w-full min-w-0 *:w-full', CONTROL_WIDTH[width])}>
             {control}
           </div>
         ) : null}

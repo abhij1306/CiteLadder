@@ -53,11 +53,13 @@ export function SetupCompetitors({
         actions={
           canRun ? (
             <Button
+              pending={running}
+              pendingLabel="Finding…"
               variant="secondary"
               disabled={discovery.discover.isPending || running}
               onClick={() => discovery.discover.mutate([target])}
             >
-              {running ? 'Finding…' : 'Find competitors'}
+              Find competitors
             </Button>
           ) : undefined
         }

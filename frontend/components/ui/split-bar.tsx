@@ -10,16 +10,13 @@ const DOTS = ['bg-data-rival-2', 'bg-data-rival-3', 'bg-data-rival-4'] as const;
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 const percent = (value: number | undefined) => `${value ?? 0}%`;
 
-function moved(
-  values: readonly number[],
-  index: number,
-  position: number,
-  { step, min }: { step: number; min: number },
-): number[] {
+const STEP = 5;
+
+function moved(values: readonly number[], index: number, position: number): number[] {
   const start = sum(values.slice(0, index));
   const end = start + (values[index] ?? 0) + (values[index + 1] ?? 0);
-  const snapped = Math.round(position / step) * step;
-  const at = Math.min(end - min, Math.max(start + min, snapped));
+  const snapped = Math.round(position / STEP) * STEP;
+  const at = Math.min(end, Math.max(start, snapped));
   return values.map((value, i) => {
     if (i === index) return at - start;
     if (i === index + 1) return end - at;
@@ -32,21 +29,14 @@ export function SplitBar({
   segments,
   values,
   onChange,
-  step = 5,
-  min = 0,
-  disabled = false,
 }: Readonly<{
   label: string;
   segments: readonly SplitSegment[];
   values: readonly number[];
   onChange: (values: number[]) => void;
-  step?: number;
-  min?: number;
-  disabled?: boolean;
 }>) {
   const track = useRef<HTMLDivElement>(null);
   const dragging = useRef<number | null>(null);
-  const bounds = { step, min };
   const dividers = segments.slice(0, -1).map((_, index) => sum(values.slice(0, index + 1)));
 
   const positionAt = (clientX: number) => {
@@ -61,12 +51,11 @@ export function SplitBar({
       return distance === bestDistance && position > at ? index : best;
     }, 0);
   const moveTo = (index: number, position: number) => {
-    const next = moved(values, index, position, bounds);
+    const next = moved(values, index, position);
     if (next.some((value, i) => value !== values[i])) onChange(next);
   };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (disabled) return;
     const position = positionAt(event.clientX);
     if (position === null) return;
     const index = nearest(position);
@@ -84,10 +73,10 @@ export function SplitBar({
   const onKey = (event: KeyboardEvent<HTMLDivElement>, index: number) => {
     const at = dividers[index] ?? 0;
     const target = {
-      ArrowRight: at + step,
-      ArrowUp: at + step,
-      ArrowLeft: at - step,
-      ArrowDown: at - step,
+      ArrowRight: at + STEP,
+      ArrowUp: at + STEP,
+      ArrowLeft: at - STEP,
+      ArrowDown: at - STEP,
       Home: 0,
       End: 100,
     }[event.key];
@@ -104,10 +93,7 @@ export function SplitBar({
         onPointerMove={onPointerMove}
         onPointerUp={() => (dragging.current = null)}
         onPointerCancel={() => (dragging.current = null)}
-        className={cn(
-          'relative flex h-6 min-w-0 touch-none select-none',
-          disabled ? 'opacity-disabled' : 'cursor-pointer',
-        )}
+        className="relative flex h-6 min-w-0 cursor-pointer touch-none select-none"
       >
         <div aria-hidden className="rounded-control flex min-w-0 flex-1 overflow-hidden">
           {segments.map((segment, index) => (
@@ -127,17 +113,15 @@ export function SplitBar({
               key={left.key}
               // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
               role="slider"
-              tabIndex={disabled ? -1 : 0}
+              tabIndex={0}
               aria-label={`${left.label} and ${right.label}`}
-              aria-valuemin={sum(values.slice(0, index)) + min}
-              aria-valuemax={sum(values.slice(0, index + 2)) - min}
+              aria-valuemin={sum(values.slice(0, index))}
+              aria-valuemax={sum(values.slice(0, index + 2))}
               aria-valuenow={at}
               aria-valuetext={`${left.label} ${percent(values[index])}, ${right.label} ${percent(values[index + 1])}`}
-              aria-disabled={disabled || undefined}
               onKeyDown={(event) => onKey(event, index)}
               onPointerDown={(event) => {
                 event.stopPropagation();
-                if (disabled) return;
                 dragging.current = index;
                 track.current?.setPointerCapture?.(event.pointerId);
               }}

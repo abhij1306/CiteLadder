@@ -18,8 +18,6 @@ export const CHART_MARKER = {
 
 export const CHART_OUTLINE = 2;
 
-export const CHART_HALO = 3;
-
 export const CHART_TEXT_SIZE = 12;
 
 export const CHART_RULE_DASH = {

@@ -32,7 +32,6 @@ function ThreadView({ scope, view }: Readonly<{ scope: Scope; view: View }>) {
 }
 
 export function ThreadViews({ scope, views }: Readonly<{ scope: Scope; views: readonly View[] }>) {
-  if (views.length === 0) return null;
   return (
     <SectionStack>
       {views.map((view) => (

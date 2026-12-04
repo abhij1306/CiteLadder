@@ -147,6 +147,8 @@ export const runsApi = {
     );
     return strictValidate(auditScheduleSchema, res, 'runs.updateSchedule');
   },
+  deleteSchedule: (projectId: string, scheduleId: string, options?: ApiRequestOptions) =>
+    apiClient.delete<void>(`/projects/${projectId}/audit-schedules/${scheduleId}`, options),
   listExecutions: async (auditId: string, options?: ApiRequestOptions) => {
     const res = await apiClient.get<Execution[]>(`/audits/${auditId}/executions`, options);
     return strictValidate(executionListSchema, res, 'runs.listExecutions');
@@ -273,11 +275,17 @@ export const runsMutations = {
       onSuccess: (_schedule, _input, _result, { client }) =>
         client.invalidateQueries({ queryKey: queryKeys.runs.schedules(scope) }),
     }),
-  resumeSchedule: (scope: ProjectScope) =>
+  updateSchedule: (scope: ProjectScope, scheduleId: string) =>
     mutationOptions({
-      mutationFn: (scheduleId: string) =>
-        runsApi.updateSchedule(scope.projectId, scheduleId, { enabled: true }, scoped(scope)),
+      mutationFn: (input: AuditScheduleUpdateRequest) =>
+        runsApi.updateSchedule(scope.projectId, scheduleId, input, scoped(scope)),
       onSuccess: (_schedule, _input, _result, { client }) =>
+        client.invalidateQueries({ queryKey: queryKeys.runs.schedules(scope) }),
+    }),
+  deleteSchedule: (scope: ProjectScope, scheduleId: string) =>
+    mutationOptions({
+      mutationFn: () => runsApi.deleteSchedule(scope.projectId, scheduleId, scoped(scope)),
+      onSuccess: (_result, _input, _context, { client }) =>
         client.invalidateQueries({ queryKey: queryKeys.runs.schedules(scope) }),
     }),
 };

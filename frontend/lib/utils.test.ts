@@ -29,9 +29,7 @@ describe('cn', () => {
       'text-figure font-figure text-ink font-emphasis',
     );
     expect(cn('font-sans', 'font-figure')).toBe('font-figure');
-    expect(cn('text-label text-ink-2', 'text-screen-eyebrow')).toBe(
-      'text-ink-2 text-screen-eyebrow',
-    );
+    expect(cn('text-label text-ink-2', 'text-data')).toBe('text-ink-2 text-data');
   });
 
   it('lets a caller replace a primitive role value with another role or a step', () => {

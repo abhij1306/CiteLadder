@@ -99,13 +99,26 @@ function engineStack(filter: FilterDefinition): ReactNode {
   const shown = filter.isDefault
     ? options.filter((option) => option.mark).slice(0, 3)
     : options.filter((option) => option.value === filter.value && option.mark);
-  if (shown.length === 0) return null;
+  if (shown.length === 0)
+    return filter.isDefault && options.length === 1 ? <EngineStackPending /> : null;
   return (
     <span className="flex items-center gap-0.5 [&_svg]:size-3.5">
       {shown.map((option) => (
         <span key={option.value} className="flex">
           {option.mark}
         </span>
+      ))}
+    </span>
+  );
+}
+
+const PENDING_MARKS = ['first', 'second', 'third'] as const;
+
+function EngineStackPending() {
+  return (
+    <span aria-hidden className="flex items-center gap-0.5">
+      {PENDING_MARKS.map((key) => (
+        <span key={key} className="bg-well size-3.5 rounded-full" />
       ))}
     </span>
   );

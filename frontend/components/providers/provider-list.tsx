@@ -2,20 +2,13 @@ import { useQuery } from '@tanstack/react-query';
 
 import { SectionBleed } from '@/components/ui/section';
 import { providerQueries } from '@/lib/api/providers';
-import type { LogicalEngine } from '@citeladder/contracts';
-import { buildEngineCards, buildProviderGroups, transportForEngine } from '@/lib/providers/catalog';
+import { buildEngineCards, buildProviderGroups } from '@/lib/providers/catalog';
 import { useActiveWorkspaceId } from '@/lib/project/project-context';
 
 import { ProviderRow } from './provider-row';
 import { StateBlock } from '@/components/ui/state-block';
 
-export function ProviderList({
-  expandEngine = null,
-  compact = false,
-}: Readonly<{
-  expandEngine?: LogicalEngine | null;
-  compact?: boolean;
-}>) {
+export function ProviderList() {
   const catalogQuery = useQuery(providerQueries.catalog());
   const workspaceId = useActiveWorkspaceId();
   const connectionsQuery = useQuery({
@@ -50,17 +43,10 @@ export function ProviderList({
     buildEngineCards(catalogQuery.data, statesQuery.data?.providers),
   );
   const connections = connectionsQuery.data ?? [];
-  const expand = expandEngine ? transportForEngine(groups, expandEngine) : null;
   return (
     <SectionBleed as="ul" rows>
       {groups.map((group) => (
-        <ProviderRow
-          key={group.transport}
-          group={group}
-          connections={connections}
-          defaultOpen={group.transport === expand}
-          compact={compact}
-        />
+        <ProviderRow key={group.transport} group={group} connections={connections} />
       ))}
     </SectionBleed>
   );

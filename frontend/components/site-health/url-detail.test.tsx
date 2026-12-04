@@ -422,7 +422,7 @@ describe('URL drawer', () => {
     });
   });
 
-  it('shows five issues until asked for all, and opens the one chosen in place', async () => {
+  it('lists every issue and opens the one chosen in place', async () => {
     const [base] = detail().issues;
     const issues = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh'].map(
       (name, index) => ({
@@ -434,9 +434,6 @@ describe('URL drawer', () => {
     mswServer.use(...handlers(detail({ issues })));
     const { user, list } = await openIssues(7);
 
-    expect(within(list).getByText('Fifth issue')).toBeInTheDocument();
-    expect(within(list).queryByText('Sixth issue')).toBeNull();
-    await user.click(within(list).getByRole('button', { name: 'View all 7 issues' }));
     const seventh = within(list).getByRole('button', { name: /Seventh issue/ });
     await user.click(seventh);
     expect(seventh).toHaveAttribute('aria-expanded', 'true');

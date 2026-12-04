@@ -10,12 +10,12 @@
   [data-sidebar-frame]
   li
   :is(a, button):has(> [data-sidebar-text='title']) {
-  gap: var(--spacing-nav-row-x);
+  gap: var(--spacing-nav-gap);
   padding-inline: var(--spacing-nav-row-x);
   color: var(--text-color-ink-2);
 }
 :root:not([data-public-surface]) [data-sidebar-frame] [data-sidebar-group-toggle] {
-  padding-inline-start: calc(var(--spacing-nav-row-x) + var(--spacing-nav-icon) / 8);
+  padding-inline-start: var(--spacing-nav-row-x);
 }
 :root:not([data-public-surface])
   [data-sidebar-frame]

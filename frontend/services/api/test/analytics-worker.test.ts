@@ -661,6 +661,7 @@ describe('analytics kind registry', () => {
         'search_intelligence_acquisition',
         'source_page_inspection',
         'traffic_snapshot_refresh',
+        'web_analytics_snapshot_refresh',
       ].map((task_kind) => ({ task_kind, max_attempts: 3 })),
     );
   });

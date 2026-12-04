@@ -86,6 +86,15 @@ export function clampRepetitions(value: number, limits: RepetitionLimits): numbe
   );
 }
 
+export function stepRepetitions(
+  value: number,
+  delta: number,
+  limits: RepetitionLimits | null,
+): number {
+  const next = (Number.isFinite(value) ? Math.round(value) : DEFAULT_REPETITIONS) + delta;
+  return limits ? clampRepetitions(next, limits) : Math.max(1, next);
+}
+
 export function launchBlocker(selection: LaunchSelection): string | null {
   if (!selection.promptSetId && !selection.promptIds?.length)
     return 'Choose a prompt set to launch a run.';

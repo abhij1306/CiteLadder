@@ -1,13 +1,16 @@
 import { SearchX } from '@/lib/icons';
 import type { AiReferrals } from '@/lib/api/ai-traffic';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
-import { ClampText } from '@/components/ui/clamp-text';
-import { TableCell, TableRow } from '@/components/ui/table';
-import { formatCount, formatPercent } from '@/lib/format';
+import { useState } from 'react';
+import { Pressable } from '@/components/ui/pressable';
+import { TableCell, TableRow, UrlText } from '@/components/ui/table';
+import { TextLink } from '@/components/ui/text-link';
+import { useProjectScope } from '@/lib/project/active-project-scope';
+import { formatCount, formatPercent, ownOrigin } from '@/lib/format';
 import { aiSourceLabel } from '@/lib/ai-traffic/series';
 import { reasonLabel } from '@/lib/ai-traffic/vocabulary';
 import { Absence } from '@/components/ui/absence';
-import { TrafficUrlButton } from './traffic-page-drawer';
+import { TrafficPageDrawer } from './traffic-page-drawer';
 import { Notice } from '@/components/ui/notice';
 import { Text } from '@/components/ui/typography';
 
@@ -18,11 +21,11 @@ const COMPARISON_COLUMNS: readonly DataTableColumn[] = [
   { key: 'key-events', label: 'Key events', width: 'figure', kind: 'number' },
 ];
 const LANDING_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'path', label: 'Landing path' },
+  { key: 'path', label: 'Landing path', kind: 'identity' },
   { key: 'source', label: 'Source', width: 'status' },
   { key: 'sessions', label: 'Sessions', width: 'figure', kind: 'number' },
   { key: 'key-events', label: 'Key events', width: 'figure', kind: 'number' },
-  { key: 'quality', label: 'Quality' },
+  { key: 'quality', label: 'Quality', kind: 'text' },
 ];
 
 export function ReferralComparison({ data }: Readonly<{ data: AiReferrals }>) {
@@ -71,12 +74,7 @@ export function ReferralLandingPages({ data }: Readonly<{ data: AiReferrals }>) 
       {data.landing_pages.map((r) => (
         <TableRow key={r.url_hash + r.ai_source}>
           <TableCell>
-            <TrafficUrlButton
-              urlHash={r.url_hash}
-              filters={{ start_date: data.window_start, end_date: data.window_end }}
-            >
-              <ClampText lines={1}>{new URL(r.canonical_url).pathname}</ClampText>
-            </TrafficUrlButton>
+            <LandingPath row={r} data={data} />
           </TableCell>
           <TableCell>{aiSourceLabel(r.ai_source)}</TableCell>
           <TableCell numeric>
@@ -93,6 +91,35 @@ export function ReferralLandingPages({ data }: Readonly<{ data: AiReferrals }>) 
     </DataTable>
   );
 }
+function LandingPath({
+  row,
+  data,
+}: Readonly<{ row: AiReferrals['landing_pages'][number]; data: AiReferrals }>) {
+  const { project } = useProjectScope();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <TextLink asChild text="inherit" underline="hover">
+        <Pressable
+          onClick={() => setOpen(true)}
+          box="row"
+          aria-label={`View AI traffic for ${row.canonical_url}`}
+        >
+          <UrlText
+            url={row.canonical_url}
+            origin={ownOrigin(row.canonical_url, project.website_url)}
+          />
+        </Pressable>
+      </TextLink>
+      <TrafficPageDrawer
+        urlHash={open ? row.url_hash : null}
+        onClose={() => setOpen(false)}
+        filters={{ start_date: data.window_start, end_date: data.window_end }}
+      />
+    </>
+  );
+}
+
 export function ReferralQuality({ data }: Readonly<{ data: AiReferrals }>) {
   const flags = [
     ...new Set(

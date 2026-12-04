@@ -7,8 +7,7 @@ import { IssuesCatalog } from '@/components/site-health/issues-catalog';
 import { ICONS } from '@/lib/icons';
 import { useLiveCrawlDashboard } from '@/lib/site-health/use-live-crawl-dashboard';
 import type { SiteCrawl, SiteHealthDashboard } from '@citeladder/contracts';
-import { Inline } from '@/components/ui/layout';
-import { CrawlStatusBadge } from '@/components/site-health/crawl-status-badge';
+import { CrawlRunNotice } from '@/components/site-health/crawl-status-badge';
 import { dashboardRunNotice } from '@/lib/site-health/run-notice';
 import { CRAWL_STATES, crawlDisplayStatus } from '@/lib/site-health/status';
 import { httpErrorStatus } from '@/lib/api/errors';
@@ -134,12 +133,5 @@ function IssuesRunNotice({ crawl }: Readonly<{ crawl: SiteCrawl }>) {
     ? 'Crawl in progress. Issues update in batches as pages are analyzed.'
     : dashboardRunNotice(crawl)?.message;
   if (!message) return null;
-  return (
-    <Notice tone="info">
-      <Inline wrap>
-        <CrawlStatusBadge crawl={crawl} />
-        <span>{message}</span>
-      </Inline>
-    </Notice>
-  );
+  return <CrawlRunNotice crawl={crawl} message={message} />;
 }

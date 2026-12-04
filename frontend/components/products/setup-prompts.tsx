@@ -162,8 +162,14 @@ function SetupPromptActions({
     </Button>
   );
   const generate = canRun ? (
-    <Button variant="secondary" disabled={busy} onClick={onGenerate}>
-      {generating ? 'Generating…' : `Generate ${HERO_COUNT} for this hero product`}
+    <Button
+      pending={generating}
+      pendingLabel="Generating…"
+      variant="secondary"
+      disabled={busy}
+      onClick={onGenerate}
+    >
+      {`Generate ${HERO_COUNT} for this hero product`}
     </Button>
   ) : null;
   return (

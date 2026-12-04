@@ -4,13 +4,19 @@ export const DISPLAY_TIME_ZONE_COOKIE = 'citeladder-display-timezone';
 const CHANGE_EVENT = 'citeladder:display-timezone-change';
 const COOKIE_AGE_SECONDS = 60 * 60 * 24 * 365;
 
+const zoneValidity = new Map<string, boolean>();
+
 function validTimeZone(value: string): boolean {
+  let valid = zoneValidity.get(value);
+  if (valid !== undefined) return valid;
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: value });
-    return true;
+    valid = true;
   } catch {
-    return false;
+    valid = false;
   }
+  zoneValidity.set(value, valid);
+  return valid;
 }
 
 export function readTimeZonePreference(cookieHeader: string): string {

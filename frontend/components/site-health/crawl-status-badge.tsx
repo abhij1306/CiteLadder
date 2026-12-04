@@ -1,14 +1,29 @@
+import { Inline } from '@/components/ui/layout';
 import { StatusMark } from '@/components/ui/status-mark';
 import { CRAWL_STATES, crawlDisplayStatus } from '@/lib/site-health/status';
 import type { SiteCrawl } from '@citeladder/contracts';
 
-export function CrawlStatusBadge({
-  crawl,
-}: Readonly<{ crawl: Pick<SiteCrawl, 'status' | 'partial_reason'> }>) {
+type CrawlState = Pick<SiteCrawl, 'status' | 'partial_reason'>;
+
+export function CrawlStatusBadge({ crawl }: Readonly<{ crawl: CrawlState }>) {
   const state = CRAWL_STATES[crawlDisplayStatus(crawl)];
   return (
     <StatusMark variant="run-status" value={state.badge}>
       {state.label}
     </StatusMark>
   );
+}
+
+export function CrawlRunNotice({
+  crawl,
+  message,
+  tone = 'info',
+}: Readonly<{ crawl: CrawlState; message: string; tone?: 'info' | 'warning' }>) {
+  const line = (
+    <Inline wrap>
+      <CrawlStatusBadge crawl={crawl} />
+      <span>{message}</span>
+    </Inline>
+  );
+  return tone === 'warning' ? <div role="alert">{line}</div> : <output>{line}</output>;
 }

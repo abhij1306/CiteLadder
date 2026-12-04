@@ -232,7 +232,10 @@ describe('OnboardingScreen', () => {
       await waitFor(() => expect(screen.getByText('Opened your website')).toBeInTheDocument(), {
         timeout: 3000,
       });
-      expect(screen.getByRole('button', { name: 'Searching…' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Searching…' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
     } finally {
       release();
     }
@@ -351,7 +354,10 @@ describe('OnboardingScreen', () => {
     expect(screen.getByLabelText(/^Brand name/)).toHaveValue('Acme');
     expect(screen.getByLabelText(/^Website/)).toHaveValue('acme.example');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(screen.getByRole('button', { name: 'Searching…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Searching…' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(creations).toBe(1);
   });
 

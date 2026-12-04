@@ -144,8 +144,14 @@ export function ProjectEditPanel({
             <Icon icon={X} />
             Cancel
           </Button>
-          <Button variant="primary" onClick={submit} disabled={save.isPending || nameMissing}>
-            {save.isPending ? 'Saving…' : 'Save changes'}
+          <Button
+            pending={save.isPending}
+            pendingLabel="Saving…"
+            variant="primary"
+            onClick={submit}
+            disabled={save.isPending || nameMissing}
+          >
+            Save changes
           </Button>
         </>
       }

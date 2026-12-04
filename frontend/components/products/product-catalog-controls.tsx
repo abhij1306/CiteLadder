@@ -76,8 +76,14 @@ function ProductEditDrawer({
             <Icon icon={X} />
             Cancel
           </Button>
-          <Button variant="primary" onClick={submit} disabled={save.isPending}>
-            {save.isPending ? 'Saving…' : 'Save changes'}
+          <Button
+            pending={save.isPending}
+            pendingLabel="Saving…"
+            variant="primary"
+            onClick={submit}
+            disabled={save.isPending}
+          >
+            Save changes
           </Button>
         </>
       }
@@ -144,12 +150,14 @@ function AddToTrackingButton({
   return (
     <Stack gap="tight">
       <Button
+        pending={approve.isPending}
+        pendingLabel="Adding…"
         variant="quiet"
         aria-label={`Add ${name} to tracking`}
         disabled={approve.isPending}
         onClick={() => approve.mutate({ id: candidateId, decision: 'approved' })}
       >
-        {approve.isPending ? 'Adding…' : 'Add to tracking'}
+        Add to tracking
       </Button>
       <Notice kind="mutation" error={approve.error} act="add the product to tracking" />
     </Stack>
@@ -221,8 +229,14 @@ export function ProductCatalogControls({
         Edit product
       </Button>
       {archived ? null : (
-        <Button variant="danger" onClick={toggle} disabled={lifecycle.isPending}>
-          {lifecycle.isPending ? 'Archiving…' : 'Archive'}
+        <Button
+          pending={lifecycle.isPending}
+          pendingLabel="Archiving…"
+          variant="danger"
+          onClick={toggle}
+          disabled={lifecycle.isPending}
+        >
+          Archive
         </Button>
       )}
       {editing ? (

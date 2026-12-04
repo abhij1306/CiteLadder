@@ -1,4 +1,5 @@
 import { aiTrafficRoutes } from './ai-traffic.ts';
+import { webAnalyticsRoutes } from './web-analytics.ts';
 import { crawlLogRoutes } from './crawl-logs.ts';
 import type { ProductRoute } from './define.ts';
 import { executionRoutes } from './executions.ts';
@@ -43,6 +44,7 @@ export const ROUTE_MODULES: Readonly<Record<string, readonly ProductRoute[]>> = 
   'routes/site-health-crawls.ts': siteHealthCrawlRoutes,
   'routes/executions.ts': executionRoutes,
   'routes/ai-traffic.ts': aiTrafficRoutes,
+  'routes/web-analytics.ts': webAnalyticsRoutes,
   'routes/crawl-logs.ts': crawlLogRoutes,
   'routes/visibility.ts': visibilityRoutes,
   'routes/performance.ts': performanceRoutes,

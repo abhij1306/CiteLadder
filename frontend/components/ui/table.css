@@ -2,7 +2,7 @@
   border: var(--rule-width) solid var(--color-rule);
 }
 
-:where(.surface-card, .surface-well, [data-overlay]) .table-frame {
+:where(.surface-well, [data-overlay]) .table-frame {
   border: 0;
 }
 

@@ -46,16 +46,28 @@ export function RunActions({
         }}
       />
       {onCancel && (cancelable || cancelPending) ? (
-        <Button variant="danger" onClick={onCancel} disabled={cancelPending}>
+        <Button
+          pending={cancelPending}
+          pendingLabel="Cancelling…"
+          variant="danger"
+          onClick={onCancel}
+          disabled={cancelPending}
+        >
           <Icon icon={CircleStop} />
-          {cancelPending ? 'Cancelling…' : 'Cancel run'}
+          Cancel run
         </Button>
       ) : null}
       {audit.failed_count > 0 && onRerunFailures ? (
         <MastheadPrimary>
-          <Button variant="primary" onClick={onRerunFailures} disabled={rerunPending}>
+          <Button
+            pending={rerunPending}
+            pendingLabel="Creating repair…"
+            variant="primary"
+            onClick={onRerunFailures}
+            disabled={rerunPending}
+          >
             <Icon icon={RotateCcw} />
-            {rerunPending ? 'Creating repair…' : 'Rerun failed'}
+            Rerun failed
           </Button>
         </MastheadPrimary>
       ) : null}

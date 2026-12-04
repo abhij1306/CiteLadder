@@ -1,8 +1,6 @@
-import { useLocation } from 'react-router-dom';
-
 import { SidebarFootList, SidebarNavGroup, SidebarScrollList } from '@/components/ui/sidebar';
 import { scopedNavigationDestination } from '@/lib/navigation/project-destination';
-import { useUrlSearch } from '@/lib/navigation/url-params';
+import { useShownLocation } from '@/lib/navigation/pending-location';
 import { setGroupFolded, useGroupFolded } from '@/lib/navigation/sidebar-folds';
 import { useRouteIntent } from '@/lib/navigation/use-route-intent';
 import { useNavScope } from '@/lib/project/project-context';
@@ -18,8 +16,8 @@ import {
 import { RailGroupMenu, RailLink } from './sidebar-rail';
 
 export function useDestinations() {
-  const { pathname = '', search = '' } = useLocation();
-  const searchParams = useUrlSearch();
+  const { pathname = '', search = '' } = useShownLocation();
+  const searchParams = new URLSearchParams(search);
   const { activeProjectId, activeWorkspaceId } = useNavScope();
   const isActive = (item: Pick<NavItem, 'href'>) => isNavItemActive(pathname, searchParams, item);
   const href = (item: NavItem) =>

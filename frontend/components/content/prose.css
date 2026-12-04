@@ -50,7 +50,8 @@
 .cl-prose > :is(h2, h3):not([class]) + :is(h3, h4):not([class]) {
   margin-top: var(--site-space-6);
 }
-.cl-prose > :first-child {
+.cl-prose > :first-child,
+.cl-prose > :first-child:not([class]) {
   margin-top: 0;
 }
 .cl-prose a {

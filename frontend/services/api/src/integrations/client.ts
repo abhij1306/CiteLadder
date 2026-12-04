@@ -8,6 +8,7 @@ import {
   integrationPolicy,
   integrationSecrets,
   integrationSettings,
+  pageRows,
 } from './config.ts';
 import type { Dataset, IntegrationProvider, IntegrationTransport } from './config.ts';
 import { getLogger } from '../logging.ts';
@@ -306,7 +307,7 @@ export class IntegrationClient {
     offset: number,
   ): Promise<ImportPage> {
     const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
-    const size = this.settings.sync_page_size;
+    const size = pageRows(this.settings, template);
     if (provider === 'gsc') {
       const url =
         endpoints.GSC_API_BASE_URL +
@@ -347,6 +348,7 @@ export class IntegrationClient {
             dateRanges: [{ startDate: start, endDate: end }],
             dimensions: template.dimensions.map((name) => ({ name })),
             metrics: template.metrics.map((name) => ({ name })),
+            orderBys: [{ metric: { metricName: template.metrics[0] }, desc: true }],
             limit: size,
             offset,
           }),

@@ -105,7 +105,7 @@ export function LaunchDialog({
   const [repetitions, setRepetitions] = useState(DEFAULT_REPETITIONS);
   const markets = useProjectMarkets(projectId, workspaceId, open);
   const [marketIds, setMarketIds] = useState<(string | null)[]>([null]);
-  const [connecting, setConnecting] = useState<LogicalEngine | 'any' | null>(null);
+  const [connecting, setConnecting] = useState<LogicalEngine | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);

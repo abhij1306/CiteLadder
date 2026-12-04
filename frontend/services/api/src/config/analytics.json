@@ -5,6 +5,43 @@
     "90d": 90,
     "1y": 365
   },
+  "web_analytics": {
+    "formula_version": "web-analytics-1",
+    "breakdown_rows": 100,
+    "trend_series": 10,
+    "site_daily_dataset": "ga4_site_daily",
+    "site_window_dataset": "ga4_site_window",
+    "breakdown_window_datasets": {
+      "channel": "ga4_channel_window",
+      "source": "ga4_source_window",
+      "medium": "ga4_medium_window",
+      "campaign": "ga4_campaign_window",
+      "term": "ga4_term_window",
+      "content": "ga4_content_window",
+      "page": "ga4_page_window",
+      "country": "ga4_country_window",
+      "city": "ga4_city_window",
+      "browser": "ga4_browser_window",
+      "operating_system": "ga4_os_window",
+      "device": "ga4_device_window"
+    },
+    "channel_window_datasets": {
+      "source": "ga4_channel_source_window",
+      "medium": "ga4_channel_medium_window",
+      "campaign": "ga4_channel_campaign_window",
+      "term": "ga4_channel_term_window",
+      "content": "ga4_channel_content_window",
+      "page": "ga4_channel_page_window",
+      "country": "ga4_channel_country_window",
+      "city": "ga4_channel_city_window",
+      "browser": "ga4_channel_browser_window",
+      "operating_system": "ga4_channel_os_window",
+      "device": "ga4_channel_device_window"
+    },
+    "filter_channels_max": 20,
+    "channel_dataset": "ga4_channel_daily",
+    "source_dataset": "ga4_source_medium_daily"
+  },
   "worker_settings": {
     "lease_ttl_seconds": {
       "env": ["ANALYTICS_LEASE_TTL_SECONDS"],

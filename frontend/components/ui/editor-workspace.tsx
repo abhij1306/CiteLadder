@@ -83,7 +83,7 @@ export function EditorRailPanel({
           'flex min-w-0 flex-col',
           padding === 'card'
             ? 'gap-panel-inset p-panel-inset panel-inset-card'
-            : 'gap-workspace py-compact',
+            : 'gap-workspace px-card py-compact',
         )}
       >
         <SurfaceContext value="surface">{children}</SurfaceContext>

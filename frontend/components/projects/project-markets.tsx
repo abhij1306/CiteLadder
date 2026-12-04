@@ -74,11 +74,13 @@ export function ProjectMarkets({
           options={MARKET_LANGUAGES}
         />
         <Button
+          pending={add.isPending}
+          pendingLabel="Adding…"
           variant="secondary"
           disabled={!country || !language || add.isPending}
           onClick={addMarket}
         >
-          {add.isPending ? 'Adding…' : 'Add market'}
+          Add market
         </Button>
       </Columns>
       {failed ? (

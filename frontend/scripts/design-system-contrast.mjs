@@ -20,13 +20,17 @@ const MARKETING_DARK = ":root[data-marketing-surface][data-theme='dark']";
 const COLOR_THEME =
   /^:root\[data-color-theme='([\w-]+)'\]:not\(\[data-public-surface\]\):not\(\[data-theme='dark'\]\) \{/gmu;
 
+const THEMED = ':root[data-color-theme]:not([data-public-surface])';
+const THEMED_LIGHT = ":root[data-color-theme]:not([data-public-surface]):not([data-theme='dark'])";
+const THEMED_DARK = ":root[data-color-theme][data-theme='dark']:not([data-public-surface])";
+
 function colorThemeScopes(source) {
   return [...source.matchAll(COLOR_THEME)].flatMap(([, id]) => {
     const light = `:root[data-color-theme='${id}']:not([data-public-surface]):not([data-theme='dark'])`;
     const dark = `:root[data-color-theme='${id}'][data-theme='dark']:not([data-public-surface])`;
     return [
-      { name: light, layers: [APP_LIGHT, light], kind: 'app' },
-      { name: dark, layers: [DARK, APP_LIGHT, APP_DARK, dark], kind: 'app' },
+      { name: light, layers: [APP_LIGHT, THEMED, THEMED_LIGHT, light], kind: 'app' },
+      { name: dark, layers: [DARK, APP_LIGHT, APP_DARK, THEMED, THEMED_DARK, dark], kind: 'app' },
     ];
   });
 }

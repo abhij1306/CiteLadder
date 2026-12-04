@@ -45,7 +45,7 @@ export function CommandPaletteTrigger({
       look="launcher"
     >
       <Icon icon={Search} size="flush" tone="ink-2" />
-      <span className="min-w-0 truncate">Search</span>
+      <span className="not-rail:sr-only min-w-0 truncate">Search</span>
       <Kbd className="shell:inline-flex hidden">{isMac ? '⌘K' : 'Ctrl K'}</Kbd>
     </Button>
   );

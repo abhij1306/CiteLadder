@@ -67,7 +67,7 @@ export function enqueueSyncRun(db: Database, input: SyncInput) {
       .selectFrom('workspaces')
       .select('id')
       .where('id', '=', input.workspaceId)
-      .forUpdate()
+      .forNoKeyUpdate()
       .executeTakeFirst();
     if (!workspace) throw notFound('Workspace');
     const target = await resolveSyncTarget(trx, input);
@@ -185,7 +185,7 @@ async function resolveSyncTarget(trx: Database, input: SyncInput) {
     .select('id')
     .where('id', '=', input.connectionId)
     .where('workspace_id', '=', input.workspaceId)
-    .forUpdate()
+    .forNoKeyUpdate()
     .executeTakeFirst();
   if (connection === undefined) throw notFound('Integration connection');
 

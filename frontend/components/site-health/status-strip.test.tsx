@@ -185,6 +185,28 @@ describe('StatusStrip — lifecycle content', () => {
 });
 
 describe('StatusStrip — failed crawl recovery', () => {
+  it('announces a partial crawl as an alert and a cancelled one as a status', () => {
+    const { rerender } = renderStrip({
+      phase: 'dashboard',
+      crawl: crawl({ status: 'partially_completed', partial_reason: 'analysis_incomplete' }),
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Partially CompletedSome pages could not be analyzed.',
+    );
+    expect(screen.queryByRole('status')).toBeNull();
+
+    rerender(
+      <StatusStrip
+        crawl={crawl({ status: 'cancelled' })}
+        phase="dashboard"
+        cancelPending={false}
+        startPending={false}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('CancelledThis run was cancelled.');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('offers Crawl again on a failed crawl and starts one when clicked', () => {
     let reruns = 0;
     renderStrip({

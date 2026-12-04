@@ -11,7 +11,7 @@ import { integrationSettings } from '../src/integrations/config.ts';
 import { enqueueSyncRun, enqueueHistoryBackfill } from '../src/integrations/sync.ts';
 import { enqueueTask } from '../src/queue/enqueue.ts';
 import { addDays } from '../src/calendar-days.ts';
-import { seedProject } from './referral-fixtures.ts';
+import { seedIntegrationTarget } from './integration-fixtures.ts';
 import {
   TEST_SESSION_COOKIE,
   Fixtures,
@@ -48,68 +48,8 @@ afterAll(async () => {
   await db.destroy();
 });
 
-async function seedTarget(provider: 'gsc' | 'ga4' | 'bing' = 'gsc') {
-  const workspaceId = await fixtures.joinedWorkspace(ownerId);
-  const projectId = await seedProject(db, workspaceId);
-  const grantId = randomUUID();
-  const connectionId = randomUUID();
-  const mappingId = randomUUID();
-  const now = new Date();
-  await db
-    .insertInto('integration_oauth_grants')
-    .values({
-      id: grantId,
-      workspace_id: workspaceId,
-      transport: provider === 'bing' ? 'microsoft_oauth' : 'google_oauth',
-      access_token_encrypted: 'recorded-access-token',
-      refresh_token_encrypted: 'recorded-refresh-token',
-      token_expires_at: new Date(Date.now() + 3_600_000),
-      token_revision: 1,
-      refresh_claim_id: null,
-      refresh_claim_expires_at: null,
-      granted_scopes: JSON.stringify(['https://www.googleapis.com/auth/webmasters.readonly']),
-      status: 'connected',
-      created_at: now,
-      updated_at: now,
-    })
-    .execute();
-  await db
-    .insertInto('integration_connections')
-    .values({
-      id: connectionId,
-      workspace_id: workspaceId,
-      grant_id: grantId,
-      provider,
-      label: 'Recorded Search Console',
-      account_ref: 'https://example.test',
-      dataset_capabilities: JSON.stringify({}),
-      last_synced_at: null,
-      created_at: now,
-      updated_at: now,
-    })
-    .execute();
-  await db
-    .insertInto('integration_property_mappings')
-    .values({
-      id: mappingId,
-      workspace_id: workspaceId,
-      connection_id: connectionId,
-      provider,
-      property_ref: provider === 'ga4' ? '123456789' : 'https://example.test',
-      project_id: projectId,
-      status: 'active',
-      created_at: now,
-      updated_at: now,
-    })
-    .execute();
-  return {
-    workspaceId,
-    projectId,
-    grantId,
-    connectionId,
-    mappingId,
-    propertyRef: provider === 'ga4' ? '123456789' : 'https://example.test',
-  };
+function seedTarget(provider: 'gsc' | 'ga4' | 'bing' = 'gsc') {
+  return seedIntegrationTarget({ db, fixtures, ownerId, provider });
 }
 
 type Target = Awaited<ReturnType<typeof seedTarget>>;
@@ -173,6 +113,32 @@ async function progress(target: Target) {
 }
 
 describe('integration sync API and immutable windows', () => {
+  it('enqueues a sync while a running import holds key-share locks on its workspace and connection', async () => {
+    const target = await seedTarget();
+    const run = await db.transaction().execute(async (trx) => {
+      await trx
+        .selectFrom('workspaces')
+        .select('id')
+        .where('id', '=', target.workspaceId)
+        .forKeyShare()
+        .execute();
+      await trx
+        .selectFrom('integration_connections')
+        .select('id')
+        .where('id', '=', target.connectionId)
+        .forKeyShare()
+        .execute();
+      return enqueueSyncRun(db, { ...target, syncKind: 'on_demand' });
+    });
+    expect(
+      await db
+        .selectFrom('integration_sync_runs')
+        .select('status')
+        .where('id', '=', run.sync_run_id)
+        .executeTakeFirstOrThrow(),
+    ).toEqual({ status: 'queued' });
+  });
+
   it('bounds distinct windows concurrently per workspace and leaves duplicates uncharged', async () => {
     const target = await seedTarget();
     const results = await Promise.all(

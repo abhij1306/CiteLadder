@@ -7,8 +7,6 @@ import { PageFrame } from '@/components/templates/page-frame';
 import { ReportPage } from '@/components/templates/report-page';
 import { NewChatLoading, ThreadPageLoading } from '@/components/templates/thread-page';
 import type { FilterBarProps } from '@/components/ui/filter-bar';
-import { Stack } from '@/components/ui/layout';
-import { TextLineSkeleton } from '@/components/ui/loading-parts';
 import { RailColumns } from '@/components/ui/page-chrome';
 import { HeldTabRail, HeldTabRow } from '@/components/ui/tabs';
 import { ShapeBlocks, SkeletonFrame, type LoadingShape } from '@/components/ui/skeleton-block';
@@ -40,17 +38,7 @@ export function RouteLoadingScreen() {
       return <NewChatLoading />;
     case 'cards': {
       const skeleton = (
-        <SkeletonFrame
-          label="Loading…"
-          variant="route"
-          layout={loading.stacked ? 'workspace' : 'section'}
-        >
-          {loading.intro ? (
-            <Stack as="span" gap="tight" data-loading-shape="intro">
-              <TextLineSkeleton text="heading" width="long" />
-              <TextLineSkeleton text="body" width="long" />
-            </Stack>
-          ) : null}
+        <SkeletonFrame label="Loading…" variant="route" layout="section">
           {loading.shapes.map((shape, index) => (
             <ShapeBox key={index} shape={shape} />
           ))}

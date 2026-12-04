@@ -574,12 +574,11 @@ describe('StateBlock', () => {
     expect(screen.getByRole('heading', { name: 'No sources yet' }).tagName).toBe('H2');
   });
 
-  it('says a compact absence in one line with its action and no heading', () => {
+  it('says an inline absence in one line with its action and no heading', () => {
     render(
       <StateBlock
         kind="empty"
         inline
-        compact
         message="No competitors tracked."
         action={<Button>Add competitor</Button>}
       />,

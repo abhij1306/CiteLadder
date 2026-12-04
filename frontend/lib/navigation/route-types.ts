@@ -9,6 +9,7 @@ export type SidebarGroup =
   | 'home'
   | 'brand'
   | 'tracking'
+  | 'analytics'
   | 'website'
   | 'search'
   | 'commerce'
@@ -44,8 +45,6 @@ export type RouteLoading =
       tabs?: HeldTabs;
       rail?: HeldRail;
       filters?: boolean;
-      intro?: boolean;
-      stacked?: boolean;
       shapes: readonly LoadingShape[];
     }>
   | Readonly<{ kind: 'overview' | 'issues' | 'thread' | 'new-chat' }>;

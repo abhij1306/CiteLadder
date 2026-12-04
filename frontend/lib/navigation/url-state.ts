@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import { useLocation } from 'react-router-dom';
 import { isOneOf } from '@/lib/utils';
 
 export type UrlCodec<T> = {
@@ -79,14 +80,28 @@ function getServerSnapshot(): string {
  */
 type UrlStateRouter = {
   navigate: (to: string, options?: { replace?: boolean; preventScrollReset?: boolean }) => unknown;
-  subscribe: (listener: () => void) => () => void;
+  state: RouterLocationState;
+  subscribe: (listener: (state: RouterLocationState) => void) => () => void;
 };
+
+type RouterLocationState = { location: { pathname: string } };
 
 let activeRouter: UrlStateRouter | null = null;
 
 export function setUrlStateRouter(router: UrlStateRouter | null): void {
   activeRouter = router;
-  router?.subscribe(() => refresh());
+  if (!router) return;
+  let pathname = router.state.location.pathname;
+  router.subscribe(({ location }) => {
+    const moved = location.pathname !== pathname;
+    pathname = location.pathname;
+    if (!moved) refresh();
+  });
+}
+
+export function useUrlStateCommit(): void {
+  const { key } = useLocation();
+  useLayoutEffect(refresh, [key]);
 }
 
 function commitUrl(href: string, history: UrlHistory): void {

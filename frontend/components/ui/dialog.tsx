@@ -74,7 +74,7 @@ export function Dialog({
   footer?: ReactNode;
   toolbar?: ReactNode;
   tone?: 'default' | 'danger';
-  width?: 'narrow' | 'wide' | 'prose' | 'answer';
+  width?: 'narrow' | 'wide' | 'prose' | 'detail' | 'answer';
 }>) {
   const returnFocus = useReturnFocus(open);
   const danger = tone === 'danger';
@@ -155,7 +155,7 @@ export function OverlayFooter({ children }: Readonly<{ children: ReactNode }>) {
   );
 }
 
-function overlayWidth(width: 'narrow' | 'wide' | 'prose'): string {
+function overlayWidth(width: 'narrow' | 'wide' | 'prose' | 'detail'): string {
   switch (width) {
     case 'narrow':
       return 'max-w-flow';
@@ -163,6 +163,8 @@ function overlayWidth(width: 'narrow' | 'wide' | 'prose'): string {
       return 'max-w-form';
     case 'prose':
       return 'max-w-prose';
+    case 'detail':
+      return 'max-w-detail';
     default: {
       const unhandled: never = width;
       return unhandled;

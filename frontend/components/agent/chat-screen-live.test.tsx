@@ -179,6 +179,7 @@ describe('ChatScreen running turn', () => {
     renderChat();
 
     expect(await screen.findByText('Reading your page…')).toBeVisible();
+    await import('./workspace/page-workspace');
     await user.type(screen.getByLabelText('Reply to the agent'), 'Also the title');
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     finishRead();

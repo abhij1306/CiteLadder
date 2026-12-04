@@ -62,6 +62,7 @@ export function useFittedColumns({
   const probeRef = useRef<HTMLDivElement>(null);
   const [hidden, setHidden] = useState<readonly number[]>([]);
   const hiddenRef = useRef<readonly number[]>([]);
+  const renderedRef = useRef(new Map<string, number>());
   const hasLow = columns.some((column) => column.priority === 'low');
 
   useLayoutEffect(() => {
@@ -71,7 +72,7 @@ export function useFittedColumns({
       setHidden((previous) => (previous.length ? [] : previous));
       return;
     }
-    const rendered = new Map<string, number>();
+    const rendered = renderedRef.current;
     const update = () => {
       const style = getComputedStyle(frame);
       const width =

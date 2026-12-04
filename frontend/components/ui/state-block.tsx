@@ -39,7 +39,6 @@ type InlineEmpty = Readonly<{
   message: ReactNode;
   icon?: IconGlyph;
   action?: ReactNode;
-  compact?: boolean;
 }>;
 
 type FilteredEmpty = Readonly<{
@@ -223,7 +222,7 @@ function FramedState({
 
 const isFigures = (shape: LoadingShape | undefined) => shape?.kind === 'figures';
 
-function InlineEmptyView({ message, icon: Glyph, action, compact = false }: InlineEmpty) {
+function InlineEmptyView({ message, icon: Glyph, action }: InlineEmpty) {
   return (
     <div
       data-state-block="empty"
@@ -231,7 +230,7 @@ function InlineEmptyView({ message, icon: Glyph, action, compact = false }: Inli
       className={cn('text-body text-ink-2 flex min-w-0 items-center gap-2')}
     >
       {Glyph ? <Icon icon={Glyph} size="flush" /> : null}
-      <p className={cn('min-w-0 flex-1', compact && 'truncate')}>{message}</p>
+      <p className="min-w-0 flex-1">{message}</p>
       {action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}
     </div>
   );

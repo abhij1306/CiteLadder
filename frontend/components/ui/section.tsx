@@ -100,8 +100,8 @@ export function SectionHeader({
     <div
       data-section-actions=""
       className={cn(
-        'min-h-control-md flex max-w-full min-w-[min(100%,16rem)] grow basis-0 flex-wrap items-center justify-end gap-2',
-        !search && '-my-2',
+        'min-h-control-md phone:min-w-fit flex max-w-full min-w-[min(100%,16rem)] grow basis-0 flex-wrap items-center justify-end gap-2',
+        search ? 'phone:justify-start' : '-my-2',
       )}
     >
       {actions}

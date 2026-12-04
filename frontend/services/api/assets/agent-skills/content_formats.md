@@ -2,6 +2,8 @@
 
 Name the chosen format in `save_document`'s format_id and follow its section. Choose the format from the buyer task; not every business needs a blog. No format has a minimum word count, a compulsory FAQ or a formulaic conclusion. Editorial notes stay out of the public copy.
 
+Write the copy the way a careful person would. State the point directly: no "not X but Y" set-up, no question answered in the next breath, no one-line closer that restates the paragraph, no row of fragments and no list of three for rhythm. No em or en dashes. Plain words in place of stock ones such as delve, crucial, seamless, leverage, unlock, robust and landscape. Sentence-case headings; bold only for a real warning. Name the source or drop "experts say".
+
 ## content_page — Website page
 
 A service, feature, landing or other general page when nothing more specific fits. One H1, an opening that states the value at once, H2 sections for the reader's distinct questions (what it is and who it is for, outcomes with proof, how it works, fit and limits, next step), and the real call to action. Keep verified prices, geography and functional labels such as "Log in"; a homepage refresh is not a redesign. Deliver the copy section by section with metadata and link destinations.

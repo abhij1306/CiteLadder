@@ -35,9 +35,7 @@
   --ramp-white-a5: oklch(100% 0 0 / 5%);
   --ramp-white-a6: oklch(100% 0 0 / 6%);
   --ramp-white-a7-srgb: rgb(255 255 255 / 7%);
-  --ramp-white-a8: oklch(100% 0 0 / 8%);
   --ramp-white-a10: oklch(100% 0 0 / 10%);
-  --ramp-white-a11: rgb(255 255 255 / 11%);
   --ramp-white-a16: oklch(100% 0 0 / 16%);
   --ramp-white-a22: rgb(255 255 255 / 22%);
   --ramp-white-a30: rgb(255 255 255 / 30%);
@@ -197,9 +195,6 @@
   --shadow-sheet: 0 1px 2px var(--ramp-stone-21_8-a6), 0 12px 32px -8px var(--ramp-stone-21_8-a18);
 
   --target-hit: var(--spacing-target);
-  --row-app: 40px;
-
-  --page-header-band: 48px;
   --scrollbar-size: 8px;
   --table-head-height: 40px;
   --figure-cell-min: 128px;

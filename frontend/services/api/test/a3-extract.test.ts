@@ -266,6 +266,29 @@ describe('A3 integration partition replacement', () => {
       }
     },
   );
+  it('publishes traffic while another sync is still storing pages', async () => {
+    const first = await imported('gsc_day_daily');
+    await row(first, [day], { clicks: 99, impressions: 100 });
+    const queueTask = await task(db, t, 'traffic_snapshot_refresh', window);
+    let stored = false;
+    await refreshTrafficSnapshot(queueTask, {
+      ...context,
+      checkCancelled: async (boundary) => {
+        if (stored || boundary !== 'snapshot write') return;
+        stored = true;
+        const running = await imported('gsc_day_daily', first, 1);
+        await asOwner((owner) =>
+          owner
+            .updateTable('integration_sync_runs')
+            .set({ status: 'running', completed_at: null })
+            .where('id', '=', running.syncRunId)
+            .execute(),
+        );
+      },
+    });
+    const response = await requests(db, t)(`performance?range=custom&from=${day}&to=${day}`);
+    expect([stored, response.body.selected.totals.clicks]).toEqual([true, 99]);
+  });
   it('preserves pending classification and reports source key events, property currency and channel populations', async () => {
     const source = await imported('ga4_source_medium_daily');
     await row(source, ['chatgpt.com', 'referral', day], {

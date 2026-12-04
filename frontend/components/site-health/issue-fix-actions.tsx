@@ -87,6 +87,8 @@ function MarkFixedButton({
   const mark = useMutation(siteHealthMutations.markIssueFixed(scope.workspaceId, crawlId));
   return (
     <Button
+      pending={mark.isPending}
+      pendingLabel="Marking fixed…"
       disabled={mark.isPending || done}
       onClick={() => {
         onNotice(null);
@@ -99,7 +101,7 @@ function MarkFixedButton({
         });
       }}
     >
-      {mark.isPending ? 'Marking fixed…' : 'Mark fixed'}
+      Mark fixed
     </Button>
   );
 }
@@ -116,6 +118,8 @@ function RerunAllButton({
   return (
     <Tooltip content={hint}>
       <Button
+        pending={rerun.isPending}
+        pendingLabel="Re-running…"
         disabled={rerun.isPending || none}
         onClick={() => {
           onNotice(null);
@@ -129,7 +133,7 @@ function RerunAllButton({
           });
         }}
       >
-        {rerun.isPending ? 'Re-running…' : 'Re-run all'}
+        Re-run all
       </Button>
     </Tooltip>
   );

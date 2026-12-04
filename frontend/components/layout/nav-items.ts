@@ -26,6 +26,7 @@ const GROUP_ICONS = {
   home: ICONS.overview,
   brand: ICONS.insights,
   tracking: ICONS.prompts,
+  analytics: ICONS.webAnalytics,
   website: ICONS.site,
   search: ICONS.searchIntelligence,
   commerce: ICONS.products,

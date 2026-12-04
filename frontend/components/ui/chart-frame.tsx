@@ -10,10 +10,9 @@ import {
 } from '@/components/ui/series-palette';
 import { CHART_KEY_GLYPH, SERIES_WEIGHT } from '@/components/ui/chart-geometry';
 import { Section, useOnPage } from '@/components/ui/section';
-import { SHEET_FACE } from '@/components/ui/slip';
 import { InfoHint } from '@/components/ui/info-hint';
 
-import { ABSENCE_MARK, availabilityLabel, type Formatted, isAbsent } from '@/lib/format';
+import { ABSENCE_MARK, type Formatted, isAbsent } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 const FRAME_HEIGHT = {
@@ -121,71 +120,6 @@ export function ChartKey({
         </li>
       ) : null}
     </ul>
-  );
-}
-
-const TIP_WIDTH = 216;
-const TIP_GAP = 16;
-const TIP_INSET = 8;
-
-export function chartTipLeft(x: number, frameWidth: number) {
-  const right = x + TIP_GAP;
-  const left = right + TIP_WIDTH > frameWidth - TIP_INSET ? x - TIP_GAP - TIP_WIDTH : right;
-  const max = Math.max(TIP_INSET, frameWidth - TIP_INSET - TIP_WIDTH);
-  return Math.round(Math.min(max, Math.max(TIP_INSET, left)));
-}
-
-function spoken(value: Formatted | undefined) {
-  if (value === undefined) return '';
-  return isAbsent(value) ? availabilityLabel(value.absent) : value;
-}
-
-function readout(tip: { title: string; rows: readonly KeyEntry[] }) {
-  const values = tip.rows.map((row) => [row.name, spoken(row.value)].join(' ').trim());
-  return `${tip.title}: ${values.join(', ')}`;
-}
-
-export function ChartReadout({
-  tip,
-}: Readonly<{ tip: { title: string; rows: readonly KeyEntry[] } | null }>) {
-  return <output className="sr-only">{tip ? readout(tip) : ''}</output>;
-}
-
-export function ChartTipSheet({
-  title,
-  x,
-  frameWidth,
-  top,
-  rows,
-  note,
-}: Readonly<{
-  title: string;
-  x: number;
-  frameWidth: number;
-  top: number;
-  rows: readonly KeyEntry[];
-  note?: string;
-}>) {
-  return (
-    <div
-      aria-hidden
-      className={cn(
-        SHEET_FACE,
-        'rounded-card pointer-events-none absolute left-(--tip-x) top-(--tip-y) z-sticky flex w-54 flex-col gap-1 p-3',
-      )}
-      style={{ '--tip-x': `${chartTipLeft(x, frameWidth)}px`, '--tip-y': `${Math.round(top)}px` }}
-    >
-      <p className="text-caption text-ink-2 tabular-nums">{title}</p>
-      {rows.map((row) => (
-        <div key={row.name} className="text-caption text-ink flex items-center gap-2">
-          <SeriesSwatch tone={row.tone} />
-          {row.mark}
-          <span className="min-w-0 flex-1 truncate">{row.name}</span>
-          {row.value === undefined ? null : <KeyValue value={row.value} />}
-        </div>
-      ))}
-      {note ? <p className="text-caption text-ink-2">{note}</p> : null}
-    </div>
   );
 }
 

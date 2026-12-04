@@ -62,7 +62,7 @@ function PageSizeSelect({ pageSize, noun }: Readonly<{ pageSize: PagerPageSize; 
   const id = useId();
   return (
     <div className="flex items-center gap-1">
-      <label className="text-caption text-ink-2" htmlFor={id}>
+      <label className="text-caption text-ink-2 phone:sr-only" htmlFor={id}>
         Rows per page
       </label>
       <Select

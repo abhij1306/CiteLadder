@@ -148,7 +148,7 @@ describe('AppShell resizable sidebar', () => {
     expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
   });
 
-  it('collapses to one rail button per group, few enough to fit a window 520 high', async () => {
+  it('collapses to one rail button per group, few enough to fit a window 560 high', async () => {
     const user = userEvent.setup();
     window.localStorage.setItem('citeladder:app:sidebar-collapsed', '1');
     renderShell();
@@ -157,10 +157,10 @@ describe('AppShell resizable sidebar', () => {
       ...within(sidebar).getAllByRole('button'),
       ...within(sidebar).getAllByRole('link'),
     ];
-    expect(buttons).toHaveLength(12);
+    expect(buttons).toHaveLength(13);
     const controls = [...sidebar.querySelectorAll('a, button')];
     expect(controls.at(-2)).toBe(within(sidebar).getByRole('button', { name: 'Expand sidebar' }));
-    expect(2 * 8 + buttons.length * 40 + 4 * 4).toBeLessThanOrEqual(520);
+    expect(2 * 8 + buttons.length * 40 + 4 * 4).toBeLessThanOrEqual(560);
 
     const analyze = within(sidebar).getByRole('button', { name: 'Website' });
     expect(analyze).toHaveAttribute('aria-current', 'true');

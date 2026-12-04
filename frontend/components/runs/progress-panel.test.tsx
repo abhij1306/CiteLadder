@@ -78,7 +78,7 @@ describe('ProgressPanel', () => {
   it('disables Cancel and says so while a cancel is in flight', () => {
     renderPanel({ status: 'running' }, { cancelPending: true });
 
-    expect(cancelButton()).toBeDisabled();
+    expect(cancelButton()).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText('Cancelling…')).toBeVisible();
   });
 
@@ -143,7 +143,10 @@ describe('ProgressPanel', () => {
   it('disables the rerun while one is being created', () => {
     renderPanel({ failed_count: 3 }, { onRerunFailures: vi.fn(), rerunPending: true });
 
-    expect(screen.getByRole('button', { name: 'Creating repair…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Creating repair…' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
   it('surfaces a run error message', () => {

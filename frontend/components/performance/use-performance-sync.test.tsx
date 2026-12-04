@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { queryKeys } from '@/lib/api/query-keys';
 import { ActiveProjectScopeProvider } from '@/lib/project/active-project-scope';
 import { makeProject } from '@/test/fixtures/project';
-import { renderWithProviders } from '@/test/render';
+import { renderWithProviders, testQueryClient } from '@/test/render';
 import { usePerformanceSync } from './use-performance-sync';
 
 const { syncNow, getSync } = vi.hoisted(() => ({ syncNow: vi.fn(), getSync: vi.fn() }));
@@ -106,6 +106,28 @@ describe('Performance sync refresh', () => {
 });
 
 describe('Performance sync scope', () => {
+  it('keeps showing the running sync after the screen is left and reopened', async () => {
+    syncNow.mockResolvedValue([
+      {
+        connection_id: '33333333-3333-4333-8333-333333333333',
+        sync_run_id: '44444444-4444-4444-8444-444444444444',
+      },
+    ]);
+    getSync.mockResolvedValue({ status: 'running', processing: false });
+    const queryClient = testQueryClient();
+    const first = renderWithProviders(<Sync projectId="11111111-1111-4111-8111-111111111111" />, {
+      queryClient,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sync now' }));
+    await screen.findByRole('button', { name: 'Syncing' });
+    first.unmount();
+
+    renderWithProviders(<Sync projectId="11111111-1111-4111-8111-111111111111" />, {
+      queryClient,
+    });
+    expect(screen.getByRole('button', { name: 'Syncing' })).toBeVisible();
+  });
+
   it('stops tracking the old batch when the selected project changes', async () => {
     syncNow.mockResolvedValue([
       {
