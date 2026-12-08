@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { IntegrationClient, IntegrationError } from '../src/integrations/client.ts';
 import { IntegrationDispatcher } from '../src/workers/integration-dispatcher.ts';
+import { seedIntegrationTarget } from './integration-fixtures.ts';
 import { Fixtures, testDatabase } from './support.ts';
 
 const db = testDatabase();
@@ -10,6 +11,23 @@ const secrets = new IntegrationClient({}).secrets;
 afterAll(async () => {
   await fixtures.cleanup();
   await db.destroy();
+});
+
+describe('scheduled sync switch', () => {
+  it('queues scheduled syncs only while the switch is on', async () => {
+    const ownerId = await fixtures.user();
+    const target = await seedIntegrationTarget({ db, fixtures, ownerId });
+    const runs = () =>
+      db
+        .selectFrom('integration_sync_runs')
+        .select('sync_kind')
+        .where('mapping_id', '=', target.mappingId)
+        .execute();
+    await new IntegrationDispatcher(db, { secrets, revoke: vi.fn() }, false).runOnce();
+    expect(await runs()).toEqual([]);
+    await new IntegrationDispatcher(db, { secrets, revoke: vi.fn() }, true).runOnce();
+    expect(await runs()).toEqual([{ sync_kind: 'scheduled' }]);
+  });
 });
 
 describe('integration revocation', () => {

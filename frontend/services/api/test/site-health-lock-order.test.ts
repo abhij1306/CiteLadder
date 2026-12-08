@@ -16,7 +16,7 @@ import { lockRuntime } from '../src/site-health/frontier.ts';
 import { admissionRuntime, createCrawl } from '../src/site-health/planner.ts';
 import { reconcileCrawl } from '../src/site-health/lifecycle.ts';
 import { rerunPage } from '../src/site-health/selection.ts';
-import { commitTask } from '../src/site-health/site-task.ts';
+import { cancelTask, commitTask } from '../src/site-health/site-task.ts';
 import { canonicalIdentity } from '../src/site-health/url-identity.ts';
 import { SiteFixtures, type SiteSeed } from './site-health-fixtures.ts';
 import { testConfig, testDatabase } from './support.ts';
@@ -206,6 +206,38 @@ describe('Site Health lock order', () => {
       false,
     );
     expect(order).toEqual(['first:true', 'stop']);
+  });
+
+  it('renews a lease while its task commit holds the crawl and task locks', async () => {
+    const seed = await fixtures.crawl('running');
+    const owner = 'commit-heartbeat';
+    const task = await leased(await fixtures.analyzable(seed, '/a'), owner);
+    const queue = new TaskQueue(db, SITE_HEALTH_LANE, { leaseTtlSeconds: 60 });
+    const ctx = { db, owner, queue, signal: new AbortController().signal };
+    const renewed: boolean[] = [];
+    const committed = await commitTask(ctx, task, async (_trx, lock) => {
+      await lock();
+      renewed.push(await queue.heartbeat(task.id, owner, task.workspace_id, task.attempt_count));
+    });
+    expect([committed, ...renewed]).toEqual([true, true]);
+  });
+
+  it('ignores a cancel from an earlier attempt by the same owner while the current attempt commits', async () => {
+    const seed = await fixtures.crawl('running');
+    const owner = 'stale-cancel';
+    const task = await leased(await fixtures.analyzable(seed, '/a'), owner);
+    const status = async () =>
+      (
+        await db
+          .selectFrom('site_crawl_tasks')
+          .select('status')
+          .where('id', '=', task.id)
+          .executeTakeFirstOrThrow()
+      ).status;
+    await cancelTask(db, { ...task, attempt_count: task.attempt_count - 1 }, owner);
+    const afterStale = await status();
+    await cancelTask(db, task, owner);
+    expect([afterStale, await status()]).toEqual(['leased', 'cancelled']);
   });
 
   it('assesses a crawl again under its lock when a crawl write lands after the reconcile read it', async () => {

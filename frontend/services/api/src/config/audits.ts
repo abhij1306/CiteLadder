@@ -8,6 +8,11 @@ export const selectableEngines = providers.catalog
   .filter((entry) => entry.adapter_shipped && Object.hasOwn(providers.routes, entry.key))
   .map((entry) => entry.key)
   .sort(compareText);
+const unpoliced = selectableEngines.filter(
+  (engine) => !Object.hasOwn(runtime.route_policies, engine),
+);
+if (unpoliced.length)
+  throw new ConfigError(`Selectable engines lack an audit route policy: ${unpoliced.join(', ')}`);
 export const audits = {
   ...runtime,
   analysis: { ...runtime.analysis },

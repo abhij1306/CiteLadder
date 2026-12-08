@@ -76,7 +76,7 @@ function ChartedBreakdown({
   series: readonly WebAnalyticsSeries[];
   report: ReadyWebAnalyticsReport;
 }>) {
-  const [chosen, setPicked] = useState<ReadonlySet<string> | null>(null);
+  const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
   const picked = pickedKeys(chosen, series);
   const charted = series.filter((line) => picked.has(line.key));
   const chartable = new Set(series.map((line) => line.key));
@@ -92,7 +92,7 @@ function ChartedBreakdown({
         kind={kind}
         title={title}
         breakdown={report.breakdowns[kind]}
-        picker={{ picked, chartable, limit: MAX_CHART_LINES, onChange: setPicked }}
+        picker={{ picked, chartable, limit: MAX_CHART_LINES, onChange: setChosen }}
       />
     </SectionStack>
   );

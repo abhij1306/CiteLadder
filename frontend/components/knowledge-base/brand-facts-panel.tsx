@@ -86,6 +86,7 @@ export function BrandFactsPanel({
         <Notice kind="mutation" error={change.error} act="update the fact" />
       ) : null}
       <DataTable
+        paging={{ noun: 'facts' }}
         label="Brand facts"
         columns={mayEdit ? EDIT_COLUMNS : COLUMNS}
         state={facts.length ? undefined : { kind: 'empty', inline: true, message: 'No facts yet.' }}

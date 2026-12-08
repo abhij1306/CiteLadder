@@ -14,6 +14,7 @@ import {
   shelfLinks,
 } from '../src/commerce/projection-facts.ts';
 import { catalog } from '../src/commerce/reads.ts';
+import { extractPageFacts } from '../src/site-health/analysis/facts.ts';
 import { record } from '../src/db/json.ts';
 import { drainWorkspace } from './analytics-drain.ts';
 import { commerceFixture, importCatalog } from './commerce-support.ts';
@@ -322,6 +323,121 @@ describe('catalog projection PostgreSQL boundary', () => {
   }, 20_000);
 });
 
+describe('catalog grain', () => {
+  it('merges the colour and size pages of one product by base name, with every page, a price range and the project brand', async () => {
+    const product = (path: string, title: string, price: string, currency = 'USD') => ({
+      url: `https://example.com/products/${path}`,
+      kind: 'product',
+      facts: {
+        canonical_url: `https://example.com/products/${path}`,
+        headings: { h1_texts: [title] },
+        structured_data: { product: { name: [title], price: [price], price_currency: [currency] } },
+      },
+    });
+    const pages = [
+      product('mens-tree-runner', "Men's Tree Runner - Navy Night (White Sole) - Size 8", '98'),
+      product(
+        'mens-tree-runner-natural-black',
+        "Men's Tree Runner - Natural Black - Size 10",
+        '110',
+      ),
+      product('mens-wool-runner', "Men's Wool Runner - Grey", '120'),
+      product('mens-tree-runner-red', "Men's Tree Runner - Red - Size 9", '90', 'EUR'),
+      {
+        url: 'https://example.com/collections/mens',
+        kind: 'category',
+        facts: {
+          canonical_url: 'https://example.com/collections/mens',
+          headings: { h1_texts: ["Men's shoes"] },
+          links: {
+            anchors: [{ region: 'main', url: '/products/mens-tree-runner-natural-black' }],
+          },
+        },
+      },
+    ];
+    const value = await commerceFixture<Omit<Seed, 'tasks'>>('pages', JSON.stringify(pages));
+    const s = { ...value, tasks: (await projectionTasks(value)).map((task) => task.id) };
+    seeds.push(s);
+    await db
+      .updateTable('projects')
+      .set({ brand_name: 'Allbirds' })
+      .where('workspace_id', '=', s.workspaceId)
+      .where('id', '=', s.projectId)
+      .execute();
+    const byAnalysis = new Map(
+      (
+        await db
+          .selectFrom('analytics_tasks')
+          .select(['id', 'payload'])
+          .where('workspace_id', '=', s.workspaceId)
+          .execute()
+      ).map((task) => [record(task.payload).source_analysis_id, task.id]),
+    );
+    for (const analysis of s.analyses) await execute(byAnalysis.get(analysis)!);
+    const rows = await db
+      .selectFrom('commerce_products')
+      .select(['name', 'brand', 'price', 'price_max', 'currency', 'canonical_url', 'variants'])
+      .where('workspace_id', '=', s.workspaceId)
+      .where('project_id', '=', s.projectId)
+      .orderBy('name')
+      .orderBy('price')
+      .execute();
+    expect(
+      rows.map((row) => [
+        row.name,
+        row.brand,
+        row.price,
+        row.price_max,
+        row.currency,
+        row.canonical_url,
+      ]),
+    ).toEqual([
+      [
+        "Men's Tree Runner",
+        'Allbirds',
+        '90.00',
+        null,
+        'EUR',
+        'https://example.com/products/mens-tree-runner-red',
+      ],
+      [
+        "Men's Tree Runner",
+        'Allbirds',
+        '98.00',
+        '110.00',
+        'USD',
+        'https://example.com/products/mens-tree-runner',
+      ],
+      [
+        "Men's Wool Runner",
+        'Allbirds',
+        '120.00',
+        null,
+        'USD',
+        'https://example.com/products/mens-wool-runner',
+      ],
+    ]);
+    expect(rows[1]!.variants).toEqual([
+      {
+        title: "Men's Tree Runner - Navy Night (White Sole) - Size 8",
+        sku: '',
+        gtin: '',
+        price: 98,
+        url: 'https://example.com/products/mens-tree-runner',
+      },
+      {
+        title: "Men's Tree Runner - Natural Black - Size 10",
+        sku: '',
+        gtin: '',
+        price: 110,
+        url: 'https://example.com/products/mens-tree-runner-natural-black',
+      },
+    ]);
+    const shelf = (await catalog(db, s)).categories.find((row) => row.name === "Men's shoes")!;
+    expect(shelf.product_count).toBe(1);
+  });
+});
+
 describe('catalog projection outcomes', () => {
   it('skips an unidentifiable product page and keeps uncategorized products without a sentinel category', async () => {
     const sold = await seed();
@@ -405,6 +521,23 @@ describe('catalog projection outcomes', () => {
 });
 
 const stored = (override: Record<string, unknown>) => readFacts(storedFacts(override));
+const crawledImages = (head: string, body = '') => {
+  const url = 'https://shop.example.com/products/trail-shoe';
+  const html = `<html><head><title>Trail Shoe</title>${head}</head><body><main><h1>Trail Shoe</h1>${body}</main></body></html>`;
+  const page = extractPageFacts(Buffer.from(html), {
+    finalUrl: url,
+    contentType: 'text/html',
+    statusCode: 200,
+  });
+  return productFacts(readFacts(JSON.parse(JSON.stringify(page))), url).values.image_count;
+};
+const productJsonLd = (image?: unknown) =>
+  `<script type="application/ld+json">${JSON.stringify({
+    '@type': 'Product',
+    name: 'Trail Shoe',
+    sku: 'TS-1',
+    ...(image === undefined ? {} : { image }),
+  })}</script>`;
 
 describe('projection decisions over stored facts', () => {
   it('trusts canonical declarations only on the delivered site and resolves relative declarations after redirects', () => {
@@ -478,7 +611,12 @@ describe('projection decisions over stored facts', () => {
       }),
       'https://shop.example.com/p',
     );
-    expect(projected.values).toMatchObject({ price: 12.5, currency: 'USD', attributes: {} });
+    expect(projected.values).toMatchObject({
+      price: 12.5,
+      currency: 'USD',
+      attributes: {},
+      image_count: null,
+    });
     expect(
       productFacts(
         stored({ title: 'Widget', commerce: { visible_price: '€1.299,50' } }),
@@ -495,6 +633,31 @@ describe('projection decisions over stored facts', () => {
       ).identified,
     ).toBe(false);
     expect(() => readFacts({ commerce: [] })).toThrow();
+  });
+  it('projects the distinct images a crawled Product lists, and unknown when it lists none', () => {
+    expect(
+      crawledImages(
+        productJsonLd([
+          'https://shop.example.com/a.jpg',
+          { '@type': 'ImageObject', contentUrl: 'https://shop.example.com/b.jpg' },
+          { '@type': 'ImageObject', url: 'https://shop.example.com/a.jpg' },
+        ]),
+      ),
+    ).toBe(2);
+    expect(
+      crawledImages(
+        '',
+        '<div itemscope itemtype="https://schema.org/Product"><span itemprop="name">Trail Shoe</span><meta itemprop="sku" content="TS-1"><img itemprop="image" src="/a.jpg"><img itemprop="image" src="/b.jpg"></div>',
+      ),
+    ).toBe(2);
+    expect(
+      crawledImages(
+        productJsonLd(['https://shop.example.com/a.jpg']),
+        '<div itemscope itemtype="https://schema.org/Product"><meta itemprop="sku" content="TS-1"><img itemprop="image" src="/c.jpg"><img itemprop="image" src="/a.jpg"></div>',
+      ),
+    ).toBe(2);
+    expect(crawledImages(productJsonLd([]))).toBeNull();
+    expect(crawledImages(productJsonLd())).toBeNull();
   });
   it.each([
     ['a misshapen price', { commerce: { visible_price: 12.5 } }],

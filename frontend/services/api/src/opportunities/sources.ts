@@ -57,7 +57,7 @@ export async function resolveCommerceAuditId(db: Database, scope: Scope): Promis
     .selectFrom(db, 'audits')
     .select('id')
     .where('project_id', '=', scope.projectId)
-    .where('audit_scope', '=', policy.audits.constants.audit_scope_commerce)
+    .where(sql<boolean>`configuration ? 'commerce_measurement'`)
     .where('market_id', 'is', null)
     .where('status', 'in', DASHBOARD_AUDIT_STATUSES)
     .orderBy(sql`completed_at desc nulls last`)

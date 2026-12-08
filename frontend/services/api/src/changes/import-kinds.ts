@@ -6,6 +6,7 @@ import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { ApiError } from '../errors.ts';
 import { brandFactImport, importBrandFacts } from '../projects/brand-facts.ts';
+import { unmatchedPrompts } from '../prompts/binding.ts';
 import { promptImport } from '../prompts/prompts.ts';
 import { changeKind, MEMBER_RUN, MEMBER_WRITE, plural, rowsOf } from './kind.ts';
 import { promptSetName } from './prompt-kinds.ts';
@@ -28,21 +29,8 @@ const catalogPayload = z
     path: ['content'],
   });
 
-const bindingRows = z.object({
-  rows: z.array(z.object({ row: z.number().int(), message: z.string() })).min(1),
-});
-
 function nothingImported(): never {
   throw new ApiError(422, 'Every row is already there or invalid, so nothing would be imported');
-}
-
-function withBindingRows(error: unknown): never {
-  const failed = error instanceof ApiError ? bindingRows.safeParse(error.details) : null;
-  if (!(error instanceof ApiError) || !failed?.success) throw error;
-  const rows = failed.data.rows.slice(0, NOTES).map((row) => `row ${row.row + 1}: ${row.message}`);
-  throw new ApiError(error.status, `${error.message.replace(/\.$/u, '')} (${rows.join('; ')})`, {
-    code: error.code,
-  });
 }
 
 function promptIds(trx: Database, scope: Scope, promptSetId: string) {
@@ -87,7 +75,7 @@ export const importKinds = {
       await importPrompts(trx, actor, change.projectId, payload.prompt_set_id, {
         bytes: Buffer.byteLength(JSON.stringify(body), 'utf8'),
         read: () => Promise.resolve(body),
-      }).catch(withBindingRows);
+      });
       const after = await promptIds(trx, scoped, payload.prompt_set_id);
       const added = new Set(after.filter((row) => !before.has(row.id)).map((row) => row.text));
       const created = [...new Set(payload.prompts.map((row) => row.text))].filter((text) =>
@@ -102,8 +90,16 @@ export const importKinds = {
       };
     },
     async preview(context, payload, rehearse) {
+      const unmatched = new Set(
+        (await unmatchedPrompts(context.db, context, payload.prompts)).flatMap(
+          (index) => payload.prompts[index]?.text ?? [],
+        ),
+      );
       const { created, empty, skipped } = await rehearse();
       if (!created.length) nothingImported();
+      const flagged = created
+        .filter((text) => unmatched.has(text))
+        .map((text) => ({ label: 'Prompt', value: text, flagged: true }));
       return {
         title: `Import ${plural(created.length, 'prompt')}`,
         rows: [
@@ -111,7 +107,8 @@ export const importKinds = {
           { label: 'Rows given', value: String(payload.prompts.length) },
           ...countRow('Skipped, already tracked or repeated', skipped),
           ...countRow('Skipped, no prompt text', empty),
-          ...rowsOf('Example', created.slice(0, EXAMPLES)),
+          ...flagged,
+          ...rowsOf('Example', created.filter((text) => !unmatched.has(text)).slice(0, EXAMPLES)),
         ],
         spend: null,
         opens: null,

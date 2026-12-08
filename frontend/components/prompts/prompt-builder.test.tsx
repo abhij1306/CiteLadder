@@ -15,7 +15,7 @@ import type {
 import { makeProject } from '@/test/fixtures/project';
 import { makeFormLimits, makeSet, makeSetList } from '@/test/fixtures/prompts';
 import { mswServer } from '@/test/msw-server';
-import { renderWithProviders } from '@/test/render';
+import { projectScope, renderWithProviders } from '@/test/render';
 
 import type { BuilderStep } from './builder-steps';
 import { PromptBuilder } from './prompt-builder';
@@ -136,6 +136,7 @@ function renderBuilder(
   { generate = vi.fn(async () => result), review = noReview, query = '' } = {},
 ) {
   window.history.replaceState(null, '', `/prompts/build?step=${step}${query}`);
+  const project = makeProject({ id: projectId, workspace_id: workspaceId });
   renderWithProviders(
     <PromptBuilder
       projectId={projectId}
@@ -148,6 +149,7 @@ function renderBuilder(
       sets={{ loading: false, error: false, retry: vi.fn() }}
       limits={makeFormLimits()}
     />,
+    { projectSelection: projectScope(project) },
   );
   return { generate };
 }
@@ -263,12 +265,12 @@ describe('PromptBuilder', () => {
     expect(window.location.search).toBe('');
   });
 
-  it('generates with every builder field, then lands in review with coverage', async () => {
+  it('generates with every builder field, then lands in review with the short topics in the table', async () => {
     const user = userEvent.setup({ delay: null });
     serve({});
     const { generate } = renderBuilder('distribution');
 
-    await user.click(await screen.findByRole('checkbox', { name: 'Club coach' }));
+    expect(await screen.findByRole('checkbox', { name: 'Club coach' })).toBeChecked();
     expect(
       await screen.findByRole('checkbox', { name: 'best golf net for a small garden' }),
     ).toBeChecked();
@@ -290,9 +292,26 @@ describe('PromptBuilder', () => {
       seed_source: 'search_console',
     });
 
-    expect(await screen.findByText(/No pending suggestions remain/)).toBeVisible();
-    expect(screen.getByText('Coverage by topic')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Generate more for Golf nets' })).toBeEnabled();
+    const more = await screen.findByRole('button', { name: 'Generate more for Golf nets' });
+    expect(more).toBeEnabled();
+    const row = more.closest('tr')?.textContent ?? '';
+    expect([row.includes('Empty'), row.includes('0 of 10')]).toEqual([true, true]);
+    expect(screen.queryByText(/No pending suggestions remain/)).toBeNull();
+  });
+
+  it('offers to connect Search Console where the lone None source sat', async () => {
+    serve({});
+    mswServer.use(
+      http.get(`/api/v1/projects/${projectId}/seed-queries`, () =>
+        HttpResponse.json({ sources: [] }),
+      ),
+    );
+    renderBuilder('distribution');
+
+    expect(
+      await screen.findByRole('button', { name: 'Connect Google Search Console' }),
+    ).toBeVisible();
+    expect(screen.queryByRole('radio', { name: 'None' })).toBeNull();
   });
 
   it('opens on brand prompts from a link and sends only the brand count, naming what it spends', async () => {
@@ -311,7 +330,7 @@ describe('PromptBuilder', () => {
     expect(await screen.findByRole('slider', { name: 'Unbranded and Branded' })).toBeVisible();
   });
 
-  it('tracks only the selected suggestions from the footer', async () => {
+  it('starts with every suggestion selected and tracks only those still ticked', async () => {
     const user = userEvent.setup({ delay: null });
     serve({});
     const accept = vi.fn();
@@ -343,11 +362,11 @@ describe('PromptBuilder', () => {
     });
 
     const track = screen.getByRole('button', { name: /^Track/ });
-    expect(track).toBeDisabled();
+    expect(track).toHaveTextContent('Track 2 prompts');
     await user.click(screen.getByRole('checkbox', { name: /survives the rain/ }));
     expect(track).toHaveTextContent('Track 1 prompt');
     await user.click(track);
-    expect(accept).toHaveBeenCalledWith(['b']);
+    expect(accept).toHaveBeenCalledWith(['a']);
   });
 });
 

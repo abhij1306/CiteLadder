@@ -1,5 +1,13 @@
 import type { OverviewWidget } from '@citeladder/contracts/overview';
 
+import type { DB } from '../generated/db-schema.ts';
+
+export type ProjectRowTable = {
+  [T in keyof DB]: DB[T] extends { id: unknown; workspace_id: unknown; project_id: unknown }
+    ? T
+    : never;
+}[keyof DB];
+
 export const projectReads = {
   default_benchmark_mode: 'controlled_localized',
   default_industry: 'General',
@@ -15,4 +23,22 @@ export const projectReads = {
   CODE_OVERVIEW_LAYOUT_CONFLICT: 'overview_layout_conflict',
   overview_opportunity_rows: 8,
   overview_report_list_rows: 10,
+  deletion: {
+    batch_rows: 2000,
+    projects_per_tick: 2,
+    batched_tables: [
+      'referral_classifications',
+      'referral_events',
+      'integration_metric_rows',
+      'performance_dimension_stats',
+      'traffic_page_stats',
+      'traffic_query_stats',
+      'site_issue_states',
+      'site_sitemap_entries',
+      'site_page_link_metrics',
+      'monitored_site_urls',
+      'site_page_analyses',
+      'site_urls',
+    ] as const satisfies readonly ProjectRowTable[],
+  },
 };

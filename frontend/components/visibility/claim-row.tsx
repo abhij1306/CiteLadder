@@ -45,14 +45,14 @@ export function ClaimRow({
       </TableCell>
       <TableCell>
         <ClampText>
-          <AnswerLink answer={claim} text="inherit" tone="muted">
+          <AnswerLink answer={claim} text="inherit">
             “{claim.quote}”
           </AnswerLink>
         </ClampText>
       </TableCell>
       <TableCell>
         {facts ? (
-          <Text variant="body" tone="ink-2" box="block" wrap="truncate" title={facts}>
+          <Text variant="description" box="block" wrap="truncate" title={facts}>
             {facts}
           </Text>
         ) : (

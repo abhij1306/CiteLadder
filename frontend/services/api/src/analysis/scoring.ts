@@ -2,6 +2,7 @@ import { compareText, scalarText } from '../text-order.ts';
 import { domainMatches, isGroundingRedirect, normalizeDomain } from './domains.ts';
 import { entityOffset, namesAlias, normalizeText, type EntityPolicy } from './aliases.ts';
 import { entityKey, storedEntityMatching } from './entity-matching.ts';
+import { answerMatching } from './structured-mentions.ts';
 import { brandPosition } from './position.ts';
 import { policy } from '../config.ts';
 import type { RouteIdentity } from '../audits/costs.ts';
@@ -161,7 +162,11 @@ export function scoreExecution(input: {
     .filter((c) => competitorIn(c, prompt))
     .map((c) => c.name);
   const found = config.competitors.flatMap((c) => {
-    const offset = entityOffset(answer, c.aliases, c.matching);
+    const offset = entityOffset(
+      answer,
+      c.aliases,
+      answerMatching(answerText, c.aliases, c.matching),
+    );
     return offset === null ? [] : [{ c, offset }];
   });
   const mentioned = found.map(({ c }) => c);
@@ -175,7 +180,11 @@ export function scoreExecution(input: {
       config.productsServices.some((term) => namesAlias(text, term))
     );
   });
-  const brandOffset = brandAt(answer);
+  const brandOffset = entityOffset(
+    answer,
+    config.brandAliases,
+    answerMatching(answerText, config.brandAliases, config.brandMatching),
+  );
   return {
     search_used: input.searchUsed,
     search_query_count: input.searchEvents.length,

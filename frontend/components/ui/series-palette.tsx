@@ -52,12 +52,13 @@ export function useSeriesTones(
   });
 }
 
-export type EventKind = 'panel' | 'model' | 'action';
+export type EventKind = 'panel' | 'model' | 'action' | 'note';
 
 const EVENT_FILL: Record<EventKind, string> = {
   panel: 'fill-ink-2',
   model: 'fill-warning',
   action: 'fill-positive',
+  note: 'fill-mark-ink',
 };
 
 type LegendEvent = Readonly<{ key: string; label: string; kind?: EventKind }>;

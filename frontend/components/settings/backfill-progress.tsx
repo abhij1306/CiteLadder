@@ -30,9 +30,7 @@ export function BackfillProgress({
 
   return (
     <Inline wrap>
-      <Text variant="body" tone="ink-2">
-        History
-      </Text>
+      <Text variant="description">History</Text>
       <Text variant="caption" numeric>
         {progressLabel(progress)}
       </Text>
@@ -48,12 +46,7 @@ export function BackfillHistory({
   const progress = progressQuery.data;
   if (progressQuery.isError) return <Absence state="unavailable" />;
   if (!progress) return <Skeleton lines={1} label="Loading history…" />;
-  if (progress.state === 'not_started')
-    return (
-      <Text variant="body" tone="ink-2">
-        Not started
-      </Text>
-    );
+  if (progress.state === 'not_started') return <Text variant="description">Not started</Text>;
   return <span className="truncate">{progressLabel(progress)}</span>;
 }
 

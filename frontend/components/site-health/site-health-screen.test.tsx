@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw';
-import { openFilterRow } from '@/test/all-filters';
+import { openFilterOptions, openFilterRow } from '@/test/all-filters';
+import { issue } from './issues-catalog.test-support';
 import { describe, expect, it } from 'vite-plus/test';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -175,6 +176,42 @@ describe('SiteHealthScreen — Pages tab reads', () => {
     expect(reads).toContain(
       'with_issues=true&indexable=false&min_depth=2&max_depth=3&score_role=aeo_readiness&max_score=79',
     );
+  });
+
+  it('reads the issue list for the Issue filter only when its options open', async () => {
+    const user = userEvent.setup();
+    setSearch('tab=pages');
+    mockRoutes();
+    const reads: string[] = [];
+    const summary = {
+      issue_count: 1,
+      occurrence_count: 1,
+      severity_counts: {},
+      dimension_counts: {},
+      affected_url_count: 1,
+      monitored_affected_url_count: 1,
+      section_counts: { technical: 0, content: 0, aeo: 1 },
+    };
+    mswServer.use(
+      http.get(`/api/v1/site-crawls/${CRAWL}/issues`, ({ request }) => {
+        reads.push(new URL(request.url).search);
+        return HttpResponse.json({
+          items: [issue({ crawl_id: CRAWL })],
+          next_cursor: null,
+          summary,
+        });
+      }),
+    );
+
+    renderScreen();
+
+    expect(await screen.findByText('No pages in this view')).toBeVisible();
+    expect(reads).toEqual([]);
+    await openFilterOptions(user, 'Issue');
+    expect(
+      await screen.findByRole('menuitemradio', { name: 'WebSite schema is missing' }),
+    ).toBeVisible();
+    expect(reads).toEqual(['?limit=200']);
   });
 
   it('counts the page view and page-kind filter from the address in All filters, only on Pages', async () => {

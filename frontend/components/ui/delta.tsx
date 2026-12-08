@@ -1,4 +1,5 @@
 import { Absence } from '@/components/ui/absence';
+import { textRoleClass } from '@/components/ui/text-role';
 import { cn } from '@/lib/utils';
 
 export type DeltaPolicy = 'higher-is-better' | 'lower-is-better' | 'neutral';
@@ -34,8 +35,10 @@ function roundedChange(value: number, precision: number) {
   return { direction, magnitude: Math.abs(rounded) };
 }
 
-const DELTA_FACE =
-  'text-caption text-ink-2 inline-flex items-baseline gap-1 font-emphasis tabular-nums whitespace-nowrap site:font-mono site:font-plain';
+const DELTA_FACE = cn(
+  textRoleClass('chip', 'ink-2'),
+  'inline-flex items-baseline gap-1 tabular-nums whitespace-nowrap site:font-mono site:font-plain',
+);
 
 const SIGN = { up: '+', down: '−', flat: '±' } as const satisfies Record<Direction, string>;
 
@@ -84,7 +87,7 @@ export function Delta({
           </span>
         </>
       )}
-      {context ? <span className="text-ink-2 font-plain ms-0.5">{context}</span> : null}
+      {context ? <span className={cn(textRoleClass('caption'), 'ms-0.5')}>{context}</span> : null}
       {spokenContext ? <span className="sr-only">{` ${spokenContext}`}</span> : null}
     </span>
   );

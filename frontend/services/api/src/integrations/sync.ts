@@ -266,7 +266,7 @@ async function firstUnreportedSearchConsoleDay(
     .where('project_id', '=', target.project_id)
     .where('property_ref', '=', target.property_ref)
     .where('dataset', '=', policy.traffic.DATASET_GSC_DAY_DAILY)
-    .where(selectedPartition())
+    .where(selectedPartition({ workspaceId, projectId: target.project_id }))
     .executeTakeFirst();
   return latest?.day ? addDays(latest.day, 1) : null;
 }
@@ -301,11 +301,19 @@ type SyncInput = {
   projectId?: string;
   windowStart?: string;
   windowEnd?: string;
-  syncKind?: 'on_demand' | 'scheduled' | 'backfill';
+  syncKind?: 'on_demand' | 'scheduled' | 'catch_up' | 'backfill';
 };
+
+const snapshotProviders = new Set<string>(integrationPolicy.snapshot_providers);
 
 /** Enqueue the configured history's missing or failed immutable windows. */
 export async function enqueueHistoryBackfill(db: Database, input: BackfillInput): Promise<void> {
+  if (snapshotProviders.has(input.provider)) {
+    await enqueueSyncRun(db, { ...input, syncKind: 'catch_up' }).catch((error: unknown) => {
+      if (!(error instanceof ApiError && error.code === 'sync_active_window_conflict')) throw error;
+    });
+    return;
+  }
   const candidates = await backfillWindows(db, input, settings.sync_backfill_max_days);
   for (const [windowStart, windowEnd] of candidates) {
     try {
@@ -326,6 +334,7 @@ export async function enqueueHistoryBackfill(db: Database, input: BackfillInput)
 }
 
 type BackfillInput = {
+  provider: string;
   workspaceId: string;
   connectionId: string;
   mappingId: string;

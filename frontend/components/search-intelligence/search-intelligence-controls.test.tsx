@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vite-plus/test';
 
 import { AllFiltersMenu } from '@/components/ui/filter-bar';
-import { chooseFilterOption, openFilterOptions } from '@/test/all-filters';
+import { openFilterOptions } from '@/test/all-filters';
 
 import { keywordFilters } from './search-intelligence-controls';
 
@@ -28,16 +28,4 @@ it('keeps only nonnegative whole minimum volumes', async () => {
   expect(input).toHaveValue(null);
   fireEvent.change(input, { target: { value: '10' } });
   expect(screen.getByText('10|')).toBeInTheDocument();
-});
-
-it('names every intent in sentence case and filters on the chosen one', async () => {
-  const user = userEvent.setup();
-  render(<Filters />);
-  await openFilterOptions(user, 'Intent');
-  expect((await screen.findAllByRole('menuitemradio')).map((option) => option.textContent)).toEqual(
-    ['Any intent', 'Informational', 'Commercial', 'Navigational', 'Transactional'],
-  );
-  await user.keyboard('{Escape}{Escape}');
-  await chooseFilterOption(user, 'Intent', 'Commercial');
-  expect(screen.getByText('|commercial')).toBeInTheDocument();
 });

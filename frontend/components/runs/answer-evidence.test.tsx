@@ -142,7 +142,7 @@ afterEach(() => mswServer.resetHandlers());
 afterAll(() => mswServer.close());
 
 describe('Answer transcript', () => {
-  it('draws a brand chip where the answer names a brand with an offset, and lists the rest in the rail only', async () => {
+  it('draws a brand chip where the answer names a brand with an offset in any letter case, and lists the rest in the rail only', async () => {
     serveSearches({
       state: 'queries_available',
       search_events: [
@@ -152,7 +152,7 @@ describe('Answer transcript', () => {
     });
     renderAnswer({
       answer_text:
-        'Try **Acme** or Rival Co. See [plumb.example](https://plumb.example/guide), or ask Other Brand.',
+        'Try **Acme** or RIVAL CO. See [plumb.example](https://plumb.example/guide), or ask Other Brand.',
       brand_first_offset: 4,
       competitors_mentioned: ['Rival Co', 'Other Brand'],
       named: [
@@ -172,7 +172,7 @@ describe('Answer transcript', () => {
     const chips = [...conversation.querySelectorAll('[data-brand-chip]')];
     expect(chips.map((chip) => chip.textContent)).toEqual([
       'Position 1AAcmeYou',
-      'Position 2RRival Co',
+      'Position 2RRIVAL CO',
     ]);
     expect(chips[0]?.closest('strong')).not.toBeNull();
     expect(within(chips[0] as HTMLElement).getByText('You')).toBeVisible();
@@ -362,7 +362,13 @@ describe('Ads evidence', () => {
     expect(screen.getByText('Ads in this answer')).toBeInTheDocument();
     expect(screen.getByText('Rival Runner 3')).toBeInTheDocument();
     expect(
-      screen.getByText('Sponsored by Rival · shop.rival.example/runner-3'),
+      screen.getByText(
+        (_, element) =>
+          element?.textContent === 'Sponsored by Rival · shop.rival.example/runner-3' &&
+          ![...element.children].some(
+            (child) => child.textContent === 'Sponsored by Rival · shop.rival.example/runner-3',
+          ),
+      ),
     ).toBeInTheDocument();
     expect(screen.getByText('Competitor')).toBeInTheDocument();
   });

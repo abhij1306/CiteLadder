@@ -27,6 +27,9 @@
 @utility shadow-sheet {
   box-shadow: var(--shadow-sheet);
 }
+@utility shadow-dock {
+  box-shadow: var(--shadow-dock);
+}
 @utility shadow-card {
   box-shadow: var(--shadow-card, none);
 }
@@ -127,6 +130,9 @@
 }
 @utility table-ground-well {
   --table-ground: var(--color-well);
+}
+@utility table-ground-draft {
+  --table-ground: var(--color-accent-wash);
 }
 @utility check-draw {
   stroke-dashoffset: 1;

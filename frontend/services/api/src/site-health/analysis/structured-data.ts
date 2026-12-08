@@ -30,7 +30,10 @@ const PRODUCT_KEYS = [
   'category',
 ] as const;
 type ProductValues = Record<(typeof PRODUCT_KEYS)[number], string[]>;
-type SchemaProduct = Partial<ProductValues> & { shipping?: boolean; returns?: boolean };
+type SchemaProduct = Partial<ProductValues> & {
+  shipping?: boolean;
+  returns?: boolean;
+};
 export type SchemaBlock = {
   type: string;
   syntax: 'json-ld' | 'microdata';
@@ -169,6 +172,19 @@ function firstObject(value: unknown): JsonObject {
   return isObject(value) ? value : {};
 }
 
+const blockImages = new WeakMap<SchemaBlock, string[]>();
+
+function imageUrls(value: unknown): string[] | undefined {
+  if (isEmpty(value)) return undefined;
+  return (Array.isArray(value) ? value : [value])
+    .map((image) =>
+      isObject(image)
+        ? firstString(image.contentUrl) || relationshipUrl(image)
+        : firstString(image),
+    )
+    .filter(Boolean);
+}
+
 function productEnrichment(object: JsonObject): SchemaProduct {
   const offer = firstObject(pathValue(object, 'offers'));
   const source = Object.keys(offer).length ? offer : object;
@@ -224,7 +240,7 @@ function objectBlocks(
       const required = REQUIRED[type] ?? [];
       const present = required.filter((name) => name in object && !isEmpty(object[name]));
       const missing = required.filter((name) => !present.includes(name));
-      return {
+      const block: SchemaBlock = {
         type,
         syntax: origin.syntax,
         ...(origin.syntax === 'json-ld' ? { entity_index: origin.entityIndex } : {}),
@@ -235,6 +251,9 @@ function objectBlocks(
         valid: !missing.length,
         ...enrichment(object, type),
       };
+      const images = imageUrls(object.image);
+      if (images) blockImages.set(block, images);
+      return block;
     });
 }
 
@@ -362,6 +381,12 @@ function microdataBlocks(root: HtmlNode, maxBlocks: number, baseUrl: string): Sc
   return blocks;
 }
 
+function distinctImageCount(blocks: readonly SchemaBlock[]): number | null {
+  const lists = blocks.flatMap((block) => blockImages.get(block) ?? []);
+  const reported = blocks.some((block) => blockImages.has(block));
+  return reported ? new Set(lists).size : null;
+}
+
 function productFacts(blocks: SchemaBlock[]) {
   const all = blocks.filter((block) => block.type === 'Product');
   const preferred = all.filter(
@@ -389,7 +414,13 @@ function productFacts(blocks: SchemaBlock[]) {
     shipping ||= Boolean(product.shipping);
     returns ||= Boolean(product.returns);
   }
-  return { schema_product_count: chosen.length, ...merged, shipping, returns };
+  return {
+    schema_product_count: chosen.length,
+    ...merged,
+    shipping,
+    returns,
+    image_count: distinctImageCount(chosen),
+  };
 }
 
 export function structuredDataFacts(root: HtmlNode, maxBlocks: number, baseUrl: string) {

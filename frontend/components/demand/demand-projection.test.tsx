@@ -76,8 +76,8 @@ const snapshot = {
   window_end: '2026-07-07',
   source_hash: 'hash',
   prior_snapshot_id: null,
-  source_artifact_ids: ['artifact'],
-  source_metric_row_ids: ['row'],
+  source_artifact_count: 1,
+  source_metric_row_count: 1,
   coverage: {
     search: 'observed',
     traffic: 'unavailable',
@@ -116,6 +116,8 @@ const snapshot = {
       metrics: { impressions: 250, clicks: 12, ctr: 0.048, position: 7.2 },
       coverage: { search_demand: 'observed' },
       limitations: ['Privacy-filtered queries may be omitted.'],
+      source_metric_row_count: null,
+      source_artifact_count: null,
       priority_score: 85,
       priority_inputs: {},
       created_at: '2026-07-08T00:00:00Z',
@@ -145,6 +147,8 @@ const snapshot = {
       metrics: { impressions: 100, clicks: 0, ctr: 0, position: 12.0 },
       coverage: { search_demand: 'observed' },
       limitations: ['Privacy-filtered queries may be omitted.'],
+      source_metric_row_count: null,
+      source_artifact_count: null,
       priority_score: 50,
       priority_inputs: {},
       created_at: '2026-07-08T00:00:00Z',
@@ -491,15 +495,7 @@ describe('Demand tab', () => {
   it('opens the evidence drawer with provenance counts and no internal IDs', async () => {
     vi.mocked(demandApi.getLatest).mockResolvedValue({
       ...snapshot,
-      signals: [
-        {
-          ...snapshot.signals[0]!,
-          evidence: {
-            ...snapshot.signals[0]!.evidence,
-            source_metric_row_ids: ['row-1', 'row-2', 'row-3'],
-          },
-        },
-      ],
+      signals: [{ ...snapshot.signals[0]!, source_metric_row_count: 3 }],
     });
     renderProjection();
 

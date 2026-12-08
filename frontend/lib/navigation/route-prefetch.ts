@@ -33,14 +33,47 @@ const visibilitySelection = () =>
     import('@/lib/api/projects'),
   ]);
 
-const warmVisibilitySelection: Warm<Awaited<ReturnType<typeof visibilitySelection>>> = (
-  [{ warmBrandRuns }, { INITIAL_VISIBILITY_PARAMS }, { visibilityQueries }, { projectQueries }],
-  { client, scope },
-) => {
+function warmVisibilitySelection(
+  [
+    { warmBrandRuns },
+    { INITIAL_VISIBILITY_PARAMS },
+    { visibilityQueries },
+    { projectQueries },
+  ]: Awaited<ReturnType<typeof visibilitySelection>>,
+  { client, scope }: WarmContext,
+): void {
   warmBrandRuns(client, scope);
   warmQuery(client, projectQueries.markets(scope));
   warmQuery(client, visibilityQueries.project(scope, INITIAL_VISIBILITY_PARAMS));
-};
+}
+
+const visibilityReads = routeReads(
+  () => Promise.all([visibilitySelection(), import('@/lib/visibility/source-reads')]),
+  ([selection, { warmSourceTab }], context) => {
+    warmVisibilitySelection(selection, context);
+    warmSourceTab(context.client, context.scope, context.search.get('tab'));
+  },
+);
+
+const insightsReads = routeReads(
+  () => Promise.all([visibilitySelection(), import('@/lib/visibility/trends')]),
+  ([selection, trends], context) => {
+    warmVisibilitySelection(selection, context);
+    const [, { INITIAL_VISIBILITY_PARAMS }, { visibilityQueries }] = selection;
+    const { client, scope } = context;
+    warmQuery(client, visibilityQueries.topics(scope, INITIAL_VISIBILITY_PARAMS));
+    warmQuery(client, visibilityQueries.matrix(scope, INITIAL_VISIBILITY_PARAMS));
+    warmQuery(
+      client,
+      visibilityQueries.trends(scope, {
+        from: trends.rangeToFrom(trends.DEFAULT_TREND_RANGE),
+        to: trends.rangeTo(),
+        granularity: 'run',
+        cohort: 'core',
+      }),
+    );
+  },
+);
 
 const webAnalyticsReads = routeReads(
   () => Promise.all([import('@/lib/api/web-analytics'), import('@/lib/web-analytics/views')]),
@@ -58,7 +91,7 @@ const webAnalyticsReads = routeReads(
 
 const ROUTE_READS: Readonly<Partial<Record<AppRoutePath, RouteReads>>> = {
   '/projects': routeReads(
-    () => Promise.all([import('@/lib/api/projects'), import('@/lib/overview/widget-queries')]),
+    () => Promise.all([import('@/lib/api/projects'), import('@/lib/overview/overview-queries')]),
     warmOverview,
   ),
   '/site': routeReads(
@@ -103,6 +136,10 @@ const ROUTE_READS: Readonly<Partial<Record<AppRoutePath, RouteReads>>> = {
       else warmQuery(client, searchIntelligenceQueries.readiness(scope));
     },
   ),
+  '/rank-tracking': routeReads(
+    () => import('@/lib/api/rank-tracking'),
+    ({ rankQueries }, { client, scope }) => warmQuery(client, rankQueries.read(scope)),
+  ),
   '/products': routeReads(
     () => Promise.all([import('@/lib/api/commerce'), import('@/lib/products/product-filters')]),
     ([{ commerceQueries }, { DEFAULT_PRODUCT_FILTERS, productSearch }], { client, scope }) => {
@@ -118,6 +155,14 @@ const ROUTE_READS: Readonly<Partial<Record<AppRoutePath, RouteReads>>> = {
     ([{ commerceQueries }, { DEFAULT_OVERVIEW_FILTERS, overviewSearch }], { client, scope }) => {
       warmQuery(client, commerceQueries.catalog(scope));
       warmQuery(client, commerceQueries.overview(scope, overviewSearch(DEFAULT_OVERVIEW_FILTERS)));
+    },
+  ),
+  '/marketplaces': routeReads(
+    () => Promise.all([import('@/lib/api/commerce'), import('@/lib/products/product-filters')]),
+    ([{ commerceQueries }, { DEFAULT_OVERVIEW_FILTERS, overviewSearch }], { client, scope }) => {
+      const search = overviewSearch(DEFAULT_OVERVIEW_FILTERS);
+      warmQuery(client, commerceQueries.marketplaces(scope, search));
+      warmQuery(client, commerceQueries.overview(scope, search));
     },
   ),
   '/agent': routeReads(
@@ -159,8 +204,8 @@ const ROUTE_READS: Readonly<Partial<Record<AppRoutePath, RouteReads>>> = {
       warmQuery(client, promptsQueries.sets(scope));
     },
   ),
-  '/visibility': routeReads(visibilitySelection, warmVisibilitySelection),
-  '/insights': routeReads(visibilitySelection, warmVisibilitySelection),
+  '/visibility': visibilityReads,
+  '/insights': insightsReads,
   '/competitors': routeReads(visibilitySelection, warmVisibilitySelection),
   '/perception': routeReads(
     () => Promise.all([visibilitySelection(), import('@/lib/visibility/trends')]),
@@ -236,24 +281,15 @@ async function warmPrompts(
   if (main) warmQuery(client, promptsQueries.candidates(scope, main.id));
 }
 
-async function warmOverview(
-  [{ projectQueries }, { warmOverviewWidgets }]: [
+function warmOverview(
+  [{ projectQueries }, overview]: [
     typeof import('@/lib/api/projects'),
-    typeof import('@/lib/overview/widget-queries'),
+    typeof import('@/lib/overview/overview-queries'),
   ],
   { client, scope }: WarmContext,
 ) {
   warmQuery(client, projectQueries.commandCenter(scope));
-  const layoutQuery = projectQueries.overviewLayout(scope);
-  warmQuery(client, layoutQuery);
-  if (client.getQueryState(layoutQuery.queryKey)?.status === 'error') return;
-  const layout = await client.ensureQueryData(layoutQuery).catch(() => null);
-  if (layout)
-    await warmOverviewWidgets(
-      client,
-      { id: scope.projectId, workspace_id: scope.workspaceId },
-      layout.widgets,
-    );
+  overview.warmOverview(client, { id: scope.projectId, workspace_id: scope.workspaceId });
 }
 
 async function warmSiteHealth(
@@ -284,11 +320,7 @@ async function warmSiteHealth(
 }
 
 async function warmIssues(
-  [
-    { siteHealthQueries },
-    { latestCrawlQueries },
-    { emptyIssueFilters, issueCatalogParams, ISSUE_PRIORITY_PARAMS },
-  ]: [
+  [{ siteHealthQueries }, { latestCrawlQueries }, { emptyIssueFilters, issueCatalogParams }]: [
     typeof import('@/lib/api/site-health-queries'),
     typeof import('@/lib/api/site-health-latest-crawl'),
     typeof import('@/lib/site-health/issue-filters'),
@@ -300,11 +332,8 @@ async function warmIssues(
   const cachedCrawlId = client.getQueryData(dashboard.queryKey)?.crawl?.id;
   warmQuery(client, dashboard);
   const params = { ...issueCatalogParams(emptyIssueFilters, null), section: undefined };
-  const warmSummary = (crawlId: string) =>
-    warmQuery(client, siteHealthQueries.issues(workspaceId, crawlId, ISSUE_PRIORITY_PARAMS));
   if (cachedCrawlId) {
     warmQuery(client, siteHealthQueries.issues(workspaceId, cachedCrawlId, params));
-    warmSummary(cachedCrawlId);
     return;
   }
   const latest = await readFromIntent(client, latestCrawlQueries.issues(scope, params));
@@ -312,7 +341,6 @@ async function warmIssues(
   const { crawl_id: crawlId, ...page } = latest;
   const key = siteHealthQueries.issues(workspaceId, crawlId, params).queryKey;
   if (client.getQueryData(key) === undefined) client.setQueryData(key, page);
-  warmSummary(crawlId);
 }
 
 const shellReads = () => import('@/lib/api/actions');

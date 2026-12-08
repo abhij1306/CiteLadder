@@ -1,12 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import {
-  drainLanes,
-  idlePause,
-  LaneFailures,
-  tickAndDrain,
-  runnerOwners,
-} from '../src/workers/runner.ts';
+import { drainLanes, idlePause, LaneFailures, tickAndDrain } from '../src/workers/runner.ts';
+import { runnerOwners } from '../src/workers/runner-owners.ts';
 import { SiteHealthWorker } from '../src/workers/site-health-worker.ts';
 import { AnalyticsWorker } from '../src/workers/analytics-worker.ts';
 import { AuditWorker } from '../src/audits/worker.ts';
@@ -117,7 +112,7 @@ describe('bounded runner', () => {
     try {
       const owners = await runnerOwners(db, config);
       const lanes = owners.lanes.filter((lane) =>
-        ['site-health', 'audits', 'analytics'].includes(lane.name),
+        ['site-health', 'audits', 'analytics-fetch'].includes(lane.name),
       );
       const site = lanes.findIndex((lane) => lane.name === 'site-health');
       expect(await drainLanes(lanes, { ...options(), firstLane: site })).toBe(3);
@@ -192,6 +187,20 @@ describe('bounded runner', () => {
     );
     expect(tasks).toBe(0);
     expect(pause).not.toHaveBeenCalled();
+  });
+
+  it('stops admitting tasks for the rest of the drain once memory reaches the limit, without cancelling the running one', async () => {
+    const readings = [0, 900 * 1024 * 1024];
+    const run = vi.fn(async (canAdmit: () => boolean) => {
+      expect(canAdmit()).toBe(true);
+      return 1;
+    });
+    const tasks = await drainLanes([{ name: 'site-health', run }], {
+      ...options(),
+      rss: () => readings.shift() ?? 0,
+    });
+    expect(tasks).toBe(1);
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   it('pauses only within the remaining budget and backs off on due-but-unclaimed work', () => {

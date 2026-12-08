@@ -30,6 +30,7 @@ import {
   type PageOptions,
 } from './pages-data.ts';
 import { observesZero, partitionQuality } from '../integrations/partitions.ts';
+import { persistedSearchPageQuality } from '../traffic/search-quality.ts';
 import { strings, record } from '../db/json.ts';
 import { aiTraffic } from '../config/ai-traffic.ts';
 import {
@@ -82,25 +83,35 @@ export async function pageContext(db: Database, scope: CrawlScope, input: CrawlR
   const options = await withReportingTimezone(db, scope, input);
   const w = crawlWindow(options),
     bounds = windowBounds(w, options);
-  const [crawl, partitions, mapping, runs, snapshot, searchDays, searchMapped] = await Promise.all([
-    crawlSummary(db, scope, options),
-    partitionQuality(db, { ...scope, ...w }, 'ga4_landing_daily'),
-    providerMapped(db, scope, 'ga4'),
-    citationRuns(db, scope, bounds).execute(),
-    db
-      .selectFrom('ai_referrals_snapshots')
-      .select('metrics')
-      .where('workspace_id', '=', scope.workspaceId)
-      .where('project_id', '=', scope.projectId)
-      .where('window_start', '<=', sql<Date>`${w.start}::date`)
-      .where('window_end', '>=', sql<Date>`${w.end}::date`)
-      .where('granularity', '=', 'day')
-      .orderBy('created_at', 'desc')
-      .orderBy('id', 'desc')
-      .executeTakeFirst(),
-    partitionQuality(db, { ...scope, ...w }, 'gsc_page_daily'),
-    providerMapped(db, scope, 'gsc'),
-  ]);
+  const [crawl, partitions, mapping, runs, snapshot, searchDays, searchMapped, unpriced] =
+    await Promise.all([
+      crawlSummary(db, scope, options),
+      partitionQuality(db, { ...scope, ...w }, 'ga4_landing_daily'),
+      providerMapped(db, scope, 'ga4'),
+      citationRuns(db, scope, bounds).execute(),
+      db
+        .selectFrom('ai_referrals_snapshots')
+        .select('metrics')
+        .where('workspace_id', '=', scope.workspaceId)
+        .where('project_id', '=', scope.projectId)
+        .where('window_start', '<=', sql<Date>`${w.start}::date`)
+        .where('window_end', '>=', sql<Date>`${w.end}::date`)
+        .where('granularity', '=', 'day')
+        .orderBy('created_at', 'desc')
+        .orderBy('id', 'desc')
+        .executeTakeFirst(),
+      persistedSearchPageQuality(db, scope, w),
+      providerMapped(db, scope, 'gsc'),
+      db
+        .selectFrom('ai_referral_landing_daily')
+        .select('id')
+        .where('workspace_id', '=', scope.workspaceId)
+        .where('project_id', '=', scope.projectId)
+        .where('reporting_date', '>=', sql<Date>`${w.start}::date`)
+        .where('reporting_date', '<=', sql<Date>`${w.end}::date`)
+        .where('purchase_revenue', 'is', null)
+        .executeTakeFirst(),
+    ]);
   const reportedSearchDays = searchDays.filter((q) => !q.not_yet_reported);
   const searchComplete = reportedSearchDays.length > 0 && reportedSearchDays.every(observesZero);
   const saved = record(record(snapshot?.metrics).analytics_quality).ga4_landing_daily;
@@ -115,9 +126,13 @@ export async function pageContext(db: Database, scope: CrawlScope, input: CrawlR
       flags: q.revision !== null && !fresh ? [...q.flags, 'projection_pending'] : q.flags,
     };
   });
+  const currencies = new Set(quality.map((q) => q.currency_code));
+  const [currency] = currencies;
   return {
     crawl,
     quality,
+    currencyCode: currencies.size === 1 && currency ? currency : null,
+    revenueMeasured: !unpriced,
     ga4Connected: mapping,
     citations: citationCoverage(runs),
     searchConnected: searchMapped,
@@ -170,6 +185,20 @@ function searchSignals(r: JoinedPage, searchComplete: boolean, clicks: Leg) {
     search_position: r.position,
   };
 }
+function conversions(
+  r: JoinedPage,
+  context: Awaited<ReturnType<typeof pageContext>>,
+  flagged: boolean,
+) {
+  let keyEvents = r.key_events;
+  if (keyEvents === null) keyEvents = context.ga4Complete ? 0 : null;
+  else if (keyEvents === 0 && flagged) keyEvents = null;
+  let revenue = context.currencyCode === null ? null : r.purchase_revenue;
+  if (r.sessions === null)
+    revenue = context.currencyCode && context.ga4Complete && context.revenueMeasured ? 0 : null;
+  else if (revenue === 0 && flagged) revenue = null;
+  return { key_events: keyEvents, purchase_revenue: revenue };
+}
 function pageRow(
   r: JoinedPage,
   context: Awaited<ReturnType<typeof pageContext>>,
@@ -214,9 +243,6 @@ function pageRow(
     ...strings(r.analytics_quality),
     ...quality.flatMap((q) => q.flags).filter((f) => f !== 'unavailable'),
   ];
-  let keyEvents = r.key_events;
-  if (keyEvents === null) keyEvents = context.ga4Complete ? 0 : null;
-  else if (keyEvents === 0 && flags.length > 0) keyEvents = null;
   return {
     url_hash: r.url_hash,
     canonical_url: r.canonical_url,
@@ -254,7 +280,7 @@ function pageRow(
       flags,
       comparable,
     ),
-    key_events: keyEvents,
+    ...conversions(r, context, flags.length > 0),
     errors_4xx: r.errors_4xx ?? (context.crawlComplete ? 0 : null),
     errors_5xx: r.errors_5xx ?? (context.crawlComplete ? 0 : null),
     last_crawl: r.last_crawl,
@@ -356,6 +382,7 @@ export async function pagesRead(db: Database, scope: CrawlScope, input: PageOpti
   return aiTrafficPagesSchema.parse({
     window_start: w.start,
     window_end: w.end,
+    currency_code: context.currencyCode,
     items,
     next_cursor:
       data.rows.length > limit && last
@@ -403,9 +430,9 @@ export async function pagesExport(db: Database, scope: CrawlScope, input: PageOp
   });
   return (async function* () {
     for await (const rows of batches)
-      yield aiTrafficPagesSchema.shape.items.parse(
-        rows.map((r) => pageRow(r, context, hasInventory)),
-      );
+      yield aiTrafficPagesSchema.shape.items
+        .parse(rows.map((r) => pageRow(r, context, hasInventory)))
+        .map((r) => ({ ...r, currency_code: context.currencyCode }));
   })();
 }
 async function sitePage(

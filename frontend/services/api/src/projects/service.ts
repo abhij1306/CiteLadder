@@ -5,7 +5,7 @@ import {
   projectSchema,
   projectSummarySchema,
 } from '@citeladder/contracts/project';
-import type { Insertable, Selectable } from 'kysely';
+import { sql, type Insertable, type Selectable } from 'kysely';
 import type { z } from 'zod';
 
 import { aliasSuggestions } from '../analysis/aliases.ts';
@@ -30,6 +30,7 @@ import {
   type CompetitorWriter,
 } from '../commands/competitors.ts';
 import type { ProjectScope } from './brand-profile.ts';
+import type { ProjectRowTable } from '../config/projects.ts';
 import { firstOf } from '../lists.ts';
 import { searchContext } from '../search-surfaces/locations.ts';
 
@@ -42,6 +43,7 @@ async function projectRow(db: Database, scope: ProjectScope) {
     .selectAll()
     .where('workspace_id', '=', scope.workspaceId)
     .where('id', '=', scope.projectId)
+    .where('deletion_requested_at', 'is', null)
     .executeTakeFirst();
   if (!row) throw notFound('Project');
   return row;
@@ -215,6 +217,7 @@ export async function listProjectSummaries(
       'brand.logo_asset_id',
     ])
     .where('projects.workspace_id', '=', workspaceId)
+    .where('projects.deletion_requested_at', 'is', null)
     .orderBy('projects.created_at', 'desc')
     .orderBy('projects.id', 'desc')
     .execute();
@@ -232,6 +235,7 @@ export async function listProjects(db: Database, workspaceId: string): Promise<P
     .selectFrom('projects')
     .selectAll()
     .where('workspace_id', '=', workspaceId)
+    .where('deletion_requested_at', 'is', null)
     .orderBy('created_at', 'desc')
     .orderBy('id', 'desc')
     .execute();
@@ -534,16 +538,44 @@ export async function updateProject(
   });
   return readProject(db, scope);
 }
-/**
- * Delete the project and everything it owns. Usage records stay and keep the
- * IDs of the deleted audits, crawls and Agent runs.
- */
-export async function deleteProject(db: Database, scope: ProjectScope) {
-  await db.transaction().execute(async (trx) => {
-    await acquireProjectLock(trx, scope.projectId);
-    await projectRow(trx, scope);
-    await removeProject(trx, scope);
-  });
+
+export async function lockProjectRow(
+  trx: Database,
+  scope: ProjectScope,
+  stage: 'live' | 'requested' = 'live',
+) {
+  const row = await trx
+    .selectFrom('projects')
+    .select('id')
+    .where('workspace_id', '=', scope.workspaceId)
+    .where('id', '=', scope.projectId)
+    .where('deletion_requested_at', stage === 'live' ? 'is' : 'is not', null)
+    .forUpdate()
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+export async function markProjectDeleted(trx: Database, scope: ProjectScope, at: Date) {
+  await trx
+    .updateTable('projects')
+    .set({ deletion_requested_at: at, updated_at: at })
+    .where('workspace_id', '=', scope.workspaceId)
+    .where('id', '=', scope.projectId)
+    .execute();
+}
+
+export async function deleteProjectRows(
+  db: Database,
+  scope: ProjectScope,
+  rows: { table: ProjectRowTable; limit: number },
+) {
+  const table = sql.table(rows.table);
+  const { workspaceId, projectId } = scope;
+  const result = await sql`delete from ${table}
+    where workspace_id = ${workspaceId} and project_id = ${projectId} and id in (
+      select id from ${table} where workspace_id = ${workspaceId} and project_id = ${projectId}
+      limit ${rows.limit})`.execute(db);
+  return Number(result.numAffectedRows ?? 0);
 }
 
 /**

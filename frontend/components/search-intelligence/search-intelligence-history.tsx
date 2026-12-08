@@ -10,7 +10,7 @@ import {
   type SearchIntelligenceDataset,
 } from '@/lib/api/search-intelligence';
 import { formatCount, formatMonth, formatWindowDate } from '@/lib/format';
-import { isIsoDay } from '@/lib/iso-day';
+import { isIsoDay, isoDayTimestamp } from '@/lib/iso-day';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { Notice, readErrorProps } from '@/components/ui/notice';
@@ -94,6 +94,7 @@ function HistoryBody({
     data.map((row) => ({
       label: formatMonth(row.date),
       value: value(row),
+      timestamp: isoDayTimestamp(`${row.date.slice(0, 7)}-01`),
     }));
   return (
     <AppGrid layout="halves">

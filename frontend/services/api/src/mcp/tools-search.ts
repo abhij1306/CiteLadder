@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { policy } from '../config.ts';
+import { rankTrackingRead } from './evidence-rank.ts';
 import {
   demandSnapshot,
   researchRuns,
@@ -38,6 +39,19 @@ export const searchTools = {
     }),
     read: (read, args) =>
       args.view === 'runs' ? researchRuns(read, args) : searchIntelligence(read),
+  }),
+  read_rank_tracking: projectTool({
+    title: 'Read rank tracking',
+    description:
+      "Read the project's tracked keywords and their Google checks. Each keyword has its market, device and latest and previous check: the best organic position and URL of the brand's site, tracked competitors' positions, and whether an AI Overview was shown and cited the brand. A keyword never checked is not_run, a failed check is failed, and an observed check with position null means the site was not in the results checked; none of these is position zero. It also returns a summary (tracked, ranked, in the top positions, AI Overview citations, average position of ranked keywords) and the daily average position trend. Pass keyword_id for one keyword's checks from the last year, newest first and at most 400. This tool never runs a check; checks run in CiteLadder on the schedule or when someone starts one. unavailable no_tracked_keywords means no keyword is tracked yet. For keyword research estimates use read_search_intelligence instead.",
+    schema: z.strictObject({
+      ...project,
+      keyword_id: optional(
+        uuid.describe('A keyword id from this tool; omit for the paged keyword list.'),
+      ),
+      ...page,
+    }),
+    read: rankTrackingRead,
   }),
   read_search_dataset: projectTool({
     title: 'Read a research dataset',

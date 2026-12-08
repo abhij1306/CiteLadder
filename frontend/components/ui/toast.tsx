@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils';
 import { POP_FACE } from '@/components/ui/slip';
 import { Icon } from '@/components/ui/icon';
 
+import './notice.css';
+
 type ToastTone = 'neutral' | 'positive' | 'negative';
 
 type ToastOptions = Readonly<{
@@ -104,7 +106,7 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
         {children}
         {messages.map((message) => {
           const tone = message.tone ?? 'neutral';
-          const { glyph, className, word } = TONE_ICON[tone];
+          const { glyph: Glyph, className, word } = TONE_ICON[tone];
           const place = message.open ? shown.indexOf(message) : newestFirst.indexOf(message);
           const height = heights[message.id];
           return (
@@ -128,6 +130,7 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
                 if (event.target === event.currentTarget && !message.open)
                   setMessages((current) => current.filter((item) => item.id !== message.id));
               }}
+              data-toast-tone={tone}
               data-front={message.open && place === 0 ? '' : undefined}
               style={{
                 '--toast-index': place,
@@ -136,17 +139,21 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
               }}
               className={cn(POP_FACE, 'toast-panel overflow-hidden')}
             >
-              <div ref={measure(message.id)} className="flex items-start gap-3 py-3 ps-4 pe-3">
-                <span className={cn('inline-flex h-5 shrink-0 items-center', className)}>
-                  <Icon icon={glyph} size="flush" />
+              <div ref={measure(message.id)} className="flex items-start gap-3 p-3">
+                <span
+                  aria-hidden
+                  data-notice-glyph=""
+                  className={cn('inline-flex h-6 shrink-0 items-center', className)}
+                >
+                  <Glyph className="size-6" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <ToastPrimitive.Title className="text-label text-ink">
+                  <ToastPrimitive.Title className="text-subheading text-ink">
                     <span className="sr-only">{`${word}: `}</span>
                     {message.title}
                   </ToastPrimitive.Title>
                   {message.description ? (
-                    <ToastPrimitive.Description className="text-body text-ink-2 mt-0.5">
+                    <ToastPrimitive.Description className="text-caption text-ink mt-1">
                       {message.description}
                     </ToastPrimitive.Description>
                   ) : null}
@@ -161,10 +168,10 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
                   ) : null}
                 </div>
                 <ToastPrimitive.Close
-                  className="focus-ring press hit-area text-ink-2 rounded-control not-disabled:hover:text-ink bg-state-fill not-disabled:hover:bg-state-fill-hover press-firm size-target grid shrink-0 place-items-center"
+                  className="focus-ring hit-area text-ink rounded-control hover:bg-accent-wash active:bg-accent-wash-strong mt-0.5 grid size-5 shrink-0 place-items-center transition-colors"
                   aria-label="Dismiss notification"
                 >
-                  <Icon icon={X} size="flush" />
+                  <Icon icon={X} size="lead" />
                 </ToastPrimitive.Close>
               </div>
             </ToastPrimitive.Root>
@@ -176,7 +183,7 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
             '--stack-height': `${listHeight}px`,
             '--front-height': frontHeight === undefined ? undefined : `${frontHeight}px`,
           }}
-          className="toast-stack focus-ring max-w-viewport-fit z-toast fixed top-[calc(var(--masthead-block-size,var(--spacing-masthead))_+_8px)] right-4 w-100"
+          className="toast-stack focus-ring max-w-viewport-fit z-toast fixed top-[calc(var(--masthead-block-size,var(--spacing-masthead))_+_8px)] right-4 w-114"
         />
       </ToastPrimitive.Provider>
     </ToastContext>

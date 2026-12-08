@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from 'react';
+import { Suspense, useEffect, type ReactNode } from 'react';
 import { Outlet } from 'react-router-dom';
 
 import { AppScrollRestoration } from '@/components/layout/app-scroll-restoration';
@@ -9,6 +9,8 @@ import { RouteLoadingScreen } from '@/components/layout/page-shell';
 import { UserMenuController } from '@/components/layout/user-menu';
 import { ToastProvider } from '@/components/ui/toast';
 import { SessionGuard } from '@/lib/auth/session-guard';
+import { ProductAnalytics } from '@/components/analytics/product-analytics';
+import { IDLE_PRELOAD_PATHS, preloadRouteChunksWhenIdle } from '@/lib/navigation/route-chunks';
 import { useUrlStateCommit } from '@/lib/navigation/url-state';
 import { ProjectProvider } from '@/lib/project/project-context';
 import { useEngineCatalog } from '@/lib/providers/engines';
@@ -32,6 +34,7 @@ export function PrivateRouteLayout() {
     <Suspense fallback={<FirstFrame />}>
       <ProjectProvider>
         <SessionGuard fallback={sessionFallback}>
+          <ProductAnalytics />
           <UserMenuController>
             <Outlet />
           </UserMenuController>
@@ -47,6 +50,7 @@ function sessionFallback(content?: ReactNode) {
 
 /** Application chrome and its project-route recovery gate. */
 export function ApplicationRouteLayout() {
+  useEffect(() => preloadRouteChunksWhenIdle(IDLE_PRELOAD_PATHS), []);
   return (
     <ToastProvider>
       <AppScrollRestoration />

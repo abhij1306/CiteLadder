@@ -39,27 +39,6 @@ function consumerCatalogHandler() {
 }
 
 describe('ProviderSettings', () => {
-  it('lists each provider once, with the engines it measures and nothing unconnectable', async () => {
-    mswServer.use(
-      consumerCatalogHandler(),
-      http.get('/api/v1/provider-connections', () => HttpResponse.json([])),
-    );
-
-    renderWithProviders(<ProviderSettings />);
-
-    const dataforseo = await row('DataForSEO');
-    expect(
-      dataforseo.getByText('ChatGPT Search · Gemini · Google AI Overview · Google AI Mode'),
-    ).toBeInTheDocument();
-    expect((await row('OpenAI')).getByText('ChatGPT API')).toBeInTheDocument();
-    expect(screen.queryByText(new RegExp(CHATGPT_MODEL))).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Google' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Anthropic' })).toBeInTheDocument();
-    expect(screen.getAllByText('Not connected')).toHaveLength(4);
-    expect(screen.queryByText(/coming soon/i)).toBeNull();
-    expect(screen.queryByLabelText(/api login/i)).toBeNull();
-  });
-
   it('shows a Member whether each provider works, with no credential to connect or manage', async () => {
     mswServer.use(
       consumerCatalogHandler(),

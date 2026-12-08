@@ -1,5 +1,5 @@
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
-import { mutedWhenMissing, TableCell, TableRow } from '@/components/ui/table';
+import { TableCell, TableRow } from '@/components/ui/table';
 import { Absence, printed } from '@/components/ui/absence';
 import { ICONS } from '@/lib/icons';
 import { PageKindBadge } from '@/components/site-health/page-kind-badge';
@@ -48,14 +48,14 @@ export function PageKindScores({
             <TableCell numeric>{printed(formatPercent(share(row.page_kind)))}</TableCell>
           ) : null}
           <TableCell numeric>{formatCount(row.analyzed_count)}</TableCell>
-          <TableCell numeric tone={mutedWhenMissing(row.web_fundamentals_score)}>
+          <TableCell numeric>
             <MeasurementValue
               score={row.web_fundamentals_score}
               checks={row.web_fundamentals_checks}
               state={row.web_fundamentals_state}
             />
           </TableCell>
-          <TableCell numeric tone={mutedWhenMissing(row.aeo_readiness_score)}>
+          <TableCell numeric>
             <MeasurementValue
               score={row.aeo_readiness_score}
               checks={row.aeo_readiness_checks}

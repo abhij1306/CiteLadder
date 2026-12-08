@@ -7,7 +7,13 @@
  * independent of the dialog component.
  */
 import type { AuditLaunchRequest } from '@citeladder/contracts/audit-requests';
-import type { LogicalEngine, Prompt, PromptFormLimits, PromptSet } from '@citeladder/contracts';
+import type {
+  LogicalEngine,
+  Prompt,
+  PromptFormLimits,
+  PromptSet,
+  TransportProvider,
+} from '@citeladder/contracts';
 import { DEFAULT_REPETITIONS } from '@/lib/config/operational';
 
 export { DEFAULT_REPETITIONS } from '@/lib/config/operational';
@@ -86,15 +92,6 @@ export function clampRepetitions(value: number, limits: RepetitionLimits): numbe
   );
 }
 
-export function stepRepetitions(
-  value: number,
-  delta: number,
-  limits: RepetitionLimits | null,
-): number {
-  const next = (Number.isFinite(value) ? Math.round(value) : DEFAULT_REPETITIONS) + delta;
-  return limits ? clampRepetitions(next, limits) : Math.max(1, next);
-}
-
 export function launchBlocker(selection: LaunchSelection): string | null {
   if (!selection.promptSetId && !selection.promptIds?.length)
     return 'Choose a prompt set to launch a run.';
@@ -125,6 +122,35 @@ export function buildLaunchPayload(
     repetitions: clampRepetitions(selection.repetitions, limits),
     audit_scope: selection.auditScope ?? 'brand',
   };
+}
+
+export type EngineTab = Readonly<{
+  key: string;
+  transport: TransportProvider | null;
+  engines: LogicalEngine[];
+}>;
+
+export function engineTabs({
+  order,
+  transportOf,
+}: Readonly<{
+  order: readonly LogicalEngine[];
+  transportOf: (engine: LogicalEngine) => TransportProvider | null;
+}>): EngineTab[] {
+  const served = new Map<TransportProvider, LogicalEngine[]>();
+  for (const engine of order) {
+    const transport = transportOf(engine);
+    if (transport !== null) served.set(transport, [...(served.get(transport) ?? []), engine]);
+  }
+  const shared = [...served].flatMap(([transport, engines]) =>
+    engines.length > 1 ? [{ key: transport, transport, engines }] : [],
+  );
+  const direct = {
+    key: 'direct',
+    transport: null,
+    engines: order.filter((engine) => !shared.some((tab) => tab.engines.includes(engine))),
+  };
+  return [...shared, direct].filter((tab) => tab.engines.length > 0);
 }
 
 export function toggleMarket(markets: (string | null)[], market: string | null): (string | null)[] {

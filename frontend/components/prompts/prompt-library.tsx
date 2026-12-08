@@ -26,6 +26,7 @@ import { PROMPT_BUILDER_HREF } from '@/lib/prompts/routes';
 import { useRowSelection } from '@/lib/prompts/selection';
 import { usePromptSet } from '@/lib/prompts/use-prompt-set';
 
+import { ActiveRunProgress } from './active-run-progress';
 import { PendingReviewNotice, usePendingReview } from './candidate-review';
 import { PromptEmptyState } from './prompt-empty-state';
 import type { PendingDelete } from './confirm-delete-dialog';
@@ -196,7 +197,6 @@ export function PromptLibrary() {
     promptSet,
     prompts,
     setNames,
-    commerceSetIds,
     limits,
     isLoading,
     error,
@@ -240,6 +240,7 @@ export function PromptLibrary() {
   const rowMutation = useMutation(promptsMutations.update(scope));
   const toggle = usePromptToggle(scope);
   const importMutation = useMutation(promptsMutations.import(scope, ensurePromptSet));
+  const checkMutation = useMutation(promptsMutations.check(scope));
 
   const topicMutations = useTopicMutations({
     scope,
@@ -372,7 +373,6 @@ export function PromptLibrary() {
           resetKey={filterKey}
           setNames={setNames}
           topicNames={topicNamesOf(topicsQuery.data)}
-          commerceSetIds={commerceSetIds}
           onClearFilters={clearWhenNarrowed(byStatus.length, () => {
             setSearch('');
             setFilters(emptyFilters);
@@ -428,6 +428,7 @@ export function PromptLibrary() {
         tabs={libraryTabs(hasPrompts, statusCounts)}
       >
         <>
+          <ActiveRunProgress scope={scope} />
           {error && !failedEmpty ? (
             <Notice
               kind="read"
@@ -473,6 +474,7 @@ export function PromptLibrary() {
                 () => undefined,
               );
             }}
+            checkPrompts={checkMutation.mutateAsync}
             isImporting={importMutation.isPending}
             importError={
               importMutation.isError

@@ -436,7 +436,7 @@ export function SuggestionsPanel({
       ) : null}
       {changes.notice ? <Notice tone={changes.notice.tone}>{changes.notice.message}</Notice> : null}
       {items.length === 0 ? (
-        <Text as="p" variant="body" tone="ink-2">
+        <Text as="p" variant="description">
           {EMPTY[filter]}
         </Text>
       ) : null}

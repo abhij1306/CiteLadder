@@ -2,12 +2,7 @@ import { useState, type MouseEvent, type ReactNode } from 'react';
 
 import { AnswerDialog, type EvidenceSubject } from '@/components/runs/answer-dialog';
 import type { AnswerFilters } from '@/lib/runs/use-prompt-engine-answers';
-import {
-  TextLink,
-  type TextLinkText,
-  type TextLinkTone,
-  type TextLinkUnderline,
-} from '@/components/ui/text-link';
+import { TextLink, type TextLinkText, type TextLinkUnderline } from '@/components/ui/text-link';
 
 export function useAnswerDialog(
   attributes = false,
@@ -49,7 +44,6 @@ function isPlainClick(event: MouseEvent) {
 export function AnswerLink({
   answer,
   text,
-  tone,
   underline,
   attributes = false,
   filters,
@@ -58,7 +52,6 @@ export function AnswerLink({
   answer: Readonly<{ run_id: string; execution_id: string; prompt: string }>;
   filters?: AnswerFilters;
   text?: TextLinkText;
-  tone?: TextLinkTone;
   underline?: TextLinkUnderline;
   attributes?: boolean;
   children: ReactNode;
@@ -69,7 +62,6 @@ export function AnswerLink({
       <TextLink
         href={`/runs/${answer.run_id}?execution=${answer.execution_id}`}
         text={text}
-        tone={tone}
         underline={underline}
         aria-haspopup="dialog"
         onClick={(event) => {

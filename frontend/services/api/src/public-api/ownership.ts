@@ -5,7 +5,7 @@ import { parseUuid } from '../http/uuid.ts';
 type ProjectOf = (db: Database, workspaceId: string, id: string) => Promise<string | undefined>;
 
 const scoped =
-  (table: 'audits' | 'actions' | 'site_crawls' | 'site_urls'): ProjectOf =>
+  (table: 'audits' | 'actions' | 'site_crawls' | 'site_urls' | 'rank_keywords'): ProjectOf =>
   async (db, workspaceId, id) =>
     (
       await db
@@ -49,6 +49,7 @@ const OWNERS: Readonly<Record<string, { resource: string; project: ProjectOf } |
     action_id: { resource: 'Action', project: scoped('actions') },
     crawl_id: { resource: 'Crawl', project: scoped('site_crawls') },
     site_url_id: { resource: 'URL', project: scoped('site_urls') },
+    keyword_id: { resource: 'Keyword', project: scoped('rank_keywords') },
     topic_id: BY_OWNER,
     competitor_id: BY_OWNER,
     candidate_id: BY_OWNER,

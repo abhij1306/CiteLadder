@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 
 import { factTopicSchema } from '@citeladder/contracts/fact-checking';
 
+import { enqueuePerceptionAlertEvaluation } from '../alerts/triggers.ts';
 import { policy } from '../config.ts';
 import { meterFor } from '../models/metering.ts';
 import type { FactCheckPolicy } from '../config/perception.ts';
@@ -172,6 +173,11 @@ function persist(
         })),
       )
       .execute();
+    await enqueuePerceptionAlertEvaluation(db, {
+      workspaceId: task.workspace_id,
+      projectId,
+      auditId: subject.audit_id,
+    });
   };
 }
 

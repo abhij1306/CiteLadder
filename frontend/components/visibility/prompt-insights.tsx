@@ -72,7 +72,12 @@ export function CompetitorSuggestions({
     <TitledSection title={TITLE} description={sectionDescription(tracked, limit)}>
       <DecisionFailure mutation={acceptMutation} action="add that competitor" />
       <DecisionFailure mutation={rejectMutation} action="reject that suggestion" />
-      <DataTable label={TITLE} columns={columns(canWrite)} {...tableState(suggestionsQuery)}>
+      <DataTable
+        paging={{ noun: 'suggestions' }}
+        label={TITLE}
+        columns={columns(canWrite)}
+        {...tableState(suggestionsQuery)}
+      >
         {rows.map((candidate) => (
           <TableRow key={candidate.id}>
             <TableCell>
@@ -84,7 +89,6 @@ export function CompetitorSuggestions({
                   }
                 />
                 <TableCellLines
-                  title
                   primary={candidate.name}
                   secondary={candidate.kind === 'cited_domain' ? candidate.domain : undefined}
                 />

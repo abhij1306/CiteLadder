@@ -380,17 +380,16 @@ describe('A3 persisted Pages join', () => {
   it('streams an export of exactly the CSV that walking every page cursor yields', async () => {
     const paged: Awaited<ReturnType<typeof pagesRead>>['items'] = [];
     let cursor: string | null = null,
-      pages = 0;
+      currency: string | null = null;
     do {
       const page = await pagesRead(db, scope(), { ...filters, limit: 1, cursor });
       paged.push(...page.items);
-      cursor = page.next_cursor;
-      pages++;
+      ({ next_cursor: cursor, currency_code: currency } = page);
     } while (cursor);
-    expect(pages).toBeGreaterThan(1);
+    expect(paged.length).toBeGreaterThan(1);
     const leg = (l: { state: string; value: number | null }) => [l.state, l.value];
     const expected = [
-      'canonical_url,url_hash,folder,resource_class,search_state,search_clicks,search_impressions,search_position,organic_state,organic_sessions,crawl_state,requests,last_crawl,errors_4xx,errors_5xx,referral_state,sessions,key_events,citation_state,tracked_citations,findings_state,open_findings',
+      'canonical_url,url_hash,folder,resource_class,search_state,search_clicks,search_impressions,search_position,organic_state,organic_sessions,crawl_state,requests,last_crawl,errors_4xx,errors_5xx,referral_state,sessions,key_events,purchase_revenue,currency_code,citation_state,tracked_citations,findings_state,open_findings',
       ...paged.map((r) =>
         [
           r.canonical_url,
@@ -406,7 +405,7 @@ describe('A3 persisted Pages join', () => {
           r.errors_4xx,
           r.errors_5xx,
           ...leg(r.referrals),
-          r.key_events,
+          ...[r.key_events, r.purchase_revenue, currency],
           ...leg(r.citations),
           ...leg(r.findings),
         ]
@@ -431,7 +430,7 @@ describe('A3 persisted Pages join', () => {
       const response = await exportCsv();
       expect(response.status).toBe(200);
       expect(await response.text()).toBe(expected + '\r\n');
-      crawlLogs.max_export_rows = pages - 1;
+      crawlLogs.max_export_rows = paged.length - 1;
       expect((await exportCsv()).status).toBe(422);
     } finally {
       crawlLogs.max_export_rows = bound;

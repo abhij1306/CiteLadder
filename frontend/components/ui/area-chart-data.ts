@@ -106,3 +106,7 @@ export function isolated(
   const joinedAfter = !data[index + 1]?.breakBefore && (values[index + 1] ?? null) !== null;
   return values[index] !== null && values[index] !== undefined && !joinedBefore && !joinedAfter;
 }
+
+export function legendEvents(placed: readonly TrendEvent[], all: boolean): readonly TrendEvent[] {
+  return all ? placed : placed.filter((event) => event.kind === 'note');
+}

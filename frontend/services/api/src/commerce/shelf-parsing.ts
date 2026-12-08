@@ -59,6 +59,7 @@ export const productSchema = z.object({
   gtin: z.string().nullish(),
   sku: z.string().nullish(),
   mpn: z.string().nullish(),
+  page_urls: z.array(z.string()).default([]),
   attributes: z.record(z.string(), z.unknown()).default({}),
 });
 export const competitorSchema = z.object({
@@ -95,7 +96,9 @@ export const NO_MATCH: ShelfMatch = { product: null, competitor: null, confidenc
 export function matchPageUrl(url: string, target: ShelfCatalog): ShelfMatch {
   const page = canonicalPage(url);
   if (!page) return NO_MATCH;
-  const product = target.products.find((row) => canonicalPage(row.canonical_url) === page);
+  const product = target.products.find((row) =>
+    [row.canonical_url, ...row.page_urls].some((url) => canonicalPage(url) === page),
+  );
   if (product) return { product, competitor: null, confidence: 1 };
   const competitor = target.approved_competitors.find(
     (row) => canonicalPage(row.canonical_url) === page,
@@ -117,10 +120,18 @@ export function matchRecommendation(text: string, target: ShelfCatalog): ShelfMa
     if (index < best.index) best = { index, match };
   };
   for (const product of target.products) {
-    consider(first([product.canonical_url, product.gtin, product.sku, product.mpn, product.name]), {
+    const ids = [
+      product.canonical_url,
+      ...product.page_urls,
+      product.gtin,
+      product.sku,
+      product.mpn,
+    ];
+    consider(first([...ids, product.name]), { product, competitor: null, confidence: 1 });
+    consider(modelIndex(haystack, product), {
       product,
       competitor: null,
-      confidence: 1,
+      confidence: shelfPolicy.model_name_match_confidence,
     });
     const brand = at(product.brand);
     if (
@@ -140,6 +151,30 @@ export function matchRecommendation(text: string, target: ShelfCatalog): ShelfMa
       confidence: 1,
     });
   return best.match;
+}
+
+const qualifiers = new Set<string>(shelfPolicy.name_qualifiers);
+function modelIndex(haystack: string, product: FrozenProduct) {
+  const name = modelName(product);
+  const hits = name
+    ? [name, `${name}s`].map((value) => haystack.indexOf(` ${value} `)).filter((at) => at >= 0)
+    : [];
+  if (!hits.length) return Infinity;
+  const index = Math.min(...hits);
+  const before = haystack
+    .slice(0, index)
+    .split(' ')
+    .filter((word) => word && word !== 's');
+  const qualifier = before.at(-1) ?? '';
+  const own = new Set(normalize(product.name).split(' '));
+  return qualifiers.has(qualifier) && !own.has(qualifier) ? Infinity : index;
+}
+function modelName(product: FrozenProduct) {
+  const words = normalize(product.name.replaceAll(/['’]s\b/giu, '')).split(' ');
+  const brand = normalize(product.brand).split(' ').filter(Boolean);
+  const branded = brand.length && brand.every((word, index) => words[index] === word);
+  const model = words.slice(branded ? brand.length : 0).filter((word) => !qualifiers.has(word));
+  return model.length >= 2 ? model.join(' ') : '';
 }
 
 function distinctiveAttributes(product: FrozenProduct, target: ShelfCatalog) {

@@ -12,6 +12,7 @@ const { message } = agentRequestSchemas({
   output_title_max_chars: 10,
   output_body_max_chars: 10,
   instructions_max_chars: 10,
+  connectors_max: 2,
 });
 
 const sent = (...texts: string[]) =>

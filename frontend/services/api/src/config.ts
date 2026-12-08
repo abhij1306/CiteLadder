@@ -1,6 +1,6 @@
 /** Service policy and validated environment overrides. */
 import { ConfigError } from './config/config-error.ts';
-import { executionSettings, executionSpecs } from './config/execution.ts';
+import { executionSettings, executionSpecs, interactiveCapacity } from './config/execution.ts';
 import { loadWorkerSettings } from './config/analytics.ts';
 import {
   choiceSetting,
@@ -64,6 +64,9 @@ import { brandPrompts } from './config/brand-prompts.ts';
 import { brandLogos } from './config/brand-logos.ts';
 import { internalLinks } from './config/internal-links.ts';
 import { perception } from './config/perception.ts';
+import { alerts } from './config/alerts.ts';
+import { rankTracking } from './config/rank-tracking.ts';
+import { metaSuggestions } from './config/meta-suggestions.ts';
 
 export const policy = {
   development_env_names: api.development_env_names,
@@ -178,6 +181,9 @@ export const policy = {
   brand_logos: brandLogos,
   internal_links: internalLinks,
   perception,
+  alerts,
+  rank_tracking: rankTracking,
+  meta_suggestions: metaSuggestions,
 };
 
 /** The host and port the service listens on. */
@@ -216,7 +222,6 @@ export function databaseSettings(source: SettingSource) {
     poolRecycleSeconds: setting('db_pool_recycle_seconds'),
     poolTimeoutSeconds: setting('db_pool_timeout_seconds'),
     connectTimeoutSeconds: setting('db_connect_timeout_seconds'),
-    commandTimeoutSeconds: setting('db_command_timeout_seconds'),
     statementTimeoutMs: setting('db_statement_timeout_ms'),
     lockTimeoutMs: setting('db_lock_timeout_ms'),
     idleTransactionTimeoutMs: setting('db_idle_transaction_timeout_ms'),
@@ -255,7 +260,6 @@ export type ServiceConfig = {
     poolRecycleSeconds: number;
     poolTimeoutSeconds: number;
     connectTimeoutSeconds: number;
-    commandTimeoutSeconds: number;
     statementTimeoutMs: number;
     lockTimeoutMs: number;
     idleTransactionTimeoutMs: number;
@@ -375,7 +379,14 @@ function productionSecretProblems(source: SettingSource): string[] {
 export function assertDeployable(config: ServiceConfig, force = false): void {
   if (isDevelopmentEnv(config.appEnv) && !force) return;
   const issues = productionSecretProblems(config.settings);
+  issues.push(...poolProblems(config.database));
   if (issues.length) throw new ConfigError(issues.join('; '));
+}
+
+function poolProblems(database: ServiceConfig['database']) {
+  return database.poolSize + database.maxOverflow > interactiveCapacity.slots
+    ? []
+    : ['The API database pool must exceed the interactive work slots'];
 }
 
 // Auxiliary owners resolve the same startup input. Keep it out of loggable

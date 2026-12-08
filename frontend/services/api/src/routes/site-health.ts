@@ -54,6 +54,7 @@ import {
 } from '../site-health/reads/projections.ts';
 import { robotsHistory } from '../site-health/reads/robots-history.ts';
 import { defineGetRoute } from './define.ts';
+import { parseSiteUrlIds } from './site-health-crawls.ts';
 
 const family = 'site-health';
 const projectFamily = { family, authorize: 'active-project' } as const;
@@ -179,6 +180,7 @@ const exportQuery = {
   section: issuesQuery.section,
   site_url_id: optionalUuid,
   group_id: optionalUuid,
+  site_url_ids: text,
 } as const;
 type ExportQuery = RequestParams<typeof crawlPath, typeof exportQuery>['query'];
 
@@ -203,7 +205,12 @@ async function exportBody(
       throw new ApiError(422, 'group_id is required for the issue export', {
         code: 'validation_error',
       });
-    return issueExport(db, { workspaceId, crawlId, groupId: query.group_id });
+    return issueExport(db, {
+      workspaceId,
+      crawlId,
+      groupId: query.group_id,
+      siteUrlIds: query.site_url_ids ? parseSiteUrlIds(query.site_url_ids) : null,
+    });
   }
   if (query.view === 'issues')
     return tableExport(db, {

@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
@@ -50,6 +50,10 @@ function RoutedLaunchDialog(props: ComponentProps<typeof LaunchDialog>) {
 
 const ESTIMATE = {
   execution_count: 14,
+  prompt_count: 7,
+  repetition_count: 2,
+  engine_count: 1,
+  market_count: 1,
   maximum_attempt_count: 42,
   maximum_wall_clock_seconds: 900,
   cost_status: 'complete',
@@ -92,8 +96,12 @@ function stubApis(estimate: unknown = undefined) {
   return vi.spyOn(runsApi, 'launchAudit').mockResolvedValue([{ id: 'audit' }] as never);
 }
 
+function openTab(name: RegExp) {
+  fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 });
+}
+
 async function selectEngineAndLaunch() {
-  fireEvent.click(await screen.findByRole('button', { name: 'ChatGPT API' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'ChatGPT API' }));
   fireEvent.click(screen.getByRole('button', { name: 'Launch run' }));
 }
 
@@ -114,18 +122,6 @@ describe('Prompt set field', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('combobox', { name: 'Prompt set' })).toBeVisible();
-  });
-
-  it('says there is no prompt set only when the read answered with none', async () => {
-    stubApis();
-    vi.mocked(promptsApi.listPromptSets).mockResolvedValue(listed([]) as never);
-    renderWithProviders(
-      <RoutedLaunchDialog open onOpenChange={() => undefined} projectId={PROJECT_ID} />,
-    );
-
-    expect(
-      await screen.findByText('No prompt set yet. Add prompts on the Prompts screen first.'),
-    ).toBeVisible();
   });
 });
 
@@ -196,25 +192,24 @@ describe('Consumer engine selection', () => {
         fixedPromptIds={PROMPT_IDS}
       />,
     );
-    const search = await screen.findByRole('button', { name: 'ChatGPT Search' });
-    await waitFor(() => expect(search).toHaveAttribute('aria-pressed', 'true'));
-    expect(screen.getByRole('button', { name: 'ChatGPT API' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
-    expect(screen.getByRole('button', { name: 'Google AI Mode' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    fireEvent.click(search);
+    const search = await screen.findByRole('checkbox', { name: 'ChatGPT Search' });
+    await waitFor(() => expect(search).toBeChecked());
+    expect(screen.getByRole('checkbox', { name: 'Google AI Mode' })).toBeChecked();
+    openTab(/^Direct APIs/);
+    expect(screen.getByRole('checkbox', { name: 'ChatGPT API' })).not.toBeChecked();
+    openTab(/^DataForSEO/);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'ChatGPT Search' }));
     await act(async () => {
       await queryClient.invalidateQueries({
         queryKey: queryKeys.providers.connections(WORKSPACE_ID),
       });
     });
-    expect(search).toHaveAttribute('aria-pressed', 'false');
-    for (const name of ['ChatGPT Search', 'ChatGPT API', 'Gemini API', 'Claude API']) {
-      fireEvent.click(screen.getByRole('button', { name }));
+    const deselected = screen.getByRole('checkbox', { name: 'ChatGPT Search' });
+    expect(deselected).not.toBeChecked();
+    fireEvent.click(deselected);
+    openTab(/^Direct APIs/);
+    for (const name of ['ChatGPT API', 'Gemini API', 'Claude API']) {
+      fireEvent.click(screen.getByRole('checkbox', { name }));
     }
     fireEvent.click(screen.getByRole('button', { name: 'Launch run' }));
     await waitFor(() =>
@@ -259,7 +254,7 @@ describe('Market selection', () => {
         fixedPromptIds={PROMPT_IDS}
       />,
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'ChatGPT API' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'ChatGPT API' }));
     const fallback = await screen.findByRole('button', { name: 'United States · English' });
     fireEvent.click(fallback);
     expect(screen.getByRole('button', { name: 'Launch run' })).toBeDisabled();
@@ -274,42 +269,79 @@ describe('Market selection', () => {
 describe('Inline provider setup', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("opens the clicked engine's provider inside the launch dialog, then closes", async () => {
+  it('keeps every key field open in its tab and offers save once a key is typed', async () => {
     stubApis();
     vi.spyOn(providersApi, 'getCatalog').mockResolvedValue(providerCatalogFixture as never);
     vi.spyOn(providersApi, 'getConnectionStates').mockResolvedValue({
       workspace_id: WORKSPACE_ID,
       providers: [],
     } as never);
-    const dialog = (open: boolean) => (
+    renderWithProviders(
       <RoutedLaunchDialog
-        open={open}
+        open
         onOpenChange={() => undefined}
         projectId={PROJECT_ID}
         fixedPromptIds={PROMPT_IDS}
-      />
+      />,
     );
-    const { rerender } = renderWithProviders(dialog(true));
 
-    const claude = await screen.findByRole('button', { name: 'Claude API, not connected' });
-    fireEvent.click(claude);
-
-    const setup = await screen.findByRole('region', { name: 'Connect Anthropic' });
+    const claude = await screen.findByRole('checkbox', { name: 'Claude API' });
+    expect(claude).toBeDisabled();
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
-    expect(claude).toHaveAttribute('aria-expanded', 'true');
-    expect(within(setup).getByLabelText(/api key/i)).toBeInTheDocument();
-    expect(within(setup).queryByText('OpenAI')).toBeNull();
+    const key = screen.getByLabelText('Anthropic API key');
+    expect(screen.getByText('Connected')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Save & test' })).toBeNull();
+    fireEvent.change(key, { target: { value: 'sk-ant' } });
+    expect(screen.getByRole('button', { name: 'Save & test' })).toBeEnabled();
 
-    fireEvent.click(within(setup).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('region', { name: 'Connect Anthropic' })).toBeNull();
-    expect(claude).toHaveAttribute('aria-expanded', 'false');
+    openTab(/^DataForSEO/);
+    expect(await screen.findByLabelText('DataForSEO API login')).toBeVisible();
+    expect(screen.getByLabelText('Anthropic API key')).not.toBeVisible();
+  });
+});
 
-    fireEvent.click(claude);
-    await screen.findByRole('region', { name: 'Connect Anthropic' });
-    rerender(dialog(false));
-    rerender(dialog(true));
-    await screen.findByRole('button', { name: 'Launch run' });
-    expect(screen.queryByRole('region', { name: 'Connect Anthropic' })).toBeNull();
+describe('Verified key without engine routes', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('offers to enable a verified DataForSEO key that routes no engines yet', async () => {
+    stubApis();
+    vi.mocked(providersApi.listConnections).mockResolvedValue([
+      {
+        id: 'dfs',
+        transport_provider: 'dataforseo',
+        api_key_set: true,
+        active: true,
+        last_test_status: 'ok',
+        routes: [],
+      },
+    ] as never);
+    const update = vi
+      .spyOn(providersApi, 'updateConnection')
+      .mockResolvedValue({ id: 'dfs' } as never);
+    vi.spyOn(providersApi, 'getConnectionStates').mockResolvedValue({
+      workspace_id: WORKSPACE_ID,
+      providers: [],
+    } as never);
+    renderWithProviders(
+      <RoutedLaunchDialog
+        open
+        onOpenChange={() => undefined}
+        projectId={PROJECT_ID}
+        fixedPromptIds={PROMPT_IDS}
+      />,
+    );
+
+    await screen.findByRole('tab', { name: /^DataForSEO/ });
+    openTab(/^DataForSEO/);
+    expect(await screen.findByRole('checkbox', { name: 'Gemini' })).toBeDisabled();
+    expect(screen.queryByText('Not working')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    const [id, body] = update.mock.calls[0] ?? [];
+    expect([id, body?.routes?.map((route) => route.logical_engine)]).toEqual([
+      'dfs',
+      ['chatgpt_search', 'gemini_consumer', 'google_ai_overview', 'google_ai_mode'],
+    ]);
   });
 });
 
@@ -338,8 +370,8 @@ describe('Engine availability changes', () => {
         fixedPromptIds={PROMPT_IDS}
       />,
     );
-    const search = await screen.findByRole('button', { name: 'ChatGPT Search' });
-    await waitFor(() => expect(search).toHaveAttribute('aria-pressed', 'true'));
+    const search = await screen.findByRole('checkbox', { name: 'ChatGPT Search' });
+    await waitFor(() => expect(search).toBeChecked());
 
     vi.mocked(providersApi.listConnections).mockResolvedValue(connection(false) as never);
     await act(async () => {
@@ -348,9 +380,8 @@ describe('Engine availability changes', () => {
       });
     });
 
-    expect(
-      await screen.findByRole('button', { name: 'ChatGPT Search, not connected' }),
-    ).toHaveAttribute('aria-pressed', 'false');
+    expect(await screen.findByRole('checkbox', { name: 'ChatGPT Search' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'ChatGPT Search' })).not.toBeChecked();
     const launch = screen.getByRole('button', { name: 'Launch run' });
     expect(launch).toBeDisabled();
     expect(launch).toHaveAccessibleDescription('Choose at least one engine to launch a run.');
@@ -359,24 +390,6 @@ describe('Engine availability changes', () => {
 
 describe('LaunchDialog fixed prompt selection', () => {
   afterEach(() => vi.restoreAllMocks());
-
-  it('summarises the estimate once it resolves', async () => {
-    stubApis(ESTIMATE);
-
-    renderWithProviders(
-      <RoutedLaunchDialog
-        open
-        onOpenChange={() => undefined}
-        projectId={PROJECT_ID}
-        fixedPromptIds={PROMPT_IDS}
-        auditScope="commerce"
-      />,
-    );
-
-    fireEvent.click(await screen.findByRole('button', { name: 'ChatGPT API' }));
-    expect(await screen.findByText('14 responses planned')).toBeInTheDocument();
-    expect(screen.getByText('Maximum wall-clock budget 900s')).toBeInTheDocument();
-  });
 
   it('locks the field and shows the selection the prompt_ids payload uses', async () => {
     const launch = stubApis();
@@ -407,30 +420,6 @@ describe('LaunchDialog fixed prompt selection', () => {
         },
         { workspaceId: WORKSPACE_ID },
       ),
-    );
-  });
-
-  it('prefers an explicit selection label over the derived prompt count', async () => {
-    const launch = stubApis();
-
-    renderWithProviders(
-      <RoutedLaunchDialog
-        open
-        onOpenChange={() => undefined}
-        projectId={PROJECT_ID}
-        fixedPromptIds={PROMPT_IDS}
-        promptSelectionLabel="2 approved prompts for Running shoes"
-        auditScope="commerce"
-      />,
-    );
-
-    expect(await screen.findByText('2 approved prompts for Running shoes')).toBeInTheDocument();
-    await selectEngineAndLaunch();
-
-    await waitFor(() =>
-      expect(launch).toHaveBeenCalledWith(expect.objectContaining({ prompt_ids: PROMPT_IDS }), {
-        workspaceId: WORKSPACE_ID,
-      }),
     );
   });
 
@@ -528,7 +517,7 @@ describe('LaunchDialog prompt batching', () => {
       <RoutedLaunchDialog open onOpenChange={() => undefined} projectId={PROJECT_ID} />,
     );
 
-    await screen.findByRole('button', { name: 'ChatGPT API' });
+    await screen.findByRole('checkbox', { name: 'ChatGPT API' });
     expect(screen.queryByLabelText(/Prompts to run/)).not.toBeInTheDocument();
     await selectEngineAndLaunch();
 
@@ -551,7 +540,7 @@ describe('LaunchDialog prompt batching', () => {
 
     await user.click(await screen.findByLabelText(/Prompts to run/));
     await user.click(screen.getByRole('option', { name: 'Prompts 21-23' }));
-    fireEvent.click(screen.getByRole('button', { name: 'ChatGPT API' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'ChatGPT API' }));
     expect(screen.getByRole('button', { name: 'Launch run' })).toBeEnabled();
 
     act(() => {

@@ -17,6 +17,7 @@ import { ComposerMenu } from './composer-menu';
 import { ModelPicker, type ModelPickerState } from './model-picker';
 import type { SkillChoice } from './skill-picker';
 import type { ComposerState } from './use-composer-commands';
+import type { ChatConnectors } from './use-chat-connectors';
 
 export function Composer({
   id,
@@ -36,6 +37,7 @@ export function Composer({
   skill,
   model,
   commands,
+  connectors,
   onStop,
   stopping = false,
   onRetry,
@@ -57,6 +59,7 @@ export function Composer({
   skill: SkillChoice;
   model?: ModelPickerState;
   commands: ComposerState;
+  connectors?: ChatConnectors;
   onStop?: () => void;
   stopping?: boolean;
   onRetry?: () => void;
@@ -110,6 +113,7 @@ export function Composer({
             menu={commands.menu}
             scope={commands.scope}
             skill={skill}
+            connectors={connectors}
             disabled={menuDisabled}
           />
         </>

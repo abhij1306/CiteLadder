@@ -20,3 +20,8 @@ try {
     document.documentElement.dataset.sidebarRail = '';
   }
 } catch {}
+try {
+  const dismissed = localStorage.getItem('citeladder:announcement-dismissed');
+  if (dismissed && /^[a-z-]+$/.test(dismissed))
+    document.documentElement.dataset.announcementDismissed = dismissed;
+} catch {}

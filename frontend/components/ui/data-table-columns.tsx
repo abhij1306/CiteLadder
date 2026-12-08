@@ -1,7 +1,11 @@
+import type { ReactNode } from 'react';
+
 import { ArrowDown, ArrowUp } from '@/lib/icons';
+import { ColumnResizer } from '@/components/ui/column-resizer';
 import { Checkbox } from '@/components/ui/checkbox';
-import { HintedTableHead, SortableTableHead } from '@/components/ui/table-heads';
+import { HeadSublabel, HintedTableHead, SortableTableHead } from '@/components/ui/table-heads';
 import { TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { roleDeclarations, type TextRole } from '@/components/ui/text-role';
 
 const COLUMN_WIDTH = {
   flex: { kind: 'rest' },
@@ -27,18 +31,24 @@ const COLUMN_WIDTH = {
 
 type DataTableColumnWidth = keyof typeof COLUMN_WIDTH;
 
-type ColumnKind = 'identity' | 'text' | 'number' | 'date' | 'status' | 'url' | 'actions';
+type ColumnKind = 'identity' | 'value' | 'text' | 'number' | 'date' | 'status' | 'url' | 'actions';
 
-type KindSpec = Readonly<{ align: 'start' | 'end'; tabular: boolean; width: DataTableColumnWidth }>;
+type KindSpec = Readonly<{
+  align: 'start' | 'end';
+  tabular: boolean;
+  width: DataTableColumnWidth;
+  text: TextRole;
+}>;
 
 const KIND = {
-  identity: { align: 'start', tabular: false, width: 'flex' },
-  text: { align: 'start', tabular: false, width: 'flex' },
-  number: { align: 'end', tabular: true, width: 'figure' },
-  date: { align: 'start', tabular: true, width: 'date' },
-  status: { align: 'start', tabular: false, width: 'status' },
-  url: { align: 'start', tabular: false, width: 'flex' },
-  actions: { align: 'end', tabular: false, width: 'rowActions' },
+  identity: { align: 'start', tabular: false, width: 'flex', text: 'value' },
+  value: { align: 'start', tabular: true, width: 'flex', text: 'value' },
+  text: { align: 'start', tabular: false, width: 'flex', text: 'description' },
+  number: { align: 'end', tabular: true, width: 'figure', text: 'value' },
+  date: { align: 'start', tabular: true, width: 'date', text: 'description' },
+  status: { align: 'start', tabular: false, width: 'status', text: 'description' },
+  url: { align: 'start', tabular: false, width: 'flex', text: 'description' },
+  actions: { align: 'end', tabular: false, width: 'rowActions', text: 'description' },
 } as const satisfies Record<ColumnKind, KindSpec>;
 
 export type DataTableColumn = Readonly<{
@@ -53,6 +63,14 @@ export type DataTableColumn = Readonly<{
   sublabel?: string;
   hint?: string;
   desktopOnly?: boolean;
+  ground?: 'draft';
+}>;
+
+export type ColumnWidths = Readonly<Record<string, number>>;
+
+export type DataTableResize = Readonly<{
+  widths: ColumnWidths;
+  onResize: (key: string, width: number | null) => void;
 }>;
 
 export type DataTableSelection = Readonly<{
@@ -84,14 +102,23 @@ function gutters(columns: readonly DataTableColumn[]): boolean[] {
 
 const IDENTITY_MIN = '25ch';
 
-function cellRules(column: DataTableColumn, flags: Readonly<{ gutter: boolean; padEnd: boolean }>) {
-  const kind = KIND[columnKind(column)];
+function sizing(column: DataTableColumn, width: number | undefined): string[] {
   const role = COLUMN_WIDTH[widthOf(column)];
+  if (width !== undefined)
+    return [`width: ${width}px`, `min-width: ${width}px`, `max-width: ${width}px`];
+  return role.kind === 'rest'
+    ? [`width: var(--data-table-share)`, 'max-width: 0', `min-width: ${IDENTITY_MIN}`]
+    : ['width: 1px', 'white-space: nowrap', `min-width: ${steps(role.steps)}`];
+}
+
+function cellRules(
+  column: DataTableColumn,
+  flags: Readonly<{ gutter: boolean; padEnd: boolean; width: number | undefined }>,
+) {
+  const kind = KIND[columnKind(column)];
   return [
     `text-align: ${kind.align}`,
-    ...(role.kind === 'rest'
-      ? [`width: var(--data-table-share)`, 'max-width: 0', `min-width: ${IDENTITY_MIN}`]
-      : ['width: 1px', 'white-space: nowrap', `min-width: ${steps(role.steps)}`]),
+    ...sizing(column, flags.width),
     flags.gutter && `padding-inline-start: calc(var(--spacing-cell-x) + ${steps(GUTTER_STEPS)})`,
     flags.padEnd && `padding-inline-end: ${steps(EDGE_PAD_STEPS)}`,
   ].filter(Boolean);
@@ -102,11 +129,13 @@ export function columnLayout({
   hidden,
   selection,
   scope,
+  widths = {},
 }: Readonly<{
   columns: readonly DataTableColumn[];
   hidden: readonly number[];
   selection: boolean;
   scope: string;
+  widths?: ColumnWidths;
 }>): string {
   const offset = selection ? 2 : 1;
   const hiddenSet = new Set(hidden);
@@ -127,12 +156,19 @@ export function columnLayout({
   ];
   columns.forEach((column, index) => {
     const position = index + offset;
-    const body = cellRules(column, { gutter: gutter.has(column), padEnd: column === padEnd });
+    const body = cellRules(column, {
+      gutter: gutter.has(column),
+      padEnd: column === padEnd,
+      width: widths[column.key],
+    });
     rules.push(`${cell(position)} { ${body.join('; ')}; }`);
     if (!isFlexible(column))
       rules.push(
         `${cell(position)} > :is(.truncate, :has(.truncate)) { width: max-content; max-width: 40ch; }`,
       );
+    rules.push(
+      `:where(${cell(position, 'tbody > tr:not([data-table-state])')}) { ${roleDeclarations(KIND[columnKind(column)].text).join('; ')}; }`,
+    );
     if (KIND[columnKind(column)].tabular)
       rules.push(
         `${cell(position, 'tbody > tr:not([data-table-state])')} { font-variant-numeric: tabular-nums; }`,
@@ -188,16 +224,36 @@ export function withEdges(columns: readonly DataTableColumn[], selection: boolea
   }));
 }
 
+function resizable(column: DataTableColumn, last: boolean) {
+  return !last && !column.hideLabel && columnKind(column) !== 'actions';
+}
+
 export function DataTableColumns({
   columns,
   selection,
-}: Readonly<{ columns: readonly DataTableColumn[]; selection?: DataTableSelection }>) {
+  resize,
+}: Readonly<{
+  columns: readonly DataTableColumn[];
+  selection?: DataTableSelection;
+  resize?: DataTableResize;
+}>) {
   return (
     <TableHeader>
       <TableRow>
         {selection ? <SelectAllHead selection={selection} /> : null}
-        {columns.map((column) => (
-          <ColumnHead key={column.key} column={column} />
+        {columns.map((column, index) => (
+          <ColumnHead
+            key={column.key}
+            column={column}
+            resizer={
+              resize && resizable(column, index === columns.length - 1) ? (
+                <ColumnResizer
+                  width={resize.widths[column.key]}
+                  onResize={(width) => resize.onResize(column.key, width)}
+                />
+              ) : null
+            }
+          />
         ))}
       </TableRow>
     </TableHeader>
@@ -216,7 +272,10 @@ function SelectAllHead({ selection }: Readonly<{ selection: DataTableSelection }
   );
 }
 
-function ColumnHead({ column }: Readonly<{ column: DataTableColumn }>) {
+function ColumnHead({
+  column,
+  resizer,
+}: Readonly<{ column: DataTableColumn; resizer: ReactNode }>) {
   const numeric = columnKind(column) === 'number';
   if (column.sort) {
     return (
@@ -226,6 +285,7 @@ function ColumnHead({ column }: Readonly<{ column: DataTableColumn }>) {
         sublabel={column.sublabel}
         hint={column.hint}
         desktopOnly={column.desktopOnly}
+        resizer={resizer}
         {...column.sort}
       />
     );
@@ -237,17 +297,22 @@ function ColumnHead({ column }: Readonly<{ column: DataTableColumn }>) {
         hint={column.hint}
         numeric={numeric}
         desktopOnly={column.desktopOnly}
+        resizer={resizer}
       />
     );
   }
   const hidden = column.hideLabel || columnKind(column) === 'actions';
   return (
-    <TableHead numeric={numeric} desktopOnly={column.desktopOnly} aria-sort={column.order}>
+    <TableHead
+      numeric={numeric}
+      desktopOnly={column.desktopOnly}
+      aria-sort={column.order}
+      ground={column.ground}
+      resizer={resizer}
+    >
       {hidden ? <span className="sr-only">{column.label || 'Actions'}</span> : column.label}
       {column.order ? <OrderMark order={column.order} /> : null}
-      {column.sublabel ? (
-        <span className="text-caption text-ink-2 block">{column.sublabel}</span>
-      ) : null}
+      {column.sublabel ? <HeadSublabel>{column.sublabel}</HeadSublabel> : null}
     </TableHead>
   );
 }

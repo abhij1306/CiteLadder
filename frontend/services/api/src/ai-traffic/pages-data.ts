@@ -30,6 +30,7 @@ export const pageSorts = {
   requests_desc: 'requests',
   sessions_desc: 'sessions',
   key_events_desc: 'key_events',
+  purchase_revenue_desc: 'purchase_revenue',
   citations_desc: 'citations',
   clicks_desc: 'clicks',
   impressions_desc: 'impressions',
@@ -67,6 +68,7 @@ export type JoinedPage = {
   last_crawl: string | null;
   sessions: number | null;
   key_events: number | null;
+  purchase_revenue: number | null;
   analytics_quality: unknown;
   crawl_timezones: unknown;
   referral_timezones: unknown;
@@ -179,6 +181,7 @@ async function pageSelection(db: Database, scope: CrawlScope, input: PageOptions
     landing_flags as (select url_hash,jsonb_agg(distinct flag) as analytics_quality
       from ai_referral_landing_daily,jsonb_array_elements_text(analytics_quality) flag where ${owned} and ${days} group by url_hash),
     landing as (select url_hash,min(canonical_url) as canonical_url,min(display_path) as display_path,min(folder) as folder,min(resource_class) as resource_class,sum(sessions)::integer as sessions,sum(key_events) as key_events,
+      case when bool_and(purchase_revenue is not null) then sum(purchase_revenue) end as purchase_revenue,
       jsonb_agg(distinct reporting_timezone) as referral_timezones,${rollupIds} as landing_ids,
       coalesce(lf.analytics_quality,'[]') as analytics_quality
       from ai_referral_landing_daily l left join landing_flags lf using(url_hash) where ${owned} and ${days} group by url_hash,lf.analytics_quality),
@@ -206,7 +209,7 @@ async function pageSelection(db: Database, scope: CrawlScope, input: PageOptions
     ,joined as (select k.url_hash,coalesce(l.canonical_url,i.canonical_url,c.canonical_url,b.canonical_url,s.canonical_url,o.canonical_url) as canonical_url,
       coalesce(b.display_path,l.display_path) as stored_display_path,coalesce(b.folder,l.folder) as stored_folder,coalesce(b.resource_class,l.resource_class) as stored_resource_class,
       b.requests,b.verified_requests,b.ai_requests,b.errors_4xx,b.errors_5xx,b.last_crawl,b.crawl_timezones,b.crawl_ids,
-      l.sessions,l.key_events,l.analytics_quality,l.referral_timezones,l.landing_ids,c.citations,c.citation_ids,c.audit_ids,f.findings,e.verified_errors,
+      l.sessions,l.key_events,l.purchase_revenue,l.analytics_quality,l.referral_timezones,l.landing_ids,c.citations,c.citation_ids,c.audit_ids,f.findings,e.verified_errors,
       s.clicks,s.impressions,s.position,o.organic_sessions
     from keys k left join bot b using(url_hash) left join landing l using(url_hash) left join citation c using(url_hash)
       left join inventory i using(url_hash) left join finding f using(url_hash) left join errors e using(url_hash)

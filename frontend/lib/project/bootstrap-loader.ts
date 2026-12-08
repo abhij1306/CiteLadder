@@ -27,6 +27,7 @@ import { authQueries } from '@/lib/api/auth';
 import { projectQueries } from '@/lib/api/projects';
 import { workspaceQueries } from '@/lib/api/workspaces';
 import { getAppQueryClient } from '@/lib/api/query-client';
+import { confirmQueryCacheOwner, hasRestoredQueryCache } from '@/lib/query-persistence';
 import { queryKeys } from '@/lib/api/query-keys';
 import type { Project, ProjectSummary, Workspace } from '@citeladder/contracts';
 import { projectDestination, workspaceDestination } from '@/lib/navigation/project-destination';
@@ -63,11 +64,19 @@ async function settle<T>(work: Promise<T>): Promise<T | null> {
  * Warm the local user's profile. A failure is a transport problem, and
  * `SessionGuard` reports it with a retry, so the loader steps aside.
  */
-async function loadLocalUser(client: QueryClient): Promise<boolean> {
+async function loadLocalUser(client: QueryClient, url: URL): Promise<boolean> {
+  const memberships = hasRestoredQueryCache(client)
+    ? settle(client.fetchQuery({ ...workspaceQueries.list(), staleTime: 0 }))
+    : null;
   try {
-    await client.ensureQueryData(authQueries.me());
+    const user = await client.ensureQueryData(authQueries.me());
+    const workspaceIds = (await memberships)?.map((workspace) => workspace.id) ?? [];
+    if (!confirmQueryCacheOwner(client, { userId: user.id, workspaceIds }))
+      throw redirect(url.pathname + url.search + url.hash);
     return true;
-  } catch {
+  } catch (error) {
+    if (error instanceof Response) throw error;
+    confirmQueryCacheOwner(client, null);
     return false;
   }
 }
@@ -251,9 +260,13 @@ export async function bootstrapPrivateRoutes({ request }: { request: Request }) 
   // it serializes. The guessed workspace's projects and the guessed project's
   // reads go out in the same round.
   const guess = guessScope(client, url);
+  const session = loadLocalUser(client, url);
   const [userResolved, scope] = await Promise.all([
-    loadLocalUser(client),
-    resolveScope(client, url, guess),
+    session,
+    resolveScope(client, url, guess).catch(async (error: unknown) => {
+      await session;
+      throw error;
+    }),
   ]);
   if (!userResolved || !scope) return null;
 

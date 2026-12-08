@@ -7,6 +7,7 @@ import { ExportAction } from '@/components/ui/export-action';
 import { Icon } from '@/components/ui/icon';
 import { Menu, MenuCheckboxItem, MenuContent, MenuLabel, MenuTrigger } from '@/components/ui/menu';
 import { SearchField } from '@/components/ui/search-field';
+import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
 import { SegmentedControl } from '@/components/ui/tabs';
 import { TextLink } from '@/components/ui/text-link';
@@ -42,9 +43,10 @@ import { useWorkspaceCapability } from '@/lib/project/project-context';
 import { pageRange } from '@/lib/table/use-cursor-table';
 
 import { BulkActions } from './bulk-actions';
-import { categoryFilter, productScopeFilters } from './product-scope-filters';
+import { categoryFilter, issuesFilter, productScopeFilters } from './product-scope-filters';
 import { ConfirmBusinessModelLink, useCatalogHeader } from './catalog-header';
 import { ProductsTable, type ProductsEmpty } from './products-table';
+import { GenerateShoppingPrompts } from './generate-shopping-prompts';
 
 const SOURCES: readonly { value: CommerceProductSource; label: string }[] = [
   { value: 'catalog', label: 'My catalog' },
@@ -62,9 +64,7 @@ function ColumnSettings({
         <Button variant="secondary">
           <Icon icon={Columns3} />
           Columns
-          <Text variant="label" tone="ink-2">
-            {shown.length}
-          </Text>
+          <Text variant="description">{shown.length}</Text>
         </Button>
       </MenuTrigger>
       <MenuContent>
@@ -116,6 +116,7 @@ function narrowed(filters: ProductFilters): boolean {
     filters.category ||
     filters.engine ||
     filters.promptSet ||
+    filters.issues ||
     filters.window !== DEFAULT_PRODUCT_FILTERS.window,
   );
 }
@@ -167,6 +168,7 @@ function ProductsContent({
   const cursors = useCursorStack(search);
   const page = useQuery(commerceQueries.products(scope, search, cursors.cursor));
   const catalog = useQuery(commerceQueries.catalog(scope));
+  const buyerPrompts = useQuery(commerceQueries.buyerPrompts(scope));
   const projection = useCatalogProjection(projectId, catalog);
   const promptSets = useQuery(promptsQueries.sets(scope));
   const engines = useEngineCatalog();
@@ -193,18 +195,34 @@ function ProductsContent({
     ? {
         kind: 'filtered',
         onClear: () =>
-          setUrlParams({ q: null, category: null, engine: null, prompt_set: null, window: null }),
+          setUrlParams({
+            q: null,
+            category: null,
+            engine: null,
+            prompt_set: null,
+            window: null,
+            issues: null,
+          }),
       }
     : { kind: 'empty', source: filters.source };
   const selectedCategory = catalog.data?.categories.find((row) => row.id === filters.category);
   const exportRows = () => {
-    const csv = productCsv(rows, columns.shown);
+    const csv = productCsv(rows, columns.shown, page.data?.revenue_currency ?? null);
     downloadCsv(`citeladder-products-${todayIso()}`, csv.headers, csv.rows);
   };
   if (noProducts({ catalog, page, filters })) return <NoProducts empty={header.empty} />;
   return (
     <ReportPage
-      actions={header.actions}
+      actions={
+        <>
+          <GenerateShoppingPrompts
+            projectId={projectId}
+            catalog={catalog}
+            buyerPrompts={buyerPrompts}
+          />
+          {header.actions}
+        </>
+      }
       filters={{
         view: (
           <SegmentedControl
@@ -216,6 +234,7 @@ function ProductsContent({
         ),
         filters: [
           categoryFilter(filters.category, catalog.data, productFilters.setCategory),
+          issuesFilter(filters.issues, productFilters.setIssues),
           ...productScopeFilters({
             scope: productFilters,
             engines,
@@ -226,6 +245,14 @@ function ProductsContent({
     >
       {header.stats}
       {header.notices}
+      {buyerPrompts.isError ? (
+        <Notice
+          kind="read"
+          {...readErrorProps(buyerPrompts)}
+          title="Couldn't load shopping prompts"
+          fallback="Shopping prompts could not be loaded."
+        />
+      ) : null}
       {checked.size ? (
         <BulkActions
           count={checked.size}

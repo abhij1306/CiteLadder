@@ -38,7 +38,7 @@ describe('exclusive drain on PostgreSQL', () => {
     }
   });
 
-  it('returns what the drain did when its lock session is lost during the drain', async () => {
+  it('stops admission and returns what the drain did when its lock session is lost', async () => {
     const config = testConfig();
     const db = createDatabase(config);
     const prior = setLogSink(() => {});
@@ -53,10 +53,12 @@ describe('exclusive drain on PostgreSQL', () => {
         config,
         live(),
         0,
-      )(async () => {
+      )(async (signal) => {
         const [session] = (await holder.execute(db)).rows;
+        expect(signal.aborted).toBe(false);
         await sql`select pg_terminate_backend(${session!.pid})`.execute(db);
         await vi.waitFor(async () => expect((await holder.execute(db)).rows).toEqual([]));
+        await vi.waitFor(() => expect(signal.aborted).toBe(true));
         return 3;
       });
       expect(drained).toBe(3);

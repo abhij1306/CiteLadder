@@ -1,14 +1,21 @@
-import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts';
+import { CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts';
 
 import { CHART_HEIGHT_PX, chartTicks, useChartWidth } from '@/components/ui/chart';
 import { ChartFrame } from '@/components/ui/chart-frame';
 import { CHART_MARKER, CHART_RULE_DASH, SERIES_WEIGHT } from '@/components/ui/chart-geometry';
 import { AXIS_PROPS, ChartText, LINE_CURSOR, LineTooltipCard } from '@/components/ui/chart-tooltip';
 import { METRIC_COLOR } from '@/components/ui/metric-tiles';
-import { SeriesTable, shownWith, type TrendPoint } from '@/components/ui/series-data';
+import {
+  SeriesTable,
+  shownWith,
+  type TrendEvent,
+  type TrendPoint,
+} from '@/components/ui/series-data';
+import { EventLegend } from '@/components/ui/series-palette';
+import { useTrendNotes } from '@/components/ui/trend-notes-context';
 import { StateBlock } from '@/components/ui/state-block';
 import { formatShortDate, formatWindowDate, pluralCount } from '@/lib/format';
-import { formatWeekdayDate } from '@/lib/iso-day';
+import { formatWeekdayDate, isoDayTimestamp } from '@/lib/iso-day';
 import {
   formatAxisTick,
   formatMetric,
@@ -57,6 +64,20 @@ function chartPoints(series: ChartSeries): TrendPoint[] {
   });
 }
 
+type PlacedNote = Readonly<{ x: number; note: TrendEvent }>;
+
+function notesOnDays(series: ChartSeries, notes: readonly TrendEvent[]): PlacedNote[] {
+  const days = new Map(
+    series.selected.flatMap((point, index) =>
+      point.date ? [[isoDayTimestamp(point.date), index] as const] : [],
+    ),
+  );
+  return notes.flatMap((note) => {
+    const x = days.get(note.timestamp);
+    return x === undefined ? [] : [{ x, note }];
+  });
+}
+
 function tableLabel(series: ChartSeries): string {
   const comparing = series.comparison !== null ? ', with comparison period' : '';
   return `${series.label} over ${pluralCount(positionCount(series), 'day')}${comparing}`;
@@ -88,13 +109,17 @@ function tooltipDate(date: string | null | undefined, index: number): string {
 
 export function PerformanceChart({ series }: Readonly<{ series: readonly ChartSeries[] }>) {
   const plotted = series.filter((entry) => entry.selected.length > 0);
+  const notes = useTrendNotes();
+  const [anchor] = plotted;
+  const placed = anchor ? notesOnDays(anchor, notes) : [];
   if (!series.length)
     return <StateBlock kind="empty" inline message="Select a figure above to chart it." />;
   if (!plotted.length)
     return <StateBlock kind="empty" inline message="No measured days in the selected range." />;
   return (
     <ChartFrame height="lg">
-      <MetricPlot plotted={plotted} />
+      <MetricPlot plotted={plotted} notes={placed} />
+      <EventLegend events={placed.map((entry) => entry.note)} shown />
       {plotted.map((entry) => {
         const points = chartPoints(entry);
         return (
@@ -109,7 +134,7 @@ export function PerformanceChart({ series }: Readonly<{ series: readonly ChartSe
                 : []),
             ]}
             shown={shownWith((value) => formatMetric(entry.key, value))}
-            eventLabels={[]}
+            eventLabels={placed.map((entry) => entry.note.label)}
           />
         );
       })}
@@ -117,7 +142,10 @@ export function PerformanceChart({ series }: Readonly<{ series: readonly ChartSe
   );
 }
 
-function MetricPlot({ plotted }: Readonly<{ plotted: readonly ChartSeries[] }>) {
+function MetricPlot({
+  plotted,
+  notes,
+}: Readonly<{ plotted: readonly ChartSeries[]; notes: readonly PlacedNote[] }>) {
   const [ref, width] = useChartWidth<HTMLDivElement>();
   const height = CHART_HEIGHT_PX.lg;
   const [anchor] = plotted;
@@ -187,6 +215,17 @@ function MetricPlot({ plotted }: Readonly<{ plotted: readonly ChartSeries[] }>) 
             />
           );
         })}
+        {anchor
+          ? notes.map(({ x, note }) => (
+              <ReferenceLine
+                key={note.key}
+                x={x}
+                yAxisId={anchor.key}
+                stroke="var(--color-mark-ink)"
+                strokeDasharray={CHART_RULE_DASH.event}
+              />
+            ))
+          : null}
         <Tooltip
           cursor={LINE_CURSOR}
           isAnimationActive={false}

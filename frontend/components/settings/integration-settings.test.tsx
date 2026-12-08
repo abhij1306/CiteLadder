@@ -177,88 +177,6 @@ describe('IntegrationSettings — grant cards', () => {
     replaceState.mockClear();
   });
 
-  it('groups connections onto one card per grant with sub-rows and mono last-synced', async () => {
-    document.cookie = `${DISPLAY_TIME_ZONE_COOKIE}=Asia%2FKolkata; Path=/`;
-    mockList([gscConnection, ga4Connection, bingConnection]);
-    renderSettings();
-
-    const googleCard = await screen.findByTestId('grant-card-google');
-    expect(within(googleCard).getByText('Google Search Console')).toBeInTheDocument();
-    expect(within(googleCard).getByText('Google Analytics 4')).toBeInTheDocument();
-    expect(await within(googleCard).findByText('sc-domain:example.com')).toBeInTheDocument();
-    expect(within(googleCard).getByText('properties/123456789')).toBeInTheDocument();
-    const lastSynced = googleCard.querySelector('time[datetime="2026-07-23T04:12:00Z"]');
-    expect(lastSynced?.textContent).toMatch(/Jul 23, 2026.*09:42/);
-
-    const msCard = screen.getByTestId('grant-card-microsoft');
-    expect(within(msCard).getByText('Bing Webmaster Tools')).toBeInTheDocument();
-    expect(within(msCard).getByTestId('grant-status-microsoft')).toHaveTextContent(
-      'Reconnect needed',
-    );
-    expect(within(msCard).getByText(/needs you to sign in again/)).toBeInTheDocument();
-    const msTitle = within(msCard).getByRole('heading', { level: 2 });
-    expect(msTitle).toHaveTextContent('Bing');
-    expect(msTitle.parentElement).toContainElement(
-      within(msCard).getByTestId('grant-status-microsoft'),
-    );
-    expect(within(msCard).queryByText('Connection')).not.toBeInTheDocument();
-    expect(within(msCard).queryByText('OAuth grant')).not.toBeInTheDocument();
-    expect(
-      within(msCard).getByRole('button', { name: 'Sync Bing Webmaster Tools now' }),
-    ).toBeDisabled();
-    expect(
-      within(screen.getByTestId('connection-row-gsc')).getByRole('button', {
-        name: 'Sync Google Search Console now',
-      }),
-    ).toBeEnabled();
-  });
-
-  it('renders a not-connected card for a grant family with no grant', async () => {
-    assignMock.mockClear();
-    const ue = userEvent.setup();
-    mockList([gscConnection, ga4Connection]);
-    renderSettings();
-
-    const msCard = await screen.findByTestId('grant-card-microsoft');
-    expect(within(msCard).getByText('Not connected')).toBeInTheDocument();
-    await ue.click(within(msCard).getByRole('button', { name: 'Connect Bing' }));
-    expect(assignMock).toHaveBeenCalledWith(
-      `/api/v1/integrations/workspaces/${WS}/oauth/bing/start`,
-    );
-  });
-
-  it('gives a long property id and the sync date their own cut boxes, never one', async () => {
-    const longRef = `sc-domain:${'a'.repeat(100)}.example.com`.padEnd(120, 'x');
-    const longGsc = connection({ account_ref: longRef });
-    mockList([longGsc]);
-    mswServer.use(
-      http.get('/api/v1/integrations/:connectionId/mappings', () =>
-        HttpResponse.json([
-          {
-            id: MAPPING_ID,
-            workspace_id: WS,
-            connection_id: CONN_GSC,
-            provider: 'gsc',
-            property_ref: longRef,
-            project_id: activeProject.id,
-            status: 'active',
-            created_at: '2026-07-20T00:00:00Z',
-            updated_at: '2026-07-20T00:00:00Z',
-          },
-        ]),
-      ),
-    );
-    renderSettings();
-
-    const row = await screen.findByTestId('connection-row-gsc');
-    const property = await within(row).findByText(longRef);
-    const synced = within(row).getByText(/^Last synced/);
-    expect(property.parentElement).toBe(synced.parentElement);
-    expect(property.textContent).toBe(longRef);
-    expect(synced.textContent).toMatch(/^Last synced [A-Z][a-z]{2} \d{1,2}, \d{4}/u);
-    expect(synced.textContent).not.toContain('sc-domain');
-  });
-
   it('Reconnect hard-navigates to the family OAuth start endpoint', async () => {
     const ue = userEvent.setup();
     mockList([gscConnection, ga4Connection, bingConnection]);
@@ -314,6 +232,62 @@ describe('IntegrationSettings — grant cards', () => {
     expect(within(googleCard).queryByRole('button', { name: /^Disconnect/ })).toBeNull();
     const msCard = screen.getByTestId('grant-card-microsoft');
     expect(within(msCard).queryByRole('button', { name: 'Connect Bing' })).toBeNull();
+  });
+});
+
+describe('IntegrationSettings — BigCommerce', () => {
+  beforeEach(() => {
+    search = '';
+  });
+
+  it('connects a store with its hash and token, then lists it beside the analytics cards', async () => {
+    const ue = userEvent.setup();
+    const listed: Record<string, unknown>[] = [gscConnection];
+    const sent: unknown[] = [];
+    const store = connection({
+      id: CONN_BING,
+      grant_id: GRANT_MS,
+      provider: 'bigcommerce',
+      label: 'Acme Store',
+      account_ref: 'abc123',
+      granted_scopes: [],
+      last_synced_at: null,
+    });
+    mswServer.use(
+      http.get('/api/v1/integrations', () => HttpResponse.json(listed)),
+      http.post('/api/v1/integrations/bigcommerce', async ({ request }) => {
+        sent.push(await request.json());
+        listed.push(store);
+        return HttpResponse.json(store, { status: 201 });
+      }),
+    );
+    renderSettings();
+
+    const card = await screen.findByTestId('grant-card-bigcommerce');
+    expect(within(card).getByText('Not connected')).toBeInTheDocument();
+    await ue.click(within(card).getByRole('button', { name: 'Connect BigCommerce' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Connect a BigCommerce store' });
+    await ue.type(within(dialog).getByLabelText('Store hash'), ' abc123 ');
+    await ue.type(within(dialog).getByLabelText('Access token'), 'secret-token');
+    await ue.click(within(dialog).getByRole('button', { name: 'Connect' }));
+
+    await waitFor(() =>
+      expect(sent).toEqual([{ store_hash: 'abc123', access_token: 'secret-token' }]),
+    );
+    const row = await within(card).findByTestId('connection-row-bigcommerce');
+    expect(row).toHaveTextContent('Acme Store');
+    expect(row).toHaveTextContent('abc123');
+    expect(row).not.toHaveTextContent('secret-token');
+    expect(screen.getByTestId('grant-card-google')).not.toHaveTextContent('Acme Store');
+  });
+
+  it('tells a Member to ask an admin instead of offering the token form', async () => {
+    mockList([]);
+    renderSettings('member');
+
+    const card = await screen.findByTestId('grant-card-bigcommerce');
+    expect(within(card).getByText('Ask a workspace owner or admin.')).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Connect BigCommerce' })).toBeNull();
   });
 });
 

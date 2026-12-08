@@ -333,7 +333,7 @@ export function ReviewSummary({ review }: Readonly<{ review: SearchIntelligenceR
             },
           ]}
         />
-        <Text as="p" variant="body" tone="ink-2">
+        <Text as="p" variant="description">
           Scope: {searchScopeLabel(typeof scope === 'string' ? scope : undefined)}
         </Text>
         <Text as="p" variant="caption">
@@ -357,13 +357,13 @@ export function ReviewSummary({ review }: Readonly<{ review: SearchIntelligenceR
                   justify="between"
                   key={`${String(call.dataset_key)}:${String(call.page)}`}
                 >
-                  <Text variant="body" tone="ink-2">
+                  <Text variant="description">
                     {SEARCH_DATASET_LABELS[String(call.dataset_kind)] ?? String(call.dataset_kind)}
                     {target ? ` · ${target}` : ''}
                     {comparison ? ` vs ${comparison}` : ''}
                   </Text>
                   {call.estimated_cost_usd === undefined ? null : (
-                    <Text variant="body" tone="ink-2">
+                    <Text variant="description">
                       ${estimateUsd(String(call.estimated_cost_usd))}
                     </Text>
                   )}
@@ -374,7 +374,7 @@ export function ReviewSummary({ review }: Readonly<{ review: SearchIntelligenceR
         </Section>
       ) : null}
       {review.reused_datasets.length ? (
-        <Text as="p" variant="body" tone="ink-2">
+        <Text as="p" variant="description">
           {pluralCount(review.reused_datasets.length, 'recent result')} will be reused without AI
           credits.
         </Text>

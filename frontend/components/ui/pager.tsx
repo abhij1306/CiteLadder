@@ -95,7 +95,6 @@ function PagerSteps({
     <div className="flex items-center gap-2">
       {onFirst && canPrev ? (
         <IconButton
-          variant="secondary"
           box="pager"
           icon={ChevronsLeft}
           label="First page"
@@ -105,7 +104,6 @@ function PagerSteps({
         />
       ) : null}
       <IconButton
-        variant="secondary"
         box="pager"
         icon={ChevronLeft}
         label="Previous page"
@@ -114,7 +112,6 @@ function PagerSteps({
         onClick={onPrev}
       />
       <IconButton
-        variant="secondary"
         box="pager"
         icon={ChevronRight}
         label="Next page"

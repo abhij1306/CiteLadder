@@ -324,7 +324,7 @@ function MessageBubble({
     );
   const chips = citedActions(message.evidence_refs, actions).map((action) => ({
     text: action.target_label,
-    node: <ActionChip action={action} />,
+    render: () => <ActionChip action={action} />,
   }));
   return (
     <AgentTurn

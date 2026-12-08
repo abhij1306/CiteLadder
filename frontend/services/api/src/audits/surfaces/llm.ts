@@ -19,7 +19,7 @@ export function directRequest(context: ExecutionContext) {
     timeout_seconds: measurement.timeout_seconds,
     max_output_tokens: measurement.max_output_tokens,
     retrieval_enabled: measurement.retrieval_enabled,
-    reasoning_effort: record(context.route).reasoning_effort,
+    reasoning_effort: record(context.route).reasoning_effort ?? '',
     anthropic_thinking: context.route.anthropic_thinking ?? null,
     country_code: config.country_code,
     anthropic_max_uses: config.anthropic_max_uses,
@@ -29,7 +29,7 @@ export function directRequest(context: ExecutionContext) {
   return parsed.data;
 }
 
-function failureFor(failure: TaskFailure): {
+export function failureFor(failure: TaskFailure): {
   error: ProviderError;
   called: boolean;
 } {
@@ -58,7 +58,7 @@ function failureFor(failure: TaskFailure): {
 export const llmSurface: SurfaceAdapter = {
   capacity: (_task, context) => context.capacity,
   recoveryDeadline: () => null,
-  async dispatch(deps: PhaseDeps, context, state, signal) {
+  async dispatch(deps: PhaseDeps, { context, state, signal }) {
     const claimed = context.task;
     const request = directRequest(context);
     state.started = true;
@@ -98,7 +98,7 @@ export const llmSurface: SurfaceAdapter = {
       { at: deps.now() },
     );
   },
-  fail(deps, task, context, failure) {
+  fail(deps, { task, context, failure }) {
     const { error, called } = failureFor(failure);
     return persistAnswerFailure(deps.db, task, deps.owner, error, deps.runtime, {
       called,

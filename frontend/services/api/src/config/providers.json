@@ -1,8 +1,14 @@
 {
   "scraper_reconciliation_capacity_engine": "llm_scraper_reconciliation",
   "out_of_credit": {
-    "statuses": [400, 402, 429],
-    "markers": ["insufficient_quota", "billing_error", "credit balance is too low"]
+    "statuses": [400, 402, 403, 429],
+    "markers": [
+      "insufficient_quota",
+      "billing_error",
+      "credit balance is too low",
+      "insufficient_credits",
+      "insufficient credits"
+    ]
   },
   "errors": {
     "timeout": "timeout",
@@ -39,6 +45,22 @@
       "refill_tokens_per_second": null,
       "max_cooldown_seconds": 60.0,
       "max_concurrency": null
+    },
+    {
+      "logical_engine": "grok",
+      "transport_provider": "xai",
+      "capacity": null,
+      "refill_tokens_per_second": null,
+      "max_cooldown_seconds": 60.0,
+      "max_concurrency": null
+    },
+    {
+      "logical_engine": "perplexity",
+      "transport_provider": "dataforseo",
+      "capacity": 5.0,
+      "refill_tokens_per_second": 5.0,
+      "max_cooldown_seconds": 60.0,
+      "max_concurrency": 4
     },
     {
       "logical_engine": "google_ai_overview",
@@ -87,6 +109,62 @@
       "refill_tokens_per_second": 0.15,
       "max_cooldown_seconds": 60.0,
       "max_concurrency": 1
+    },
+    {
+      "logical_engine": "chatgpt_full_cloro",
+      "transport_provider": "cloro",
+      "capacity": null,
+      "refill_tokens_per_second": null,
+      "max_cooldown_seconds": 60.0,
+      "max_concurrency": 2
+    },
+    {
+      "logical_engine": "chatgpt_search_cloro",
+      "transport_provider": "cloro",
+      "capacity": null,
+      "refill_tokens_per_second": null,
+      "max_cooldown_seconds": 60.0,
+      "max_concurrency": 2
+    },
+    {
+      "logical_engine": "google_ai_overview_cloro",
+      "transport_provider": "cloro",
+      "capacity": null,
+      "refill_tokens_per_second": null,
+      "max_cooldown_seconds": 60.0,
+      "max_concurrency": 2
+    },
+    {
+      "logical_engine": "google_ai_mode_cloro",
+      "transport_provider": "cloro",
+      "capacity": null,
+      "refill_tokens_per_second": null,
+      "max_cooldown_seconds": 60.0,
+      "max_concurrency": 2
+    },
+    {
+      "logical_engine": "gemini_cloro",
+      "transport_provider": "cloro",
+      "capacity": null,
+      "refill_tokens_per_second": null,
+      "max_cooldown_seconds": 60.0,
+      "max_concurrency": 2
+    },
+    {
+      "logical_engine": "bing_ai_mode",
+      "transport_provider": "cloro",
+      "capacity": null,
+      "refill_tokens_per_second": null,
+      "max_cooldown_seconds": 60.0,
+      "max_concurrency": 2
+    },
+    {
+      "logical_engine": "meta_ai",
+      "transport_provider": "cloro",
+      "capacity": null,
+      "refill_tokens_per_second": null,
+      "max_cooldown_seconds": 60.0,
+      "max_concurrency": 2
     }
   ],
   "settings": {
@@ -104,6 +182,11 @@
       "env": ["PROVIDER_ANTHROPIC_MESSAGES_URL"],
       "type": "str",
       "default": "https://api.anthropic.com/v1/messages"
+    },
+    "xai_responses_url": {
+      "env": ["PROVIDER_XAI_RESPONSES_URL"],
+      "type": "str",
+      "default": "https://api.x.ai/v1/responses"
     },
     "anthropic_version": {
       "env": ["PROVIDER_ANTHROPIC_VERSION"],
@@ -167,6 +250,84 @@
     "probe_path": "/v3/appendix/user_data",
     "success_status": 20000
   },
+  "cloro": {
+    "base_url": {
+      "env": ["CLORO_BASE_URL"],
+      "type": "str",
+      "default": "https://api.cloro.dev"
+    },
+    "probe_path": "/v1/credits",
+    "task_path": "/v1/async/task",
+    "first_poll_delay_seconds": 20,
+    "poll_interval_seconds": 10,
+    "recovery_hours": 23,
+    "task_missing_code": "provider_task_missing",
+    "out_of_credit_task_code": "INSUFFICIENT_CREDITS",
+    "default_country": "US",
+    "prompt_max_chars": 10000,
+    "absent_answer_code": "no_ai_overview",
+    "engines": {
+      "chatgpt_full_cloro": {
+        "task_type": "CHATGPT",
+        "query_field": "prompt",
+        "answer_field": "",
+        "include": {
+          "markdown": true,
+          "searchQueries": true
+        }
+      },
+      "chatgpt_search_cloro": {
+        "task_type": "CHATGPT",
+        "query_field": "prompt",
+        "answer_field": "",
+        "include": {
+          "markdown": true
+        }
+      },
+      "google_ai_overview_cloro": {
+        "task_type": "GOOGLE",
+        "query_field": "query",
+        "answer_field": "aioverview",
+        "include": {
+          "aioverview": {
+            "markdown": true
+          }
+        }
+      },
+      "google_ai_mode_cloro": {
+        "task_type": "AIMODE",
+        "query_field": "prompt",
+        "answer_field": "",
+        "include": {
+          "markdown": true
+        }
+      },
+      "gemini_cloro": {
+        "task_type": "GEMINI",
+        "query_field": "prompt",
+        "answer_field": "",
+        "include": {
+          "markdown": true
+        }
+      },
+      "bing_ai_mode": {
+        "task_type": "BING_AIMODE",
+        "query_field": "prompt",
+        "answer_field": "",
+        "include": {
+          "markdown": true
+        }
+      },
+      "meta_ai": {
+        "task_type": "META_AI",
+        "query_field": "prompt",
+        "answer_field": "",
+        "include": {
+          "markdown": true
+        }
+      }
+    }
+  },
   "test_status_ok": "ok",
   "routes": {
     "chatgpt": {
@@ -204,6 +365,30 @@
       "representative_status": "unverified",
       "surface_kind": "llm",
       "market_support": "none"
+    },
+    "perplexity": {
+      "logical_engine": "perplexity",
+      "transport_provider": "dataforseo",
+      "transport_model": "sonar",
+      "retrieval_enabled": true,
+      "reasoning_effort": null,
+      "anthropic_thinking": null,
+      "reasoning_pinnable": null,
+      "representative_status": "unverified",
+      "surface_kind": "llm",
+      "market_support": "web_search_user_location"
+    },
+    "grok": {
+      "logical_engine": "grok",
+      "transport_provider": "xai",
+      "transport_model": "grok-4.7",
+      "retrieval_enabled": true,
+      "reasoning_effort": null,
+      "anthropic_thinking": null,
+      "reasoning_pinnable": null,
+      "representative_status": "unverified",
+      "surface_kind": "llm",
+      "market_support": "web_search_user_location"
     },
     "google_ai_overview": {
       "logical_engine": "google_ai_overview",
@@ -252,6 +437,90 @@
       "representative_status": "unverified",
       "surface_kind": "llm_scraper",
       "market_support": "dataforseo_location"
+    },
+    "chatgpt_full_cloro": {
+      "logical_engine": "chatgpt_full_cloro",
+      "transport_provider": "cloro",
+      "transport_model": "chatgpt-full",
+      "retrieval_enabled": true,
+      "reasoning_effort": null,
+      "anthropic_thinking": null,
+      "reasoning_pinnable": null,
+      "representative_status": "unverified",
+      "surface_kind": "llm",
+      "market_support": "web_search_user_location"
+    },
+    "chatgpt_search_cloro": {
+      "logical_engine": "chatgpt_search_cloro",
+      "transport_provider": "cloro",
+      "transport_model": "chatgpt",
+      "retrieval_enabled": true,
+      "reasoning_effort": null,
+      "anthropic_thinking": null,
+      "reasoning_pinnable": null,
+      "representative_status": "unverified",
+      "surface_kind": "llm",
+      "market_support": "web_search_user_location"
+    },
+    "google_ai_overview_cloro": {
+      "logical_engine": "google_ai_overview_cloro",
+      "transport_provider": "cloro",
+      "transport_model": "google-aioverview",
+      "retrieval_enabled": true,
+      "reasoning_effort": null,
+      "anthropic_thinking": null,
+      "reasoning_pinnable": null,
+      "representative_status": "unverified",
+      "surface_kind": "llm",
+      "market_support": "web_search_user_location"
+    },
+    "google_ai_mode_cloro": {
+      "logical_engine": "google_ai_mode_cloro",
+      "transport_provider": "cloro",
+      "transport_model": "aimode",
+      "retrieval_enabled": true,
+      "reasoning_effort": null,
+      "anthropic_thinking": null,
+      "reasoning_pinnable": null,
+      "representative_status": "unverified",
+      "surface_kind": "llm",
+      "market_support": "web_search_user_location"
+    },
+    "gemini_cloro": {
+      "logical_engine": "gemini_cloro",
+      "transport_provider": "cloro",
+      "transport_model": "gemini",
+      "retrieval_enabled": true,
+      "reasoning_effort": null,
+      "anthropic_thinking": null,
+      "reasoning_pinnable": null,
+      "representative_status": "unverified",
+      "surface_kind": "llm",
+      "market_support": "web_search_user_location"
+    },
+    "bing_ai_mode": {
+      "logical_engine": "bing_ai_mode",
+      "transport_provider": "cloro",
+      "transport_model": "bing-aimode",
+      "retrieval_enabled": true,
+      "reasoning_effort": null,
+      "anthropic_thinking": null,
+      "reasoning_pinnable": null,
+      "representative_status": "unverified",
+      "surface_kind": "llm",
+      "market_support": "web_search_user_location"
+    },
+    "meta_ai": {
+      "logical_engine": "meta_ai",
+      "transport_provider": "cloro",
+      "transport_model": "meta-ai",
+      "retrieval_enabled": true,
+      "reasoning_effort": null,
+      "anthropic_thinking": null,
+      "reasoning_pinnable": null,
+      "representative_status": "unverified",
+      "surface_kind": "llm",
+      "market_support": "web_search_user_location"
     }
   },
   "catalog": [
@@ -271,6 +540,69 @@
       "unavailable_reason": null,
       "adapter_shipped": true,
       "grant_key": "provider.gemini_consumer",
+      "issuable": false
+    },
+    {
+      "key": "chatgpt_full_cloro",
+      "label": "ChatGPT full",
+      "availability": "available",
+      "unavailable_reason": null,
+      "adapter_shipped": true,
+      "grant_key": "provider.chatgpt_full_cloro",
+      "issuable": false
+    },
+    {
+      "key": "chatgpt_search_cloro",
+      "label": "ChatGPT web search",
+      "availability": "available",
+      "unavailable_reason": null,
+      "adapter_shipped": true,
+      "grant_key": "provider.chatgpt_search_cloro",
+      "issuable": false
+    },
+    {
+      "key": "google_ai_overview_cloro",
+      "label": "Google AI Overview",
+      "availability": "available",
+      "unavailable_reason": null,
+      "adapter_shipped": true,
+      "grant_key": "provider.google_ai_overview_cloro",
+      "issuable": false
+    },
+    {
+      "key": "google_ai_mode_cloro",
+      "label": "Google AI Mode",
+      "availability": "available",
+      "unavailable_reason": null,
+      "adapter_shipped": true,
+      "grant_key": "provider.google_ai_mode_cloro",
+      "issuable": false
+    },
+    {
+      "key": "gemini_cloro",
+      "label": "Gemini",
+      "availability": "available",
+      "unavailable_reason": null,
+      "adapter_shipped": true,
+      "grant_key": "provider.gemini_cloro",
+      "issuable": false
+    },
+    {
+      "key": "bing_ai_mode",
+      "label": "Bing AI Mode",
+      "availability": "available",
+      "unavailable_reason": null,
+      "adapter_shipped": true,
+      "grant_key": "provider.bing_ai_mode",
+      "issuable": false
+    },
+    {
+      "key": "meta_ai",
+      "label": "Meta AI",
+      "availability": "available",
+      "unavailable_reason": null,
+      "adapter_shipped": true,
+      "grant_key": "provider.meta_ai",
       "issuable": false
     },
     {
@@ -301,6 +633,24 @@
       "issuable": false
     },
     {
+      "key": "perplexity",
+      "label": "Perplexity",
+      "availability": "available",
+      "unavailable_reason": null,
+      "adapter_shipped": true,
+      "grant_key": "provider.perplexity",
+      "issuable": false
+    },
+    {
+      "key": "grok",
+      "label": "Grok API",
+      "availability": "available",
+      "unavailable_reason": null,
+      "adapter_shipped": true,
+      "grant_key": "provider.grok",
+      "issuable": false
+    },
+    {
       "key": "google_ai_overview",
       "label": "Google AI Overview",
       "availability": "available",
@@ -319,24 +669,6 @@
       "issuable": false
     },
     {
-      "key": "grok",
-      "label": "Grok",
-      "availability": "unavailable",
-      "unavailable_reason": "provider_unavailable",
-      "adapter_shipped": false,
-      "grant_key": "provider.grok",
-      "issuable": true
-    },
-    {
-      "key": "perplexity",
-      "label": "Perplexity",
-      "availability": "unavailable",
-      "unavailable_reason": "provider_unavailable",
-      "adapter_shipped": false,
-      "grant_key": "provider.perplexity",
-      "issuable": true
-    },
-    {
       "key": "copilot",
       "label": "Microsoft Copilot",
       "availability": "unavailable",
@@ -346,5 +678,5 @@
       "issuable": false
     }
   ],
-  "transports": ["anthropic", "dataforseo", "google", "openai"]
+  "transports": ["anthropic", "cloro", "dataforseo", "google", "openai", "xai"]
 }

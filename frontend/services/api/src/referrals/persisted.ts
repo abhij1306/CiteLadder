@@ -3,8 +3,14 @@ import { sql } from 'kysely';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { isoDateText } from '../db/timestamps.ts';
-import { selectedPartition, type PartitionScope } from '../integrations/partitions.ts';
-import { isNonEmpty, lastOf, type NonEmpty } from '../lists.ts';
+import {
+  inPartition,
+  partitionBatches,
+  selectedPartitions,
+  type PartitionScope,
+  type SelectedPartition,
+} from '../integrations/partitions.ts';
+import type { NonEmpty } from '../lists.ts';
 
 const SOURCE_MEDIUM = policy.referrals.datasets.source_medium_daily;
 const BATCH_SIZE = 500;
@@ -26,6 +32,7 @@ export function dimensionParts(dataset: string, dimensionKey: string): NonEmpty<
 }
 
 export type ClassifiedRow = {
+  dataset: string;
   property_ref: string;
   date: string;
   dimension_key: string;
@@ -41,12 +48,16 @@ export class ReferralClassifications {
 
   constructor(rows: Iterable<ClassifiedRow>) {
     for (const row of rows) {
-      const [source, medium = ''] = dimensionParts(SOURCE_MEDIUM, row.dimension_key);
+      const [source, medium = ''] = dimensionParts(row.dataset, row.dimension_key);
       this.sources.set(
         key(row.property_ref, row.date, source, medium),
         row.is_ai_referral ? row.ai_source : null,
       );
     }
+  }
+
+  classified(row: { propertyRef: string; day: string; source: string; medium: string }): boolean {
+    return this.sources.has(key(row.propertyRef, row.day, row.source, row.medium));
   }
 
   aiSource(propertyRef: string, day: string, source: string, medium: string): string | null {
@@ -57,11 +68,14 @@ export class ReferralClassifications {
 export async function readReferralClassifications(
   db: Database,
   scope: PartitionScope,
+  dataset = SOURCE_MEDIUM,
 ): Promise<ReferralClassifications> {
-  const rows: ClassifiedRow[] = [];
-  let after: string | null = null;
-  for (;;) {
-    let query = db
+  const partitions = await selectedPartitions(db, { ...scope, datasets: [dataset] });
+  const fetch = (
+    partition: SelectedPartition,
+    after: { id: string; dimension_key: string } | null,
+  ) =>
+    db
       .selectFrom('integration_metric_rows as row')
       .innerJoin('referral_events as event', (join) =>
         join
@@ -77,6 +91,7 @@ export async function readReferralClassifications(
       )
       .select([
         'row.id',
+        'row.dataset',
         'row.property_ref',
         'row.dimension_key',
         isoDateText(sql.ref('row.date')).as('date'),
@@ -85,17 +100,13 @@ export async function readReferralClassifications(
       ])
       .where('row.workspace_id', '=', scope.workspaceId)
       .where('row.project_id', '=', scope.projectId)
-      .where('row.dataset', '=', SOURCE_MEDIUM)
-      .where('row.date', '>=', sql<Date>`${scope.start}::date`)
-      .where('row.date', '<=', sql<Date>`${scope.end}::date`)
-      .where(selectedPartition('row'))
+      .where(inPartition(partition, after, 'row'))
+      .orderBy('row.dimension_key')
       .orderBy('row.id')
-      .limit(BATCH_SIZE);
-    if (after !== null) query = query.where('row.id', '>', after);
-    const batch = await query.execute(); // NOSONAR
-    rows.push(...batch);
-    if (batch.length < BATCH_SIZE || !isNonEmpty(batch)) break;
-    after = lastOf(batch).id;
-  }
+      .limit(BATCH_SIZE)
+      .execute();
+  const rows: ClassifiedRow[] = [];
+  for await (const batch of partitionBatches(partitions, fetch, BATCH_SIZE))
+    rows.push(...batch.rows);
   return new ReferralClassifications(rows);
 }

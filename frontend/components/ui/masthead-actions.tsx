@@ -63,8 +63,6 @@ type FoldedEntry = Readonly<{
     | Readonly<{ kind: 'menu'; items: ReactNode }>;
 }>;
 
-const ALWAYS = '[data-in-more]';
-
 export function MastheadOverflow({
   label = 'More',
   children,
@@ -74,7 +72,6 @@ export function MastheadOverflow({
   const [menus] = useState(() => new Map<string, ReactNode>());
   const rowSlot = useContext(MastheadPrimarySlot) ?? null;
   const fold = useFold({ group, rowSlot, foldedSlot });
-  const more = group?.querySelector(ALWAYS) ? 'always' : fold.more;
   const moreId = useId();
 
   return (
@@ -92,11 +89,11 @@ export function MastheadOverflow({
           </div>
         </MenuFold.Provider>
       </MastheadPrimarySlot.Provider>
-      {more === 'none' ? null : (
+      {fold.more === 'none' ? null : (
         <MoreMenu
           id={moreId}
           label={label}
-          hideOnRail={more !== 'always'}
+          hideOnRail={fold.more !== 'always'}
           read={() => foldedEntries([foldedSlot, group], menus)}
         />
       )}

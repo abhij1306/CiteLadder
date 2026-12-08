@@ -8,7 +8,7 @@ export const FIELD_EDGE =
   'bg-panel border border-transparent site:bg-well app:shadow-[var(--shadow-field,0_0_transparent)] app:not-disabled:hover:bg-field-hover';
 
 const FIELD_SHAPE =
-  'text-body min-h-control-md w-full rounded-control px-3 text-ink transition-field duration-fast app:duration-fast';
+  'text-body min-h-control-md w-full rounded-control px-field-x text-ink transition-field duration-fast app:duration-fast';
 
 export const FIELD_BOX = `${FIELD_EDGE} ${FIELD_SHAPE}`;
 
@@ -22,8 +22,15 @@ const inputWidths = {
   'grow-basis': 'min-w-0 flex-1 basis-32',
 } as const;
 
+export const NUMBER_FIELD =
+  'appearance-textfield [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
+
 const SEARCH_INPUT =
   'appearance-textfield [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden';
+
+function fieldKind(search: boolean, type: string | undefined) {
+  return cn(search && SEARCH_INPUT, type === 'number' && NUMBER_FIELD);
+}
 
 const INPUT_ROOM = {
   none: undefined,
@@ -60,7 +67,7 @@ export function Input({
           FIELD_BOX,
           'placeholder:text-ink-placeholder disabled:cursor-not-allowed disabled:bg-raised-2 disabled:text-ink-2 app:disabled:opacity-disabled',
           inputWidths[width],
-          search && SEARCH_INPUT,
+          fieldKind(search, props.type),
           INPUT_ROOM[room],
         )}
         {...props}
@@ -87,7 +94,7 @@ export function Input({
         ref={ref}
         className={cn(
           'placeholder:text-ink-placeholder text-body text-ink min-w-0 flex-1 self-stretch bg-transparent disabled:cursor-not-allowed',
-          search && SEARCH_INPUT,
+          fieldKind(search, props.type),
         )}
         {...props}
       />

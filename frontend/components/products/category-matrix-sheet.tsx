@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 
 import { Button } from '@/components/ui/button';
@@ -35,6 +36,8 @@ export function CategoryMatrixSheet({
   rows,
   open,
   onOpenChange,
+  picker,
+  onLaunch,
 }: Readonly<{
   projectId: string;
   categoryId: string;
@@ -42,7 +45,10 @@ export function CategoryMatrixSheet({
   rows: readonly BuyerPrompt[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  picker?: ReactNode;
+  onLaunch?: (approved: readonly string[]) => void;
 }>) {
+  const approved = rows.flatMap((row) => (row.enabled ? [row.id] : []));
   const scope = { workspaceId: useActiveWorkspaceId(), projectId };
   const { generate: generateMatrix, mutation: generate } = useGenerateBuyerPrompts(scope);
   const decide = useMutation(commerceMutations.decideBuyerPrompt(scope));
@@ -89,22 +95,34 @@ export function CategoryMatrixSheet({
       eyebrow={categoryLabel}
       footer={
         canRun ? (
-          <Button
-            pending={generate.isPending}
-            pendingLabel="Generating…"
-            variant="primary"
-            disabled={busy}
-            onClick={() => generateMatrix({ targets: [{ kind: 'category', id: categoryId }] })}
-          >
-            Generate matrix
-          </Button>
+          <>
+            <Button
+              pending={generate.isPending}
+              pendingLabel="Generating…"
+              variant="primary"
+              disabled={busy}
+              onClick={() => generateMatrix({ targets: [{ kind: 'category', id: categoryId }] })}
+            >
+              Generate matrix
+            </Button>
+            {onLaunch ? (
+              <Button
+                variant="secondary"
+                disabled={busy || !approved.length}
+                onClick={() => onLaunch(approved)}
+              >
+                Review and launch
+              </Button>
+            ) : null}
+          </>
         ) : undefined
       }
     >
       <>
+        {picker}
         <Notice kind="mutation" error={generate.error} act="generate shopping prompts" />
         <Notice kind="mutation" error={decide.error} act="update the shopping prompt" />
-        <Text as="p" variant="body" tone="ink-2" aria-label="Matrix coverage">
+        <Text as="p" variant="description" aria-label="Matrix coverage">
           {coverage.contexts.length
             ? `${pluralCount(coverage.contexts.length, 'context')} × ${pluralCount(coverage.stages.length, 'stage')} (${coverage.filledCells} of ${coverage.contexts.length * coverage.stages.length} filled) · ${coverage.branded.length} branded`
             : 'No matrix yet for this category.'}

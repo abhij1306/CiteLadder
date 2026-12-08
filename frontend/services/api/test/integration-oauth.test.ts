@@ -203,6 +203,134 @@ describe('integration OAuth state and persistence', () => {
     expect(connections.map((row) => row.provider).sort()).toEqual(['ga4', 'gsc']);
   });
 
+  it('asks only for the Merchant Center scope on top of earlier grants and adds its connection', async () => {
+    const fetch = configureOAuth();
+    const userId = await fixtures.user();
+    const workspaceId = await fixtures.ownedWorkspace(userId);
+    const gscStart = new URL((await startOAuth(db, { userId, workspaceId, provider: 'gsc' })).url);
+    const start = await startOAuth(db, { userId, workspaceId, provider: 'merchant_center' });
+    const authorize = new URL(start.url);
+    expect(gscStart.searchParams.get('scope')).toBe(
+      policy.integrations.transport.INTEGRATION_OAUTH_SCOPES.google_oauth.join(' '),
+    );
+    expect(gscStart.searchParams.get('include_granted_scopes')).toBeNull();
+    expect(authorize.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/content');
+    expect(authorize.searchParams.get('include_granted_scopes')).toBe('true');
+    fetch.mockImplementationOnce(
+      async () =>
+        new Response(
+          JSON.stringify({
+            access_token: 'recorded-access',
+            refresh_token: 'recorded-refresh',
+            expires_in: 3600,
+            scope:
+              'https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/content',
+          }),
+          { status: 200 },
+        ),
+    );
+    await completeOAuth(db, {
+      provider: 'merchant_center',
+      code: 'recorded-code',
+      nonce: start.nonce,
+      state: authorize.searchParams.get('state')!,
+    });
+    const connections = await db
+      .selectFrom('integration_connections')
+      .select('provider')
+      .where('workspace_id', '=', workspaceId)
+      .execute();
+    expect(connections.map((row) => row.provider).sort()).toEqual(['gsc', 'merchant_center']);
+  });
+
+  it('connects only Merchant Center from a content-only grant and keeps its scope on later Google consent', async () => {
+    const fetch = configureOAuth();
+    const userId = await fixtures.user();
+    const workspaceId = await fixtures.ownedWorkspace(userId);
+    const start = await startOAuth(db, { userId, workspaceId, provider: 'merchant_center' });
+    const authorize = new URL(start.url);
+    fetch.mockImplementationOnce(
+      async () =>
+        new Response(
+          JSON.stringify({
+            access_token: 'recorded-access',
+            refresh_token: 'recorded-refresh',
+            expires_in: 3600,
+            scope: 'https://www.googleapis.com/auth/content',
+          }),
+          { status: 200 },
+        ),
+    );
+    await completeOAuth(db, {
+      provider: 'merchant_center',
+      code: 'recorded-code',
+      nonce: start.nonce,
+      state: authorize.searchParams.get('state')!,
+    });
+    const connections = await db
+      .selectFrom('integration_connections')
+      .select('provider')
+      .where('workspace_id', '=', workspaceId)
+      .execute();
+    expect(connections.map((row) => row.provider)).toEqual(['merchant_center']);
+    const gscStart = new URL((await startOAuth(db, { userId, workspaceId, provider: 'gsc' })).url);
+    expect(gscStart.searchParams.get('include_granted_scopes')).toBe('true');
+  });
+
+  it('refuses a Merchant Center consent that omits its scope or narrows the connected Google grant', async () => {
+    const fetch = configureOAuth();
+    const userId = await fixtures.user();
+    const workspaceId = await fixtures.ownedWorkspace(userId);
+    const gsc = await startOAuth(db, { userId, workspaceId, provider: 'gsc' });
+    await completeOAuth(db, {
+      provider: 'gsc',
+      code: 'recorded-code',
+      nonce: gsc.nonce,
+      state: new URL(gsc.url).searchParams.get('state')!,
+    });
+    const consent = async (scope: string) => {
+      const start = await startOAuth(db, { userId, workspaceId, provider: 'merchant_center' });
+      fetch.mockImplementationOnce(
+        async () =>
+          new Response(
+            JSON.stringify({
+              access_token: 'other-access',
+              refresh_token: 'other-refresh',
+              expires_in: 3600,
+              scope,
+            }),
+            { status: 200 },
+          ),
+      );
+      return completeOAuth(db, {
+        provider: 'merchant_center',
+        code: 'recorded-code',
+        nonce: start.nonce,
+        state: new URL(start.url).searchParams.get('state')!,
+      });
+    };
+    await expect(
+      consent(policy.integrations.transport.INTEGRATION_OAUTH_SCOPES.google_oauth.join(' ')),
+    ).rejects.toMatchObject({ code: 'oauth_scope_missing' });
+    await expect(consent('https://www.googleapis.com/auth/content')).rejects.toMatchObject({
+      code: 'oauth_account_mismatch',
+    });
+    const grant = await db
+      .selectFrom('integration_oauth_grants')
+      .select('refresh_token_encrypted')
+      .where('workspace_id', '=', workspaceId)
+      .executeTakeFirstOrThrow();
+    expect(new IntegrationClient({}).secrets.cipher.decrypt(grant.refresh_token_encrypted)).toBe(
+      'recorded-refresh',
+    );
+    const connections = await db
+      .selectFrom('integration_connections')
+      .select('provider')
+      .where('workspace_id', '=', workspaceId)
+      .execute();
+    expect(connections.map((row) => row.provider).sort()).toEqual(['ga4', 'gsc']);
+  });
+
   it('checks current workspace membership before exchanging a consumed callback state', async () => {
     const fetch = configureOAuth();
     const userId = await fixtures.user();
@@ -303,6 +431,6 @@ describe('integration OAuth state and persistence', () => {
       .select(['sync_kind', 'status'])
       .where('connection_id', '=', gsc.id)
       .execute();
-    expect(runs).toEqual([{ sync_kind: 'scheduled', status: 'queued' }]);
+    expect(runs).toEqual([{ sync_kind: 'catch_up', status: 'queued' }]);
   });
 });

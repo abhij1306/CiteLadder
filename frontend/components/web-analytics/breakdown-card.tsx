@@ -33,7 +33,7 @@ export function BreakdownCard<T extends WebAnalyticsBreakdownKind>({
         items={tabs}
         ariaLabel={`${title} breakdowns`}
         actions={
-          <TextLink href={href} underline="hover" box="go">
+          <TextLink text="link" href={href} underline="hover" box="go">
             View all
           </TextLink>
         }

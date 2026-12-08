@@ -11,6 +11,7 @@ import {
 import { Slot } from '@radix-ui/react-slot';
 import { Icon } from '@/components/ui/icon';
 import { ProjectLink } from '@/components/ui/project-link';
+import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 
 import type { IconGlyph } from '@/lib/icons';
@@ -169,23 +170,22 @@ function NativeButton({
         cn(pending && 'pointer-events-none', SHAPE[shape], look && LOOK[look], className),
       )}
     >
-      <span
-        aria-hidden={(pending && pendingLabel !== undefined) || undefined}
-        className="inline-flex items-center gap-2"
-      >
-        {children}
-      </span>
       {pending ? (
-        <>
+        <span className="grid place-items-center">
           <span
             aria-hidden
-            className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] motion-reduce:bg-current/10"
+            className="invisible col-start-1 row-start-1 inline-flex items-center gap-2"
           >
-            <span className="animate-busy-sweep absolute inset-y-0 left-0 w-1/2 bg-linear-to-r from-transparent via-current/20 to-transparent motion-reduce:hidden" />
+            {children}
           </span>
-          {pendingLabel === undefined ? null : <span className="sr-only">{pendingLabel}</span>}
-        </>
-      ) : null}
+          <span className="col-start-1 row-start-1 inline-flex items-center gap-2">
+            <Spinner tone="inherit" />
+            {pendingLabel ?? children}
+          </span>
+        </span>
+      ) : (
+        <span className="inline-flex items-center gap-2">{children}</span>
+      )}
     </button>
   );
 }

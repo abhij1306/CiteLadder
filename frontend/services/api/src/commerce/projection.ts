@@ -1,10 +1,10 @@
-import { sql, type Updateable } from 'kysely';
+import { sql, type Selectable, type SqlBool, type Updateable } from 'kysely';
 import { z } from 'zod';
 import { commerceCategoryRoleSchema } from '@citeladder/contracts/commerce-suite';
 
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
-import { jsonObject } from '../db/json.ts';
+import { jsonObject, record } from '../db/json.ts';
 import { enqueueTask } from '../queue/enqueue.ts';
 import type { CommerceProducts } from '../generated/db-schema.ts';
 import { canonicalUrl } from '../site-health/url-identity.ts';
@@ -26,7 +26,9 @@ import {
   categoryTitle,
   pageIdentity,
   PRODUCT_FIELDS,
+  pageUrls,
   productAlias,
+  productPages,
   productCategories,
   productFacts,
   readFacts,
@@ -35,6 +37,7 @@ import {
 } from './projection-facts.ts';
 import type { CatalogFacts } from '../site-health/analysis/catalog-facts.ts';
 import { fitsIndexKey } from '../db/index-key.ts';
+import { priceSpan } from './catalog-rows.ts';
 
 type Source = Awaited<ReturnType<typeof sourceOf>>;
 
@@ -162,6 +165,64 @@ function crawledValues(
   return values;
 }
 
+async function pageProduct(
+  db: Database,
+  scope: CommerceScope,
+  page: { url: string; name: string; brand: string; currency: string },
+) {
+  const scoped = db
+    .selectFrom('commerce_products')
+    .selectAll()
+    .where('workspace_id', '=', scope.workspaceId)
+    .where('project_id', '=', scope.projectId)
+    .orderBy('id')
+    .limit(1);
+  const listed = await scoped
+    .where((eb) =>
+      eb.or([
+        eb('canonical_url', '=', page.url),
+        sql<SqlBool>`variants @> ${JSON.stringify([{ url: page.url }])}::jsonb`,
+      ]),
+    )
+    .executeTakeFirst();
+  if (listed || !page.name) return listed;
+  const named = scoped
+    .where(sql<string>`lower(name)`, '=', page.name.toLowerCase())
+    .where(sql<string>`lower(brand)`, '=', page.brand.toLowerCase())
+    .where('lifecycle_state', '=', 'active');
+  return named.where('currency', '=', page.currency).executeTakeFirst();
+}
+
+function pageOf(
+  product: Selectable<CommerceProducts>,
+  projection: ReturnType<typeof productFacts>,
+) {
+  if (product.canonical_url === projection.values.canonical_url) return projection;
+  const identity = { canonical_url: '', sku: '', gtin: '', mpn: '' };
+  return { ...projection, values: { ...projection.values, ...identity } };
+}
+
+function pageUpdate(
+  product: Selectable<CommerceProducts>,
+  values: ReturnType<typeof crawledValues>,
+  page: { url: string; priceLocked: boolean },
+): Updateable<CommerceProducts> {
+  const { variants, attributes, ...scalars } = values;
+  const pages = variants && [
+    ...productPages(product.variants).filter((stored) => stored.url !== page.url),
+    ...variants,
+  ];
+  const span = priceSpan(pages?.flatMap((row) => (row.price === null ? [] : [row.price])) ?? []);
+  return {
+    ...scalars,
+    ...(page.priceLocked || span.price === undefined
+      ? {}
+      : { price: span.price, price_max: span.price_max ?? null }),
+    ...(pages === undefined ? {} : { variants: JSON.stringify(pages) }),
+    ...(attributes === undefined ? {} : { attributes: JSON.stringify(attributes) }),
+  };
+}
+
 async function projectProduct(
   db: Database,
   scope: CommerceScope,
@@ -178,28 +239,29 @@ async function projectProduct(
     .where('projector_version', '=', policy.commerce.projector_version)
     .executeTakeFirst();
   if (prior) return null;
-  const projection = productFacts(facts, url);
+  const project = await db
+    .selectFrom('projects')
+    .select('brand_name')
+    .where('workspace_id', '=', scope.workspaceId)
+    .where('id', '=', scope.projectId)
+    .executeTakeFirst();
+  const projection = productFacts(facts, url, project?.brand_name ?? '');
   if (!projection.identified)
     return facts.commerce.product_cards.length
       ? projectCategory(db, scope, source, facts, url)
       : null;
-  const existing = await db
-    .selectFrom('commerce_products')
-    .selectAll()
-    .where('workspace_id', '=', scope.workspaceId)
-    .where('project_id', '=', scope.projectId)
-    .where('canonical_url', '=', url)
-    .executeTakeFirst();
-  const product = existing ?? (await newProduct(db, scope, url));
+  const product =
+    (await pageProduct(db, scope, { ...projection.values, url })) ??
+    (await newProduct(db, scope, url));
   const sources = jsonObject(product.field_sources, 'commerce_products.field_sources');
-  const values = crawledValues(projection, sources, source);
-  const { variants, attributes, ...scalarValues } = values;
+  const priceLocked = ['csv', 'edit'].includes(String(record(sources.price).kind));
   const update: Updateable<CommerceProducts> = {
-    ...scalarValues,
+    ...pageUpdate(product, crawledValues(pageOf(product, projection), sources, source), {
+      url,
+      priceLocked,
+    }),
     field_sources: JSON.stringify(sources),
     updated_at: new Date(),
-    ...(variants === undefined ? {} : { variants: JSON.stringify(variants) }),
-    ...(attributes === undefined ? {} : { attributes: JSON.stringify(attributes) }),
   };
   await db
     .updateTable('commerce_products')
@@ -308,13 +370,18 @@ async function linkShelves(db: Database, scope: CommerceScope, crawlId: string, 
   const identities = await declaredIdentities(db, scope, crawlId, urls);
   let productQuery = db
     .selectFrom('commerce_products')
-    .select(['id', 'canonical_url'])
+    .select(['id', 'canonical_url', 'variants'])
     .where('workspace_id', '=', scope.workspaceId)
     .where('project_id', '=', scope.projectId)
     .where(sql<boolean>`coalesce(field_sources->'categories'->>'kind', '') <> 'edit'`);
   if ('productId' in from) productQuery = productQuery.where('id', '=', from.productId);
   const productsByUrl = new Map(
-    (await productQuery.execute()).map((row) => [canonicalUrl(row.canonical_url) ?? '', row.id]),
+    (await productQuery.execute()).flatMap((row) =>
+      [row.canonical_url, ...pageUrls(row.variants)].map((url) => [
+        canonicalUrl(url) ?? '',
+        row.id,
+      ]),
+    ),
   );
   for (const shelf of shelves)
     for (const productId of listedProducts(shelf.links, identities, productsByUrl))

@@ -34,6 +34,7 @@ export type RunSelection = {
   fromAt: ParsedDatetime | null;
   toAt: ParsedDatetime | null;
   topicId?: string | null;
+  persona?: string | null;
 };
 
 export function isLogicalEngine(engine: string): boolean {
@@ -155,6 +156,7 @@ export function evidenceScope(
     query = query.where('ra.logical_engine', '=', selection.logicalEngine);
   }
   if (selection.topicId) query = query.where('snapshot.topic_id', '=', selection.topicId);
+  if (selection.persona) query = query.where('snapshot.persona', '=', selection.persona);
   return query;
 }
 

@@ -79,11 +79,29 @@ function detectorPolicy(): DemandDetectorPolicy {
     },
   };
 }
+function evidenceIdCount(key: 'source_metric_row_ids' | 'source_artifact_ids') {
+  const ids = sql`evidence -> ${key}`;
+  return sql<
+    number | null
+  >`case jsonb_typeof(${ids}) when 'array' then jsonb_array_length(${ids}) end`;
+}
+
 export async function latestDemand(db: Database, workspaceId: string, projectId: string) {
   const scope = new WorkspaceScope(workspaceId);
   const snapshot = await scope
     .selectFrom(db, 'demand_snapshots')
-    .selectAll()
+    .select([
+      'id',
+      'source_hash',
+      'prior_snapshot_id',
+      'coverage',
+      'summary',
+      'comparison',
+      'formula_version',
+      'analyzer_version',
+      sql<number>`jsonb_array_length(source_artifact_ids)`.as('source_artifact_count'),
+      sql<number>`jsonb_array_length(source_metric_row_ids)`.as('source_metric_row_count'),
+    ])
     .select(timestampColumns())
     .where('project_id', '=', projectId)
     .orderBy('window_end', 'desc')
@@ -93,7 +111,23 @@ export async function latestDemand(db: Database, workspaceId: string, projectId:
   if (!snapshot) throw notFound('Demand snapshot');
   const signals = await scope
     .selectFrom(db, 'demand_signals')
-    .selectAll()
+    .select([
+      'id',
+      'snapshot_id',
+      'identity_hash',
+      'signal_type',
+      'state',
+      'topic_cluster',
+      'page_url',
+      'metrics',
+      'coverage',
+      'limitations',
+      'priority_score',
+      'priority_inputs',
+      sql<unknown>`evidence - 'source_metric_row_ids' - 'source_artifact_ids'`.as('evidence'),
+      evidenceIdCount('source_metric_row_ids').as('source_metric_row_count'),
+      evidenceIdCount('source_artifact_ids').as('source_artifact_count'),
+    ])
     .select(utcText(sql.ref('created_at')).as('at'))
     .where('project_id', '=', projectId)
     .where('snapshot_id', '=', snapshot.id)
@@ -123,8 +157,8 @@ export async function latestDemand(db: Database, workspaceId: string, projectId:
     window_end: snapshot.end,
     source_hash: snapshot.source_hash,
     prior_snapshot_id: snapshot.prior_snapshot_id,
-    source_artifact_ids: strings(snapshot.source_artifact_ids),
-    source_metric_row_ids: strings(snapshot.source_metric_row_ids),
+    source_artifact_count: snapshot.source_artifact_count,
+    source_metric_row_count: snapshot.source_metric_row_count,
     coverage: record(snapshot.coverage),
     summary: demandSnapshotSummarySchema.parse(snapshot.summary),
     comparison: snapshot.comparison === null ? null : record(snapshot.comparison),
@@ -142,6 +176,8 @@ export async function latestDemand(db: Database, workspaceId: string, projectId:
       metrics: record(r.metrics),
       coverage: record(r.coverage),
       limitations: strings(r.limitations),
+      source_metric_row_count: r.source_metric_row_count,
+      source_artifact_count: r.source_artifact_count,
       priority_score: r.priority_score,
       priority_inputs: record(r.priority_inputs),
       created_at: wireUtc(r.at!),

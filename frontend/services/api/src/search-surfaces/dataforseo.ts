@@ -92,6 +92,8 @@ function providerPath(
     return `/v3/ai_optimization/${searchPolicy.scraper.products[engine]}/llm_scraper/${operation}`;
   return `/v3/serp/google/${searchPolicy.serp.products[serpEngine(engine)]}/${operation}`;
 }
+const serpOverrides = (settings: Readonly<Record<string, unknown>>) =>
+  settings.depth === undefined ? {} : { depth: settings.depth };
 export function searchPayload(engine: SearchEngine, input: SearchRequest) {
   const c = searchPolicy.constants;
   if (!input.provider_submission_ref || input.provider_submission_ref.length > c.tag_max_chars)
@@ -118,6 +120,7 @@ export function searchPayload(engine: SearchEngine, input: SearchRequest) {
         device: input.device,
         os: c.os_for_device[input.device],
         ...searchPolicy.serp.request_settings[serpEngine(engine)],
+        ...serpOverrides(input.request_settings),
       };
 }
 function requireAccepted(envelope: Envelope) {

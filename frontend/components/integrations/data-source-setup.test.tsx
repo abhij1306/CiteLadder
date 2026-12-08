@@ -30,7 +30,11 @@ vi.mock('@/lib/navigation/hard-navigate', () => ({ hardNavigate: vi.fn() }));
 
 import { DataSourceSetup } from './data-source-setup';
 
-function connection(id: string, provider: 'gsc' | 'ga4' | 'bing', grantStatus = 'connected') {
+function connection(
+  id: string,
+  provider: 'gsc' | 'ga4' | 'bing' | 'merchant_center',
+  grantStatus = 'connected',
+) {
   return {
     id,
     workspace_id: WS,
@@ -105,6 +109,27 @@ describe('DataSourceSetup', () => {
     expect(back.pathname).toBe('/performance');
     expect(back.searchParams.get('project')).toBe(PROJECT);
     expect(back.searchParams.get('range')).toBe('28d');
+  });
+
+  it('asks for Merchant Center consent on its own even when Google is already connected', async () => {
+    const ue = userEvent.setup();
+    serve([connection('55555555-5555-4555-8555-555555555555', 'gsc')]);
+    renderWithProviders(
+      <DataSourceSetup required={['merchant_center']} title="Connect Merchant Center" />,
+      {
+        initialEntries: [`/products/abc?project=${PROJECT}`],
+        projectSelection: projectScope(activeProject, 'owner'),
+      },
+    );
+
+    await ue.click(await screen.findByRole('button', { name: 'Connect Merchant Center' }));
+    const target = new URL(vi.mocked(hardNavigate).mock.calls[0]![0], 'https://app.test');
+    expect(target.pathname).toBe(
+      `/api/v1/integrations/workspaces/${WS}/oauth/merchant_center/start`,
+    );
+    expect(new URL(target.searchParams.get('return_to')!, 'https://app.test').pathname).toBe(
+      '/products/abc',
+    );
   });
 
   it("shows the page's empty state until any source connects, then the rows", async () => {

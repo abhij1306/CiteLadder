@@ -44,7 +44,7 @@ function expiryOptions(today: string) {
       label: (
         <>
           {days === 1 ? '1 day' : `${days} days`}{' '}
-          <Text variant="body" tone="ink-2">
+          <Text variant="description">
             ({formatWeekdayDate({ isoDay: addIsoDays(today, days), weekday: 'short', today })})
           </Text>
         </>

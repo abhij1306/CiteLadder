@@ -11,6 +11,8 @@ import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 
 import { policy } from './config.ts';
+import { interactiveCapacity } from './config/execution.ts';
+import { isPoolExhausted } from './db/errors.ts';
 import { getLogger } from './logging.ts';
 
 const logger = getLogger('api.errors');
@@ -104,8 +106,17 @@ function statusPhrase(response: Response): string {
   return response.statusText || 'Error';
 }
 
-export const onError: ErrorHandler = (error, c) => {
+const poolBusy = () =>
+  new ApiError(503, 'This server is busy; try again shortly', {
+    headers: { 'retry-after': String(interactiveCapacity.retryAfterSeconds) },
+  });
+
+export const onError: ErrorHandler = (thrown, c) => {
   const requestId = requestIdOf(c);
+  const exhausted = isPoolExhausted(thrown);
+  if (exhausted)
+    logger.warning('database_pool_exhausted', { method: c.req.method, path: c.req.path });
+  const error = exhausted ? poolBusy() : thrown;
   if (error instanceof ApiError) {
     return c.json(
       errorEnvelope({

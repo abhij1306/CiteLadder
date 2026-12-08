@@ -22,7 +22,12 @@
   --ramp-stone-10: oklch(10% 0.008 40);
   --ramp-stone-11_6: oklch(11.6% 0.0023 17);
   --ramp-stone-13: oklch(13% 0.018 42);
+  --ramp-stone-15: oklch(15% 0.01 55);
+  --ramp-stone-16_5: oklch(16.5% 0.012 50);
   --ramp-stone-18_3: oklch(18.3% 0.0026 67.7);
+  --ramp-stone-37: oklch(37% 0.012 60);
+  --ramp-stone-74: oklch(74% 0.012 70);
+  --ramp-stone-96_5: oklch(96.5% 0.006 80);
   --ramp-stone-97_6: oklch(97.6% 0.018 70);
   --ramp-stone-99-a55: oklch(99% 0.008 70 / 55%);
   --ramp-orange-17: oklch(17% 0.03 45);
@@ -102,6 +107,17 @@
 
 :root[data-marketing-surface] {
   --color-secondary-edge: var(--color-button-edge);
+  --text-color-ink: var(--ramp-stone-15);
+  --text-color-ink-2: var(--ramp-stone-37);
+  --color-site-footer: var(--ramp-stone-16_5);
+  --text-color-site-footer-ink: var(--ramp-stone-96_5);
+  --text-color-site-footer-ink-2: var(--ramp-stone-74);
+  --color-site-footer-rule: var(--ramp-white-a10);
+  --color-site-footer-hover: var(--ramp-white-a6);
+  --site-shadow-cta:
+    0 1px 2px var(--ramp-orange-63_4-a32), 0 8px 20px -8px var(--ramp-orange-63_4-a32);
+  --site-shadow-cta-hover:
+    0 2px 4px var(--ramp-orange-63_4-a32), 0 14px 32px -10px var(--ramp-orange-70_3-a38);
   --color-site-mark: var(--ramp-neutral-55_6);
   --color-site-chip: var(--ramp-neutral-94_6);
   --text-color-site-chip-ink: var(--ramp-neutral-26_9);
@@ -144,6 +160,8 @@
 }
 
 :root[data-marketing-surface][data-theme='dark'] {
+  --text-color-ink: var(--ramp-neutral-96_7);
+  --text-color-ink-2: var(--ramp-neutral-72_5);
   --color-site-page: var(--ramp-stone-18_3);
   --color-ground: var(--ramp-stone-18_3);
   --color-panel: var(--ramp-neutral-21_2);

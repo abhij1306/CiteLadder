@@ -21,6 +21,7 @@ export function FactsTable({ query }: Readonly<{ query: UseQueryResult<AccuracyF
   const facts = query.data?.facts ?? [];
   return (
     <DataTable
+      paging={{ noun: 'facts' }}
       label="Claims by fact"
       columns={COLUMNS}
       {...tableState(query, facts)}

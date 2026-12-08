@@ -130,6 +130,7 @@ export function ProductPrompts({ outcomes }: Readonly<{ outcomes: ProductPromptO
   return (
     <>
       <DataTable
+        paging={{ noun: 'prompts' }}
         title="Prompts"
         description={sampleLabel(outcomes.runs)}
         columns={columns}

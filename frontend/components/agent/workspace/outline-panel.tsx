@@ -47,7 +47,7 @@ export function OutlinePanel({
   const tree = nest(pageOutline(body));
   if (tree.length === 0)
     return (
-      <Text as="p" variant="body" tone="ink-2">
+      <Text as="p" variant="description">
         This page has no headings yet.
       </Text>
     );

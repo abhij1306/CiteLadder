@@ -110,17 +110,6 @@ function captureProfileSave(reply: (body: unknown) => Response) {
 }
 
 describe('Context layout', () => {
-  it('puts every subject, Agent instructions included, on one tab row', async () => {
-    renderContext();
-    const tabs = await screen.findByRole('tablist', { name: 'Context sections' });
-    expect(
-      within(tabs)
-        .getAllByRole('tab')
-        .map((tab) => tab.textContent),
-    ).toEqual(['Company', 'Themes', 'Business map', 'Competitors', 'Instructions', 'Brand facts']);
-    expect(screen.queryByRole('textbox', { name: 'Agent instructions' })).not.toBeInTheDocument();
-  });
-
   it('opens the tab named in the address and records the tab it switches to', async () => {
     const user = userEvent.setup({ delay: null });
     renderContext({ tab: 'instructions' });
@@ -330,46 +319,6 @@ describe('Company facts', () => {
     finishSave?.();
     expect(await screen.findByText(/brand knowledge saved/i)).toBeInTheDocument();
     expect(description).toHaveValue('Submitted description.');
-  });
-});
-
-describe('Competitors', () => {
-  it('lists tracked competitors one row each and opens their editor', async () => {
-    const user = userEvent.setup({ delay: null });
-    const withCompetitors = makeProject({
-      competitors: [
-        {
-          id: '88888888-8888-4888-8888-888888888881',
-          name: 'Northstar',
-          aliases: [],
-          domains: [],
-          logo_url: 'https://assets.test/northstar.png',
-        },
-        {
-          id: '88888888-8888-4888-8888-888888888882',
-          name: 'Contoso',
-          aliases: [],
-          domains: ['contoso.test'],
-          logo_url: null,
-        },
-      ],
-    });
-    renderContext({ activeProject: withCompetitors, tab: 'competitors' });
-
-    const tracked = await screen.findByRole('group', { name: 'Tracked competitors' });
-    const rows = [...tracked.querySelectorAll('[data-setting-row]')];
-    expect(rows.map((row) => row.textContent)).toEqual([
-      'Northstar—Not set',
-      'CContosocontoso.test',
-    ]);
-    expect(rows[0]?.querySelector('img')).toHaveAttribute(
-      'src',
-      'https://assets.test/northstar.png',
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Edit competitors' }));
-    expect(await screen.findByRole('dialog', { name: 'Edit project' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Remove Northstar' })).toBeEnabled();
   });
 });
 

@@ -27,10 +27,6 @@ export function usePromptSet() {
   const ordered = useMemo(() => libraryOrder(sets), [sets]);
   const prompts = useMemo(() => ordered.flatMap((set) => set.prompts), [ordered]);
   const setNames = useMemo(() => rowSetNames(sets), [sets]);
-  const commerceSetIds: ReadonlySet<string> = useMemo(
-    () => new Set(sets.filter((set) => set.kind === 'commerce').map((set) => set.id)),
-    [sets],
-  );
 
   const createMutation = useMutation(promptsMutations.ensureSet(scope));
 
@@ -44,7 +40,6 @@ export function usePromptSet() {
     promptSet,
     prompts,
     setNames,
-    commerceSetIds,
     limits: listQuery.data?.limits ?? null,
     isLoading: listQuery.isLoading && !embedded.length,
     error: listQuery.error,

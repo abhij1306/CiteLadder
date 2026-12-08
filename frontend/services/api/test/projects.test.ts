@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -8,9 +8,10 @@ import { projectCreate, projectUpdate } from '../src/projects/inputs.ts';
 import {
   createProject,
   readProject,
+  listProjectSummaries,
   updateProject,
-  deleteProject,
 } from '../src/projects/service.ts';
+import { deleteProject, finishProjectDeletion } from '../src/projects/deletion.ts';
 import { appendCostProjection } from '../src/audits/costs.ts';
 import { commandCenter } from '../src/projects/command-center.ts';
 import { prompt, promptSet } from './prompt-fixtures.ts';
@@ -23,13 +24,16 @@ import {
   testConfig,
   testDatabase,
 } from './support.ts';
+import { SiteFixtures } from './site-health-fixtures.ts';
 import { VisibilityFixtures } from './visibility-fixtures.ts';
 
 describe('project owner', () => {
   const db = testDatabase();
   const fixtures = new Fixtures(db);
   const measurements = new VisibilityFixtures(db);
+  const site = new SiteFixtures(db);
   afterAll(async () => {
+    await site.cleanup();
     await measurements.cleanup();
     await fixtures.cleanup();
     await db.destroy();
@@ -116,6 +120,76 @@ describe('project owner', () => {
     });
     await deleteProject(db, scope);
     await expect(readProject(db, scope)).rejects.toMatchObject({ status: 404 });
+  });
+  it('hides a deleted project at once and removes its rows only when the runner has budget', async () => {
+    const t = await tenant();
+    await grant(db, t.accountId, { key: 'project_deletion', value: 1 });
+    const created = await createProject(
+      db,
+      t.workspaceId,
+      t.userId,
+      projectCreate.parse({ name: 'Large crawl' }),
+    );
+    const scope = { workspaceId: t.workspaceId, projectId: created.id };
+    const urls = ['https://acme.com/', 'https://acme.com/a', 'https://acme.com/b'];
+    await db
+      .insertInto('site_urls')
+      .values(
+        urls.map((url) => ({
+          id: randomUUID(),
+          workspace_id: t.workspaceId,
+          project_id: created.id,
+          normalized_url: url,
+          display_url: url,
+          url_hash: createHash('sha256').update(url).digest('hex'),
+          host: 'acme.com',
+          depth: 0,
+          corpus_disposition: 'analyze',
+          disposition_reason: 'html_content',
+          disposition_version: '1',
+          item_kind: 'html_page',
+          latest_content_type: '',
+          latest_source_kind: 'sitemap',
+          latest_title: '',
+          first_seen_at: new Date(),
+          last_seen_at: new Date(),
+        })),
+      )
+      .execute();
+    const siteUrls = () =>
+      db.selectFrom('site_urls').select('id').where('project_id', '=', created.id).execute();
+
+    await deleteProject(db, scope);
+    await expect(readProject(db, scope)).rejects.toMatchObject({ status: 404 });
+    expect(await listProjectSummaries(db, t.workspaceId)).toEqual([]);
+    await expect(deleteProject(db, scope)).rejects.toMatchObject({ status: 404 });
+
+    expect(await finishProjectDeletion(db, scope, () => false)).toBe('paused');
+    expect(await siteUrls()).toHaveLength(3);
+    expect(await finishProjectDeletion(db, scope)).toBe('removed');
+    expect(await siteUrls()).toEqual([]);
+    expect(
+      await db.selectFrom('projects').select('id').where('id', '=', created.id).execute(),
+    ).toEqual([]);
+  });
+  it('removes an analysis in a deletion batch together with the revision that supersedes it', async () => {
+    const seed = await site.crawl();
+    const { analysisId } = await site.page(seed, '/', {});
+    await sql`insert into site_page_analyses
+      select (jsonb_populate_record(a, jsonb_build_object(
+        'id', gen_random_uuid(), 'supersedes_analysis_id', a.id, 'is_current', false))).*
+      from site_page_analyses a where a.id = ${analysisId}`.execute(db);
+    const analyses = () =>
+      db
+        .selectFrom('site_page_analyses')
+        .select('id')
+        .where('project_id', '=', seed.projectId)
+        .execute();
+    expect(await analyses()).toHaveLength(2);
+
+    await db.deleteFrom('site_page_analyses').where('id', '=', analysisId).execute();
+
+    expect(await analyses()).toEqual([]);
   });
   it('keeps competitor and domain rows, IDs and logos across repeated editor saves', async () => {
     const t = await tenant();
@@ -413,7 +487,9 @@ describe('project owner', () => {
     const projection = await db
       .transaction()
       .execute((trx) => appendCostProjection(trx, t.workspaceId, artifact.id));
-    await deleteProject(db, { workspaceId: t.workspaceId, projectId: t.projectId });
+    const deleted = { workspaceId: t.workspaceId, projectId: t.projectId };
+    await deleteProject(db, deleted);
+    expect(await finishProjectDeletion(db, deleted)).toBe('removed');
     expect(
       await db
         .selectFrom('execution_cost_projections')
@@ -428,6 +504,9 @@ describe('project owner', () => {
     const audit = await retained.audit(t);
     await retained.execution(t, { auditId: audit });
     await deleteProject(db, { workspaceId: t.workspaceId, projectId: t.projectId });
+    expect(
+      await finishProjectDeletion(db, { workspaceId: t.workspaceId, projectId: t.projectId }),
+    ).toBe('removed');
     expect(
       await db.selectFrom('projects').select('id').where('id', '=', t.projectId).execute(),
     ).toEqual([]);

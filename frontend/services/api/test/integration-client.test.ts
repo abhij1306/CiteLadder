@@ -45,6 +45,38 @@ describe('Bing property discovery', () => {
     ]);
     expect(requested).toEqual(['', 'next-page']);
   });
+  it('discovers Merchant Center accounts across pages and skips accounts without a numeric id', async () => {
+    const requested: string[] = [];
+    const client = new IntegrationClient(
+      {},
+      {
+        fetch: async (input) => {
+          const url = new URL(String(input));
+          const token = url.searchParams.get('pageToken') ?? '';
+          requested.push(`${url.hostname}${url.pathname}?${token}`);
+          const page = token
+            ? { accounts: [{ accountId: '222', name: 'accounts/222' }] }
+            : {
+                accounts: [
+                  { accountId: '111', accountName: 'Cube Store', name: 'accounts/111' },
+                  { accountId: 'accounts/x', accountName: 'Bad' },
+                ],
+                nextPageToken: 'next-page',
+              };
+          return new Response(JSON.stringify(page), { status: 200 });
+        },
+        sleep: async () => {},
+      },
+    );
+    expect(await client.properties('merchant_center', 'recorded-token')).toEqual([
+      { property_ref: '111', label: 'Cube Store (111)' },
+      { property_ref: '222', label: '222' },
+    ]);
+    expect(requested).toEqual([
+      'merchantapi.googleapis.com/accounts/v1/accounts?',
+      'merchantapi.googleapis.com/accounts/v1/accounts?next-page',
+    ]);
+  });
   it('retains the complete Bing report while normalizing only usable metric rows', async () => {
     const report = {
       d: [
@@ -76,6 +108,7 @@ describe('Bing property discovery', () => {
     ['gsc', { siteEntry: 'malformed' }],
     ['bing', { d: {} }],
     ['ga4', { accountSummaries: [], nextPageToken: 23 }],
+    ['merchant_center', { accounts: [{ accountName: 'No id' }] }],
   ] as const)('classifies a malformed %s discovery response', async (provider, payload) => {
     const client = new IntegrationClient(
       {},

@@ -83,17 +83,22 @@ it('stages a dry-run proposal that commits with the reply, then executes once fo
   const t = await tenant();
   const stranger = await tenant();
   const added = 'Which running shoes grip trails best?';
+  const stray = 'cheapest flights to lisbon';
   const { chatId, messageId, proposals } = await proposed(t.scope, [
     { kind: 'add_prompts', payload: { prompt_set_id: t.setId, prompts: [] } },
-    { kind: 'add_prompts', payload: { prompt_set_id: t.setId, prompts: [{ text: added }] } },
+    {
+      kind: 'add_prompts',
+      payload: { prompt_set_id: t.setId, prompts: [{ text: added }, { text: stray }] },
+    },
   ]);
   expect(proposals).toEqual([
     {
       kind: 'change',
       index: 0,
-      title: 'Add 1 prompt',
+      title: 'Add 2 prompts',
       rows: [
         { label: 'Prompt set', value: 'Set' },
+        { label: 'Prompt', value: stray, flagged: true },
         { label: 'Prompt', value: added },
       ],
       spend: null,
@@ -124,7 +129,11 @@ it('stages a dry-run proposal that commits with the reply, then executes once fo
   expect(await outcome(t.scope, chatId)).toMatchObject([{ outcome: 'open' }]);
 
   expect((await Promise.all([decide(colleague), decide(colleague)])).sort()).toEqual([200, 409]);
-  expect(await promptTexts(t.setId)).toEqual(['Which running shoes suit road use?', added]);
+  expect((await promptTexts(t.setId)).sort()).toEqual([
+    added,
+    'Which running shoes suit road use?',
+    stray,
+  ]);
   expect(await outcome(t.scope, chatId)).toMatchObject([{ outcome: 'executed' }]);
   expect(
     await db

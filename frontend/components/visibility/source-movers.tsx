@@ -21,10 +21,10 @@ type Mover = Movers['risers'][number];
 
 const MOVER_ROWS = 5;
 
-export function useSourceMovers(
+export function sourceMoversRead(
   filters: SourceFilters,
   queries: SourceQueries,
-  { dimension, enabled }: Readonly<{ dimension: 'domain' | 'url'; enabled: boolean }>,
+  dimension: 'domain' | 'url',
 ) {
   const comparison = queries.visibilityQuery.data?.comparison;
   const baseline = comparison?.status === 'comparable' ? comparison.baseline_audit_ids : undefined;
@@ -34,13 +34,22 @@ export function useSourceMovers(
     dimension,
     limit: MOVER_ROWS,
   };
-  return useQuery({
-    ...visibilityQueries.sourceMovers(
+  return {
+    options: visibilityQueries.sourceMovers(
       { workspaceId: queries.workspaceId, projectId: queries.projectId },
       params,
     ),
-    enabled: enabled && Boolean(queries.activeRunId && baseline?.length),
-  });
+    ready: Boolean(queries.activeRunId && baseline?.length),
+  };
+}
+
+export function useSourceMovers(
+  filters: SourceFilters,
+  queries: SourceQueries,
+  { dimension, enabled }: Readonly<{ dimension: 'domain' | 'url'; enabled: boolean }>,
+) {
+  const { options, ready } = sourceMoversRead(filters, queries, dimension);
+  return useQuery({ ...options, enabled: enabled && ready });
 }
 
 const NO_BASELINE = 'No earlier run to compare';
@@ -56,7 +65,7 @@ const STATUS_COPY: Record<string, string> = {
 };
 
 const MOVER_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'source', label: 'Source' },
+  { key: 'source', kind: 'identity', label: 'Source' },
   { key: 'share', label: 'Share', width: 'status', kind: 'number' },
   { key: 'change', label: 'Change', width: 'figure', kind: 'number' },
 ];
@@ -150,7 +159,7 @@ export function TopMoversCard({
           <TableCell>
             <ClampText lines={1}>{dimension === 'url' ? pathOf(mover.key) : mover.key}</ClampText>
           </TableCell>
-          <TableCell numeric tone="ink-2">
+          <TableCell numeric meta>
             {`${percent(mover.previous_share)} → ${percent(mover.current_share)}`}
           </TableCell>
           <TableCell numeric>

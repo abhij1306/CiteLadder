@@ -12,6 +12,7 @@ import type { Database } from '../db/database.ts';
 import { storedInstant, timestamptz, utcTextOf } from '../db/timestamps.ts';
 import type { ParsedDatetime } from '../http/datetimes.ts';
 import { onlyOf } from '../lists.ts';
+import { segmented, segmentMatch } from './segments.ts';
 import type { RunSelection } from './selection.ts';
 import {
   cohortMetrics,
@@ -43,6 +44,7 @@ export type RunScope = {
   projectId: string;
   marketId?: string | null;
   topicId?: string | null;
+  persona?: string | null;
 };
 export const marketOf = (scope: { marketId?: string | null }) => scope.marketId ?? null;
 
@@ -66,11 +68,11 @@ function measuredRuns(db: Database, scope: RunScope, window: MeasuredWindow) {
   let query = db
     .selectFrom('metric_snapshots as snapshot')
     .innerJoin('audits as audit', 'audit.id', 'snapshot.audit_id')
-    .leftJoin('audit_topic_metrics as topic', (join) =>
+    .leftJoin('audit_segment_metrics as segment', (join) =>
       join
-        .onRef('topic.audit_id', '=', 'audit.id')
-        .on('topic.workspace_id', '=', scope.workspaceId)
-        .on(sql<boolean>`topic.topic_id = ${scope.topicId ?? null}`),
+        .onRef('segment.audit_id', '=', 'audit.id')
+        .on('segment.workspace_id', '=', scope.workspaceId)
+        .on(segmentMatch('segment', scope)),
     )
     .where('snapshot.workspace_id', '=', scope.workspaceId)
     .where('snapshot.project_id', '=', scope.projectId)
@@ -80,7 +82,7 @@ function measuredRuns(db: Database, scope: RunScope, window: MeasuredWindow) {
     .where('audit.audit_scope', '=', visibility.brand_audit_scope)
     .where('audit.status', 'in', visibility.dashboard_audit_statuses)
     .where('audit.completed_at', 'is not', null);
-  if (scope.topicId) query = query.where('topic.id', 'is not', null);
+  if (segmented(scope)) query = query.where('segment.id', 'is not', null);
   if (window.auditId !== undefined) query = query.where('audit.id', '=', window.auditId);
   if (window.fromAt) query = query.where('audit.completed_at', '>=', instantOperand(window.fromAt));
   if (window.toAt) query = query.where('audit.completed_at', '<=', instantOperand(window.toAt));
@@ -106,7 +108,8 @@ export async function loadMeasuredRuns(
   scope: RunScope,
   window: MeasuredWindow,
 ): Promise<MeasuredRun[]> {
-  const measured = (column: string) => sql.ref(`${scope.topicId ? 'topic' : 'snapshot'}.${column}`);
+  const measured = (column: string) =>
+    sql.ref(`${segmented(scope) ? 'segment' : 'snapshot'}.${column}`);
   const rows = await measuredRuns(db, scope, window)
     .select([
       sql<string>`${measured('id')}`.as('snapshot_id'),

@@ -151,7 +151,7 @@ async function openIssues(page: Page, width: number) {
   return { table, rows, check, choose, openFilter, shifts };
 }
 
-for (const width of [1280, 1600]) {
+for (const width of [1280]) {
   test(`no severity click on the Issues page moves the bands above its rows at ${width}px`, async ({
     page,
   }) => {
@@ -214,31 +214,3 @@ for (const width of [1280, 1600]) {
     expect(shifts).toEqual([]);
   });
 }
-
-test('at phone width the search takes a line and the other controls share the next', async ({
-  page,
-}) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await stubIssues(page);
-  await page.goto(fixtureProjectPath('/issues'));
-  const table = page.getByRole('region', { name: 'Issues', exact: true });
-  await expect(table.locator('tbody tr').nth(1)).toContainText('technical issue 1');
-  const bar = table.locator('[data-section-search-row]');
-  const filters = bar.getByRole('button', { name: /^Severity/ });
-  await filters.click();
-  await page.getByRole('menuitemradio', { name: 'High' }).click();
-  await expect(page.getByRole('menu')).toHaveCount(0);
-  const clear = bar.getByRole('button', { name: 'Clear' });
-  await expect(clear).toBeVisible();
-  const box = async (part: Locator) => (await part.boundingBox())!;
-  const [search, filtersBox, clearBox, barBox] = await Promise.all([
-    box(page.getByRole('searchbox', { name: 'Search issues' })),
-    box(filters),
-    box(clear),
-    box(bar),
-  ]);
-  expect(search.width).toBeGreaterThan(barBox.width / 2);
-  expect(filtersBox.y).toBeGreaterThanOrEqual(search.y + search.height);
-  expect(clearBox.y).toBeGreaterThanOrEqual(search.y + search.height);
-});

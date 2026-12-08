@@ -75,6 +75,7 @@ export async function authorizeProject(
         .selectAll()
         .where('id', '=', id)
         .where('workspace_id', 'in', workspaces)
+        .where('deletion_requested_at', 'is', null)
         .executeTakeFirst()
     : undefined;
   if (!row) throw new McpInputError('Project was not found in this account');
@@ -168,7 +169,8 @@ export async function listAccountProjects(
       'p.primary_market',
     ])
     .select(utcText(sql.ref('p.created_at')).as('cursor_at'))
-    .where('p.workspace_id', 'in', workspaces);
+    .where('p.workspace_id', 'in', workspaces)
+    .where('p.deletion_requested_at', 'is', null);
   if ('kind' in principal) query = query.where('p.id', '=', principal.projectId);
   if (cursor) {
     const [at, id] = decodeCursor(cursor, 2);
@@ -213,6 +215,7 @@ async function searchProjects({ db, workspaces, projectId, limit, like, append }
     .selectFrom('projects')
     .select(['id', 'name', 'brand_name', 'website_url'])
     .where('workspace_id', 'in', workspaces)
+    .where('deletion_requested_at', 'is', null)
     .where((eb) =>
       eb.or([like('name'), like('brand_name'), like('website_url'), like('industry')]),
     );

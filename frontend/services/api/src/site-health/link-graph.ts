@@ -211,7 +211,6 @@ export function buildLinkMetrics(
       .sort((a, b) => shares.get(b)! - shares.get(a)! || compareText(a, b))
       .map((id, index) => [id, index + 1]),
   );
-  const sources = [...new Set(pages.map((page) => page.artifactId))].sort(compareText);
   const byId = new Map(pages.map((page) => [page.id, page]));
   const destinations = anchorDestinations(outgoing);
   return pages.map((page) => {
@@ -230,7 +229,15 @@ export function buildLinkMetrics(
       authority_rank: ranks.get(page.id)!,
       top_inbound: neighbours(ins, true, limit),
       top_outbound: neighbours(outs, false, limit),
-      source_artifact_ids: sources,
+      source_artifact_ids: [
+        ...new Set(
+          [
+            page.id,
+            ...ins.map((edge) => edge.source),
+            ...outs.flatMap((edge) => edge.target ?? []),
+          ].flatMap((id) => byId.get(id)?.artifactId ?? []),
+        ),
+      ].sort(compareText),
       anchor_diagnostics: anchorDiagnostics(outs, byId, destinations),
     };
   });

@@ -169,11 +169,27 @@ export const agentProposalSchema = z.discriminatedUnion('kind', [
     kind: z.literal('change'),
     index: z.number().int().nonnegative(),
     title: z.string(),
-    rows: z.array(responseObject({ label: z.string(), value: z.string() })),
+    rows: z.array(
+      responseObject({
+        label: z.string(),
+        value: z.string(),
+        flagged: z.boolean().optional(),
+      }),
+    ),
     spend: z.string().nullable(),
     opens: responseObject({ label: z.string(), path: z.string() }).nullable(),
     outcome: z.enum(['open', 'executed', 'dismissed', 'unavailable']),
     refusal: z.string().nullable().default(null),
+  }),
+  responseObject({
+    kind: z.literal('connector'),
+    index: z.number().int().nonnegative(),
+    connector: z.string(),
+    tool: z.string(),
+    title: z.string(),
+    rows: z.array(responseObject({ label: z.string(), value: z.string() })),
+    requested_by: uuid(),
+    outcome: z.enum(['open', 'executed', 'dismissed', 'unavailable']),
   }),
 ]);
 export type AgentProposal = z.infer<typeof agentProposalSchema>;
@@ -280,6 +296,7 @@ export const agentChatDetailSchema = responseObject({
   latest_run: agentRunSchema.nullable(),
   outputs: z.array(agentOutputSchema),
   page_fetch: agentPageFetchSchema.nullable().default(null),
+  connectors_off: z.array(z.string()).default([]),
   actions: z
     .array(responseObject({ id: uuid(), target_label: z.string(), status: actionStatusSchema }))
     .default([]),
@@ -498,6 +515,7 @@ export function agentRequestSchemas(bounds: {
   output_title_max_chars: number;
   output_body_max_chars: number;
   instructions_max_chars: number;
+  connectors_max: number;
 }) {
   const message = z.string().max(bounds.message_max_chars).trim().min(1);
   const skill = z.string().max(64).nullish();
@@ -517,6 +535,10 @@ export function agentRequestSchemas(bounds: {
       `Attachments hold up to ${bounds.attachments_total_max_chars} characters together`,
     )
     .default([]);
+  const connectorsOff = z
+    .array(z.string().max(64))
+    .max(bounds.connectors_max)
+    .refine((ids) => new Set(ids).size === ids.length, 'Connectors must be unique');
   return {
     create: z.strictObject({
       message,
@@ -528,6 +550,7 @@ export function agentRequestSchemas(bounds: {
       attachments,
       model,
       reasoning_effort: reasoningEffort,
+      connectors_off: connectorsOff.default([]),
     }),
     message: z.strictObject({
       message,
@@ -536,7 +559,11 @@ export function agentRequestSchemas(bounds: {
       attachments,
       model,
       reasoning_effort: reasoningEffort,
+      connectors_off: connectorsOff.optional(),
     }),
+    decision: z
+      .strictObject({ always_allow: z.boolean().default(false) })
+      .default({ always_allow: false }),
     edit: z.strictObject({
       base_revision_id: uuid(),
       title: z.string().max(bounds.output_title_max_chars).trim().min(1),
@@ -551,5 +578,6 @@ type AgentRequestSchemas = ReturnType<typeof agentRequestSchemas>;
 export type AgentChatCreateRequest = z.input<AgentRequestSchemas['create']>;
 export type AgentMessageRequest = z.input<AgentRequestSchemas['message']>;
 export type AgentOutputEditRequest = z.input<AgentRequestSchemas['edit']>;
+export type AgentProposalDecisionRequest = z.input<AgentRequestSchemas['decision']>;
 export type AgentInstructionsRequest = z.input<AgentRequestSchemas['instructions']>;
 export type AgentOutputTargetRequest = z.input<AgentRequestSchemas['target']>;

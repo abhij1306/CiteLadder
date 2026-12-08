@@ -13,7 +13,13 @@ import {
   totalSourceSessions,
 } from '@/lib/ai-traffic/series';
 import { bucketCountLabel } from '@/lib/ai-traffic/options';
-import { formatAmount, formatCount, formatPercent, formatWindowDate } from '@/lib/format';
+import {
+  formatAmount,
+  formatCount,
+  formatPercent,
+  formatWindowDate,
+  percentTick,
+} from '@/lib/format';
 import { stringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
 import { Tabs, TabPanel } from '@/components/ui/tabs';
 import {
@@ -126,7 +132,7 @@ function ReferralShareCard({ data }: Readonly<{ data: AiReferrals }>) {
         windowEnd: data.window_end,
       })}
       unit="Share"
-      formatTick={(value) => `${Math.round(value)}%`}
+      formatTick={percentTick}
     />
   );
 }
@@ -164,8 +170,9 @@ function SourceTotals({ data }: Readonly<{ data: AiReferrals }>) {
 }
 
 function sourceColumns(currency: string | null): DataTableColumn[] {
+  const unit = currency ?? 'currency unavailable';
   return [
-    { key: 'source', label: 'Source' },
+    { key: 'source', kind: 'identity', label: 'Source' },
     { key: 'sessions', label: 'Sessions', width: 'figure', kind: 'number' },
     { key: 'share', label: 'Share of GA4 sessions', width: 'metric', kind: 'number' },
     { key: 'engagement', label: 'Engagement rate', width: 'metric', kind: 'number' },
@@ -173,8 +180,20 @@ function sourceColumns(currency: string | null): DataTableColumn[] {
     { key: 'transactions', label: 'Transactions', width: 'figure', kind: 'number' },
     {
       key: 'revenue',
-      label: `Purchase revenue (${currency ?? 'currency unavailable'})`,
+      label: `Purchase revenue (${unit})`,
       width: 'metric',
+      kind: 'number',
+    },
+    {
+      key: 'attributed-revenue',
+      label: `Attributed revenue (${unit})`,
+      width: 'metric',
+      kind: 'number',
+    },
+    {
+      key: 'attributed-key-events',
+      label: 'Attributed key events',
+      width: 'figure',
       kind: 'number',
     },
   ];
@@ -206,6 +225,15 @@ function SourceTotalsRows({ data }: Readonly<{ data: AiReferrals }>) {
                 value={measures?.purchase_revenue ?? null}
                 format={(v) => formatAmount(v, data.currency_code)}
               />
+            </TableCell>
+            <TableCell numeric>
+              <Measure
+                value={measures?.attributed_purchase_revenue ?? null}
+                format={(v) => formatAmount(v, data.currency_code)}
+              />
+            </TableCell>
+            <TableCell numeric>
+              <Measure value={measures?.attributed_key_events ?? null} format={formatCount} />
             </TableCell>
           </TableRow>
         );

@@ -2,6 +2,7 @@ import { AreaChart } from '@/components/ui/area-chart';
 import type { TrendPoint } from '@/components/ui/series-data';
 import type { ReadyWebAnalyticsReport, WebAnalyticsSeries } from '@/lib/api/web-analytics';
 import { formatCount, formatShortDate } from '@/lib/format';
+import { isoDayTimestamp } from '@/lib/iso-day';
 
 export const MAX_CHART_LINES = 4;
 
@@ -27,6 +28,7 @@ function points(
   return trend.map((point, index) => ({
     label: formatShortDate(point.date),
     value: values[index] ?? null,
+    timestamp: isoDayTimestamp(point.date),
   }));
 }
 

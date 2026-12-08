@@ -2,6 +2,7 @@ import {
   useContext,
   useId,
   useLayoutEffect,
+  useState,
   type ComponentProps,
   type ReactNode,
   type RefObject,
@@ -11,6 +12,7 @@ import { createPortal } from 'react-dom';
 import { BusyRung } from '@/components/ui/rung-meter';
 import {
   DataTableColumns,
+  type ColumnWidths,
   type DataTableColumn,
   type DataTableSelection,
 } from '@/components/ui/data-table-columns';
@@ -23,6 +25,7 @@ import {
 } from '@/components/ui/data-table-body';
 import { HeadControls, hasHeadControls, type TableToolbarProps } from '@/components/ui/filter-bar';
 import { Pager } from '@/components/ui/pager';
+import { useRowPaging, type DataTablePaging } from '@/components/ui/data-table-paging';
 import {
   Section,
   SectionBleed,
@@ -55,6 +58,7 @@ export function DataTable({
   state,
   refreshError,
   pager,
+  paging,
   busy,
   selection,
   footer,
@@ -70,6 +74,7 @@ export function DataTable({
   state?: DataTableState | DataTableInlineEmpty;
   refreshError?: RefreshError;
   pager?: DataTablePager;
+  paging?: DataTablePaging;
   busy?: Readonly<{ active: boolean; label: string }>;
   selection?: DataTableSelection;
   footer?: ReactNode;
@@ -78,12 +83,15 @@ export function DataTable({
   const headingId = useId();
   const level = useContext(StateHeadingLevelContext);
   const parts = dataTableParts({ title, label, headingId, columns, selection });
+  const [widths, setWidths] = useState<ColumnWidths>({});
   const { frameRef, probe, layout, shown, shownKeys } = useFittedColumns({
     columns,
     selection: Boolean(selection),
     scope: headingId,
+    widths,
   });
-  const paging = pagingLayout(pager, pageSize);
+  const rowPaging = useRowPaging({ children, paging, pager, pageSize });
+  const paged = pagingLayout(rowPaging.pager, rowPaging.pageSize);
   const scroll = useScrollFrame({ label: parts.regionLabel, start: false });
   const replacing = replacingState(state);
   const tray = headerShown({
@@ -118,17 +126,27 @@ export function DataTable({
           scope={headingId}
           layout={layout}
           probe={probe}
-          foot={<DataTableFoot footer={footer} pager={paging.pager} />}
+          foot={<DataTableFoot footer={footer} pager={paged.pager} />}
         >
-          <DataTableColumns columns={columns} selection={selection} />
+          <DataTableColumns
+            columns={columns}
+            selection={selection}
+            resize={{
+              widths,
+              onResize: (key, width) =>
+                setWidths(({ [key]: _previous, ...rest }) =>
+                  width === null ? rest : { ...rest, [key]: width },
+                ),
+            }}
+          />
           <DataTableBody
             cells={parts.colSpan}
             colSpan={shown.length + (selection ? 1 : 0)}
             state={replacing ? undefined : state}
-            pageSize={state?.kind === 'loading' ? pageSize : paging.pageSize}
+            pageSize={state?.kind === 'loading' ? pageSize : paged.pageSize}
           >
             <ShownColumnsContext value={shownKeys}>
-              {state === undefined ? children : null}
+              {state === undefined ? rowPaging.rows : null}
             </ShownColumnsContext>
           </DataTableBody>
         </DataTableFrame>

@@ -140,10 +140,10 @@ function ActionRow({ action, refOf }: Readonly<{ action: Action; refOf: Grouping
       />
       <TableCell>
         <ClampText box="cell-title">
-          <TextLink href={href} text="body" underline="hover" truncate box="fill-phone">
+          <TextLink href={href} underline="hover" truncate box="fill-phone">
             {title}
           </TextLink>
-          <ClampText box="fill-desktop" tone="ink-2">
+          <ClampText text="caption" box="fill-desktop">
             {caption}
           </ClampText>
         </ClampText>

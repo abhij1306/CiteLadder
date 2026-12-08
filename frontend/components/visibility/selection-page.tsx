@@ -6,8 +6,13 @@ import { readErrorProps } from '@/components/ui/notice';
 import { SectionStack } from '@/components/ui/section';
 import { StateBlock } from '@/components/ui/state-block';
 import { VisibilityEmptyState, type EmptyPage } from '@/components/visibility/empty-state';
-import { placesTopic, useVisibilityFilterMenu } from '@/components/visibility/visibility-toolbar';
+import {
+  placesPersona,
+  placesTopic,
+  useVisibilityFilterMenu,
+} from '@/components/visibility/visibility-toolbar';
 import { topicsQueries } from '@/lib/api/topics';
+import { visibilityQueries } from '@/lib/api/visibility-queries';
 import type { VisibilityView } from '@/lib/visibility/dashboard';
 import type {
   useVisibilityFilters,
@@ -72,6 +77,14 @@ export function useSelectionPageFilters({
     ...topicsQueries.list({ workspaceId: queries.workspaceId, projectId: queries.projectId }),
     enabled: topical,
   });
+  const persona = placesPersona(view);
+  const personasQuery = useQuery({
+    ...visibilityQueries.personas({
+      workspaceId: queries.workspaceId,
+      projectId: queries.projectId,
+    }),
+    enabled: persona,
+  });
   return useVisibilityFilterMenu({
     view,
     runs: queries.runPicker,
@@ -96,6 +109,13 @@ export function useSelectionPageFilters({
     onChangeMarket: filters.setMarket,
     ...(topical
       ? { topics: topicsQuery.data ?? [], topic: filters.topic, onChangeTopic: filters.setTopic }
+      : {}),
+    ...(persona
+      ? {
+          personas: personasQuery.data?.personas ?? [],
+          persona: filters.persona,
+          onChangePersona: filters.setPersona,
+        }
       : {}),
   });
 }

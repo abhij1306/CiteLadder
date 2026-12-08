@@ -52,6 +52,7 @@ function pathRow(slug: string) {
     search_position: null,
     organic_sessions: unavailable,
     key_events: 0,
+    purchase_revenue: null,
     last_crawl: null,
     errors_4xx: 0,
     errors_5xx: 0,
@@ -61,6 +62,7 @@ function pagesBody(items: unknown[], nextCursor: string | null = null) {
   return {
     window_start: '2026-01-01',
     window_end: '2026-01-28',
+    currency_code: null,
     next_cursor: nextCursor,
     observed_crawl_coverage: coverage,
     items,

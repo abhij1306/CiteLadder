@@ -6,9 +6,16 @@ import { IssueEvidence } from '@/components/site-health/issue-evidence';
 import { IssueSeverityMark } from '@/components/site-health/issue-severity-mark';
 import { Tag } from '@/components/ui/tag';
 import { CopyButton } from '@/components/ui/copy-button';
-import { Inline } from '@/components/ui/layout';
+import { Inline, Stack } from '@/components/ui/layout';
 import { DisclosureList, DisclosureRow } from '@/components/ui/list-row';
-import type { PageIssue } from '@citeladder/contracts';
+import {
+  isMetaSuggestionRule,
+  type MetaSuggestionRule,
+  type PageIssue,
+} from '@citeladder/contracts';
+import { MetaSuggestionView, SUGGESTION_LABEL } from '@/components/site-health/meta-suggestion';
+import { useMetaSuggestions } from '@/components/site-health/use-meta-suggestions';
+import { useProjectScope } from '@/lib/project/active-project-scope';
 import { dimensionLabel, scoreRoleLabels, severityRank } from '@/lib/site-health/issues';
 import { StateBlock } from '@/components/ui/state-block';
 import { TitledSection } from '@/components/ui/section';
@@ -70,6 +77,33 @@ function IssueRow({ issue, children }: Readonly<{ issue: PageIssue; children: Re
   );
 }
 
+function SuggestionInline({
+  issue,
+  crawlId,
+  rule,
+}: Readonly<{ issue: PageIssue; crawlId: string; rule: MetaSuggestionRule }>) {
+  const { workspaceId } = useProjectScope();
+  const suggestions = useMetaSuggestions({
+    workspaceId,
+    crawlId,
+    groupId: issue.group_id,
+    rule,
+    siteUrlIds: [issue.site_url_id],
+  });
+  return (
+    <Stack gap="tight">
+      <Text variant="caption-strong">{SUGGESTION_LABEL[suggestions.field]}</Text>
+      <MetaSuggestionView
+        suggestion={suggestions.suggestion(issue.site_url_id)}
+        generating={suggestions.generating(issue.site_url_id)}
+        allowed={suggestions.allowed}
+        subject={issue.display_url}
+        onGenerate={() => suggestions.request({ kind: 'pages', site_url_ids: [issue.site_url_id] })}
+      />
+    </Stack>
+  );
+}
+
 function IssueBody({ issue, crawlId }: Readonly<{ issue: PageIssue; crawlId: string }>) {
   const head = { ...issue, title: issue.issue_title, affected_url_count: 1 };
   const scores = scoreRoleLabels(issue.score_roles);
@@ -77,6 +111,9 @@ function IssueBody({ issue, crawlId }: Readonly<{ issue: PageIssue; crawlId: str
     <>
       <Remediation issue={issue} />
       <IssueEvidence occurrence={issue} />
+      {isMetaSuggestionRule(issue.rule_id) ? (
+        <SuggestionInline issue={issue} crawlId={crawlId} rule={issue.rule_id} />
+      ) : null}
       {scores.length > 0 ? (
         <Inline as="p" wrap>
           <Text variant="caption">Counts toward</Text>

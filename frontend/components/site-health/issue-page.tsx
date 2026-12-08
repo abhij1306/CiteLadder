@@ -54,6 +54,7 @@ import { FigureStrip } from '@/components/ui/figure-strip';
 import { ClampText } from '@/components/ui/clamp-text';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
+import { FactList } from '@/components/ui/facts';
 
 export type IssueHead = Pick<
   SiteIssue,
@@ -69,21 +70,12 @@ export type IssueHead = Pick<
   Partial<Pick<SiteIssue, 'page_kinds'>>;
 
 function IssueBrief({ issue }: Readonly<{ issue: IssueHead }>) {
-  if (!issue.description && !issue.remediation) return null;
-  return (
-    <Stack gap="item">
-      {issue.description ? (
-        <Text as="p" variant="body" box="prose">
-          {issue.description}
-        </Text>
-      ) : null}
-      {issue.remediation ? (
-        <Text as="p" variant="body" box="prose" wrap="lines">
-          {issue.remediation}
-        </Text>
-      ) : null}
-    </Stack>
-  );
+  const facts = [
+    issue.description ? { label: 'Check', value: issue.description } : null,
+    issue.remediation ? { label: 'Fix', value: issue.remediation } : null,
+  ].filter((fact) => fact !== null);
+  if (!facts.length) return null;
+  return <FactList layout="prose" facts={facts} />;
 }
 
 export function IssuePage({
@@ -125,6 +117,7 @@ export function IssuePage({
   return (
     <PageDrawerHost workspaceId={scope.workspaceId}>
       <ReportPage
+        width="full"
         trail={[
           {
             label: 'Issues',

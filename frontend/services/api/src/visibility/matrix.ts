@@ -8,6 +8,7 @@ import { matrixProjection, type MatrixRun } from './matrix-cells.ts';
 import { perceivedAnswers } from './perception.ts';
 import { applyIdentities, brandIdentities } from './brand-identities.ts';
 import type { RunScope } from './runs.ts';
+import { topicSegments } from './segments.ts';
 import { AnalysisNotFoundError } from './selection.ts';
 
 type Query = Omit<DashboardQuery, 'baselineId'>;
@@ -62,15 +63,7 @@ export async function getVisibilityMatrix(
   const auditIds = latest.flatMap((run) => (run ? [run.auditId] : []));
   const [topics, blocks, answers, marks] = await Promise.all([
     brandTopics(db, scope).select(['id', 'name']).execute(),
-    auditIds.length === 0
-      ? Promise.resolve([])
-      : db
-          .selectFrom('audit_topic_metrics')
-          .select(['audit_id', 'topic_id', 'topic_name', 'metrics'])
-          .where('workspace_id', '=', scope.workspaceId)
-          .where('project_id', '=', scope.projectId)
-          .where('audit_id', 'in', auditIds)
-          .execute(),
+    auditIds.length === 0 ? Promise.resolve([]) : topicSegments(db, scope, auditIds),
     Promise.all(
       latest.map((run, index) =>
         run
@@ -85,6 +78,7 @@ export async function getVisibilityMatrix(
               fromAt: null,
               toAt: null,
               topicId: null,
+              persona: scope.persona ?? null,
             })
           : Promise.resolve(null),
       ),

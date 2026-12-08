@@ -16,10 +16,15 @@ class InteractiveSlots {
     this.capacity = capacity;
   }
   acquire(): InteractiveSlot {
-    if (this.stopping.signal.aborted || this.held.size >= this.capacity.slots)
+    const slot = this.tryAcquire();
+    if (slot === null)
       throw new ApiError(429, 'This server is busy; try again shortly', {
         headers: { 'retry-after': String(this.capacity.retryAfterSeconds) },
       });
+    return slot;
+  }
+  tryAcquire(): InteractiveSlot | null {
+    if (this.stopping.signal.aborted || this.held.size >= this.capacity.slots) return null;
     let freed = false;
     const slot: InteractiveSlot = {
       signal: this.stopping.signal,

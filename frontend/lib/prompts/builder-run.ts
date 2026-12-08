@@ -8,7 +8,7 @@ import { PROMPT_BUILDER } from '@/lib/config/prompts';
 
 export type RunLimits = Pick<
   PromptFormLimits,
-  'generation_count_max' | 'brand_prompts_max' | 'seed_query_ids_max'
+  'generation_count_max' | 'brand_prompts_max' | 'seed_query_ids_max' | 'distribution_personas_max'
 >;
 export type GenerationMode = z.infer<typeof promptGenerationModeSchema>;
 
@@ -25,7 +25,7 @@ export type RunSettings = {
   brandedPercent: string;
   comparisonPercent: string;
   intent: Record<IntentKey, string>;
-  personas: string[];
+  personas: string[] | null;
   seedSource: SeedChoice | null;
   unticked: ReadonlySet<string>;
   runContext: string;
@@ -33,6 +33,14 @@ export type RunSettings = {
 
 export function seedSourceOf(settings: RunSettings, seeds: SeedQueries): SeedChoice {
   return settings.seedSource ?? seeds.sources[0]?.source ?? 'none';
+}
+
+export function personasOf(
+  settings: RunSettings,
+  context: { choices: readonly string[]; max: number },
+): string[] {
+  const picked = settings.personas ?? context.choices;
+  return picked.filter((persona) => context.choices.includes(persona)).slice(0, context.max);
 }
 
 export function defaultRunSettings(): RunSettings {
@@ -46,7 +54,7 @@ export function defaultRunSettings(): RunSettings {
       commercial: String(mix.commercial),
       transactional: String(mix.transactional),
     },
-    personas: [],
+    personas: null,
     seedSource: null,
     unticked: new Set(),
     runContext: '',
@@ -129,15 +137,18 @@ export function runRequest(
         branded_share: branded / 100,
         comparison_share: comparison / 100,
         intent_mix: { informational, commercial, transactional },
-        personas: settings.personas.filter((persona) => context.personaChoices.includes(persona)),
+        personas: personasOf(settings, {
+          choices: context.personaChoices,
+          max: context.limits.distribution_personas_max,
+        }),
       },
       ...seeds,
     },
   };
 }
 
-export type PlannedCoverage = 'on_target' | 'short' | 'empty' | 'not_planned';
-export type CoverageRow = {
+type PlannedCoverage = 'on_target' | 'short' | 'empty' | 'not_planned';
+type CoverageRow = {
   key: string;
   label: string;
   target: number;
@@ -190,33 +201,16 @@ export function topicCoverage(
   });
 }
 
-type Segment = 'core' | 'brand_diagnostic' | 'comparison';
-const SEGMENTS: readonly { key: Segment; label: string }[] = [
-  { key: 'core', label: 'Unbranded' },
-  { key: 'brand_diagnostic', label: 'Branded' },
-  { key: 'comparison', label: 'Competitor alternatives' },
-];
+export type ShortfallRow = CoverageRow & { state: 'short' | 'empty' };
 
-export type SegmentCoverageRow = CoverageRow & { segment: Segment };
-
-export function segmentCoverage(
+export function topicShortfall(
   request: PromptGenerateRequest,
+  topics: readonly Topic[],
   drafted: readonly PromptCandidate[],
-): SegmentCoverageRow[] {
-  if (request.mode === 'brand') return [];
-  const branded = request.distribution?.branded_share ?? 0;
-  const comparison = request.distribution?.comparison_share ?? 0;
-  const targets = apportion(request.count ?? 0, [
-    Math.max(0, 1 - branded - comparison),
-    branded,
-    comparison,
-  ]);
-  return SEGMENTS.flatMap(({ key, label }, index) => {
-    const target = targets[index] ?? 0;
-    const actual = drafted.filter((candidate) => candidate.cohort === key).length;
-    if (!target && !actual) return [];
-    return [{ key, segment: key, label, target, actual, state: coverageState(target, actual) }];
-  });
+): ShortfallRow[] {
+  return topicCoverage(request, topics, drafted).filter(
+    (row): row is ShortfallRow => row.state === 'short' || row.state === 'empty',
+  );
 }
 
 const missing = (row: CoverageRow) => Math.max(1, row.target - row.actual);
@@ -226,19 +220,4 @@ export function moreForTopic(
   row: CoverageRow,
 ): PromptGenerateRequest {
   return { ...request, topic_ids: [row.key], count: missing(row) };
-}
-
-export function moreForSegment(
-  request: PromptGenerateRequest,
-  row: SegmentCoverageRow,
-): PromptGenerateRequest {
-  return {
-    ...request,
-    count: missing(row),
-    distribution: {
-      ...request.distribution,
-      branded_share: row.segment === 'brand_diagnostic' ? 1 : 0,
-      comparison_share: row.segment === 'comparison' ? 1 : 0,
-    },
-  };
 }

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { EngineName } from '@/components/ui/engine-mark';
 import type { z } from 'zod';
 
 import { StatusMark } from '@/components/ui/status-mark';
@@ -9,7 +10,6 @@ import { TableCell, TableRow } from '@/components/ui/table';
 import { Absence } from '@/components/ui/absence';
 import type { visibilitySourceUrlSchema } from '@citeladder/contracts/visibility-evidence';
 import { Bot } from '@/lib/icons';
-import { useEngineCatalog } from '@/lib/providers/engines';
 import { count } from '@/lib/visibility/sources';
 import { StateBlock } from '@/components/ui/state-block';
 import { SectionBleed, TitledSection } from '@/components/ui/section';
@@ -74,7 +74,6 @@ export function EnginesCard({
   loading: boolean;
   errored?: boolean;
 }>) {
-  const catalog = useEngineCatalog();
   const rows = errored ? [] : retrievalsByEngine(engines ?? []);
   let state: DataTableState | undefined;
   if (!errored && loading) state = { kind: 'loading', label: 'Loading retrievals…' };
@@ -90,7 +89,9 @@ export function EnginesCard({
     <DataTable title="Retrievals by engine" columns={ENGINE_COLUMNS} state={state}>
       {rows.map((row) => (
         <TableRow key={row.logical_engine}>
-          <TableCell>{catalog.label(row.logical_engine)}</TableCell>
+          <TableCell>
+            <EngineName engine={row.logical_engine} />
+          </TableCell>
           <TableCell numeric>{count(row.retrievals) ?? <Absence />}</TableCell>
         </TableRow>
       ))}
@@ -99,7 +100,7 @@ export function EnginesCard({
 }
 
 const ENGINE_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'engine', label: 'Engine' },
+  { key: 'engine', kind: 'identity', label: 'Engine' },
   { key: 'retrievals', label: 'Retrievals', width: 'figure', kind: 'number' },
 ];
 

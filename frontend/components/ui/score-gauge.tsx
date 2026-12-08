@@ -53,7 +53,6 @@ export function ScoreGauge({
   return (
     <div className="flex min-w-0 flex-col items-center gap-1">
       <svg
-        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
         role="img"
         aria-label={`${label}: ${spoken}`}
         viewBox="0 0 200 140"

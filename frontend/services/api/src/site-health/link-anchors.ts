@@ -86,7 +86,9 @@ function group(
     anchor_text: text,
     occurrences: 0,
     destination_count: alignment ? 1 : urls.size,
-    destinations: alignment ? [targetUrl] : [...urls].sort(compareText),
+    destinations: alignment
+      ? [targetUrl]
+      : [...urls].sort(compareText).slice(0, p.diagnostic_destination_limit),
     regions: new Set<string>(),
     title_coverage: spec.title,
     h1_coverage: spec.h1,

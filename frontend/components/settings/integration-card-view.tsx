@@ -30,7 +30,7 @@ import { Notice } from '@/components/ui/notice';
 import { Inline } from '@/components/ui/layout';
 
 type GrantStatus = IntegrationConnection['grant_status'];
-const GRANT_STATUS_TONE: Record<GrantStatus, StatusTone> = {
+export const GRANT_STATUS_TONE: Record<GrantStatus, StatusTone> = {
   connected: 'positive',
   needs_reauth: 'warning',
   pending_revocation: 'warning',
@@ -38,7 +38,7 @@ const GRANT_STATUS_TONE: Record<GrantStatus, StatusTone> = {
   revoked: 'neutral',
 };
 
-const GRANT_STATUS_LABEL: Record<GrantStatus, string> = {
+export const GRANT_STATUS_LABEL: Record<GrantStatus, string> = {
   connected: 'Connected',
   needs_reauth: 'Reconnect needed',
   pending_revocation: 'Disconnecting',
@@ -75,7 +75,7 @@ function GrantStatus({
 function GrantTitle({ family }: Readonly<{ family: GrantFamily }>) {
   return (
     <Inline as="span" gap="tight">
-      {family === 'google' ? <GlyphMark glyph="google" placement="row" /> : null}
+      {family === 'google' ? <GlyphMark glyph="google" /> : null}
       {FAMILY_META[family].title}
     </Inline>
   );

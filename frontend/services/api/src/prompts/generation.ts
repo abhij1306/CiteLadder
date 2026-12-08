@@ -57,8 +57,12 @@ type Dependencies = {
   /** Generation records its own and the judge's provider calls. */
   meter?: (db: Database, workspaceId: string) => Meter;
   deadline?: () => AbortSignal;
+  unlimited?: boolean;
 };
-const defaults: Dependencies = { gateway: createModelGateway, judge: createJevClient };
+export const generationDefaults: Dependencies = {
+  gateway: createModelGateway,
+  judge: createJevClient,
+};
 const draftDeadline = () =>
   AbortSignal.timeout(generationSetting('generation_deadline_seconds') * 1000);
 type Staging = {
@@ -406,7 +410,7 @@ export async function generatePrompts(
   workspaceId: string,
   setId: string,
   input: GenerationInput,
-  dependencies: Dependencies = defaults,
+  dependencies: Dependencies = generationDefaults,
   idempotencyKey: string | null = null,
 ) {
   if (idempotencyKey) {
@@ -422,6 +426,10 @@ export async function generatePrompts(
     return metered;
   };
   const deadline = (dependencies.deadline ?? draftDeadline)();
+  const reserve = async (name: 'agent_provider_call' | 'prompt_judge_calls', amount: number) => {
+    if (!dependencies.unlimited)
+      await spendBudget(db, budget(name, process.env), workspaceId, { amount });
+  };
   try {
     const recovery = wantedTopics(input).length
       ? null
@@ -431,28 +439,27 @@ export async function generatePrompts(
           {
             gateway: gatewayFor,
             deadline,
-            reserve: () =>
-              spendBudget(db, budget('agent_provider_call', process.env), workspaceId, {
-                amount: policy.prompts.generation.topic_calls,
-              }),
+            reserve: () => reserve('agent_provider_call', policy.prompts.generation.topic_calls),
           },
         );
     const context = await generationContext(db, workspaceId, setId, input);
     if (needsCompetitor(input) && !context.context.competitors.length)
       throw generationInvalid('Add a competitor before generating comparison prompts');
     const gateway = gatewayFor();
-    await spendBudget(db, budget('agent_provider_call', process.env), workspaceId, {
-      amount: draftCallLimit(input) + policy.prompts.generation.map_calls,
-    });
+    await reserve(
+      'agent_provider_call',
+      draftCallLimit(input) + policy.prompts.generation.map_calls,
+    );
     const output = await generateDrafts(context, input, gateway, deadline);
     const judge = dependencies.judge();
     if (judge && output.drafts.length)
-      await spendBudget(db, budget('prompt_judge_calls', process.env), workspaceId, {
-        amount: Math.min(
+      await reserve(
+        'prompt_judge_calls',
+        Math.min(
           output.drafts.length,
           Number(resolveSettingSpec(policy.models.jev.max_calls_per_generation, process.env)),
         ),
-      });
+      );
     const gate = await judgeDrafts(
       context,
       output.drafts,

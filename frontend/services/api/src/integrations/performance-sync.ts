@@ -1,5 +1,6 @@
 import type { Database } from '../db/database.ts';
 import { ApiError } from '../errors.ts';
+import { ANALYTICS_PROVIDERS } from './config.ts';
 import { activePropertySync, enqueueSyncRun } from './sync.ts';
 
 type Scope = Readonly<{ workspaceId: string; projectId: string }>;
@@ -25,7 +26,7 @@ export function performanceTargets(db: Database, scope: Scope) {
     .where('mapping.project_id', '=', scope.projectId)
     .where('mapping.status', '=', 'active')
     .where('grant.status', '=', 'connected')
-    .where('connection.provider', 'in', ['gsc', 'ga4', 'bing'])
+    .where('connection.provider', 'in', ANALYTICS_PROVIDERS)
     .orderBy('mapping.created_at', 'asc')
     .orderBy('mapping.id', 'asc')
     .execute();

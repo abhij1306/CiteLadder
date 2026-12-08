@@ -19,6 +19,7 @@ export const SPLIT_INSTRUCTIONS = [
   'Move code unchanged: no renames of exported symbols and no behaviour change.',
   'Do not shrink the file by compressing code, and do not add it to the ignore list or the baseline.',
   'Keep the split in its own commit when possible.',
+  'Split the file along its seams into the owner folder; never compress it, suppress the check or add an exclusion.',
 ];
 
 function globRegex(glob) {

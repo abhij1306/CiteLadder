@@ -46,10 +46,10 @@ function VisibilityWorkspace({
   state: SelectionPageState;
 }>) {
   const view = filters.activeTab;
-  const urlTrail = useOpenUrlTrail(filters, queries);
+  const urlTrail = useOpenUrlTrail(queries);
   const pageFilters = [
     ...useSelectionPageFilters({ view, filters, queries }),
-    ...useTableFilters({ view, filters, queries }),
+    ...useTableFilters({ view, queries }),
   ];
   return (
     <TabsRoot value={filters.activeTab} onValueChange={filters.selectTab}>
@@ -80,13 +80,10 @@ function VisibilityWorkspace({
   );
 }
 
-function useOpenUrlTrail(
-  filters: ReturnType<typeof useVisibilityFilters>,
-  queries: ReturnType<typeof useVisibilityQueries>,
-) {
+function useOpenUrlTrail(queries: ReturnType<typeof useVisibilityQueries>) {
   const [openUrl] = useUrlState('source_url', optionalStringUrlCodec);
   const search = useUrlSearch();
-  const detail = useSourceUrl(filters, queries, openUrl);
+  const detail = useSourceUrl(queries, openUrl);
   if (!openUrl) return {};
   const back = new URLSearchParams(search);
   back.delete('source_url');

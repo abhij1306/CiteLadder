@@ -22,15 +22,17 @@ import {
 import { commerceMissing, type CommerceScope } from './reads.ts';
 import { recordCatalogRevision } from './catalog-revisions.ts';
 import {
-  catalogItems,
   catalogValuesSchema,
+  type CatalogItem,
+  type CatalogValues,
+  type CatalogVariant,
+} from './catalog-rows.ts';
+import {
+  catalogItems,
   keptCategories,
   proposedTree,
   treeProposal,
   type CatalogFormat,
-  type CatalogItem,
-  type CatalogValues,
-  type CatalogVariant,
 } from './catalog-sources.ts';
 import { categorySet, comparable, editHolds, importedBaseline } from './edits.ts';
 import { categoryKey } from './projection-facts.ts';
@@ -331,7 +333,7 @@ async function writeParents(
   }
 }
 
-function resultOf(row: ImportRow): CatalogImport {
+export function resultOf(row: ImportRow): CatalogImport {
   return catalogImportSchema.parse({
     import_id: row.id,
     created: row.created_count,
@@ -355,7 +357,7 @@ async function stageOf(db: Database, scope: CommerceScope, row: ImportRow, items
   return catalogImportStageSchema.parse({
     import_id: row.id,
     source_format: row.source_format,
-    source_label: row.source_format === 'shopify' ? row.source_ref : row.filename,
+    source_label: STORE_FORMATS.has(row.source_format) ? row.source_ref : row.filename,
     products: items.filter((item) => item.kind === 'item').length,
     rejected: items.filter((item) => item.kind === 'rejected').length,
     categories: treeProposal(items, new Set(existing.map((category) => category.normalized_name))),
@@ -372,6 +374,8 @@ function contentType(format: CatalogFormat, content: string) {
     ? 'text/tab-separated-values'
     : 'text/csv';
 }
+
+const STORE_FORMATS: ReadonlySet<string> = new Set(['shopify', 'bigcommerce']);
 
 type CatalogSource = {
   format: CatalogFormat;
@@ -400,7 +404,7 @@ export async function stageImport(db: Database, scope: CommerceScope, source: Ca
         project_id: scope.projectId,
         content_hash: hash,
         source_format: source.format,
-        source_ref: source.format === 'shopify' ? source.label : '',
+        source_ref: STORE_FORMATS.has(source.format) ? source.label : '',
         filename: source.label.slice(0, 255),
         content_type: contentType(source.format, source.content),
         raw_payload: source.content,

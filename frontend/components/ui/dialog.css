@@ -1,0 +1,3 @@
+:root:not([data-public-surface]) .dialog-panel[data-dialog-place='center'] {
+  --popup-from: -50% -50%;
+}

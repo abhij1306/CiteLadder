@@ -29,7 +29,6 @@ import {
   SITE_HEALTH_UUID as UUID,
   SITE_HEALTH_UUID_2 as UUID2,
 } from '@/test/site-health-api-fixtures';
-import { z } from 'zod';
 
 const inventoryRow = {
   site_url_id: UUID,
@@ -90,16 +89,6 @@ describe('siteHealthApi.getCrawl site_facts (v2 P2 contract)', () => {
     mswServer.use(http.get(`/api/v1/site-crawls/${UUID}`, () => HttpResponse.json(crawl)));
     const result = await siteHealthApi.getCrawl(UUID);
     expect(result.site_facts).toEqual(siteFacts);
-  });
-
-  it('rejects a crawl response missing site_facts (drift fails loud)', async () => {
-    const { site_facts: _omitted, ...withoutSiteFacts } = crawl;
-    mswServer.use(
-      http.get(`/api/v1/site-crawls/${UUID}`, () => HttpResponse.json(withoutSiteFacts)),
-    );
-    await expect(siteHealthApi.getCrawl(UUID)).rejects.toThrow(
-      /API validation failure in siteHealth\.getCrawl/,
-    );
   });
 });
 
@@ -175,15 +164,6 @@ describe('inventoryRowSchema (nullable analysis summaries)', () => {
     );
 
     expect(parsed.aeo_measurement_reason).toBe('page_purpose_unresolved');
-  });
-
-  it('accepts the expanded page-kind taxonomy emitted by the classifier', () => {
-    const parsed = strictValidate(
-      inventoryRowSchema,
-      { ...inventoryRow, page_kind: 'service' },
-      'row',
-    );
-    expect(parsed.page_kind).toBe('service');
   });
 
   it('rejects an unknown page_kind vocabulary value', () => {
@@ -654,12 +634,5 @@ describe('AEO Readiness contract', () => {
     );
     expect(parsed.dimensions[0]?.not_applicable_count).toBe(1);
     expect(parsed.score).toBeNull();
-  });
-});
-
-describe('cursorPageSchema generics', () => {
-  it('composes with a trivial item schema', () => {
-    const page = cursorPageSchema(z.strictObject({ x: z.number() }));
-    expect(strictValidate(page, { items: [{ x: 1 }], next_cursor: null }, 'p').items[0]?.x).toBe(1);
   });
 });

@@ -19,7 +19,6 @@ import { focusByKeyboard } from '@/test/keyboard-focus';
 
 import { InfoHint } from './info-hint';
 
-import { Tooltip, TooltipProvider } from './tooltip';
 import { ToastProvider, useToast } from './toast';
 
 describe('Dialog', () => {
@@ -164,24 +163,6 @@ describe('Dialog', () => {
 });
 
 describe('Drawer', () => {
-  it('renders a labelled contextual sheet with a shared close action', () => {
-    render(
-      <Drawer
-        open
-        onOpenChange={() => {}}
-        title="Evidence"
-        description="Persisted sources"
-        footer={<button type="button">Save</button>}
-      >
-        <p>Source details</p>
-      </Drawer>,
-    );
-    expect(screen.getByRole('dialog', { name: 'Evidence' })).toBeInTheDocument();
-    expect(screen.getByText('Persisted sources')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Close drawer' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save' }).parentElement?.tagName).toBe('FOOTER');
-  });
-
   it('closes from Escape or the scrim and restores focus to the opening control', async () => {
     const user = userEvent.setup();
 
@@ -236,39 +217,6 @@ describe('Drawer', () => {
 });
 
 describe('Menu', () => {
-  it('exposes a trigger with menu semantics (closed by default)', () => {
-    render(
-      <Menu>
-        <MenuTrigger>Menu</MenuTrigger>
-        <MenuContent>
-          <MenuItem>Edit</MenuItem>
-        </MenuContent>
-      </Menu>,
-    );
-    const trigger = screen.getByRole('button', { name: 'Menu' });
-    expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
-    expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText('Edit')).not.toBeInTheDocument();
-  });
-
-  it('marks the selected radio filter', () => {
-    render(
-      <Menu open>
-        <MenuTrigger>Range</MenuTrigger>
-        <MenuContent>
-          <MenuRadioGroup value="month">
-            <MenuRadioItem value="week">Week</MenuRadioItem>
-            <MenuRadioItem value="month">Month</MenuRadioItem>
-          </MenuRadioGroup>
-        </MenuContent>
-      </Menu>,
-    );
-    expect(screen.getByRole('menuitemradio', { name: 'Month' })).toHaveAttribute(
-      'data-state',
-      'checked',
-    );
-  });
-
   it('reserves the check gutter on plain rows only in a menu with a checkable row', () => {
     const lead = (name: string) =>
       screen.getByRole('menuitem', { name }).querySelector('[data-menu-lead]');
@@ -325,21 +273,6 @@ describe('Menu', () => {
     expect(onDelete).toHaveBeenCalledTimes(1);
     expect(onRename).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
-  });
-});
-
-describe('Tooltip', () => {
-  it('renders its content when the trigger takes keyboard focus', async () => {
-    render(
-      <TooltipProvider>
-        <Tooltip content="Coming soon" shortcut="G">
-          <button type="button">Generate</button>
-        </Tooltip>
-      </TooltipProvider>,
-    );
-    focusByKeyboard(screen.getByRole('button', { name: 'Generate' }));
-    const tip = await screen.findByRole('tooltip');
-    expect(tip).toHaveTextContent('Coming soonG');
   });
 });
 

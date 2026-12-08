@@ -82,7 +82,6 @@ export function SearchIntelligenceCompetitors({
             <Inline as="span">
               <BrandMark name={competitor.label} websiteUrl={competitor.hostname} />
               <TableCellLines
-                title
                 primary={competitor.label}
                 secondary={footprint?.target_hostname ?? competitor.hostname}
               />

@@ -68,22 +68,12 @@ export function shareReading(
   return gated(share == null ? null : percentText(share), basis, minimum);
 }
 
-export function netReading(
+function netReading(
   net: number | null | undefined,
   basis: number,
   minimum = PERCEPTION_MIN_CLASSIFIED,
 ): GatedReading {
   return gated(formatNet(net ?? null), basis, minimum);
-}
-
-export function gatedFigure(
-  reading: GatedReading,
-  noun = 'classified',
-): { value: string | null; missingLabel: string } {
-  return {
-    value: reading.kind === 'value' ? reading.text : null,
-    missingLabel: `${availabilityLabel('too_few')} ${noun}`,
-  };
 }
 
 export function describesTooFew(data: Pick<PerceptionResponse, 'state' | 'reason' | 'coverage'>) {

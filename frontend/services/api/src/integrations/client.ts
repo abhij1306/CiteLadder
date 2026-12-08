@@ -50,6 +50,12 @@ export type TokenBundle = {
   scopes: string[];
 };
 export type ProviderProperty = { property_ref: string; label: string };
+const merchantAccountsSchema = z.object({
+  accounts: z
+    .array(z.object({ accountId: z.string(), accountName: z.string().optional() }))
+    .optional(),
+  nextPageToken: z.string().optional(),
+});
 export type ImportPage = { payload: Record<string, unknown>; rawRowCount: number };
 export type IntegrationIO = { fetch: typeof fetch; sleep: (milliseconds: number) => Promise<void> };
 function providerValue<T>(schema: z.ZodType<T>, value: unknown): T {
@@ -180,7 +186,11 @@ export class IntegrationClient {
     }
   }
 
-  async token(transport: IntegrationTransport, form: Record<string, string>): Promise<TokenBundle> {
+  async token(
+    transport: IntegrationTransport,
+    form: Record<string, string>,
+    requested: readonly string[] = endpoints.INTEGRATION_OAUTH_SCOPES[transport],
+  ): Promise<TokenBundle> {
     const credential = this.secrets.credentials[transport];
     if (!credential.id || !credential.secret) {
       throw new IntegrationError(
@@ -217,10 +227,7 @@ export class IntegrationClient {
       accessToken: parsed.data.access_token,
       refreshToken: parsed.data.refresh_token || form.refresh_token || '',
       expiresIn: expiry !== null && expiry >= 0 ? Math.trunc(expiry) : null,
-      scopes:
-        scopes.length || form.grant_type === 'refresh_token'
-          ? scopes
-          : endpoints.INTEGRATION_OAUTH_SCOPES[transport],
+      scopes: scopes.length || form.grant_type === 'refresh_token' ? scopes : [...requested],
     };
   }
 
@@ -239,7 +246,57 @@ export class IntegrationClient {
     const headers = { authorization: `Bearer ${token}` };
     if (provider === 'gsc') return this.#gscProperties(headers);
     if (provider === 'bing') return this.#bingProperties(headers);
+    if (provider === 'merchant_center') return this.#merchantAccounts(headers);
     return this.#ga4Properties(headers);
+  }
+
+  async #merchantAccounts(headers: Record<string, string>): Promise<ProviderProperty[]> {
+    const accounts: ProviderProperty[] = [];
+    let pageToken = '';
+    for (let page = 0; page < endpoints.MERCHANT_ACCOUNTS_MAX_PAGES; page++) {
+      const url = new URL(endpoints.MERCHANT_API_BASE_URL + endpoints.MERCHANT_ACCOUNTS_PATH);
+      url.searchParams.set('pageSize', String(endpoints.MERCHANT_ACCOUNTS_PAGE_SIZE));
+      if (pageToken) url.searchParams.set('pageToken', pageToken);
+      const payload = providerValue(
+        merchantAccountsSchema,
+        await this.#json(await this.#request(url, { headers }, 'merchant_center')),
+      );
+      for (const account of payload.accounts ?? [])
+        if (/^\d+$/u.test(account.accountId))
+          accounts.push({
+            property_ref: account.accountId,
+            label: account.accountName
+              ? `${account.accountName} (${account.accountId})`
+              : account.accountId,
+          });
+      if (!payload.nextPageToken || payload.nextPageToken === pageToken) return accounts;
+      pageToken = payload.nextPageToken;
+    }
+    throw new IntegrationError(
+      codes.ERROR_PROVIDER_API,
+      'Merchant Center account discovery exceeded its page bound',
+    );
+  }
+
+  async merchantProducts(
+    token: string,
+    account: string,
+    pageToken: string,
+  ): Promise<{ payload: Record<string, unknown>; nextPageToken: string }> {
+    const url = new URL(
+      endpoints.MERCHANT_API_BASE_URL +
+        endpoints.MERCHANT_PRODUCTS_PATH.replace('{account}', encodeURIComponent(account)),
+    );
+    url.searchParams.set('pageSize', String(endpoints.MERCHANT_PRODUCTS_PAGE_SIZE));
+    if (pageToken) url.searchParams.set('pageToken', pageToken);
+    const payload = await this.#json(
+      await this.#request(
+        url,
+        { headers: { authorization: `Bearer ${token}` } },
+        'merchant_center',
+      ),
+    );
+    return { payload, nextPageToken: providerValue(z.string(), payload.nextPageToken ?? '') };
   }
 
   async #gscProperties(headers: Record<string, string>): Promise<ProviderProperty[]> {

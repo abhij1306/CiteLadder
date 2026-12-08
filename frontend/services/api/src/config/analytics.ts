@@ -8,6 +8,7 @@ export type WorkerSettings = {
   leaseTtlSeconds: number;
   heartbeatIntervalSeconds: number;
   taskMaxAttempts: number;
+  taskMaxRuntimeSeconds: number;
   pollIntervalSeconds: number;
   retryDelaySeconds: number;
   retryMaxDelaySeconds: number;
@@ -22,6 +23,7 @@ export function loadWorkerSettings(source: SettingSource = process.env): WorkerS
     leaseTtlSeconds: setting('lease_ttl_seconds'),
     heartbeatIntervalSeconds: setting('heartbeat_interval_seconds'),
     taskMaxAttempts: setting('task_max_attempts'),
+    taskMaxRuntimeSeconds: setting('task_max_runtime_seconds'),
     pollIntervalSeconds: setting('poll_interval_seconds'),
     retryDelaySeconds: setting('retry_delay_seconds'),
     retryMaxDelaySeconds: setting('retry_max_delay_seconds'),

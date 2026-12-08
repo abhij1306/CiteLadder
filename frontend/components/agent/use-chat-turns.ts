@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useModelPicker, type ModelRequest } from '@/components/agent/model-picker';
 
 import { useComposerCommands } from '@/components/agent/use-composer-commands';
+import { useChatConnectors } from '@/components/agent/use-chat-connectors';
 import { agentWriteFailure } from '@/lib/agent/errors';
 import { newIdempotencyKey, useRequestKey } from '@/lib/agent/idempotency';
 import { isLiveTurnConnected, startLiveTurn, useLiveTurnConnected } from '@/lib/agent/live-turns';
@@ -52,6 +53,7 @@ export type NewChatInput = {
   context: AgentContextRefs;
   mentions?: string[];
   attachments?: AgentAttachment[];
+  connectorsOff?: string[];
 };
 
 export function useCreateChat(
@@ -70,6 +72,7 @@ export function useCreateChat(
     context,
     mentions = [],
     attachments = [],
+    connectorsOff = [],
   }: NewChatInput) => {
     const input = {
       message: message.trim(),
@@ -80,6 +83,7 @@ export function useCreateChat(
       context,
       ...(mentions.length > 0 ? { mentions } : {}),
       ...(attachments.length > 0 ? { attachments } : {}),
+      ...(connectorsOff.length > 0 ? { connectors_off: connectorsOff } : {}),
     };
     mutation.mutate(
       { projectId, idempotencyKey: requestKey.keyFor({ projectId, input }), input },
@@ -108,6 +112,7 @@ export function useFollowUp(workspaceId: string, detail: AgentChatDetail) {
   const commands = useComposerCommands({ workspaceId, projectId });
   const mutation = useMutation(agentMutations.sendMessage({ workspaceId, projectId }));
   const model = useModelPicker(detail.model);
+  const connectors = useChatConnectors(chatId, detail.connectors_off);
   const composer = useRef({ draft, mentions: commands.mentions, pastes: commands.pastes.items });
   useEffect(() => {
     composer.current = { draft, mentions: commands.mentions, pastes: commands.pastes.items };
@@ -153,6 +158,7 @@ export function useFollowUp(workspaceId: string, detail: AgentChatDetail) {
     message,
     skillId: skill,
     ...model.request,
+    ...(connectors.picked ? { connectorsOff: connectors.off } : {}),
     ...(sent.mentions.length > 0 ? { mentions: sent.mentions } : {}),
     ...(sent.attachments.length > 0 ? { attachments: sent.attachments } : {}),
   });
@@ -188,6 +194,7 @@ export function useFollowUp(workspaceId: string, detail: AgentChatDetail) {
     skillId,
     setSkillId,
     model: model.picker,
+    connectors,
     lastMessage,
     send,
     commands,

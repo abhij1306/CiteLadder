@@ -75,6 +75,7 @@ export function ProjectSwitcher() {
                   name={label}
                   logoUrl={activeProject?.brand.logo_url}
                   websiteUrl={activeProject?.website_url}
+                  placement="row"
                 />
               )
             }
@@ -107,7 +108,7 @@ export function ProjectSwitcher() {
         <MenuSeparator />
         {projects.length === 0 ? (
           <MenuItem disabled>
-            <Text variant="body" tone="ink-2" box="fill" wrap="truncate">
+            <Text variant="description" box="fill" wrap="truncate">
               No projects in {activeWorkspace?.name ?? 'this workspace'}
             </Text>
           </MenuItem>

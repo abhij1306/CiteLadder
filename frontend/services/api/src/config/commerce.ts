@@ -102,7 +102,7 @@ export const commerce = {
       context_max_chars: 80,
     },
     min_words: 4,
-    max_words: 24,
+    max_words: 16,
     survey_markers: [
       'do you ',
       'are you ',
@@ -142,6 +142,11 @@ export const commerce = {
     merchant_limit: 10,
     fanout_query_limit: 10,
   },
+  marketplaces: {
+    merchant_limit: 4,
+    prompt_limit: 100,
+    top_rank: 10,
+  },
   import_max_bytes: 2000000,
   import_max_rows: 10000,
   import_error_limit: 100,
@@ -159,6 +164,16 @@ export const commerce = {
       deadline_seconds: 120,
       redirects: 3,
       content_types: ['application/json'],
+    },
+    bigcommerce: {
+      api_base: 'https://api.bigcommerce.com/stores/',
+      page_size: 250,
+      max_pages: 40,
+      max_total_bytes: 20000000,
+      timeout_seconds: 15,
+      deadline_seconds: 120,
+      rate_limit_wait_max_seconds: 15,
+      rate_limit_retries: 2,
     },
   },
   breadcrumb_index_names: [
@@ -193,6 +208,8 @@ export const commerceShelf = {
   match_min_chars: 3,
   attribute_min_chars: 4,
   brand_attribute_match_confidence: 0.9,
+  model_name_match_confidence: 0.9,
+  name_qualifiers: ['men', 'mens', 'women', 'womens', 'kids', 'kid', 'boys', 'girls', 'unisex'],
   excluded_paths: ['/blog/', '/news/', '/article/', '/search'],
   non_pdp_hosts: ['reddit.com', 'youtube.com', 'youtu.be', 'medium.com'],
   dollar_currencies: {

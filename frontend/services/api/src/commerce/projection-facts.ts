@@ -1,9 +1,11 @@
 import { getDomain } from 'tldts';
+import { z } from 'zod';
 import { policy } from '../config.ts';
 import { jsonObject, record, strings } from '../db/json.ts';
 import { onlyOf } from '../lists.ts';
 import { catalogFactsSchema, type CatalogFacts } from '../site-health/analysis/catalog-facts.ts';
 import { canonicalUrl } from '../site-health/url-identity.ts';
+import type { CatalogVariant } from './catalog-rows.ts';
 
 export const readFacts = (value: unknown): CatalogFacts =>
   catalogFactsSchema.parse(jsonObject(value, 'site_fetch_artifacts.normalized_facts'));
@@ -128,6 +130,26 @@ function visiblePrice(facts: CatalogFacts) {
   };
 }
 
+const baseProductName = (name: string) => (name.split(/\s+[-–—|]\s+/u)[0] ?? '').trim();
+
+const pageSchema = z.object({
+  title: z.string(),
+  sku: z.string(),
+  gtin: z.string(),
+  price: z.number().nullable(),
+  url: z.string(),
+});
+export function productPages(variants: unknown): CatalogVariant[] {
+  return Array.isArray(variants)
+    ? variants.flatMap((row) => {
+        const parsed = pageSchema.safeParse(row);
+        return parsed.success ? [parsed.data] : [];
+      })
+    : [];
+}
+export const pageUrls = (variants: unknown) =>
+  productPages(variants).flatMap((page) => (page.url ? [page.url] : []));
+
 export const PRODUCT_FIELDS = [
   'canonical_url',
   'name',
@@ -140,10 +162,14 @@ export const PRODUCT_FIELDS = [
   'mpn',
   'variants',
   'attributes',
+  'image_count',
 ] as const;
 type ProductField = (typeof PRODUCT_FIELDS)[number];
 
-export function productFacts(facts: CatalogFacts, url: string) {
+const productTitle = (facts: CatalogFacts) =>
+  facts.structured_data.product.name[0] || facts.headings.h1_texts[0] || facts.title;
+
+export function productFacts(facts: CatalogFacts, url: string, ownBrand = '') {
   const p = facts.structured_data.product;
   const structuredPrice = finitePrice(p.price[0]);
   const visible = visiblePrice(facts);
@@ -157,18 +183,23 @@ export function productFacts(facts: CatalogFacts, url: string) {
     evidencePaths.currency = p.price_currency[0]
       ? 'structured_data.product.price_currency'
       : 'commerce.visible_price';
+  if (!p.brand[0] && ownBrand) evidencePaths.brand = 'project.brand_name';
+  const title = productTitle(facts);
+  const sku = p.sku[0] || '',
+    gtin = p.gtin[0] || '';
   const values = {
     canonical_url: url,
-    name: p.name[0] || facts.headings.h1_texts[0] || facts.title,
+    name: baseProductName(title),
     description: p.description[0] || facts.meta_description,
-    brand: p.brand[0] || '',
+    brand: p.brand[0] || ownBrand,
     price,
     currency,
-    sku: p.sku[0] || '',
-    gtin: p.gtin[0] || '',
+    sku,
+    gtin,
     mpn: p.mpn[0] || '',
-    variants: p.variants,
+    variants: [{ title, sku, gtin, price, url }],
     attributes: p.availability.length ? { availability: p.availability } : {},
+    image_count: p.image_count,
   } satisfies Record<ProductField, unknown>;
   return {
     values,

@@ -27,7 +27,7 @@ type Page = NonNullable<z.infer<typeof visibilitySourceUrlSchema>['page']>;
 type Mark = { logoUrl: string | null; websiteUrl: string | null };
 
 const COLUMNS: readonly DataTableColumn[] = [
-  { key: 'brand', label: 'Brand', width: 'name' },
+  { key: 'brand', kind: 'identity', label: 'Brand', width: 'name' },
   { key: 'mentions', label: 'Mentions', width: 'figure', kind: 'number' },
   { key: 'quote', label: 'Quote' },
 ];
@@ -45,6 +45,7 @@ export function SourceUrlPageCard({
   const rows = pageRows(page?.entities, Boolean(page?.read_at));
   return (
     <DataTable
+      paging={{ noun: 'brands' }}
       title="On this page"
       description={unreadReason(standing) ?? pageMeta(page)}
       actions={
@@ -139,16 +140,17 @@ function GetListed({ url, actionId }: Readonly<{ url: string; actionId: string |
   if (actionId)
     return (
       <>
-        <TextLink underline="hover" box="go" href={agentHandoffHref({ actionId })}>
+        <TextLink text="link" underline="hover" box="go" href={agentHandoffHref({ actionId })}>
           Draft the request
         </TextLink>
-        <TextLink underline="hover" box="go" href={`/actions/${actionId}`}>
+        <TextLink text="link" underline="hover" box="go" href={`/actions/${actionId}`}>
           Open the Action
         </TextLink>
       </>
     );
   return (
     <TextLink
+      text="link"
       underline="hover"
       box="go"
       href={agentHandoffHref({

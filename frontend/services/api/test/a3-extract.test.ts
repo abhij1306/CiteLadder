@@ -325,6 +325,40 @@ describe('A3 integration partition replacement', () => {
       transactions: 2,
       purchaseRevenue: 15.5,
     });
+    const attributed = await imported('ga4_attributed_source_medium_daily');
+    await row(attributed, ['chatgpt.com', 'referral', day], { purchaseRevenue: 30, keyEvents: 3 });
+    await row(attributed, ['ordinary.example', 'referral', day], {
+      purchaseRevenue: 99,
+      keyEvents: 9,
+    });
+    await classify(attributed);
+    const landing = await imported('ga4_landing_daily');
+    await row(landing, ['/priced', 'chatgpt.com', 'referral', 'example.test', day], {
+      sessions: 3,
+      keyEvents: 1,
+      purchaseRevenue: 12,
+    });
+    await row(landing, ['/legacy', 'chatgpt.com', 'referral', 'example.test', day], {
+      sessions: 1,
+      keyEvents: 0,
+    });
+    const items = await imported('ga4_item_source_medium_daily');
+    const aiItem = await row(items, ['SKU | 1', 'chatgpt.com', 'referral', day], {
+      itemRevenue: 20,
+      itemsPurchased: 2,
+    });
+    await row(items, ['SKU | 1', 'ordinary.example', 'referral', day], {
+      itemRevenue: 50,
+      itemsPurchased: 5,
+    });
+    await row(items, ['SKU-2', 'ordinary.example', 'referral', day], {
+      itemRevenue: 8,
+      itemsPurchased: 1,
+    });
+    await row(items, ['SKU-3', 'chatgpt.com', 'referral', day], {
+      itemRevenue: 0,
+      itemsPurchased: 0,
+    });
     await refreshAiReferralsSnapshot(
       await task(db, t, 'ai_referrals_snapshot_refresh', window),
       context,
@@ -339,12 +373,78 @@ describe('A3 integration partition replacement', () => {
         engagement_rate: 0.5,
         transactions: 2,
         purchase_revenue: 15.5,
+        attributed_key_events: 3,
+        attributed_purchase_revenue: 30,
       },
+    ]);
+    expect(
+      result.landing_pages
+        .map((page) => [page.canonical_url, page.purchase_revenue])
+        .sort(([a], [b]) => String(a).localeCompare(String(b))),
+    ).toEqual([
+      ['https://example.test/legacy', null],
+      ['https://example.test/priced', 12],
+    ]);
+    const owned = (
+      table: 'ga4_item_revenue_days' | 'ga4_item_revenue_daily' | 'ai_referral_landing_daily',
+    ) =>
+      db
+        .selectFrom(table)
+        .where('workspace_id', '=', t.workspaceId)
+        .where('project_id', '=', t.projectId)
+        .where('reporting_date', '=', sql<Date>`${day}::date`);
+    expect(
+      await owned('ga4_item_revenue_days')
+        .select(['complete', 'currency_code', 'item_rows'])
+        .execute(),
+    ).toEqual([{ complete: true, currency_code: 'USD', item_rows: 3 }]);
+    expect(
+      await owned('ga4_item_revenue_daily')
+        .select(['item_id', 'ai_item_revenue', 'ai_items_purchased', 'source_metric_row_ids'])
+        .execute(),
+    ).toEqual([
+      {
+        item_id: 'SKU | 1',
+        ai_item_revenue: 20,
+        ai_items_purchased: 2,
+        source_metric_row_ids: [aiItem],
+      },
+    ]);
+    expect(
+      await owned('ai_referral_landing_daily')
+        .select(['display_path', 'purchase_revenue'])
+        .orderBy('display_path')
+        .execute(),
+    ).toEqual([
+      { display_path: '/legacy', purchase_revenue: null },
+      { display_path: '/priced', purchase_revenue: 12 },
     ]);
     expect(result.channel_comparison).toEqual([
       { channel: 'AI referrals', sessions: 4, key_events: 1, engagement_rate: 0.5 },
       { channel: 'Organic Search', sessions: 10, key_events: 2, engagement_rate: 0.5 },
       { channel: 'All other sessions', sessions: 6, key_events: 4, engagement_rate: 5 / 6 },
+    ]);
+  });
+  it('counts an unknown GA4 AI Assistant source in the headline but not as a named source row', async () => {
+    const source = await imported('ga4_source_medium_daily');
+    await row(source, ['chatgpt.com', 'referral', day], { sessions: 3 });
+    await row(source, ['newassistant.example', 'ai-assistant', day], { sessions: 2 });
+    await classify(source);
+    await refreshAiReferralsSnapshot(
+      await task(db, t, 'ai_referrals_snapshot_refresh', window),
+      context,
+    );
+    const result = await getAiReferrals(db, {
+      workspaceId: t.workspaceId,
+      projectId: t.projectId,
+      fromDate: day,
+      toDate: day,
+      rangeToken: null,
+      granularity: 'day',
+    });
+    expect([result.referral_volume, result.sources.map((s) => [s.ai_source, s.sessions])]).toEqual([
+      [{ date: day, value: 5 }],
+      [['chatgpt', 3]],
     ]);
   });
   it('counts the persisted classification in the headline, landing pages and Performance until reclassification', async () => {
@@ -580,7 +680,7 @@ describe('A3 integration partition replacement', () => {
             .selectFrom('integration_metric_rows')
             .select('resync_seq')
             .where('project_id', '=', t.projectId)
-            .where(selectedPartition())
+            .where(selectedPartition(t))
             .execute()
         ).map((r) => r.resync_seq),
       ).toEqual([0]);

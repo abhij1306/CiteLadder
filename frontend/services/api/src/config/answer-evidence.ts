@@ -8,5 +8,6 @@ export const answerEvidence = {
     image: ['chat_gpt_images', 'gemini_images'],
   } satisfies Record<AnswerFormat, readonly string[]>,
   ad_item_types: ['chat_gpt_ad'],
+  shopping_rate_engine: 'chatgpt',
   max_item_depth: 32,
 } as const;

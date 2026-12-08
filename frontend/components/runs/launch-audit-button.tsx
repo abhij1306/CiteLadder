@@ -95,7 +95,7 @@ function LaunchAudit({
         open={open}
         onOpenChange={setOpen}
         projectId={projectId}
-        onLaunched={(audit) => router(projectHref(`/runs/${audit.id}`))}
+        onLaunched={() => router(projectHref(PROMPTS_HREF))}
       />
     </>
   );

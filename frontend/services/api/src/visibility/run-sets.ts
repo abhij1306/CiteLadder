@@ -4,6 +4,7 @@ import { utcText } from '../db/timestamps.ts';
 import { sql } from 'kysely';
 import { cohortMetrics, engineMetrics, isComplete, measurementCounts } from './metrics.ts';
 import type { RunScope } from './runs.ts';
+import { segmented, segmentMatch } from './segments.ts';
 
 export async function runSetComparisonStatus(
   db: Database,
@@ -17,15 +18,14 @@ export async function runSetComparisonStatus(
   },
 ): Promise<string> {
   const ids = new Set([...input.currentIds, ...input.baselineIds]);
-  const topicId = scope.topicId ?? null;
   const rows = await db
     .selectFrom('audits as audit')
     .innerJoin('metric_snapshots as snapshot', 'snapshot.audit_id', 'audit.id')
-    .leftJoin('audit_topic_metrics as topic', (join) =>
+    .leftJoin('audit_segment_metrics as segment', (join) =>
       join
-        .onRef('topic.audit_id', '=', 'audit.id')
-        .on('topic.workspace_id', '=', scope.workspaceId)
-        .on(sql<boolean>`topic.topic_id = ${topicId}`),
+        .onRef('segment.audit_id', '=', 'audit.id')
+        .on('segment.workspace_id', '=', scope.workspaceId)
+        .on(segmentMatch('segment', scope)),
     )
     .select([
       'audit.id',
@@ -34,7 +34,7 @@ export async function runSetComparisonStatus(
       'snapshot.analyzer_version',
       'snapshot.scoring_rule_version',
       'snapshot.metrics',
-      'topic.metrics as topic_metrics',
+      'segment.metrics as segment_metrics',
     ])
     .where('audit.workspace_id', '=', scope.workspaceId)
     .where('audit.project_id', '=', scope.projectId)
@@ -63,16 +63,16 @@ export async function runSetComparisonStatus(
     const key = frozenComparisonKey(row.configuration, input.engine);
     if (key === null) return 'identity_unavailable';
     identities.add(JSON.stringify([key, row.analyzer_version, row.scoring_rule_version]));
-    if (!covered(row, { ...input, topicId })) return 'partial_coverage';
+    if (!covered(row, { ...input, segmented: segmented(scope) })) return 'partial_coverage';
   }
   return identities.size !== 1 || input.currentIds.length === 0 ? 'changed_context' : 'comparable';
 }
 
 function covered(
-  row: { metrics: unknown; topic_metrics: unknown },
-  selection: { cohort: string; engine: string | null; topicId: string | null },
+  row: { metrics: unknown; segment_metrics: unknown },
+  selection: { cohort: string; engine: string | null; segmented: boolean },
 ): boolean {
-  const block = selection.topicId ? row.topic_metrics : row.metrics;
+  const block = selection.segmented ? row.segment_metrics : row.metrics;
   if (block === null) return true;
   const cohort = cohortMetrics(block, selection.cohort);
   const metrics = selection.engine === null ? cohort : engineMetrics(cohort, selection.engine);

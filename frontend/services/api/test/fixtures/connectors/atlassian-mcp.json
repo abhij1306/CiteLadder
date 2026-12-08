@@ -1,0 +1,114 @@
+{
+  "protected_resource": {
+    "resource": "https://mcp.atlassian.com/v2/mcp",
+    "authorization_servers": ["https://auth.atlassian.com/VCeDsk8ZHncYF1g234fKtc4lNipbBhu3"],
+    "bearer_methods_supported": ["header"],
+    "scopes_supported": [
+      "read:me",
+      "read:account",
+      "offline_access",
+      "read:jira:agent-interface",
+      "write:jira:agent-interface",
+      "search:jira:agent-interface",
+      "read:confluence:agent-interface",
+      "write:confluence:agent-interface",
+      "search:confluence:agent-interface"
+    ]
+  },
+  "authorization_server": {
+    "authorization_endpoint": "https://auth.atlassian.com/authorize",
+    "code_challenge_methods_supported": ["S256"],
+    "grant_types_supported": ["authorization_code", "client_credentials", "refresh_token"],
+    "issuer": "https://auth.atlassian.com/VCeDsk8ZHncYF1g234fKtc4lNipbBhu3",
+    "registration_endpoint": "https://auth.atlassian.com/VCeDsk8ZHncYF1g234fKtc4lNipbBhu3/dcr/register",
+    "response_types_supported": ["code", "token"],
+    "revocation_endpoint": "https://auth.atlassian.com/oauth/revoke",
+    "token_endpoint": "https://auth.atlassian.com/oauth/token",
+    "token_endpoint_auth_methods_supported": [
+      "none",
+      "client_secret_post",
+      "client_secret_basic",
+      "private_key_jwt"
+    ]
+  },
+  "registration": {
+    "client_id": "recorded-atlassian-client",
+    "token_endpoint_auth_method": "none"
+  },
+  "initialize": {
+    "protocolVersion": "2025-06-18",
+    "capabilities": {
+      "tools": {
+        "listChanged": false
+      }
+    },
+    "serverInfo": {
+      "name": "Atlassian Rovo MCP",
+      "version": "1.0.0"
+    }
+  },
+  "tools": [
+    {
+      "name": "searchJiraIssuesUsingJql",
+      "title": "Search Jira issues",
+      "description": "Search Jira issues with a JQL query.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "jql": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "getConfluencePage",
+      "title": "Get Confluence page",
+      "description": "Retrieve a Confluence page by id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pageId": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "createJiraIssue",
+      "title": "Create Jira issue",
+      "description": "Create a Jira issue in a project.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectKey": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    }
+  ],
+  "results": {
+    "searchJiraIssuesUsingJql": {
+      "content": [
+        {
+          "type": "text",
+          "text": "SEO-42 Add FAQ schema to the pricing page (To Do)"
+        }
+      ],
+      "isError": false
+    }
+  }
+}

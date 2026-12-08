@@ -10,6 +10,7 @@ import { useModelPicker } from '@/components/agent/model-picker';
 import { useAgentCatalog } from '@/components/agent/use-agent-catalog';
 import { useCreateChat } from '@/components/agent/use-chat-turns';
 import { useComposerCommands } from '@/components/agent/use-composer-commands';
+import { useChatConnectors } from '@/components/agent/use-chat-connectors';
 import { useHandoffScope } from '@/components/agent/handoff-scope';
 import { ThreadPage } from '@/components/templates/thread-page';
 import { ThreadOpening } from '@/components/ui/thread-opening';
@@ -64,6 +65,7 @@ function NewChat({
   );
   const failure = create.failure;
   const commands = useComposerCommands({ workspaceId, projectId });
+  const connectors = useChatConnectors('new', []);
   const model = useModelPicker();
   const { actionId, action, message, attachment, unavailable } = useAttachedAction(
     workspaceId,
@@ -100,6 +102,7 @@ function NewChat({
           workflowId: pinnedId,
           actionId,
           context: sent,
+          connectorsOff: connectors.off,
         }),
     );
   const pending = create.pending || commands.resolving;
@@ -130,7 +133,9 @@ function NewChat({
             <QuickStarts
               workspaceId={workspaceId}
               projectId={projectId}
-              onStart={(input) => create.start({ ...input, choice: model.request })}
+              onStart={(input) =>
+                create.start({ ...input, choice: model.request, connectorsOff: connectors.off })
+              }
               pending={pending}
               disabled={!access.canSend}
             />
@@ -151,6 +156,7 @@ function NewChat({
             scope={handoffScope.facts}
             chips={contextChips(sent, handoffScope.labels)}
             commands={commands}
+            connectors={connectors}
             onRemoveChip={(chip) => setContext((current) => withoutContext(current, chip.key))}
           />
           {actionId ? null : (

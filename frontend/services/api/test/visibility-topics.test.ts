@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
-import { persistTopicMetrics } from '../src/analysis/run-metrics.ts';
+import { persistSegmentMetrics } from '../src/analysis/run-metrics.ts';
 import { scoringConfig } from '../src/analysis/scoring.ts';
 import { createApp } from '../src/app.ts';
 import { strings } from '../src/db/json.ts';
@@ -255,7 +255,7 @@ describe('topic dimension', () => {
       .execute();
     const blocks = () =>
       db
-        .selectFrom('audit_topic_metrics')
+        .selectFrom('audit_segment_metrics')
         .select(['audit_id', 'topic_id', 'source_analysis_ids'])
         .where('audit_id', 'in', [unrecorded, recorded])
         .execute();
@@ -284,10 +284,10 @@ describe('topic dimension', () => {
       analyses: [],
       at: new Date(),
     };
-    await db.deleteFrom('audit_topic_metrics').where('audit_id', '=', recorded).execute();
-    await persistTopicMetrics(db, { ...audit, audit_scope: 'commerce' }, input);
+    await db.deleteFrom('audit_segment_metrics').where('audit_id', '=', recorded).execute();
+    await persistSegmentMetrics(db, { ...audit, audit_scope: 'commerce' }, input);
     const afterCommerce = (await blocks()).length;
-    await persistTopicMetrics(db, audit, input);
+    await persistSegmentMetrics(db, audit, input);
     expect([afterCommerce, (await blocks()).length]).toEqual([0, 1]);
   });
 
@@ -300,5 +300,86 @@ describe('topic dimension', () => {
     const trend = await read(t, t.projectId, `/trends?topic=${foreignTopic}`);
     expect([trend.status, trend.json]).toEqual([200, []]);
     expect((await read(t, t.projectId, `/trends?topic=${pricing}`)).json).toHaveLength(2);
+  });
+});
+
+describe('persona dimension', () => {
+  it('narrows Insights to one frozen persona and leaves prompts without one out, never as zero', async () => {
+    const t = await tenant();
+    const pricing = await topic(db, t.projectId, 'Pricing');
+    const trail = await prompt(db, t.setId, 'Which trail shoes grip mud?', { topicId: pricing });
+    await db
+      .updateTable('prompts')
+      .set({ persona: ' Trail runner ' })
+      .where('id', '=', trail)
+      .execute();
+    await db
+      .updateTable('prompts')
+      .set({ topic_id: pricing })
+      .where('id', '=', t.promptId)
+      .execute();
+    const run = await finalizedRun(t, ['https://review.example/a']);
+    await db
+      .updateTable('prompts')
+      .set({ persona: 'Coach' })
+      .where('id', '=', t.promptId)
+      .execute();
+
+    const snapshots = await db
+      .selectFrom('audit_prompt_snapshots')
+      .select(['prompt_id', 'persona'])
+      .where('audit_id', '=', run)
+      .execute();
+    expect(Object.fromEntries(snapshots.map((row) => [row.prompt_id, row.persona]))).toEqual({
+      [t.promptId]: null,
+      [trail]: 'Trail runner',
+    });
+
+    const persona = encodeURIComponent('Trail runner');
+    const total = async (query: string) => {
+      const { status, json } = await read(t, t.projectId, query);
+      const brand = (
+        json.rankings as { is_brand: boolean; sentiment: { mentions: number } | null }[] | undefined
+      )?.find((row) => row.is_brand);
+      return [status, json.total_completed ?? json.error?.code, brand?.sentiment?.mentions];
+    };
+    expect([
+      await total(''),
+      await total(`?persona=${persona}`),
+      await total('?persona=Coach'),
+      await total(`?topic=${pricing}`),
+      await total(`?persona=${persona}&topic=${pricing}`),
+    ]).toEqual([
+      [200, 6, 6],
+      [200, 3, 3],
+      [404, 'visibility_not_measured', undefined],
+      [200, 6, 6],
+      [200, 3, 3],
+    ]);
+
+    const trend = async (query: string) =>
+      (
+        (await read(t, t.projectId, `/trends?granularity=run${query}`)).json as unknown as {
+          audit_id: string;
+        }[]
+      ).map((point) => point.audit_id);
+    expect([
+      await trend(''),
+      await trend(`&persona=${persona}`),
+      await trend('&persona=Coach'),
+    ]).toEqual([[run], [run], []]);
+
+    const topicAnswers = async (query: string) =>
+      ((await read(t, t.projectId, `/topics${query}`)).json.items as { answers?: number }[]).map(
+        (row) => row.answers,
+      );
+    expect([await topicAnswers(''), await topicAnswers(`?persona=${persona}`)]).toEqual([[6], [3]]);
+
+    const other = await tenant();
+    expect([
+      (await read(t, t.projectId, '/personas')).json,
+      (await read(other, other.projectId, '/personas')).json,
+      (await read(other, t.projectId, '/personas')).status,
+    ]).toEqual([{ personas: ['Trail runner'] }, { personas: [] }, 404]);
   });
 });

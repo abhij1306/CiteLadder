@@ -11,9 +11,11 @@ import { TableCell, TableCellLines, TableRow } from '@/components/ui/table';
 import { FilterChoice } from '@/components/ui/filter-bar';
 import { TextLink } from '@/components/ui/text-link';
 import { Absence } from '@/components/ui/absence';
+import { Delta } from '@/components/ui/delta';
 import { Value } from '@/components/ui/value';
 import { ProductName } from '@/components/products/products-table';
 import type {
+  CommerceComparisonStatus,
   CommerceOverviewBrand,
   CommerceOverviewProduct,
   CommerceShoppingOverview,
@@ -34,7 +36,8 @@ import { useProjectScope } from '@/lib/project/active-project-scope';
 import { readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
 import { TitledSection } from '@/components/ui/section';
-import { FigureStrip } from '@/components/ui/figure-strip';
+import { FigureStrip, type FigureSegment } from '@/components/ui/figure-strip';
+import { useEngineCatalog } from '@/lib/providers/engines';
 
 const WIDEST_WINDOW = PRODUCT_WINDOW_DAYS.at(-1) ?? '90';
 
@@ -87,6 +90,38 @@ function Measured({
   return <Value value={value === null ? null : format(value)} absent="unavailable" />;
 }
 
+const NOT_COMPARED: Record<Exclude<CommerceComparisonStatus, 'comparable'>, string> = {
+  no_baseline: 'No shopping answers in the previous period.',
+  no_observations: 'No shopping answers in this period.',
+  changed_context: 'The previous period used different settings.',
+  identity_unavailable: 'The settings of one or both periods could not be identified.',
+};
+
+const changeColumn = (days: number): DataTableColumn => ({
+  key: 'change',
+  label: 'Change',
+  hint: `Visibility change in points against the previous ${days} days.`,
+  width: 'figure',
+  kind: 'number',
+});
+
+function VisibilityChange({
+  row,
+  status,
+}: Readonly<{
+  row: CommerceOverviewProduct | CommerceOverviewBrand;
+  status: CommerceComparisonStatus;
+}>) {
+  const change = row.visibility_change;
+  return (
+    <Delta
+      value={change === null ? null : change * 100}
+      unit=" pp"
+      missingReason={status === 'comparable' ? undefined : NOT_COMPARED[status]}
+    />
+  );
+}
+
 function MetricCells({ row }: Readonly<{ row: CommerceOverviewProduct | CommerceOverviewBrand }>) {
   return (
     <>
@@ -116,6 +151,7 @@ function RankingTable({
   const empty = brands ? emptyTable('No brand ranked yet') : emptyTable('No product ranked yet');
   return (
     <DataTable
+      paging={{ noun: 'rows' }}
       title="Ranking"
       actions={
         <FilterChoice label="Rank" value={ranking} options={RANKINGS} onChange={setRanking} />
@@ -124,6 +160,7 @@ function RankingTable({
         { key: 'name', label: brands ? 'Brand' : 'Product', kind: 'identity' },
         ...METRIC_COLUMNS,
         ...(brands ? [SHARE_COLUMN] : []),
+        changeColumn(overview.window_days),
       ]}
       state={count ? undefined : empty}
     >
@@ -132,7 +169,6 @@ function RankingTable({
             <TableRow key={row.brand} highlight={row.owned}>
               <TableCell>
                 <TableCellLines
-                  title
                   primary={row.brand}
                   secondary={row.owned ? 'Your brand' : undefined}
                 />
@@ -140,6 +176,9 @@ function RankingTable({
               <MetricCells row={row} />
               <TableCell>
                 <Measured value={row.share_of_shelf} format={formatPercent} />
+              </TableCell>
+              <TableCell>
+                <VisibilityChange row={row} status={overview.comparison.status} />
               </TableCell>
             </TableRow>
           ))
@@ -149,6 +188,9 @@ function RankingTable({
                 <ProductName row={row} scope={scope} />
               </TableCell>
               <MetricCells row={row} />
+              <TableCell>
+                <VisibilityChange row={row} status={overview.comparison.status} />
+              </TableCell>
             </TableRow>
           ))}
     </DataTable>
@@ -168,6 +210,7 @@ function ProductList({
 }>) {
   return (
     <DataTable
+      paging={{ noun: 'rows' }}
       title={title}
       columns={[
         { key: 'name', label: 'Product', kind: 'identity' },
@@ -201,6 +244,7 @@ function ProductList({
 function MerchantTable({ rows }: Readonly<{ rows: Overview['merchants'] }>) {
   return (
     <DataTable
+      paging={{ noun: 'rows' }}
       title="Top merchants"
       columns={[
         { key: 'domain', label: 'Merchant', kind: 'identity' },
@@ -241,6 +285,7 @@ function FanoutTable({ fanout }: Readonly<{ fanout: Overview['fanout'] }>) {
   const empty = emptyTable('No fan-out queries yet');
   return (
     <DataTable
+      paging={{ noun: 'queries' }}
       title="Top fan-out queries"
       description={fanout.answers ? fanoutCoverage(fanout) : undefined}
       columns={[
@@ -317,6 +362,20 @@ function CategoryShelf({
   );
 }
 
+function shoppingRate(shopping: Overview['shopping']): FigureSegment {
+  return {
+    key: 'shopping',
+    label: 'Shopping rate',
+    value: shopping.share === null ? null : formatPercent(shopping.share),
+    missingState: 'not_measured',
+    missingLabel: 'No ChatGPT answers',
+    sub:
+      shopping.share === null
+        ? undefined
+        : `${formatCount(shopping.carousel)} of ${pluralCount(shopping.observed, 'ChatGPT answer')}`,
+  };
+}
+
 export function OverviewSections({
   query,
   windowDays,
@@ -324,12 +383,13 @@ export function OverviewSections({
   query: UseQueryResult<Overview>;
   windowDays: ProductWindowDays;
 }>) {
+  const engines = useEngineCatalog();
   if (query.isPending)
     return (
       <StateBlock
         kind="loading"
         label="Loading the Shopping overview"
-        shape={{ kind: 'figures', count: 2 }}
+        shape={{ kind: 'figures', count: 4 }}
       />
     );
   if (query.isError)
@@ -356,7 +416,9 @@ export function OverviewSections({
           heading={`No shopping answers in the last ${overview.window_days} days`}
           action={
             <Button asChild>
-              <ProjectLink href="/products">Open Products</ProjectLink>
+              <ProjectLink href="/products?generate=shopping">
+                Generate shopping prompts
+              </ProjectLink>
             </Button>
           }
         />
@@ -377,6 +439,12 @@ export function OverviewSections({
             key: 'recommendations',
             label: 'Product recommendations',
             value: formatCount(overview.slots),
+          },
+          shoppingRate(overview.shopping),
+          {
+            key: 'engines',
+            label: 'Engines',
+            value: overview.engines.map((engine) => engines.label(engine)).join(', '),
           },
         ]}
       />
@@ -424,7 +492,7 @@ export function ShoppingOverviewScreen() {
     <ReportPage
       actions={
         query.data?.executions === 0 ? null : (
-          <TextLink underline="hover" box="go" href="/products">
+          <TextLink text="link" underline="hover" box="go" href="/products">
             Open Products
           </TextLink>
         )

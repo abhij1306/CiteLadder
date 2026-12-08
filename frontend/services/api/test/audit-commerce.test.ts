@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
-import { freezeCommerceContext } from '../src/commerce/audit-context.ts';
+import { freezeCommerce, freezeCommerceContext } from '../src/commerce/audit-context.ts';
 import { addMembership, categoryByName, newProduct } from '../src/commerce/catalog-store.ts';
 import { testDatabase } from './support.ts';
 import { VisibilityFixtures } from './visibility-fixtures.ts';
@@ -95,6 +95,11 @@ describe('frozen Commerce audit evidence', () => {
     await expect(freezeCommerceContext(db, t.scope, [t.promptId])).rejects.toMatchObject({
       status: 400,
     });
+    const brandRun = await freezeCommerce(db, t.scope, {
+      measured: false,
+      promptIds: [t.promptId],
+    });
+    expect(Object.keys(brandRun)).toEqual(['commerce_catalog']);
     await db
       .updateTable('commerce_prompt_targets')
       .set({ approved_at: null })

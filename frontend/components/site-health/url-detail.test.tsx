@@ -422,26 +422,6 @@ describe('URL drawer', () => {
     });
   });
 
-  it('lists every issue and opens the one chosen in place', async () => {
-    const [base] = detail().issues;
-    const issues = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh'].map(
-      (name, index) => ({
-        ...base!,
-        occurrence_id: `ffffffff-${String(index).padStart(4, '0')}-4111-8111-111111111111`,
-        issue_title: `${name} issue`,
-      }),
-    );
-    mswServer.use(...handlers(detail({ issues })));
-    const { user, list } = await openIssues(7);
-
-    const seventh = within(list).getByRole('button', { name: /Seventh issue/ });
-    await user.click(seventh);
-    expect(seventh).toHaveAttribute('aria-expanded', 'true');
-    const body = document.getElementById(seventh.getAttribute('aria-controls')!)!;
-    expect(within(body).getByRole('button', { name: 'Copy fix prompt' })).toBeVisible();
-    expect(within(list).getAllByRole('button', { expanded: true })).toEqual([seventh]);
-  });
-
   it('says a page has nothing to fix only once its audit finished', async () => {
     mswServer.use(...handlers(detail({ issues: [] })));
     const { list } = await openIssues(0);

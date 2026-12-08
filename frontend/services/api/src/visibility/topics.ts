@@ -6,6 +6,7 @@ import { brandTopics } from '../prompts/brand-topics.ts';
 import { compareText } from '../text-order.ts';
 import { selectionRuns, type DashboardQuery } from './dashboard.ts';
 import { trendSource, type RunScope, type TrendSource } from './runs.ts';
+import { topicSegments } from './segments.ts';
 import { foldBucket } from './trend-folding.ts';
 
 type Measured = Extract<VisibilityTopicRow, { kind: 'measured' }>;
@@ -40,17 +41,11 @@ export async function getVisibilityTopics(
     brandTopics(db, scope).select(['id', 'name']).execute(),
     runs.length === 0
       ? []
-      : db
-          .selectFrom('audit_topic_metrics')
-          .select(['id', 'audit_id', 'topic_id', 'topic_name', 'metrics', 'visibility_score'])
-          .where('workspace_id', '=', scope.workspaceId)
-          .where('project_id', '=', scope.projectId)
-          .where(
-            'audit_id',
-            'in',
-            runs.map((run) => run.auditId),
-          )
-          .execute(),
+      : topicSegments(
+          db,
+          scope,
+          runs.map((run) => run.auditId),
+        ),
   ]);
   const runIndex = new Map(runs.map((run, index) => [run.auditId, index]));
   const sources = new Map<string, TrendSource[]>();

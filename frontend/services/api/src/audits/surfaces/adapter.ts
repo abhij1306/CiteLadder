@@ -36,14 +36,10 @@ export type SurfaceAdapter = {
   recoveryDeadline: (task: AuditTask) => Date | null;
   dispatch: (
     deps: PhaseDeps,
-    context: ExecutionContext,
-    state: DispatchState,
-    signal: AbortSignal,
+    run: { context: ExecutionContext; state: DispatchState; signal: AbortSignal },
   ) => Promise<void>;
   fail: (
     deps: PhaseDeps,
-    task: AuditTask,
-    context: ExecutionContext | null,
-    failure: TaskFailure,
+    failed: { task: AuditTask; context: ExecutionContext | null; failure: TaskFailure },
   ) => Promise<unknown>;
 };

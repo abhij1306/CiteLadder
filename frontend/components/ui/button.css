@@ -1,50 +1,142 @@
-:root:not([data-public-surface]) [data-button-variant='secondary'] {
-  background: var(--color-control);
-  border-color: var(--color-edge-control);
+:root:not([data-public-surface]) [data-button-variant] {
+  border-radius: var(--radius-control);
+  font-weight: var(--weight-regular);
+  background-image: none;
   box-shadow: none;
+  transition-property: background-color, border-color, box-shadow, color;
 }
+
 :root:not([data-public-surface]) [data-button-variant='primary'] {
-  background-image: linear-gradient(var(--color-primary-from), var(--color-primary-to));
-  box-shadow: var(--shadow-raised-primary);
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--text-color-on-primary);
+  font-weight: var(--weight-semibold);
+}
+:root:not([data-public-surface]) [data-button-variant='danger-confirm'] {
+  background-color: var(--color-negative);
+  border-color: var(--color-negative);
+  color: var(--text-color-on-primary);
+  font-weight: var(--weight-semibold);
+}
+:root:not([data-public-surface]) [data-button-variant='secondary'] {
+  background-color: var(--color-field);
+  border-color: var(--color-edge-control);
+  color: var(--text-color-ink);
+}
+:root:not([data-public-surface]) [data-button-variant='quiet'] {
+  background-color: transparent;
+  border-color: transparent;
+  color: var(--text-color-ink);
+}
+:root:not([data-public-surface]) [data-button-variant='quiet'][data-button-shape] {
+  color: var(--text-color-ink-2);
+}
+:root:not([data-public-surface]) [data-button-variant='danger'] {
+  background-color: transparent;
+  border-color: transparent;
+  color: var(--color-negative);
+}
+
+@media (hover: hover) {
+  :root:not([data-public-surface])
+    [data-button-variant='primary']:hover:not(:disabled, [aria-disabled='true'], :active) {
+    background-color: var(--color-primary-hover);
+    border-color: var(--color-primary-hover);
+  }
+  :root:not([data-public-surface])
+    [data-button-variant='danger-confirm']:hover:not(:disabled, [aria-disabled='true'], :active) {
+    background-color: var(--color-negative-hover);
+    border-color: var(--color-negative-hover);
+  }
+  :root:not([data-public-surface])
+    [data-button-variant]:is(
+      [data-button-variant='secondary'],
+      [data-button-variant='quiet']
+    ):hover:not(:disabled, [aria-disabled='true'], :active) {
+    background-color: var(--color-accent-wash);
+  }
+  :root:not([data-public-surface])
+    [data-button-variant='quiet'][data-button-shape]:hover:not(
+      :disabled,
+      [aria-disabled='true'],
+      :active
+    ) {
+    color: var(--text-color-ink);
+  }
+  :root:not([data-public-surface])
+    [data-button-variant='danger']:hover:not(:disabled, [aria-disabled='true'], :active) {
+    background-color: var(--color-negative-wash);
+  }
+}
+
+:root:not([data-public-surface])
+  [data-button-variant='primary']:is(:active, [aria-pressed='true'], [data-state='open']):not(
+    :disabled,
+    [aria-disabled='true']
+  ) {
+  background-color: var(--color-primary-pressed);
+  border-color: var(--color-primary-pressed);
 }
 :root:not([data-public-surface])
-  [data-button-variant='secondary']:is(
+  [data-button-variant='danger-confirm']:is(
+    :active,
     [aria-pressed='true'],
-    [data-state='open'],
-    :active:not(:disabled)
-  ) {
-  background: var(--color-field-hover);
+    [data-state='open']
+  ):not(:disabled, [aria-disabled='true']) {
+  background-color: var(--color-negative-pressed);
+  border-color: var(--color-negative-pressed);
 }
-@media (hover: hover) {
-  :root:not([data-public-surface]) [data-button-variant='secondary']:hover:not(:disabled) {
-    background: var(--color-field-hover);
-  }
-  :root:not([data-public-surface]) [data-button-variant='primary']:hover:not(:disabled) {
-    background-image: linear-gradient(var(--color-primary-to), var(--color-primary-to));
-  }
+:root:not([data-public-surface])
+  [data-button-variant]:is([data-button-variant='secondary'], [data-button-variant='quiet']):is(
+    :active,
+    [aria-pressed='true'],
+    [data-state='open']
+  ):not(:disabled, [aria-disabled='true']) {
+  background-color: var(--color-accent-wash-strong);
+}
+:root:not([data-public-surface])
+  [data-button-variant='quiet'][data-button-shape]:is(
+    :active,
+    [aria-pressed='true'],
+    [data-state='open']
+  ):not(:disabled, [aria-disabled='true']) {
+  color: var(--color-primary-pressed);
+}
+:root:not([data-public-surface])
+  [data-button-variant='danger']:is(:active, [aria-pressed='true'], [data-state='open']):not(
+    :disabled,
+    [aria-disabled='true']
+  ) {
+  background-color: var(--color-negative-wash-strong);
+}
+
+:root:not([data-public-surface])
+  [data-button-variant]:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
+  opacity: 1;
+  color: var(--text-color-ink-2);
+}
+:root:not([data-public-surface])
+  :is([data-button-variant='primary'], [data-button-variant='danger-confirm']):is(
+    :disabled,
+    [aria-disabled='true']
+  ):not([aria-busy='true']) {
+  background-color: var(--color-disabled);
+  border-color: var(--color-disabled);
+  color: var(--text-color-on-primary);
+}
+:root:not([data-public-surface])
+  [data-button-variant='secondary']:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
+  border-color: var(--color-disabled);
 }
 
 :root:not([data-public-surface]) button.face:not([data-button-variant]) {
-  background: var(--color-control);
-  box-shadow: 0 0 0 var(--rule-width) var(--color-edge-control);
-  color: var(--text-color-ink-soft);
-  font-weight: var(--weight-medium);
+  background: var(--color-field);
+  box-shadow: 0 0 0 var(--rule-width) var(--color-edge-field);
+  color: var(--text-color-ink);
+  font-weight: var(--weight-regular);
 }
 @media (hover: hover) {
   :root:not([data-public-surface]) button.face:not([data-button-variant]):hover:not(:disabled) {
-    background: var(--color-field-hover);
-    color: var(--text-color-ink);
-  }
-}
-:root:not([data-public-surface]) button.face:not([data-button-variant])[data-state='open'] {
-  color: var(--text-color-ink);
-}
-
-@keyframes busy-sweep {
-  from {
-    translate: -100% 0;
-  }
-  to {
-    translate: 200% 0;
+    box-shadow: 0 0 0 var(--rule-width) var(--color-control-edge-hover);
   }
 }

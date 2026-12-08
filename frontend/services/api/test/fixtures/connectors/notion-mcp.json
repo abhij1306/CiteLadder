@@ -1,0 +1,119 @@
+{
+  "protected_resource": {
+    "resource": "https://mcp.notion.com/mcp",
+    "authorization_servers": ["https://mcp.notion.com"],
+    "bearer_methods_supported": ["header"]
+  },
+  "authorization_server": {
+    "issuer": "https://mcp.notion.com",
+    "authorization_endpoint": "https://mcp.notion.com/authorize",
+    "token_endpoint": "https://mcp.notion.com/token",
+    "registration_endpoint": "https://mcp.notion.com/register",
+    "revocation_endpoint": "https://mcp.notion.com/token",
+    "response_types_supported": ["code"],
+    "grant_types_supported": ["authorization_code", "refresh_token"],
+    "code_challenge_methods_supported": ["plain", "S256"],
+    "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"]
+  },
+  "registration": {
+    "client_id": "recorded-dcr-client",
+    "redirect_uris": ["https://app.citeladder.test/api/v1/agent/connectors/oauth/callback"],
+    "token_endpoint_auth_method": "none"
+  },
+  "initialize": {
+    "protocolVersion": "2025-06-18",
+    "capabilities": {
+      "tools": {
+        "listChanged": false
+      }
+    },
+    "serverInfo": {
+      "name": "Notion MCP",
+      "version": "1.0.1"
+    }
+  },
+  "tools": [
+    {
+      "name": "notion-search",
+      "title": "Search Notion",
+      "description": "Search the user's Notion workspace and connected sources.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": ["query"]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "notion-fetch",
+      "title": "Fetch a page",
+      "description": "Retrieve a Notion page or database by URL or id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": ["id"]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "notion-create-pages",
+      "title": "Create pages",
+      "description": "Create one or more Notion pages.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pages": {
+            "type": "array"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "bad name with spaces",
+      "description": "Not a valid tool name.",
+      "inputSchema": {
+        "type": "object"
+      }
+    }
+  ],
+  "results": {
+    "notion-search": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Q4 content plan (page 1f2e): publish the pricing comparison and the buyer guide."
+        },
+        {
+          "type": "image",
+          "data": "AAAA",
+          "mimeType": "image/png"
+        }
+      ],
+      "isError": false
+    },
+    "notion-create-pages": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Created page \"Launch notes\" (page 9a1b)."
+        }
+      ],
+      "isError": false
+    }
+  }
+}

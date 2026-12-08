@@ -58,6 +58,7 @@ export function FixUrlWithAgent({ siteUrlId }: Readonly<{ siteUrlId: string }>) 
   if (!open) return null;
   return (
     <TextLink
+      text="link"
       underline="hover"
       box="go"
       href={agentHandoffHref({ urlActionsSiteUrlId: siteUrlId, prompt: URL_ASK })}

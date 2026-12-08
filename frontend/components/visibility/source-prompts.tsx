@@ -64,6 +64,7 @@ export function SourcePrompts({
   return (
     <>
       <DataTable
+        paging={{ noun: 'prompts' }}
         title="Prompts"
         columns={COLUMNS}
         {...promptsState(query)}
@@ -80,7 +81,7 @@ export function SourcePrompts({
 }
 
 const COLUMNS: readonly DataTableColumn[] = [
-  { key: 'prompt', label: 'Prompt' },
+  { key: 'prompt', kind: 'identity', label: 'Prompt' },
   { key: 'citations', label: 'Citations', width: 'figure', kind: 'number' },
   { key: 'mentioned', label: 'Mentioned', width: 'status', desktopOnly: true },
   { key: 'sources', label: 'Sources', width: 'status', desktopOnly: true },
@@ -115,10 +116,10 @@ function PromptRow({
     <TableRow>
       <TableCell>
         <Inline as="span">
-          <EngineBrandMark placement="row" engine={item.logical_engine} />
+          <EngineBrandMark engine={item.logical_engine} />
           <TableCellLines
             primary={item.prompt_text || 'Untitled prompt'}
-            secondary={engines.label(item.logical_engine)}
+            secondary={[engines.label(item.logical_engine), engines.provider(item.logical_engine)]}
           />
         </Inline>
       </TableCell>

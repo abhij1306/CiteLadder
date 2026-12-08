@@ -81,6 +81,7 @@ export const TRAFFIC_PAGE_SORTS = [
   'requests_desc',
   'sessions_desc',
   'key_events_desc',
+  'purchase_revenue_desc',
   'citations_desc',
   'findings_desc',
   'url_asc',

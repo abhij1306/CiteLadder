@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { apiClient, type ApiRequestOptions } from './client';
 import { startInteractiveWork } from './interactive-work';
 import { retainPreviousDataForScope } from './query-client';
+import { integrationsApi } from './integrations';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
 import {
@@ -26,7 +27,10 @@ import {
   buyerPromptSchema,
   catalogImportSchema,
   catalogImportStageSchema,
+  catalogStoreSyncSchema,
   commerceCatalogSchema,
+  type CatalogStoreSync,
+  commerceMarketplacesSchema,
   commerceProductDetailSchema,
   commerceProductPageSchema,
   commerceProductSchema,
@@ -64,11 +68,17 @@ export const commerceApi = {
       await apiClient.post(
         path(projectId, 'catalog/imports'),
         input,
-        input.source === 'shopify'
+        input.source === 'shopify' || input.source === 'bigcommerce'
           ? { ...options, timeoutMs: COMMERCE_STORE_IMPORT_REQUEST_TIMEOUT_MS }
           : options,
       ),
       'commerce.stageImport',
+    ),
+  storeSync: async (projectId: string, options?: ApiRequestOptions) =>
+    strictValidate(
+      catalogStoreSyncSchema.nullable(),
+      await apiClient.get(path(projectId, 'catalog/store-sync'), options),
+      'commerce.storeSync',
     ),
   applyImport: async (
     projectId: string,
@@ -214,6 +224,12 @@ export const commerceApi = {
       await apiClient.get(`${path(projectId, 'overview')}?${search}`, options),
       'commerce.overview',
     ),
+  marketplaces: async (projectId: string, search: string, options?: ApiRequestOptions) =>
+    strictValidate(
+      commerceMarketplacesSchema,
+      await apiClient.get(`${path(projectId, 'marketplaces')}?${search}`, options),
+      'commerce.marketplaces',
+    ),
   productDetail: async (
     projectId: string,
     holderId: string,
@@ -234,11 +250,29 @@ const scoped = (scope: ProjectScope, signal?: AbortSignal) => ({
   workspaceId: scope.workspaceId,
 });
 
+const STORE_SYNC_POLL_MS = 3_000;
+const STORE_SYNC_ACTIVE = new Set(['queued', 'leased', 'running', 'retry_wait']);
+
 export const commerceQueries = {
   catalog: (scope: ProjectScope) =>
     queryOptions({
       queryKey: queryKeys.commerce.catalog(scope),
       queryFn: ({ signal }) => commerceApi.catalog(scope.projectId, scoped(scope, signal)),
+    }),
+  storeSync: (scope: ProjectScope) =>
+    queryOptions({
+      queryKey: queryKeys.commerce.storeSync(scope),
+      queryFn: async ({ signal, client, queryKey }) => {
+        const before = client.getQueryData<CatalogStoreSync | null>(queryKey)?.last_import;
+        const next = await commerceApi.storeSync(scope.projectId, scoped(scope, signal));
+        if (before && next?.last_import && next.last_import.applied_at !== before.applied_at)
+          await refreshCatalogProduct(client, scope.projectId);
+        return next;
+      },
+      refetchInterval: (query) => {
+        const status = query.state.data?.sync?.status;
+        return status && STORE_SYNC_ACTIVE.has(status) ? STORE_SYNC_POLL_MS : false;
+      },
     }),
   catalogProjection: (scope: ProjectScope) =>
     queryOptions({
@@ -258,6 +292,14 @@ export const commerceQueries = {
     queryOptions({
       queryKey: queryKeys.commerce.overview(scope, search),
       queryFn: ({ signal }) => commerceApi.overview(scope.projectId, search, scoped(scope, signal)),
+      placeholderData: (previous, previousQuery) =>
+        retainPreviousDataForScope(scope.projectId, previous, previousQuery),
+    }),
+  marketplaces: (scope: ProjectScope, search: string) =>
+    queryOptions({
+      queryKey: queryKeys.commerce.marketplaces(scope, search),
+      queryFn: ({ signal }) =>
+        commerceApi.marketplaces(scope.projectId, search, scoped(scope, signal)),
       placeholderData: (previous, previousQuery) =>
         retainPreviousDataForScope(scope.projectId, previous, previousQuery),
     }),
@@ -358,10 +400,20 @@ export const commerceMutations = {
         commerceApi.applyImport(scope.projectId, importId, input, scoped(scope)),
       onSuccess: (_result, _input, _context, { client }) =>
         Promise.all([
-          refreshCatalog(client, scope.projectId),
-          refreshProducts(client, scope.projectId),
-          refreshProductDetails(client, scope.projectId),
+          refreshCatalogProduct(client, scope.projectId),
+          client.invalidateQueries({ queryKey: queryKeys.commerce.storeSync(scope) }),
         ]),
+    }),
+  resyncStore: (scope: ProjectScope) =>
+    mutationOptions({
+      mutationFn: (connectionId: string) =>
+        integrationsApi.sync(
+          connectionId,
+          { project_id: scope.projectId },
+          { workspaceId: scope.workspaceId },
+        ),
+      onSuccess: (_run, _connectionId, _context, { client }) =>
+        client.invalidateQueries({ queryKey: queryKeys.commerce.storeSync(scope) }),
     }),
   discoverCompetitors: (scope: ProjectScope) =>
     mutationOptions({

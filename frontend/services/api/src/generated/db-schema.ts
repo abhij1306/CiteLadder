@@ -77,6 +77,7 @@ export interface ActionUrls {
 export interface AgentChats {
   action_id: string | null;
   archived_at: Timestamp | null;
+  connectors_off: Generated<Json>;
   context_refs: Json;
   created_at: Timestamp;
   created_by_user_id: string | null;
@@ -89,6 +90,70 @@ export interface AgentChats {
   title: string;
   turn_count: number;
   updated_at: Timestamp;
+  workspace_id: string;
+}
+
+export interface AgentConnectorClients {
+  authorization_endpoint: string;
+  client_id: string;
+  client_secret_encrypted: string;
+  connector_id: string;
+  created_at: Timestamp;
+  id: string;
+  issuer: string;
+  redirect_uri: string;
+  resource: string;
+  revocation_endpoint: string | null;
+  token_endpoint: string;
+}
+
+export interface AgentConnectorEnablements {
+  connector_id: string;
+  created_at: Timestamp;
+  enabled_by: string | null;
+  workspace_id: string;
+}
+
+export interface AgentConnectorGrants {
+  access_token_encrypted: string;
+  client_ref: string;
+  connector_id: string;
+  created_at: Timestamp;
+  granted_scopes: Json | null;
+  id: string;
+  refresh_claim_expires_at: Timestamp | null;
+  refresh_claim_id: string | null;
+  refresh_token_encrypted: string;
+  status: string;
+  token_expires_at: Timestamp | null;
+  token_revision: number;
+  tools: Json;
+  tools_fetched_at: Timestamp | null;
+  updated_at: Timestamp;
+  user_id: string;
+  workspace_id: string;
+}
+
+export interface AgentConnectorOauthStates {
+  browser_nonce_hash: string;
+  client_ref: string;
+  code_verifier_encrypted: string;
+  connector_id: string;
+  consumed_at: Timestamp | null;
+  created_at: Timestamp;
+  expires_at: Timestamp;
+  id: string;
+  return_to: string | null;
+  state_hash: string;
+  user_id: string;
+  workspace_id: string;
+}
+
+export interface AgentConnectorToolAllows {
+  connector_id: string;
+  created_at: Timestamp;
+  tool_name: string;
+  user_id: string;
   workspace_id: string;
 }
 
@@ -371,6 +436,7 @@ export interface AiReferralLandingDaily {
   id: string;
   key_events: number;
   project_id: string;
+  purchase_revenue: number | null;
   reporting_date: Timestamp;
   reporting_timezone: string;
   resource_class: string;
@@ -406,6 +472,34 @@ export interface AiTrafficInsights {
   thresholds: Json;
   window_end: Timestamp;
   window_start: Timestamp;
+  workspace_id: string;
+}
+
+export interface AlertDeliveries {
+  alert_id: string;
+  attempt_count: number;
+  channel: string;
+  created_at: Timestamp;
+  error_code: string;
+  id: string;
+  project_id: string;
+  sent_at: Timestamp | null;
+  status: string;
+  updated_at: Timestamp;
+  user_id: string | null;
+  workspace_id: string;
+}
+
+export interface Alerts {
+  created_at: Timestamp;
+  dedupe_key: string;
+  detail: Json;
+  id: string;
+  project_id: string;
+  rule_kind: string;
+  source_id: string;
+  source_kind: string;
+  subject_ids: Json;
   workspace_id: string;
 }
 
@@ -602,6 +696,7 @@ export interface AuditPromptSnapshots {
   generation_evidence: Json | null;
   id: string;
   intent: string;
+  persona: string | null;
   prompt_id: string | null;
   prompt_index: number;
   prompt_intent: string;
@@ -664,6 +759,21 @@ export interface AuditSchedules {
   repetitions: number | null;
   timezone: string;
   updated_at: Timestamp;
+  workspace_id: string;
+}
+
+export interface AuditSegmentMetrics {
+  analyzer_version: string;
+  audit_id: string;
+  created_at: Timestamp;
+  id: string;
+  metrics: Json;
+  persona: string | null;
+  project_id: string;
+  source_analysis_ids: Json;
+  topic_id: string | null;
+  topic_name: string | null;
+  visibility_score: number;
   workspace_id: string;
 }
 
@@ -1168,6 +1278,7 @@ export interface CommerceProducts {
   field_sources: Json;
   gtin: string | null;
   id: string;
+  image_count: number | null;
   image_url: string;
   lifecycle_state: string;
   mpn: string | null;
@@ -1609,6 +1720,28 @@ export interface FactVerifications {
   workspace_id: string;
 }
 
+export interface Ga4ItemRevenueDaily {
+  ai_item_revenue: number;
+  ai_items_purchased: number;
+  formula_version: string;
+  id: string;
+  item_id: string;
+  project_id: string;
+  reporting_date: Timestamp;
+  source_metric_row_ids: Json;
+  workspace_id: string;
+}
+
+export interface Ga4ItemRevenueDays {
+  complete: boolean;
+  currency_code: string | null;
+  formula_version: string;
+  item_rows: number;
+  project_id: string;
+  reporting_date: Timestamp;
+  workspace_id: string;
+}
+
 export interface IntegrationConnections {
   account_ref: string;
   created_at: Timestamp;
@@ -1760,6 +1893,24 @@ export interface McpOauthGrants {
   updated_at: Timestamp;
   user_id: string;
   workspace_ids: Json;
+}
+
+export interface MerchantCenterProductStatuses {
+  account_ref: string;
+  created_at: Timestamp;
+  destinations: Json;
+  id: string;
+  importer_version: string;
+  issue_count: number;
+  issues: Json;
+  merchant_product_name: string;
+  observed_at: Timestamp;
+  offer_id: string;
+  product_id: string | null;
+  project_id: string;
+  source_artifact_id: string;
+  sync_run_id: string;
+  workspace_id: string;
 }
 
 export interface MetricSnapshots {
@@ -1972,6 +2123,25 @@ export interface OwnedDomains {
   workspace_id: string;
 }
 
+export interface PageMetaSuggestions {
+  error_code: string;
+  generated_at: Timestamp | null;
+  id: string;
+  input_hash: string | null;
+  model: string | null;
+  project_id: string;
+  requested_at: Timestamp;
+  requested_by_user_id: string | null;
+  rule_id: string;
+  site_url_id: string;
+  source_crawl_id: string;
+  source_value: string | null;
+  status: string;
+  suggestion: string | null;
+  task_id: string;
+  workspace_id: string;
+}
+
 export interface PageSnapshots {
   action_id: string | null;
   body: Buffer | null;
@@ -2010,6 +2180,27 @@ export interface PerformanceDimensionStats {
   workspace_id: string;
 }
 
+export interface ProjectAlertRecipients {
+  channel: string;
+  created_at: Timestamp;
+  id: string;
+  project_id: string;
+  user_id: string | null;
+  workspace_id: string;
+}
+
+export interface ProjectAlertRules {
+  created_at: Timestamp;
+  enabled: boolean;
+  id: string;
+  project_id: string;
+  rule_kind: string;
+  threshold: number | null;
+  updated_at: Timestamp;
+  updated_by_user_id: string | null;
+  workspace_id: string;
+}
+
 export interface ProjectMarkets {
   country_code: string;
   created_at: Timestamp;
@@ -2020,12 +2211,23 @@ export interface ProjectMarkets {
   workspace_id: string;
 }
 
+export interface ProjectNotes {
+  author_user_id: string | null;
+  created_at: Timestamp;
+  id: string;
+  noted_on: Timestamp;
+  project_id: string;
+  text: string;
+  workspace_id: string;
+}
+
 export interface Projects {
   benchmark_mode: string;
   brand_name: string;
   country_code: string;
   created_at: Timestamp;
   default_repetitions: number;
+  deletion_requested_at: Timestamp | null;
   id: string;
   industry: string;
   language_code: string;
@@ -2292,6 +2494,44 @@ export interface QueueWorkspaceTurns {
   workspace_id: string;
 }
 
+export interface RankChecks {
+  aio_cited: boolean | null;
+  aio_cited_url: string | null;
+  aio_present: boolean | null;
+  artifact_id: string | null;
+  audit_id: string;
+  checked_at: Timestamp;
+  competitor_positions: Json;
+  created_at: Timestamp;
+  device: string;
+  error_code: string;
+  id: string;
+  keyword_id: string;
+  language_code: string;
+  location_code: number;
+  outcome: string;
+  parser_version: string;
+  position: number | null;
+  project_id: string;
+  serp_depth: number;
+  task_id: string;
+  url: string | null;
+  workspace_id: string;
+}
+
+export interface RankKeywords {
+  created_at: Timestamp;
+  created_by_user_id: string | null;
+  device: string;
+  id: string;
+  keyword: string;
+  keyword_key: string;
+  market_id: string | null;
+  project_id: string;
+  stopped_at: Timestamp | null;
+  workspace_id: string;
+}
+
 export interface RawResponseArtifacts {
   answer_text: string;
   audit_id: string;
@@ -2420,6 +2660,12 @@ export interface RobotsSnapshots {
   status_code: number | null;
   truncated: boolean;
   workspace_id: string;
+}
+
+export interface RunnerStartRequests {
+  id: number;
+  mode: string;
+  requested_at: Timestamp;
 }
 
 export interface SearchConsolePageDaily {
@@ -3252,6 +3498,7 @@ export interface TrafficSnapshots {
   project_id: string;
   source_artifact_ids: Json | null;
   source_metric_row_ids: Json | null;
+  stale_since: Timestamp | null;
   window_end: Timestamp;
   window_start: Timestamp;
   workspace_id: string;
@@ -3336,6 +3583,14 @@ export interface WebAnalyticsViews {
   workspace_id: string;
 }
 
+export interface WorkspaceAlertWebhooks {
+  created_at: Timestamp;
+  updated_at: Timestamp;
+  updated_by_user_id: string | null;
+  webhook_url_encrypted: string;
+  workspace_id: string;
+}
+
 export interface WorkspaceMembers {
   created_at: Timestamp;
   id: string;
@@ -3371,6 +3626,11 @@ export interface DB {
   action_urls: ActionUrls;
   actions: Actions;
   agent_chats: AgentChats;
+  agent_connector_clients: AgentConnectorClients;
+  agent_connector_enablements: AgentConnectorEnablements;
+  agent_connector_grants: AgentConnectorGrants;
+  agent_connector_oauth_states: AgentConnectorOauthStates;
+  agent_connector_tool_allows: AgentConnectorToolAllows;
   agent_instruction_revisions: AgentInstructionRevisions;
   agent_messages: AgentMessages;
   agent_model_attempts: AgentModelAttempts;
@@ -3387,6 +3647,8 @@ export interface DB {
   ai_traffic_insights: AiTrafficInsights;
   aio_entity_links: AioEntityLinks;
   aio_observations: AioObservations;
+  alert_deliveries: AlertDeliveries;
+  alerts: Alerts;
   analytics_tasks: AnalyticsTasks;
   answer_ad_observations: AnswerAdObservations;
   answer_claims: AnswerClaims;
@@ -3401,9 +3663,9 @@ export interface DB {
   audit_fanout_terms: AuditFanoutTerms;
   audit_prompt_snapshots: AuditPromptSnapshots;
   audit_schedules: AuditSchedules;
+  audit_segment_metrics: AuditSegmentMetrics;
   audit_source_aggregates: AuditSourceAggregates;
   audit_tasks: AuditTasks;
-  audit_topic_metrics: AuditTopicMetrics;
   audits: Audits;
   bot_activity_daily: BotActivityDaily;
   bot_ip_range_snapshots: BotIpRangeSnapshots;
@@ -3455,6 +3717,8 @@ export interface DB {
   entity_sentiments: EntitySentiments;
   execution_cost_projections: ExecutionCostProjections;
   fact_verifications: FactVerifications;
+  ga4_item_revenue_daily: Ga4ItemRevenueDaily;
+  ga4_item_revenue_days: Ga4ItemRevenueDays;
   integration_connections: IntegrationConnections;
   integration_events: IntegrationEvents;
   integration_import_artifacts: IntegrationImportArtifacts;
@@ -3465,6 +3729,7 @@ export interface DB {
   integration_sync_runs: IntegrationSyncRuns;
   mcp_oauth_clients: McpOauthClients;
   mcp_oauth_grants: McpOauthGrants;
+  merchant_center_product_statuses: MerchantCenterProductStatuses;
   metric_snapshots: MetricSnapshots;
   model_calls: ModelCalls;
   monitored_site_urls: MonitoredSiteUrls;
@@ -3477,9 +3742,13 @@ export interface DB {
   organic_landing_daily: OrganicLandingDaily;
   overview_layouts: OverviewLayouts;
   owned_domains: OwnedDomains;
+  page_meta_suggestions: PageMetaSuggestions;
   page_snapshots: PageSnapshots;
   performance_dimension_stats: PerformanceDimensionStats;
+  project_alert_recipients: ProjectAlertRecipients;
+  project_alert_rules: ProjectAlertRules;
   project_markets: ProjectMarkets;
+  project_notes: ProjectNotes;
   project_themes: ProjectThemes;
   projects: Projects;
   prompt_candidates: PromptCandidates;
@@ -3496,12 +3765,15 @@ export interface DB {
   query_evidence_rows: QueryEvidenceRows;
   query_evidence_snapshots: QueryEvidenceSnapshots;
   queue_workspace_turns: QueueWorkspaceTurns;
+  rank_checks: RankChecks;
+  rank_keywords: RankKeywords;
   raw_response_artifacts: RawResponseArtifacts;
   referral_classifications: ReferralClassifications;
   referral_events: ReferralEvents;
   response_analyses: ResponseAnalyses;
   retrieved_sources: RetrievedSources;
   robots_snapshots: RobotsSnapshots;
+  runner_start_requests: RunnerStartRequests;
   search_console_page_daily: SearchConsolePageDaily;
   search_intelligence_calls: SearchIntelligenceCalls;
   search_intelligence_datasets: SearchIntelligenceDatasets;
@@ -3548,6 +3820,7 @@ export interface DB {
   web_acquisition_controls: WebAcquisitionControls;
   web_analytics_snapshots: WebAnalyticsSnapshots;
   web_analytics_views: WebAnalyticsViews;
+  workspace_alert_webhooks: WorkspaceAlertWebhooks;
   workspace_members: WorkspaceMembers;
   workspace_site_health_runtime: WorkspaceSiteHealthRuntime;
   workspaces: Workspaces;

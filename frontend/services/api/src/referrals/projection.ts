@@ -2,7 +2,7 @@ import { addDays, dayStart, utcDay } from '../calendar-days.ts';
 import { policy } from '../config.ts';
 import { compareText } from '../text-order.ts';
 
-const { analytics } = policy;
+const { analytics, referrals } = policy;
 
 export type ReferralFact = {
   classification_id: string | null;
@@ -119,7 +119,7 @@ export function buildAiReferralsProjection(options: {
     unclassified.size > 0
       ? []
       : [...sourceSessions]
-          .filter(([, sessions]) => sessions > 0)
+          .filter(([source, sessions]) => sessions > 0 && source !== referrals.other_source)
           .map(([aiSource, sessions]) => ({
             ai_source: aiSource,
             sessions,

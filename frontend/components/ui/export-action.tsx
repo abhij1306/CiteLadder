@@ -18,11 +18,13 @@ export function ExportAction({
   formats,
   onExport,
   disabled = false,
+  label,
 }: Readonly<{
   scope: ExportScope;
   formats: readonly [ExportFormat, ...ExportFormat[]];
   onExport: (format: ExportFormat) => Promise<void>;
   disabled?: boolean;
+  label?: string;
 }>) {
   const { notify } = useToast();
   const [exporting, setExporting] = useState<ExportFormat | null>(null);
@@ -48,7 +50,7 @@ export function ExportAction({
           disabled={disabled || exporting !== null}
         >
           <Icon icon={Download} />
-          {FORMAT_LABEL[format]}
+          {label ?? FORMAT_LABEL[format]}
         </Button>
       ))}
     </>

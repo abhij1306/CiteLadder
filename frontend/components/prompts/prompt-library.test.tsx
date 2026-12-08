@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 
 import { makeProject } from '@/test/fixtures/project';
+import { auditPage, makeAudit } from '@/test/fixtures/runs';
 import { makePrompt, makeSet, makeSetList } from '@/test/fixtures/prompts';
 import { mswServer } from '@/test/msw-server';
 import { ToastProvider } from '@/components/ui/toast';
@@ -111,6 +112,7 @@ describe('PromptLibrary first load', () => {
       expect.stringMatching(/^Sources/),
       expect.stringMatching(/^Position/),
       expect.stringMatching(/^Share of voice/),
+      expect.stringMatching(/^Shopping/),
       expect.stringMatching(/^Sentiment/),
       'Actions',
     ]);
@@ -578,5 +580,58 @@ describe('PromptLibrary topic filter', () => {
     expect(within(table).getByText('Best road shoes?')).toBeVisible();
     expect(within(table).queryByText('Best trail shoes?')).not.toBeInTheDocument();
     window.history.replaceState(null, '', '/');
+  });
+});
+
+describe('PromptLibrary during a run', () => {
+  it("shows the active run's progress above the prompts and refreshes their figures when it completes", async () => {
+    const running = makeAudit(7, {
+      status: 'running',
+      cancelable: true,
+      requested_count: 8,
+      completed_count: 2,
+      completed_at: null,
+    });
+    let release = () => {};
+    const finished = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let done = false;
+    libraryReads(async () => HttpResponse.json([metric(done ? 0.8 : 0.5)]));
+    mswServer.use(
+      http.get('/api/v1/audits', () => HttpResponse.json(auditPage(done ? [] : [running]))),
+      http.get(`/api/v1/audits/${running.id}`, () =>
+        HttpResponse.json(
+          done
+            ? { ...running, status: 'completed', completed_count: 8, cancelable: false }
+            : running,
+        ),
+      ),
+      http.get(`/api/v1/audits/${running.id}/events`, async () => {
+        await finished;
+        done = true;
+        return new HttpResponse(
+          `id: evt-1\ndata: {"id":"${running.id}","audit_id":"${running.id}","occurred_at":"2026-01-01T00:00:00Z","event_type":"audit.completed","payload":{"status":"completed","completed":8,"failed":0,"visibility_score":1}}\n\n`,
+          { headers: { 'content-type': 'text/event-stream' } },
+        );
+      }),
+    );
+
+    renderLibrary();
+
+    expect(await screen.findByRole('progressbar', { name: 'Progress' })).toHaveAttribute(
+      'aria-valuetext',
+      '25.0%',
+    );
+    expect(screen.getByText('8 requested · 2 completed · 0 failed')).toBeVisible();
+    const table = screen.getByRole('table', { name: 'Prompts' });
+    expect(within(table).getByText('50.0%')).toBeVisible();
+
+    release();
+
+    expect(await within(table).findByText('80.0%')).toBeVisible();
+    await waitFor(() =>
+      expect(screen.queryByRole('progressbar', { name: 'Progress' })).not.toBeInTheDocument(),
+    );
   });
 });

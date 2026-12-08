@@ -91,6 +91,12 @@ export const scheduleCreate = scheduleObject.superRefine(intervalCheck);
 export const probeScheduleCreate = scheduleObject
   .extend({ audit_scope: z.literal('probe') })
   .superRefine(intervalCheck);
+export const rankScheduleCreate = scheduleObject
+  .extend({ audit_scope: z.literal('rank') })
+  .superRefine(intervalCheck);
 export const scheduleUpdate = z.object(fields).partial();
-export type ScheduleCreate = z.output<typeof scheduleCreate> | z.output<typeof probeScheduleCreate>;
+export type ScheduleCreate =
+  | z.output<typeof scheduleCreate>
+  | z.output<typeof probeScheduleCreate>
+  | z.output<typeof rankScheduleCreate>;
 export type ScheduleUpdate = z.output<typeof scheduleUpdate>;

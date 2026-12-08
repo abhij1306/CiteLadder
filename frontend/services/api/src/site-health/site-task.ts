@@ -11,7 +11,9 @@ import type { SiteCrawls } from '../generated/db-schema.ts';
 import { getLogger } from '../logging.ts';
 import { TaskCancelledError } from '../queue/executor.ts';
 import { leaseSignal, maintainLease } from '../queue/heartbeat.ts';
+import { releaseOwnedLeases } from '../queue/recovery.ts';
 import { logLaneFailure } from '../queue/lane-log.ts';
+import { isWorkerOutOfMemory, WorkerMemoryLimitError } from '../workers/compute-thread.ts';
 import {
   asyncCommit,
   SITE_HEALTH_LANE,
@@ -127,6 +129,7 @@ export async function cancelTask(db: Database, task: SiteTask, owner: string) {
     .where('id', '=', task.id)
     .where('workspace_id', '=', task.workspace_id)
     .where('lease_owner', '=', owner)
+    .where('attempt_count', '=', task.attempt_count)
     .where('status', 'not in', [statuses.succeeded, statuses.failed, statuses.cancelled])
     .execute();
 }
@@ -235,7 +238,7 @@ export async function commitTask(
   ctx.signal.throwIfAborted();
   const committed = await asyncCommit(ctx.db, async (trx) => {
     await body(trx, async (crawl) => {
-      const held = await lockSiteTask(trx, ctx, claimed, { crawl });
+      const held = await lockSiteTask(trx, ctx, claimed, { crawl, task: 'keyShare' });
       if (!held) throw new Abandoned();
       if (!isActiveCrawl(held.crawl.status)) throw new CrawlStopped();
       return held;
@@ -373,7 +376,7 @@ export async function recordCrawlEvent(
 const failureDetail = (error: unknown) =>
   error instanceof Error ? error.message.slice(0, 2000) : 'Site Health task failed';
 
-async function runInTransaction(
+export async function runInTransaction(
   ctx: SiteTaskContext,
   claimed: SiteTask,
   run: Extract<SiteTaskWork, { kind: 'transaction' }>['run'],
@@ -392,12 +395,13 @@ async function runInTransaction(
 
 async function settleThrown(ctx: SiteTaskContext, claimed: SiteTask, error: unknown) {
   const detail = failureDetail(error);
+  const memoryLimit = error instanceof WorkerMemoryLimitError || isWorkerOutOfMemory(error);
   const outcome: SiteTaskOutcome = isRetryableContention(error)
     ? { kind: 'conflict', errorDetail: detail, cause: error }
     : {
         kind: 'failed',
-        retryable: true,
-        errorCode: 'task_failed',
+        retryable: !memoryLimit,
+        errorCode: memoryLimit ? 'memory_limit' : 'task_failed',
         errorDetail: detail,
         cause: error,
       };
@@ -435,6 +439,13 @@ export async function runSiteTask(runner: SiteTaskRunner, claimed: SiteTask, wor
     if (work.kind === 'acquire') await work.run(ctx, claimed);
     else await runInTransaction(ctx, claimed, work.run);
   } catch (error) {
+    if (runner.signal?.aborted && !heartbeat.signal.aborted) {
+      await releaseOwnedLeases(runner.db, SITE_HEALTH_LANE, {
+        owner: runner.owner,
+        task: claimed,
+      });
+      return;
+    }
     if (heartbeat.signal.aborted || error instanceof TaskCancelledError) return;
     await settleThrown(ctx, claimed, error);
   } finally {

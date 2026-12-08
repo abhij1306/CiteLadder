@@ -21,6 +21,19 @@ export const PRODUCT_COLUMNS = [
     label: 'Position',
     hint: 'Its mean rank in the prompt runs that ranked it; a carousel rank counts first.',
   },
+  { key: 'gtin', label: 'GTIN', hint: 'Whether the catalog lists a GTIN for it or a variant.' },
+  { key: 'catalog_brand', label: 'Catalog brand', hint: 'Whether the catalog names its brand.' },
+  {
+    key: 'description_chars',
+    label: 'Description length',
+    hint: 'Characters in the catalog description.',
+  },
+  {
+    key: 'category_depth',
+    label: 'Category depth',
+    hint: 'Levels in its deepest catalog category path.',
+  },
+  { key: 'image_count', label: 'Images', hint: 'Images its catalog source lists.' },
   {
     key: 'mentioned_price',
     label: 'Mentioned price',
@@ -28,6 +41,16 @@ export const PRODUCT_COLUMNS = [
   },
   { key: 'catalog_price', label: 'Catalog price', hint: 'The price in your catalog.' },
   { key: 'merchants', label: 'Merchants', hint: 'Where the prompt runs send shoppers to buy it.' },
+  {
+    key: 'ai_revenue',
+    label: 'Purchase revenue',
+    hint: 'Revenue GA4 recorded for its SKUs from AI referral sessions in the window.',
+  },
+  {
+    key: 'merchant_issues',
+    label: 'Issues',
+    hint: 'Merchant Center item issues in the latest sync.',
+  },
 ] as const;
 
 export type ProductColumnKey = (typeof PRODUCT_COLUMNS)[number]['key'];
@@ -63,6 +86,22 @@ function catalogPrice(row: CommerceProductRow): ProductCell {
   return { kind: 'value', text: `${min}–${formatAmount(price.max, price.currency)}` };
 }
 
+type FeedKey = keyof NonNullable<CommerceProductRow['feed']>;
+
+function feedCell(row: CommerceProductRow, key: FeedKey): ProductCell {
+  if (row.feed === null) return missing('not_applicable');
+  const value = row.feed[key];
+  if (value === null) return missing('unknown');
+  if (typeof value === 'boolean') return { kind: 'value', text: value ? 'Yes' : 'No' };
+  return { kind: 'value', text: formatCount(value) };
+}
+
+function aiRevenue(row: CommerceProductRow, currency: string | null): ProductCell {
+  if (row.kind !== 'owned') return missing('not_applicable');
+  if (row.ai_revenue === null || currency === null) return missing('unavailable');
+  return { kind: 'value', text: formatAmount(row.ai_revenue, currency) };
+}
+
 function merchantList(row: CommerceProductRow): ProductCell {
   if (!row.merchants.length) return missing('none');
   const text = row.merchants
@@ -71,7 +110,37 @@ function merchantList(row: CommerceProductRow): ProductCell {
   return { kind: 'value', text };
 }
 
-export function productCell(row: CommerceProductRow, key: ProductColumnKey): ProductCell {
+function merchantIssues(row: CommerceProductRow): ProductCell {
+  if (row.merchant_issues === null)
+    return missing(row.kind === 'owned' ? 'unavailable' : 'not_applicable');
+  return { kind: 'value', text: formatCount(row.merchant_issues) };
+}
+
+const FEED_FIELDS = {
+  gtin: 'gtin',
+  catalog_brand: 'brand',
+  description_chars: 'description_chars',
+  category_depth: 'category_depth',
+  image_count: 'image_count',
+} as const satisfies Partial<Record<ProductColumnKey, FeedKey>>;
+type FeedColumn = keyof typeof FEED_FIELDS;
+const isFeedColumn = (key: ProductColumnKey): key is FeedColumn => key in FEED_FIELDS;
+
+export function productCell(
+  row: CommerceProductRow,
+  key: ProductColumnKey,
+  revenueCurrency: string | null,
+): ProductCell {
+  return isFeedColumn(key)
+    ? feedCell(row, FEED_FIELDS[key])
+    : metricCell(row, key, revenueCurrency);
+}
+
+function metricCell(
+  row: CommerceProductRow,
+  key: Exclude<ProductColumnKey, FeedColumn>,
+  revenueCurrency: string | null,
+): ProductCell {
   switch (key) {
     case 'visibility':
       return figureCell(row.visibility, formatPercent);
@@ -87,6 +156,10 @@ export function productCell(row: CommerceProductRow, key: ProductColumnKey): Pro
       return catalogPrice(row);
     case 'merchants':
       return merchantList(row);
+    case 'ai_revenue':
+      return aiRevenue(row, revenueCurrency);
+    case 'merchant_issues':
+      return merchantIssues(row);
     default: {
       const exhaustive: never = key;
       return exhaustive;
@@ -114,6 +187,7 @@ function csvText(cell: ProductCell): string {
 export function productCsv(
   rows: readonly CommerceProductRow[],
   columns: readonly ProductColumnKey[],
+  revenueCurrency: string | null,
 ): { headers: string[]; rows: string[][] } {
   const shown = PRODUCT_COLUMNS.filter((column) => columns.includes(column.key));
   return {
@@ -123,7 +197,7 @@ export function productCsv(
       row.brand,
       holderLabel(row.kind),
       row.url,
-      ...shown.map((column) => csvText(productCell(row, column.key))),
+      ...shown.map((column) => csvText(productCell(row, column.key, revenueCurrency))),
     ]),
   };
 }

@@ -15,7 +15,7 @@ export function SignalInsight({
   const detail = (DETAIL[signal.signal_type] ?? (() => null))(signal, policy);
   return (
     <Section aria-label="Reading">
-      <Text as="p" variant="body" tone="ink-2">
+      <Text as="p" variant="description">
         {detail ?? signalDefinition(signal.signal_type, policy)}
       </Text>
       <QueryRelevanceEvidence signal={signal} />
@@ -119,10 +119,7 @@ function QueryRelevanceEvidence({ signal }: Readonly<{ signal: DemandSignal }>) 
       </AppGrid>
       {missing.length > 0 ? (
         <Text as="p" variant="caption">
-          <Text variant="body" tone="ink-2">
-            Missing from title or H1:
-          </Text>{' '}
-          {missing.join(', ')}
+          <Text variant="description">Missing from title or H1:</Text> {missing.join(', ')}
         </Text>
       ) : null}
     </Section>

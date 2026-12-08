@@ -46,9 +46,7 @@ export function ProjectMarkets({
         <SectionBleed as="ul" rows>
           {extra.map((market) => (
             <Inline as="li" key={market.id} justify="between">
-              <Text variant="body" tone="ink-2">
-                {market.label}
-              </Text>
+              <Text variant="description">{market.label}</Text>
               <IconButton
                 icon={X}
                 variant="danger"

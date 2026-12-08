@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
+import { Joined } from '@/components/ui/joined';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { DisplayTime } from '@/components/ui/display-time';
@@ -106,7 +107,12 @@ function RevisionRow({
       <Inline wrap>
         <Text variant="body">Revision {revision.number}</Text>
         <Text variant="caption">
-          {revisionAuthorLabel(revision.author)} · <DisplayTime value={revision.created_at} />
+          <Joined
+            parts={[
+              revisionAuthorLabel(revision.author),
+              <DisplayTime key="time" value={revision.created_at} />,
+            ]}
+          />
         </Text>
         {latest ? <Text variant="caption">Current</Text> : null}
         <span className="flex-1" />
@@ -168,7 +174,7 @@ function RevisionDiff({
   );
   if (lines === null)
     return (
-      <Text as="p" variant="body" tone="ink-2">
+      <Text as="p" variant="description">
         These revisions are too long to compare line by line. View each one instead.
       </Text>
     );

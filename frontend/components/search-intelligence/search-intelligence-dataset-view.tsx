@@ -93,6 +93,7 @@ export function SearchIntelligenceDatasetView({
             <SearchIntelligenceExport dataset={dataset} params={filters} />
             {rows.length > 0 ? (
               <TextLink
+                text="link"
                 underline="hover"
                 box="go"
                 href={agentHandoffHref(rowsHandoff(dataset.id, rows, title))}

@@ -15,6 +15,7 @@ import { AgentQueue } from './queue.ts';
 import { AgentRuntime } from './runtime.ts';
 import { readAgentContext } from './context-adapter.ts';
 import { attachAgentTarget } from './target-adapter.ts';
+import { TurnConnectors } from './connector-tools.ts';
 
 export async function createAgentBindings(
   db: Database,
@@ -41,6 +42,7 @@ export async function createAgentBindings(
     models,
     attachTarget: attachAgentTarget,
     modelFor: agentModels(platform),
+    connectors: (database, input) => TurnConnectors.open(database, { ...input, io: fetch }),
     config: () => (service ??= config ?? loadConfig()),
   });
   return {

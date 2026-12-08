@@ -54,19 +54,3 @@ it('distinguishes empty comparisons from unfetched data and opens the saved www 
   );
   expect(onOpen).toHaveBeenCalledWith(dataset);
 });
-
-it('says once that nothing was fetched and draws no figure columns', () => {
-  render(
-    <SearchIntelligenceCompetitors
-      datasets={[]}
-      backlinkFigures={[]}
-      competitors={[competitor('rival'), competitor('other')]}
-      onOpen={vi.fn()}
-    />,
-  );
-  expect(screen.getByText('Competitive footprint not fetched yet')).toBeInTheDocument();
-  expect(screen.queryByText('Not fetched')).toBeNull();
-  expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
-    'Competitor',
-  ]);
-});

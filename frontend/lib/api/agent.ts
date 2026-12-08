@@ -35,6 +35,7 @@ import {
   type AgentAttachment,
   type AgentChatCreateRequest,
   type AgentMessageRequest,
+  type AgentProposalDecisionRequest,
   type AgentOutputEditRequest,
   type AgentOutputTargetRequest,
 } from '@citeladder/contracts/agent';
@@ -62,6 +63,7 @@ export type SuggestionChange = 'apply' | 'dismiss' | 'revert';
 type SuggestionRef = { chatId: string; outputId: string; suggestionId: string };
 type ProposalRef = { chatId: string; messageId: string; index: number };
 type ProposalDecision = 'confirm' | 'dismiss';
+type ProposalChoice = ProposalRef & { decision: ProposalDecision; alwaysAllow?: boolean };
 const outputPath = (document: { chatId: string; outputId: string }) =>
   `/agent/chats/${document.chatId}/outputs/${document.outputId}`;
 
@@ -245,20 +247,22 @@ const agentApi = {
       await apiClient.post(`${outputPath(document)}/target`, input, options),
       'agent.chooseOutputTarget',
     ),
-  decideProposal: async (
-    ref: ProposalRef,
-    decision: ProposalDecision,
-    options?: ApiRequestOptions,
-  ) =>
-    strictValidate(
+  decideProposal: async (ref: ProposalChoice, options?: ApiRequestOptions) => {
+    const body: AgentProposalDecisionRequest = { always_allow: ref.alwaysAllow ?? false };
+    const detail = strictValidate(
       agentChatDetailSchema,
       await apiClient.post(
-        `/agent/chats/${ref.chatId}/messages/${ref.messageId}/proposals/${ref.index}/${decision}`,
-        {},
+        `/agent/chats/${ref.chatId}/messages/${ref.messageId}/proposals/${ref.index}/${ref.decision}`,
+        body,
         options,
       ),
       'agent.decideProposal',
-    ),
+    );
+    const run = detail.latest_run;
+    if (ref.decision === 'confirm' && run?.status === 'queued')
+      startLiveTurn(detail.chat.id, run.id, options?.workspaceId ?? null);
+    return detail;
+  },
   instructions: async (projectId: string, options?: ApiRequestOptions) =>
     strictValidate(
       agentInstructionsSchema,
@@ -389,6 +393,7 @@ export const agentMutations = {
         attachments?: AgentAttachment[];
         model?: string;
         reasoning_effort?: AgentMessageRequest['reasoning_effort'];
+        connectorsOff?: string[];
         idempotencyKey: string;
       }) =>
         agentApi.sendMessage(
@@ -400,6 +405,7 @@ export const agentMutations = {
             attachments: vars.attachments,
             model: vars.model,
             reasoning_effort: vars.reasoning_effort,
+            connectors_off: vars.connectorsOff,
           },
           vars.idempotencyKey,
           { workspaceId: scope.workspaceId },
@@ -462,8 +468,7 @@ export const agentMutations = {
     }),
   decideProposal: (workspaceId: string | null) =>
     mutationOptions({
-      mutationFn: (vars: ProposalRef & { decision: ProposalDecision }) =>
-        agentApi.decideProposal(vars, vars.decision, { workspaceId }),
+      mutationFn: (vars: ProposalChoice) => agentApi.decideProposal(vars, { workspaceId }),
       onSuccess: (detail, vars, _result, { client }) => {
         client.setQueryData(queryKeys.agent.chat(workspaceId, vars.chatId), detail);
         const projectId = detail.chat.project_id;

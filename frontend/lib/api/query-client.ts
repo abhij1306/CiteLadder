@@ -18,6 +18,7 @@ import {
   QUERY_RETRY_DELAY_MS,
   QUERY_SERVER_ERROR_RETRIES,
 } from '@/lib/config/operational';
+import { isRecord } from '@/lib/utils';
 
 import { ApiError, httpErrorStatus, isAbortError } from './errors';
 
@@ -60,6 +61,20 @@ export function retainPreviousDataForScope<TData>(
   previousQuery: { queryKey: readonly unknown[] } | undefined,
 ): TData | undefined {
   return previousQuery?.queryKey.includes(scopeId) ? previousData : undefined;
+}
+
+export function retainSameShapeData<TData>(
+  scope: Readonly<{ scopeId: string; shape: Readonly<Record<string, unknown>> }>,
+  previousData: TData | undefined,
+  previousQuery: { queryKey: readonly unknown[] } | undefined,
+): TData | undefined {
+  const sameShape = previousQuery?.queryKey.some(
+    (part) =>
+      isRecord(part) && Object.entries(scope.shape).every(([key, value]) => part[key] === value),
+  );
+  return sameShape
+    ? retainPreviousDataForScope(scope.scopeId, previousData, previousQuery)
+    : undefined;
 }
 
 let appQueryClient: QueryClient | undefined;

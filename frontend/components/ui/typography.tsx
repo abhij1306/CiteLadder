@@ -7,7 +7,7 @@ import {
 } from 'react';
 
 import { cn } from '@/lib/utils';
-import { roleTone, textRoleClass, type TextRole, type TextTone } from '@/components/ui/text-role';
+import { textRoleClass, type StatusTextTone, type TextRole } from '@/components/ui/text-role';
 
 type TextTag =
   | 'span'
@@ -65,7 +65,7 @@ const TEXT_ALIGN = {
 
 export function Text({
   variant,
-  tone = roleTone(variant),
+  tone,
   as: Tag = 'span',
   numeric = false,
   wrap,
@@ -80,7 +80,7 @@ export function Text({
   Omit<ComponentPropsWithRef<'span'>, 'className' | 'style' | 'ref'> & {
     ref?: Ref<HTMLElement>;
     variant: TextRole;
-    tone?: TextTone;
+    tone?: StatusTextTone;
     as?: TextTag;
     numeric?: boolean;
     wrap?: keyof typeof TEXT_WRAP;
@@ -106,7 +106,7 @@ export function Text({
 
 export function CopyStack({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <div className="text-body text-ink max-w-copy flex min-w-0 flex-col gap-2">{children}</div>
+    <div className="text-body text-ink-soft max-w-copy flex min-w-0 flex-col gap-2">{children}</div>
   );
 }
 

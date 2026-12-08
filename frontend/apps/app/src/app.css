@@ -32,6 +32,7 @@
 @source '../../../components/providers';
 @source '../../../components/projects';
 @source '../../../components/prompts';
+@source '../../../components/rank-tracking';
 @source '../../../components/runs';
 @source '../../../components/settings';
 @source '../../../components/search-intelligence';

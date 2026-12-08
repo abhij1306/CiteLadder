@@ -1,0 +1,75 @@
+{
+  "protected_resource": {
+    "resource": "https://mcp.webflow.com/mcp",
+    "authorization_servers": ["https://mcp.webflow.com"],
+    "bearer_methods_supported": ["header"]
+  },
+  "authorization_server": {
+    "issuer": "https://mcp.webflow.com",
+    "authorization_endpoint": "https://mcp.webflow.com/oauth/authorize",
+    "token_endpoint": "https://mcp.webflow.com/oauth/token",
+    "registration_endpoint": "https://mcp.webflow.com/oauth/register",
+    "response_types_supported": ["code"],
+    "grant_types_supported": ["authorization_code", "refresh_token"],
+    "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
+    "revocation_endpoint": "https://mcp.webflow.com/oauth/token",
+    "code_challenge_methods_supported": ["plain", "S256"]
+  },
+  "registration": {
+    "client_id": "recorded-webflow-client",
+    "token_endpoint_auth_method": "none"
+  },
+  "initialize": {
+    "protocolVersion": "2025-06-18",
+    "capabilities": {
+      "tools": {
+        "listChanged": false
+      }
+    },
+    "serverInfo": {
+      "name": "Webflow MCP",
+      "version": "1.0.0"
+    }
+  },
+  "tools": [
+    {
+      "name": "sites_list",
+      "title": "List sites",
+      "description": "List the Webflow sites the person authorized.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "data_cms_tool",
+      "title": "CMS",
+      "description": "Read and change CMS collections and items.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "actions": {
+            "type": "array"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    }
+  ],
+  "results": {
+    "sites_list": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Marketing site (site 64a1)"
+        }
+      ],
+      "isError": false
+    }
+  }
+}

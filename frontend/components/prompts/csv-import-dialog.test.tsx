@@ -1,22 +1,21 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
 import { CsvImportDialog } from './csv-import-dialog';
 
-const mocks = vi.hoisted(() => ({ saveBlob: vi.fn() }));
-vi.mock('@/lib/download', () => ({ saveBlob: mocks.saveBlob }));
-
-beforeEach(() => mocks.saveBlob.mockReset());
-
 const limits = { import_rows_max: 500, persona_max_chars: 120 };
 
-function renderDialog(onImport: (rows: unknown[]) => Promise<void> | void = vi.fn()) {
+function renderDialog(
+  onImport: (rows: unknown[]) => Promise<void> | void = vi.fn(),
+  onCheck: (rows: unknown[]) => Promise<number[]> = () => Promise.resolve([]),
+) {
   render(
     <CsvImportDialog
       open
       onOpenChange={vi.fn()}
       onImport={onImport}
+      onCheck={onCheck}
       isImporting={false}
       limits={limits}
     />,
@@ -48,6 +47,75 @@ describe('CsvImportDialog file flow', () => {
     ]);
   });
 
+  it('marks rows the check could not match, lists them first and still imports them', async () => {
+    const user = userEvent.setup();
+    const onImport = vi.fn();
+    const onCheck = vi.fn(() => Promise.resolve([1]));
+    renderDialog(onImport, onCheck);
+
+    await user.upload(
+      screen.getByLabelText('CSV file'),
+      new File(
+        ['topic,prompt\nBikes,How do I choose a bike?\nTravel,Cheapest flights to Lisbon\n'],
+        'prompts.csv',
+        { type: 'text/csv' },
+      ),
+    );
+
+    expect(
+      await screen.findByText(
+        '1 prompt doesn’t match this brand’s products or topics. Check it before importing.',
+      ),
+    ).toBeInTheDocument();
+    expect(onCheck).toHaveBeenCalledWith([
+      { text: 'How do I choose a bike?', topic: 'Bikes' },
+      { text: 'Cheapest flights to Lisbon', topic: 'Travel' },
+    ]);
+    const [, first, second] = screen.getAllByRole('row');
+    expect(first).toHaveTextContent('Cheapest flights to Lisbon');
+    expect(first).toHaveTextContent('Check');
+    expect(second).toHaveTextContent('Ready');
+    await user.click(screen.getByRole('button', { name: 'Import 2 prompts' }));
+    expect(onImport).toHaveBeenCalledWith([
+      expect.objectContaining({ text: 'How do I choose a bike?' }),
+      expect.objectContaining({ text: 'Cheapest flights to Lisbon' }),
+    ]);
+  });
+
+  it('holds Import until the check answers, and lets a failed check still import', async () => {
+    const user = userEvent.setup();
+    const onImport = vi.fn();
+    let fail: (reason: Error) => void = () => undefined;
+    const onCheck = vi.fn(
+      () =>
+        new Promise<number[]>((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    renderDialog(onImport, onCheck);
+
+    await user.upload(
+      screen.getByLabelText('CSV file'),
+      new File(['topic,prompt\nBikes,How do I choose a bike?\n'], 'prompts.csv', {
+        type: 'text/csv',
+      }),
+    );
+
+    const button = await screen.findByRole('button', { name: 'Import 1 prompt' });
+    await vi.waitFor(() => expect(onCheck).toHaveBeenCalled());
+    expect(button).toBeDisabled();
+    fail(new Error('offline'));
+    expect(
+      await screen.findByText(
+        'Couldn’t check these prompts against this brand’s products or topics. You can still import them.',
+      ),
+    ).toBeInTheDocument();
+    await user.click(button);
+    expect(onImport).toHaveBeenCalledWith([
+      expect.objectContaining({ text: 'How do I choose a bike?' }),
+    ]);
+  });
+
   it('refuses a Windows-1252 file before previewing or importing anything', async () => {
     const user = userEvent.setup();
     renderDialog();
@@ -69,17 +137,6 @@ describe('CsvImportDialog file flow', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('table', { name: 'Parsed rows' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Import 0 prompts' })).toBeDisabled();
-  });
-
-  it('downloads a sample CSV in the format the import reads', async () => {
-    const user = userEvent.setup();
-    renderDialog();
-
-    await user.click(screen.getByRole('button', { name: 'Download sample CSV' }));
-
-    const [blob, filename] = mocks.saveBlob.mock.calls[0] as [Blob, string];
-    expect(filename).toBe('prompts-sample.csv');
-    expect((await blob.text()).replace(/^﻿/u, '').split('\r\n')[0]).toBe('topic,prompt');
   });
 
   it('sends one import when the button is clicked twice before it settles', async () => {

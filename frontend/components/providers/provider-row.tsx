@@ -11,8 +11,8 @@ import { Inline, Stack } from '@/components/ui/layout';
 import { Text } from '@/components/ui/typography';
 import type { ProviderConnection } from '@citeladder/contracts';
 import {
-  ENGINE_LOGOS,
   TRANSPORT_DOMAINS,
+  TRANSPORT_LOGOS,
   isConfigured,
   type ProviderGroup,
 } from '@/lib/providers/catalog';
@@ -22,10 +22,6 @@ import { useWorkspaceCapability } from '@/lib/project/project-context';
 import { ProviderConnectionFields } from './provider-connection-fields';
 
 type ConnectionState = ReturnType<typeof useProviderConnection>;
-
-export const TRANSPORT_LOGOS: Partial<Record<ProviderGroup['transport'], string>> = {
-  anthropic: ENGINE_LOGOS.claude,
-};
 
 function StatusBadge({
   group,
@@ -170,11 +166,12 @@ export function ProviderRow({
   return (
     <Stack as="li" gap="compact">
       <Inline gap="workspace" wrap stackBelowDesktop>
-        <Inline gap="compact" align="start" box="fill">
+        <Inline gap="compact" box="fill">
           <BrandMark
             name={group.label}
             logoUrl={TRANSPORT_LOGOS[group.transport]}
             websiteUrl={TRANSPORT_DOMAINS[group.transport]}
+            placement="tile"
           />
           <div className="grid min-w-0">
             <Text as="h3" variant="label">

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { actionStatusSchema } from './actions.ts';
 import { auditStatusSchema, modelProvenanceSchema } from './audits.ts';
 import { projectMarketSchema } from './markets.ts';
+import { shoppingShareSchema } from './commerce-suite.ts';
 import { buyerTypeSchema, marketScopeSchema, promptCohortSchema } from './project.ts';
 
 export const visibilityCohortSchema = z.enum([...promptCohortSchema.options, 'all']);
@@ -293,6 +294,7 @@ export const promptMetricItemSchema = responseObject({
     .optional()
     .describe("The brand's tone here. Null: measured without perception."),
   web_search: webSearchShareSchema.optional(),
+  shopping: shoppingShareSchema.optional(),
   visibility_delta: z.number().nullable().optional().describe(DELTA),
   comparison_status: z
     .string()

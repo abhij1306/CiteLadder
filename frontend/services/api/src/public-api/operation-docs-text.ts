@@ -38,6 +38,8 @@ GET /performance | Get performance | Returns search performance for a date range
 GET /performance/table | Get the performance table | Returns the rows behind a performance snapshot for one dimension, one page at a time, optionally compared with another snapshot.
 GET /search-intelligence/runs | List search intelligence runs | Lists the project’s search intelligence runs, newest first.
 GET /search-intelligence/datasets/{dataset_id}/rows | List search dataset rows | Lists the rows of one search intelligence dataset, one page at a time, with sort, search and volume filters.
+GET /rank-tracking | Get rank tracking | Returns the project’s tracked keywords, each with its market, device and its latest and previous Google check: the best organic position and URL of the brand’s site, tracked competitors’ positions, and whether an AI Overview was shown and cited the brand. A keyword never checked reads not_run, and a position of null on an observed check means the site was not in the results checked; neither is zero. It also returns a summary, the daily average position and the schedule.
+GET /rank-tracking/keywords/{keyword_id} | Get a keyword’s rank history | Returns one tracked keyword’s checks from the last 365 days, newest first and at most 400, and its daily position trend.
 GET /actions | List actions | Lists the actions CiteLadder recommends, one page at a time. Filter by status, priority, approach, topic and more.
 GET /actions/tree | Get the action tree | Returns the project’s actions grouped by goal and category, with the same filters as the list.
 GET /actions/{action_id} | Get an action | Returns one action with its findings and the evidence behind them.

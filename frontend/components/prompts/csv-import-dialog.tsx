@@ -7,12 +7,16 @@ import {
   CsvImportFileInput,
   CsvImportPreview,
   CsvPreviewTable,
+  CsvRowStatus,
   useCsvImportFile,
 } from '@/components/ui/csv-import';
 import { Dialog } from '@/components/ui/dialog';
 import { Icon } from '@/components/ui/icon';
 import { Stack } from '@/components/ui/layout';
-import type { PromptImportRowRequest } from '@citeladder/contracts/prompt-requests';
+import type {
+  PromptCheckRequest,
+  PromptImportRowRequest,
+} from '@citeladder/contracts/prompt-requests';
 import { downloadCsv } from '@/lib/csv/download';
 import {
   PROMPT_CSV_COLUMNS,
@@ -32,6 +36,7 @@ export function CsvImportDialog({
   open,
   onOpenChange,
   onImport,
+  onCheck,
   isImporting,
   error,
   limits,
@@ -39,6 +44,7 @@ export function CsvImportDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onImport: (rows: PromptImportRowRequest[]) => Promise<void> | void;
+  onCheck: (rows: PromptCheckRequest['prompts']) => Promise<number[]>;
   isImporting?: boolean;
   error?: MutationNoticeData;
   limits: PromptCsvLimits;
@@ -49,8 +55,18 @@ export function CsvImportDialog({
   const importable = useMemo(() => (parsed ? validRows(parsed) : []), [parsed]);
   const importNoun = importable.length === 1 ? 'prompt' : 'prompts';
 
+  const { unmatched, checking, failed, clear, check } = useUnmatchedRows(onCheck);
+  const choose = async (file: File | undefined) => {
+    const current = clear();
+    const next = await selectFile(file);
+    if (next) await check(next, current);
+  };
+
   const handleOpenChange = (next: boolean) => {
-    if (!next) reset();
+    if (!next) {
+      clear();
+      reset();
+    }
     onOpenChange(next);
   };
 
@@ -88,7 +104,11 @@ export function CsvImportDialog({
             variant="primary"
             onClick={confirm}
             disabled={
-              importing || reading || importable.length === 0 || Boolean(parsed?.errors.length)
+              importing ||
+              reading ||
+              checking ||
+              importable.length === 0 ||
+              Boolean(parsed?.errors.length)
             }
           >
             {`Import ${importable.length} ${importNoun}`}
@@ -99,7 +119,7 @@ export function CsvImportDialog({
       {error ? <Notice kind="mutation" notice={error} /> : null}
 
       <Stack gap="compact">
-        <CsvImportFileInput inputRef={inputRef} onSelect={(file) => void selectFile(file)} />
+        <CsvImportFileInput inputRef={inputRef} onSelect={(file) => void choose(file)} />
         <Button variant="secondary" box="start" onClick={downloadSample}>
           <Icon icon={Download} />
           Download sample CSV
@@ -107,6 +127,8 @@ export function CsvImportDialog({
       </Stack>
 
       {readError ? <Notice tone="negative">{readError}</Notice> : null}
+
+      <UnmatchedNotice count={unmatched.size} failed={failed} />
 
       {parsed && parsed.errors.length > 0 ? (
         <Notice tone="negative">{parsed.errors.join(' ')}</Notice>
@@ -117,8 +139,11 @@ export function CsvImportDialog({
           <CsvPreviewTable
             label="Parsed rows"
             textLabel="Prompt"
-            rows={parsed.rows}
+            rows={flaggedFirst(parsed.rows, unmatched)}
             text={(row) => row.input.text}
+            renderStatus={(row) => (
+              <CsvRowStatus errors={row.errors} flagged={unmatched.has(row.line)} />
+            )}
           />
         ) : null}
       </CsvImportPreview>
@@ -132,4 +157,68 @@ function parsedCounts(parsed: ParsedCsv | null) {
     rows: parsed.rows.length,
     skipped: parsed.rows.filter((row) => row.errors.length > 0).length,
   };
+}
+
+function flaggedFirst<R extends { line: number }>(
+  rows: readonly R[],
+  flagged: ReadonlySet<number>,
+) {
+  return [...rows].sort((a, b) => Number(flagged.has(b.line)) - Number(flagged.has(a.line)));
+}
+
+type RowCheck =
+  | { kind: 'idle' }
+  | { kind: 'checking' }
+  | { kind: 'failed' }
+  | { kind: 'done'; unmatched: ReadonlySet<number> };
+
+const NONE: ReadonlySet<number> = new Set();
+
+function useUnmatchedRows(onCheck: (rows: PromptCheckRequest['prompts']) => Promise<number[]>) {
+  const [state, setState] = useState<RowCheck>({ kind: 'idle' });
+  const latest = useRef(0);
+  const clear = () => {
+    setState({ kind: 'idle' });
+    return ++latest.current;
+  };
+  const check = async (parsed: ParsedCsv, current: number) => {
+    const ready = parsed.rows.filter((row) => row.errors.length === 0);
+    if (ready.length === 0) return;
+    setState({ kind: 'checking' });
+    const next: RowCheck = await onCheck(
+      ready.map(({ input }) => ({ text: input.text, topic: input.topic ?? '' })),
+    ).then(
+      (found) => ({
+        kind: 'done',
+        unmatched: new Set(found.flatMap((index) => ready[index]?.line ?? [])),
+      }),
+      () => ({ kind: 'failed' }),
+    );
+    if (current === latest.current) setState(next);
+  };
+  return {
+    unmatched: state.kind === 'done' ? state.unmatched : NONE,
+    checking: state.kind === 'checking',
+    failed: state.kind === 'failed',
+    clear,
+    check,
+  };
+}
+
+function UnmatchedNotice({ count, failed }: Readonly<{ count: number; failed: boolean }>) {
+  if (failed)
+    return (
+      <Notice tone="warning">
+        Couldn’t check these prompts against this brand’s products or topics. You can still import
+        them.
+      </Notice>
+    );
+  if (count === 0) return null;
+  return (
+    <Notice tone="warning">
+      {count === 1
+        ? '1 prompt doesn’t match this brand’s products or topics. Check it before importing.'
+        : `${count} prompts don’t match this brand’s products or topics. Check them before importing.`}
+    </Notice>
+  );
 }

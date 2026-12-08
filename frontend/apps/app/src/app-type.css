@@ -1,28 +1,36 @@
 @theme {
   --font-figure: var(--font-sans);
-  --text-caption: calc(var(--type-base) - 0.5 * var(--type-step));
-  --text-caption--line-height: calc(var(--text-caption) + 2 * var(--type-step));
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
   --text-caption--font-weight: var(--weight-regular);
   --text-caption--letter-spacing: 0;
   --text-caption-strong: var(--text-caption);
   --text-caption-strong--line-height: var(--text-caption--line-height);
-  --text-caption-strong--font-weight: var(--weight-medium);
+  --text-caption-strong--font-weight: var(--weight-semibold);
   --text-caption-strong--letter-spacing: 0;
-  --text-eyebrow: calc(var(--type-base) - var(--type-step));
-  --text-eyebrow--line-height: calc(var(--text-eyebrow) + 1.5 * var(--type-step));
-  --text-eyebrow--font-weight: var(--weight-medium);
-  --text-eyebrow--letter-spacing: 0.08em;
+  --text-eyebrow: 0.75rem;
+  --text-eyebrow--line-height: 1.25rem;
+  --text-eyebrow--font-weight: var(--weight-semibold);
+  --text-eyebrow--letter-spacing: 0;
+  --text-table-head: var(--text-body);
+  --text-table-head--line-height: var(--text-body--line-height);
+  --text-table-head--font-weight: var(--weight-medium);
+  --text-table-head--letter-spacing: 0;
   --text-code: var(--text-caption);
   --text-code--line-height: var(--text-caption--line-height);
   --text-code--font-weight: var(--weight-regular);
-  --text-body: var(--type-base);
-  --text-body--line-height: calc(var(--text-body) + 3.5 * var(--type-step));
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.25rem;
   --text-body--font-weight: var(--weight-regular);
-  --text-body--letter-spacing: -0.005em;
+  --text-body--letter-spacing: 0;
   --text-label: var(--text-body);
   --text-label--line-height: var(--text-body--line-height);
-  --text-label--font-weight: var(--weight-medium);
-  --text-label--letter-spacing: -0.01em;
+  --text-label--font-weight: var(--weight-regular);
+  --text-label--letter-spacing: 0;
+  --text-subheading: var(--text-body);
+  --text-subheading--line-height: var(--text-body--line-height);
+  --text-subheading--font-weight: var(--weight-semibold);
+  --text-subheading--letter-spacing: 0;
   --text-body-lg: var(--text-heading);
   --text-body-lg--line-height: var(--text-heading--line-height);
   --text-body-lg--font-weight: var(--weight-regular);
@@ -61,15 +69,8 @@
   --markdown-source-h3--line-height: var(--text-heading--line-height);
   --markdown-prose-h2: var(--text-heading);
   --markdown-prose-h2--line-height: var(--text-heading--line-height);
-  --markdown-prose-h3: var(--text-label);
-  --markdown-prose-h3--line-height: var(--text-label--line-height);
-}
-
-[data-agent-thread] {
-  --text-body: 0.9375rem;
-  --text-body--line-height: 1.5rem;
-  --text-prose: var(--text-body);
-  --text-prose--line-height: var(--text-body--line-height);
+  --markdown-prose-h3: var(--text-subheading);
+  --markdown-prose-h3--line-height: var(--text-subheading--line-height);
 }
 
 :root:not([data-public-surface]) .text-eyebrow {
@@ -77,4 +78,34 @@
   line-height: var(--text-eyebrow--line-height);
   letter-spacing: var(--text-eyebrow--letter-spacing);
   text-transform: uppercase;
+}
+
+:root:not([data-public-surface]) .prose-content :where(h2, h3, h4, h5, h6) {
+  font-weight: var(--weight-regular);
+  margin-bottom: var(--spacing-loose);
+}
+:root:not([data-public-surface]) .prose-content :where(h4, h5, h6),
+:root:not([data-public-surface]) .prose-compact :where(h3) {
+  font-weight: var(--weight-semibold);
+  margin-bottom: var(--spacing-item);
+}
+:root:not([data-public-surface]) .prose-content:not(.prose-compact) :where(h4, h5, h6) {
+  font-size: var(--text-subheading);
+  line-height: var(--text-subheading--line-height);
+}
+:root:not([data-public-surface]) .prose-content:not(.prose-compact) h3 {
+  margin-bottom: var(--spacing-rhythm);
+}
+:root:not([data-public-surface]) .prose-content :where(strong, th) {
+  font-weight: var(--weight-semibold);
+}
+:root:not([data-public-surface]) .prose-content a {
+  color: var(--color-link);
+  text-decoration: none;
+}
+:root:not([data-public-surface]) .prose-content a:hover {
+  color: var(--text-color-accent-hover);
+}
+:root:not([data-public-surface]) .prose-content a:is(:hover, :focus-visible) {
+  text-decoration: underline;
 }

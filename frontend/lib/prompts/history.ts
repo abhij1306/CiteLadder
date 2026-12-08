@@ -1,12 +1,11 @@
 import type { AnswerStates } from '@citeladder/contracts/visibility';
 
 import type { TrendEvent, TrendPoint } from '@/components/ui/series-data';
-import type { PromptHistory, PromptMetricItem } from '@citeladder/contracts';
+import type { PromptHistory } from '@citeladder/contracts';
 import { formatDisplayDate, formatDisplayShortDate, formattedText } from '@/lib/format';
 import { formatWholePercent } from '@/lib/visibility/dashboard';
 
 type HistoryPoint = PromptHistory['points'][number];
-type Outcome = NonNullable<PromptMetricItem['outcomes']>[number];
 
 export function promptHistoryHref(promptId: string): `/${string}` {
   return `/prompts/${encodeURIComponent(promptId)}`;
@@ -49,58 +48,3 @@ export const ANSWER_STATES = [
   { key: 'cited_only', label: 'Cited only' },
   { key: 'neither', label: 'Neither' },
 ] as const satisfies readonly { key: keyof AnswerStates; label: string }[];
-
-type CompetitorGap = { name: string; answers: number; engines: string[] };
-
-function competitorGaps(outcomes: readonly Outcome[]): CompetitorGap[] {
-  const byName = new Map<string, CompetitorGap>();
-  for (const outcome of outcomes) {
-    for (const [name, answers] of Object.entries(outcome.gap_counts)) {
-      const gap = byName.get(name) ?? { name, answers: 0, engines: [] };
-      gap.answers += answers;
-      if (!gap.engines.includes(outcome.logical_engine)) gap.engines.push(outcome.logical_engine);
-      byName.set(name, gap);
-    }
-  }
-  return [...byName.values()].sort(
-    (left, right) => right.answers - left.answers || left.name.localeCompare(right.name),
-  );
-}
-
-export type MissingPrompt = {
-  promptId: string;
-  text: string;
-  actionId: string | null;
-  engines: string[];
-  competitors: string[];
-};
-
-export function missingPrompts(items: readonly PromptMetricItem[]): MissingPrompt[] {
-  return items
-    .flatMap((item) => {
-      if (!item.prompt_id) return [];
-      const gapped = (item.outcomes ?? []).filter(
-        (outcome) => Object.keys(outcome.gap_counts).length > 0,
-      );
-      if (gapped.length === 0) return [];
-      const gaps = competitorGaps(gapped);
-      return [
-        {
-          weight: gaps.reduce((total, gap) => total + gap.answers, 0),
-          row: {
-            promptId: item.prompt_id,
-            text: item.prompt_text,
-            actionId: item.action_id ?? null,
-            engines: [...new Set(gapped.map((outcome) => outcome.logical_engine))].sort(
-              (left, right) => left.localeCompare(right),
-            ),
-            competitors: gaps.map((gap) => gap.name),
-          },
-        },
-      ];
-    })
-    .sort(
-      (left, right) => right.weight - left.weight || left.row.text.localeCompare(right.row.text),
-    )
-    .map(({ row }) => row);
-}

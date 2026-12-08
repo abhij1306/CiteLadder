@@ -250,7 +250,7 @@ export function DimensionTable({
             );
             return [
               selectedCell,
-              <TableCell key={`${metric.key}-comparison`} numeric tone="ink-2">
+              <TableCell key={`${metric.key}-comparison`} numeric meta>
                 {formatMetric(metric.key, comparisonValue)}
               </TableCell>,
               <TableCell key={`${metric.key}-difference`} numeric>

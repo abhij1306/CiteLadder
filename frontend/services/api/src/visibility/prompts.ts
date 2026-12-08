@@ -270,6 +270,8 @@ async function loadOutcomes(
       'transport_model',
       'search_used',
       'fanout_state',
+      'answer_format_state',
+      'answer_formats',
       'entity_assessments',
       'brand_mentioned',
       'owned_domain_cited',

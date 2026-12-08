@@ -139,7 +139,7 @@ export function SearchIntelligenceRows({
 function Identity({ href, children }: Readonly<{ href: string | null; children: ReactNode }>) {
   if (!href) return children;
   return (
-    <TextLink href={href} text="body" underline="hover">
+    <TextLink href={href} underline="hover">
       {children}
     </TextLink>
   );

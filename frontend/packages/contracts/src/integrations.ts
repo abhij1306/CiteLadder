@@ -22,7 +22,11 @@ const uuid = () => z.uuid();
 // ---------------------------------------------------------------------------
 
 // Logical integration providers (the surfaces a workspace connects).
-export const integrationProviderSchema = z.enum(['gsc', 'ga4', 'bing']);
+export const integrationProviderSchema = z.enum(['gsc', 'ga4', 'bing', 'merchant_center']);
+export const connectionProviderSchema = z.enum([
+  ...integrationProviderSchema.options,
+  'bigcommerce',
+]);
 
 const integrationGrantStatusSchema = z.enum([
   'connected',
@@ -32,7 +36,7 @@ const integrationGrantStatusSchema = z.enum([
   'error',
 ]);
 
-const integrationSyncKindSchema = z.enum(['scheduled', 'on_demand', 'backfill']);
+const integrationSyncKindSchema = z.enum(['scheduled', 'on_demand', 'catch_up', 'backfill']);
 
 const integrationSyncRunStatusSchema = z.enum([
   'queued',
@@ -51,7 +55,7 @@ export const integrationConnectionSchema = responseObject({
   id: uuid(),
   workspace_id: uuid(),
   grant_id: uuid(),
-  provider: integrationProviderSchema,
+  provider: connectionProviderSchema,
   label: z.string(),
   account_ref: z.string(),
   grant_status: integrationGrantStatusSchema,
@@ -113,7 +117,7 @@ export const integrationPropertyMappingSchema = responseObject({
   id: uuid(),
   workspace_id: uuid(),
   connection_id: uuid(),
-  provider: integrationProviderSchema,
+  provider: connectionProviderSchema,
   property_ref: z.string(),
   project_id: uuid(),
   status: z.enum(['active', 'disabled']),
@@ -155,3 +159,16 @@ export const integrationPropertyMappingRequestSchema = z.strictObject({
 export type IntegrationPropertyMappingRequest = z.input<
   typeof integrationPropertyMappingRequestSchema
 >;
+
+export const bigCommerceConnectRequestSchema = z.strictObject({
+  store_hash: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(
+      /^[a-z0-9]{1,32}$/u,
+      'A store hash is the letters and digits after /stores/ in the API path',
+    ),
+  access_token: z.string().trim().min(1).max(255),
+});
+export type BigCommerceConnectRequest = z.input<typeof bigCommerceConnectRequestSchema>;

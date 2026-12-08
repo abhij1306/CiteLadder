@@ -9,7 +9,13 @@ import { addDays } from '../calendar-days.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { isRecord } from '../db/json.ts';
-import { selectedPartition } from '../integrations/partitions.ts';
+import {
+  inPartition,
+  partitionBatches,
+  selectedPartition,
+  selectedPartitions,
+  type SelectedPartition,
+} from '../integrations/partitions.ts';
 
 const config = policy.analytics.web_analytics;
 const separator = policy.integrations.dimension_separator;
@@ -55,22 +61,38 @@ export function days(start: string, end: string): string[] {
   return out;
 }
 
-export function metricRows(db: Database, scope: Scope, dataset: string): Promise<MetricRow[]> {
-  return db
-    .selectFrom('integration_metric_rows as row')
-    .select([
-      sql<string>`to_char(row.date, 'YYYY-MM-DD')`.as('day'),
-      sql<string>`split_part(row.dimension_key, ${separator}, 1)`.as('key'),
-      'row.dimension_key as dimensions',
-      'row.metrics',
-    ])
-    .where('row.workspace_id', '=', scope.workspaceId)
-    .where('row.project_id', '=', scope.projectId)
-    .where('row.dataset', '=', dataset)
-    .where('row.date', '>=', sql<Date>`${scope.start}::date`)
-    .where('row.date', '<=', sql<Date>`${scope.end}::date`)
-    .where(selectedPartition('row'))
-    .execute();
+export async function metricRows(
+  db: Database,
+  scope: Scope,
+  dataset: string,
+): Promise<MetricRow[]> {
+  const size = policy.traffic.TRAFFIC_METRIC_ROW_BATCH_SIZE;
+  const fetch = (
+    partition: SelectedPartition,
+    after: { id: string; dimension_key: string } | null,
+  ) =>
+    db
+      .selectFrom('integration_metric_rows as row')
+      .select([
+        'row.id',
+        'row.dimension_key',
+        sql<string>`to_char(row.date, 'YYYY-MM-DD')`.as('day'),
+        sql<string>`split_part(row.dimension_key, ${separator}, 1)`.as('key'),
+        'row.metrics',
+      ])
+      .where('row.workspace_id', '=', scope.workspaceId)
+      .where('row.project_id', '=', scope.projectId)
+      .where(inPartition(partition, after, 'row'))
+      .orderBy('row.dimension_key')
+      .orderBy('row.id')
+      .limit(size)
+      .execute();
+  const partitions = await selectedPartitions(db, { ...scope, datasets: [dataset] });
+  const rows: MetricRow[] = [];
+  for await (const batch of partitionBatches(partitions, fetch, size))
+    for (const { id: _id, dimension_key: dimensions, ...row } of batch.rows)
+      rows.push({ ...row, dimensions });
+  return rows;
 }
 
 type Totals = { visits: number; engaged: number; byDay: Map<string, number> };
@@ -217,7 +239,7 @@ export async function importState(db: Database, scope: Scope, datasets: readonly
     .where('row.dataset', 'in', datasets)
     .where('row.date', '>=', sql<Date>`${scope.start}::date`)
     .where('row.date', '<=', sql<Date>`${scope.end}::date`)
-    .where(selectedPartition('row'))
+    .where(selectedPartition(scope, 'row'))
     .executeTakeFirstOrThrow();
   return { capped: state.capped, syncedAt: state.synced_at };
 }

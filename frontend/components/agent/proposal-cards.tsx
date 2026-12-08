@@ -6,6 +6,7 @@ import {
   MarkImplementedButton,
 } from '@/components/agent/action-declaration';
 import { ChangeProposalCard } from '@/components/agent/change-proposal-card';
+import { ConnectorProposalCard } from '@/components/agent/connector-proposal-card';
 import { ActionButton } from '@/components/ui/actions';
 import { DraftSheet } from '@/components/ui/draft-sheet';
 import { SectionStack } from '@/components/ui/section';
@@ -52,6 +53,16 @@ export function ProposalCards({
             return (
               <ChangeProposalCard
                 key={`change:${proposal.index}`}
+                workspaceId={workspaceId}
+                chatId={chatId}
+                messageId={messageId}
+                proposal={proposal}
+              />
+            );
+          case 'connector':
+            return (
+              <ConnectorProposalCard
+                key={`connector:${proposal.index}`}
                 workspaceId={workspaceId}
                 chatId={chatId}
                 messageId={messageId}

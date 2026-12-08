@@ -94,7 +94,7 @@ export function FlowHead({
         {title}
       </Text>
       {sub ? (
-        <Text as="p" variant="body" tone="ink-2" align={centered ? 'center' : 'start'}>
+        <Text as="p" variant="description" align={centered ? 'center' : 'start'}>
           {sub}
         </Text>
       ) : null}

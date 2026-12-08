@@ -161,6 +161,13 @@ describe('Products table read', () => {
       { domain: 'runnerstore.com', count: 2 },
       { domain: 'shoes.example.eu', count: 1 },
     ]);
+    expect(road!.feed).toEqual({
+      gtin: false,
+      brand: true,
+      description_chars: 0,
+      category_depth: 1,
+      image_count: null,
+    });
     expect(trail).toMatchObject({
       category_ids: [trailCategory],
       catalog_price: null,
@@ -176,6 +183,38 @@ describe('Products table read', () => {
       ['Rival Pacer', 'approved_competitor', 2, 0.5, 0.5, 1.5],
       ['Acme Trail Climber', 'owned', 1, 0.25, 0, 3],
       ['Zoom Glide', 'ai_observed_competitor', 0, 0, null, null],
+    ]);
+    expect(body.items.map((row) => row.feed === null)).toEqual([false, true, false, true]);
+  });
+
+  it('reads feed signals from the catalog record: a variant GTIN, the deepest path and a real zero image count', async () => {
+    const shop = await auditTenant(db, fixtures);
+    await importCatalog(
+      db,
+      { workspaceId: shop.workspaceId, projectId: shop.projectId },
+      [
+        'id,item_group_id,title,brand,description,price,link,image_link,additional_image_link,gtin,product_type',
+        'R-9,R,Road Runner,Acme,Light road shoe,120 USD,https://shop.example/products/road,https://cdn.example/r.png,https://cdn.example/r2.png,0012345678905,Footwear > Running > Road',
+        'S-1,,Wool Sock,,,12 USD,https://shop.example/products/sock,,,,',
+      ].join('\n'),
+      'merchant_center',
+    );
+    await db
+      .updateTable('commerce_products')
+      .set({ brand: '  ', gtin: ' ' })
+      .where('workspace_id', '=', shop.workspaceId)
+      .where('name', '=', 'Wool Sock')
+      .execute();
+    const { body } = await read(shop, 'window=90');
+    expect(body.items.map((row) => [row.name, row.feed])).toEqual([
+      [
+        'Road Runner',
+        { gtin: true, brand: true, description_chars: 15, category_depth: 3, image_count: 2 },
+      ],
+      [
+        'Wool Sock',
+        { gtin: false, brand: false, description_chars: 0, category_depth: 0, image_count: 0 },
+      ],
     ]);
   });
 
@@ -376,6 +415,138 @@ describe('Products table read', () => {
   });
 });
 
+describe('AI referral item revenue', () => {
+  const end = '2026-11-30';
+  const days = Array.from({ length: 7 }, (_, i) =>
+    new Date(Date.parse(end) - i * 86_400_000).toISOString().slice(0, 10),
+  );
+  const product = (tenant: Tenant, name: string) =>
+    db
+      .updateTable('commerce_products')
+      .where('workspace_id', '=', tenant.workspaceId)
+      .where('project_id', '=', tenant.projectId)
+      .where('name', '=', name);
+  const coverDays = (
+    tenant: Tenant,
+    {
+      complete = () => true,
+      currency = 'USD',
+      purchases = 4,
+    }: { complete?: (day: string) => boolean; currency?: string | null; purchases?: number } = {},
+  ) =>
+    db
+      .insertInto('ga4_item_revenue_days')
+      .values(
+        days.map((day) => ({
+          workspace_id: tenant.workspaceId,
+          project_id: tenant.projectId,
+          reporting_date: day,
+          complete: complete(day),
+          currency_code: currency,
+          item_rows: day === end ? purchases : 0,
+          formula_version: 'test',
+        })),
+      )
+      .execute();
+  const sold = (tenant: Tenant, item: string, revenue: number) =>
+    db
+      .insertInto('ga4_item_revenue_daily')
+      .values({
+        id: randomUUID(),
+        workspace_id: tenant.workspaceId,
+        project_id: tenant.projectId,
+        reporting_date: end,
+        item_id: item,
+        ai_item_revenue: revenue,
+        ai_items_purchased: 1,
+        source_metric_row_ids: '[]',
+        formula_version: 'test',
+      })
+      .execute();
+  const clear = () =>
+    db
+      .deleteFrom('ga4_item_revenue_days')
+      .where('workspace_id', 'in', [t.workspaceId, foreign.workspaceId])
+      .execute();
+  const revenue = async (tenant: Tenant) => {
+    const { body } = await read(tenant, 'window=7&source=all');
+    return [
+      body.revenue_currency,
+      body.items
+        .map((row) => [row.name, row.ai_revenue])
+        .sort(([a], [b]) => String(a).localeCompare(String(b))),
+    ];
+  };
+
+  it('matches item IDs to one product’s SKU or variant SKU and keeps unavailable apart from zero', async () => {
+    await product(t, 'Acme Road Runner')
+      .set({
+        sku: 'SKU-ROAD',
+        variants: JSON.stringify([
+          { title: 'Wide', sku: 'SHARED', gtin: '', price: null, url: '' },
+        ]),
+      })
+      .execute();
+    await product(t, 'Acme Trail Climber')
+      .set({
+        sku: 'SHARED',
+        variants: JSON.stringify([
+          { title: 'Nine', sku: 'SKU-TRAIL-9', gtin: '', price: null, url: '' },
+        ]),
+      })
+      .execute();
+    const unavailable = [
+      null,
+      [
+        ['Acme Road Runner', null],
+        ['Acme Trail Climber', null],
+        ['Rival Pacer', null],
+        ['Zoom Glide', null],
+      ],
+    ];
+    expect(await revenue(t)).toEqual(unavailable);
+
+    await coverDays(t);
+    await coverDays(foreign);
+    await sold(t, 'SKU-ROAD', 40);
+    await sold(t, 'SHARED', 99);
+    await sold(t, 'NOT-IN-CATALOG', 5);
+    await sold(foreign, 'SKU-ROAD', 1000);
+    await product(foreign, 'Acme Road Runner').set({ sku: 'SKU-ROAD' }).execute();
+    expect(await revenue(t)).toEqual([
+      'USD',
+      [
+        ['Acme Road Runner', 40],
+        ['Acme Trail Climber', 0],
+        ['Rival Pacer', null],
+        ['Zoom Glide', null],
+      ],
+    ]);
+    await sold(t, 'SKU-TRAIL-9', 15);
+    const detailed = await detail(t, await holderId(t, 'Acme Trail Climber'), 'window=7');
+    expect([detailed.body.revenue_currency, detailed.body.product.ai_revenue]).toEqual(['USD', 15]);
+    expect(await revenue(foreign)).toEqual([
+      'USD',
+      [
+        ['Acme Road Runner', 1000],
+        ['Acme Trail Climber', null],
+      ],
+    ]);
+
+    await clear();
+    for (const gap of [
+      { complete: (day: string) => day !== days[3] },
+      { currency: null },
+      { purchases: 0 },
+    ]) {
+      await clear();
+      await coverDays(t, gap);
+      expect(await revenue(t)).toEqual(unavailable);
+    }
+    await clear();
+  });
+});
+
 async function detail(t: Tenant, holder: string, query = 'window=90') {
   const token = await sessionToken({ sub: t.userId, ver: 0 });
   const response = await app.request(
@@ -483,6 +654,39 @@ describe('Product detail read', () => {
     const theirs = await detail(foreign, await holderId(foreign, 'Acme Road Runner'));
     expect(theirs.body.answer_total).toBe(1);
     expect(theirs.body.sources).toEqual([]);
+  });
+
+  it('lists a prompt that targets the product’s category even where no answer named it', async () => {
+    const trail = await holderId(t, 'Acme Trail Climber');
+    const prompts = async () =>
+      (await detail(t, trail, 'window=30&engine=gemini')).body.prompts.map((row) => [
+        row.prompt_id,
+        row.appearances,
+      ]);
+    expect(await prompts()).toEqual([]);
+    const targetId = randomUUID();
+    await db
+      .insertInto('commerce_prompt_targets')
+      .values({
+        id: targetId,
+        workspace_id: t.workspaceId,
+        project_id: t.projectId,
+        prompt_id: t.promptId,
+        target_kind: 'category',
+        target_id: trailCategory,
+        template_version: 'test',
+        created_at: new Date(),
+      })
+      .execute();
+    try {
+      expect(await prompts()).toEqual([[t.promptId, 0]]);
+    } finally {
+      await db
+        .deleteFrom('commerce_prompt_targets')
+        .where('workspace_id', '=', t.workspaceId)
+        .where('id', '=', targetId)
+        .execute();
+    }
   });
 
   it('drops a competitor rejected after its answers from the competing products', async () => {

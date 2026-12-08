@@ -5,6 +5,7 @@ import {
   fitFloor,
   isFlexible,
   withEdges,
+  type ColumnWidths,
   type DataTableColumn,
 } from '@/components/ui/data-table-columns';
 import { cn } from '@/lib/utils';
@@ -57,7 +58,13 @@ export function useFittedColumns({
   columns,
   selection,
   scope,
-}: Readonly<{ columns: readonly DataTableColumn[]; selection: boolean; scope: string }>) {
+  widths,
+}: Readonly<{
+  columns: readonly DataTableColumn[];
+  selection: boolean;
+  scope: string;
+  widths: ColumnWidths;
+}>) {
   const frameRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
   const [hidden, setHidden] = useState<readonly number[]>([]);
@@ -119,7 +126,7 @@ export function useFittedColumns({
     frameRef,
     shown,
     shownKeys: new Set(shown.map((column) => column.key)),
-    layout: columnLayout({ columns, hidden, selection, scope }),
+    layout: columnLayout({ columns, hidden, selection, scope, widths }),
     probe: hasLow ? <FloorProbe ref={probeRef} columns={columns} selection={selection} /> : null,
   };
 }

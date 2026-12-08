@@ -21,7 +21,7 @@ export async function prepareSavedShelf(
     .executeTakeFirst();
   if (
     !audit ||
-    (audit.audit_scope !== 'commerce' && !frozenRevisionId(audit.configuration)) ||
+    (!record(audit.configuration).commerce_measurement && !frozenRevisionId(audit.configuration)) ||
     auditPolicy.constants.audit_terminal_statuses.includes(audit.status)
   )
     return prepared;
@@ -40,9 +40,7 @@ export async function prepareSavedShelf(
     .where('audit_id', '=', auditId)
     .execute();
   const { parser, matcher } = frozenVersions(
-    record(
-      audit.audit_scope === 'commerce' ? config.commerce_measurement : config.commerce_catalog,
-    ),
+    record(config.commerce_measurement ?? config.commerce_catalog),
   );
   for (const task of tasks) {
     if (

@@ -1,0 +1,22 @@
+@media (hover: hover) {
+  :root:not([data-public-surface]) .check-box[data-state='unchecked']:not(:disabled):hover,
+  :root:not([data-public-surface]) [data-radio-item][data-state='unchecked']:not(:disabled):hover {
+    border-color: var(--color-control-edge-hover);
+  }
+  :root:not([data-public-surface]) [data-radio-item][data-state='checked']:not(:disabled):hover {
+    border-color: var(--color-primary-hover);
+    background-color: var(--color-primary-hover);
+  }
+}
+:root:not([data-public-surface]) :is(.check-box, [data-radio-item]):disabled {
+  background-color: var(--color-well);
+  border-color: var(--color-disabled);
+}
+:root:not([data-public-surface]) .check-box:disabled::after,
+:root:not([data-public-surface]) [data-radio-item][data-state='checked']:disabled {
+  background-color: var(--color-disabled);
+}
+:root:not([data-public-surface]) label:has(> * > :is(.check-box, [data-radio-item]):disabled),
+:root:not([data-public-surface]) label:has(> :is(.check-box, [data-radio-item]):disabled) {
+  opacity: 1;
+}

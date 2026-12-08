@@ -30,13 +30,14 @@ function probeSecret(encrypted: string, key: string) {
     throw new ProbeError('auth_failure');
   }
 }
+const cloroBalance = z.object({ remaining: z.number() });
 const textBlock = z.object({ type: z.string(), text: z.string().optional() });
 function requireAnswer(transport: string, body: unknown): string | undefined {
   const parsed = object.parse(body);
   if (['failed', 'cancelled', 'incomplete'].includes(String(parsed.status)))
     throw new ProbeError('parse_error');
   let blocks: z.infer<typeof textBlock>[];
-  if (transport === 'openai') {
+  if (transport === 'openai' || transport === 'xai') {
     blocks = z
       .array(z.object({ content: z.array(textBlock).optional() }))
       .parse(parsed.output)
@@ -82,6 +83,8 @@ async function attemptProbe(o: {
   if (transport === 'dataforseo') {
     if (object.parse(response.body).status_code !== providerPolicy.dataforseo.success_status)
       throw new ProbeError('auth_failure');
+  } else if (transport === 'cloro') {
+    if (cloroBalance.parse(response.body).remaining < 1) throw new ProbeError(OUT_OF_CREDIT_CODE);
   } else model = requireAnswer(transport, response.body) ?? model;
   return model;
 }
@@ -243,7 +246,13 @@ function probeRequest(
       },
     };
   }
-  if (transport === 'openai')
+  if (transport === 'cloro')
+    return {
+      ...common,
+      url: `${url}${providerPolicy.cloro.probe_path}`,
+      headers: { authorization: `Bearer ${secret}` },
+    };
+  if (transport === 'openai' || transport === 'xai')
     return {
       ...common,
       url,

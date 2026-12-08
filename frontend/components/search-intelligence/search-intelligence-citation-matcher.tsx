@@ -112,9 +112,7 @@ export function SearchIntelligenceCitationMatcher({
               onCheckedChange={() => toggle(audit.id)}
               label={formatDisplayTimestamp(audit.created_at, timeZone)}
             />
-            <Text variant="body" tone="ink-2">
-              {pluralCount(audit.completed_count, 'answer')}
-            </Text>
+            <Text variant="description">{pluralCount(audit.completed_count, 'answer')}</Text>
           </Inline>
         ))}
       </SectionBleed>

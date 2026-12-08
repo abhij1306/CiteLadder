@@ -76,7 +76,7 @@ async function run(tenant: Tenant, metrics: Record<string, unknown>) {
 
 async function topicBlock(tenant: Tenant, auditId: string, topicId: string, metrics: unknown) {
   await db
-    .insertInto('audit_topic_metrics')
+    .insertInto('audit_segment_metrics')
     .values({
       id: randomUUID(),
       workspace_id: tenant.workspaceId,

@@ -16,7 +16,7 @@ const searchAiSurface: ObservedSurface = {
   capacity: (_task, context) => context.capacity,
   recoveryDeadline: () => null,
   pollCeiling: true,
-  requestSettings: () => ({}),
+  requestSettings: (frozen) => frozen.request_settings ?? {},
   async settle(deps, context, payload, taskId) {
     const engine = serpEngine(context.task.logical_engine);
     const result = parseOverview(engine, payload, taskId);

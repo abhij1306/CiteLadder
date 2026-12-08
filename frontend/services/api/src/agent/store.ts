@@ -27,7 +27,7 @@ import {
   type PageFetchPayload,
 } from '../page-documents/keys.ts';
 import { resolvePageTarget } from '../page-documents/target.ts';
-import { buildManifest, type ContextReader, type Manifest } from './context.ts';
+import { buildManifest, type ApprovedRef, type ContextReader, type Manifest } from './context.ts';
 import { active, endInterrupted, terminal } from './queue.ts';
 import { appendMessage, appendRecoveryReply, getChat } from './messages.ts';
 import { requestedPageUrl } from './page-url.ts';
@@ -63,6 +63,8 @@ export type TurnInput = {
   mentionIds?: string[];
   attachments?: AgentAttachment[];
   choice?: RequestedChoice;
+  connectorsOff?: string[];
+  approved?: ApprovedRef;
 };
 
 async function requireNoActiveRun(db: Database, chat: Chat) {
@@ -84,8 +86,11 @@ export async function requireIdle(db: Database, chat: Chat) {
 function choiceIdentity(choice: RequestedChoice = {}) {
   return { model: choice.model ?? null, effort: choice.effort ?? null };
 }
+function connectorIdentity(input: TurnInput) {
+  return { connectors_off: input.connectorsOff ?? null, approved: input.approved ?? null };
+}
 function requestIdentity(scope: Scope, input: TurnInput) {
-  const choice = choiceIdentity(input.choice);
+  const choice = { ...choiceIdentity(input.choice), ...connectorIdentity(input) };
   if (input.chatId)
     return {
       op: 'send_message',
@@ -203,65 +208,68 @@ export class AgentStore {
     return { chatId: run.chat_id, run };
   }
   enqueue(scope: Scope, raw: TurnInput): Promise<Run> {
-    let chosen: Workflow | undefined;
-    try {
-      chosen = this.workflowFor(raw.workflowId);
-    } catch (error) {
-      return Promise.reject(error);
-    }
-    if (this.startsWithFetch(chosen))
-      return Promise.reject(new AgentError('agent_workflow_unavailable'));
+    return this.db.transaction().execute((trx) => this.enqueueWith(trx, scope, raw));
+  }
+  async enqueueWith(trx: Database, scope: Scope, raw: TurnInput): Promise<Run> {
+    const chosen = this.workflowFor(raw.workflowId);
+    if (this.startsWithFetch(chosen)) throw new AgentError('agent_workflow_unavailable');
     const { input, hash } = this.admitted(scope, raw, chosen);
-    return this.db.transaction().execute(async (trx) => {
-      await this.lockWorkspace(trx, scope);
-      const replay = await replayedRun(trx, scope, input.key, hash);
-      if (replay) return replay;
-      const chat = input.chatId
-        ? await getChat(trx, scope, input.chatId, true)
-        : await this.createChat(trx, scope, input);
-      if (chat.archived_at) throw notFound('Chat');
-      await requireIdle(trx, chat);
-      if (chat.turn_count >= agentPolicy.chat_turn_limit) throw new AgentError('agent_turn_limit');
-      const choice = await turnChoice(trx, scope, chat, input.choice ?? {});
-      const admitted = await this.dependencies.admission(trx, scope, choice.model);
-      const refs = z
-        .record(z.string(), z.json())
-        .parse(jsonObject(chat.context_refs, 'agent_chats.context_refs'));
-      const manifest = await buildManifest(
-        trx,
-        scope,
-        {
-          refs,
-          request: input.message,
-          actionId: chat.action_id,
-          mentionIds: input.mentionIds ?? [],
-        },
-        this.dependencies.context,
-      );
-      const skill = this.turnSkill(chat, input.skillId, manifest.action?.skill_id ?? null);
-      const workflow =
-        chosen ?? (input.chatId ? await this.inheritedWorkflow(trx, chat, skill.id) : undefined);
-      const message = await appendMessage(trx, chat, {
-        role: 'user',
-        content: input.message,
-        userId: scope.userId,
-        skillId: input.skillId,
-        skillSource: userSkillSource(input.skillId),
-        mentions: mentionsOf(manifest),
-        attachments: input.attachments ?? [],
-      });
-      return this.queueTurn(trx, scope, {
-        chat,
-        messageId: message.id,
-        key: input.key,
-        hash,
-        admitted,
-        skill,
-        workflow,
-        manifest,
-        choice,
-        pinnedSkillId: input.skillId === undefined ? chat.pinned_skill_id : input.skillId,
-      });
+    await this.lockWorkspace(trx, scope);
+    const replay = await replayedRun(trx, scope, input.key, hash);
+    if (replay) return replay;
+    return this.newTurn(trx, scope, { input, hash, chosen });
+  }
+  private async newTurn(
+    trx: Database,
+    scope: Scope,
+    { input, hash, chosen }: { input: TurnInput; hash: string; chosen: Workflow | undefined },
+  ) {
+    const chat = input.chatId
+      ? await getChat(trx, scope, input.chatId, true)
+      : await this.createChat(trx, scope, input);
+    if (chat.archived_at) throw notFound('Chat');
+    await requireIdle(trx, chat);
+    if (chat.turn_count >= agentPolicy.chat_turn_limit) throw new AgentError('agent_turn_limit');
+    const choice = await turnChoice(trx, scope, chat, input.choice ?? {});
+    const admitted = await this.dependencies.admission(trx, scope, choice.model);
+    const refs = z
+      .record(z.string(), z.json())
+      .parse(jsonObject(chat.context_refs, 'agent_chats.context_refs'));
+    const manifest = await buildManifest(
+      trx,
+      scope,
+      {
+        refs,
+        request: input.message,
+        actionId: chat.action_id,
+        mentionIds: input.mentionIds ?? [],
+      },
+      this.dependencies.context,
+    );
+    const skill = this.turnSkill(chat, input.skillId, manifest.action?.skill_id ?? null);
+    const workflow =
+      chosen ?? (input.chatId ? await this.inheritedWorkflow(trx, chat, skill.id) : undefined);
+    const message = await appendMessage(trx, chat, {
+      role: 'user',
+      content: input.message,
+      userId: scope.userId,
+      skillId: input.skillId,
+      skillSource: userSkillSource(input.skillId),
+      mentions: mentionsOf(manifest),
+      attachments: input.attachments ?? [],
+    });
+    return this.queueTurn(trx, scope, {
+      chat,
+      messageId: message.id,
+      key: input.key,
+      hash,
+      admitted,
+      skill,
+      workflow,
+      manifest: { ...manifest, ...(input.approved && { approved: input.approved }) },
+      choice,
+      pinnedSkillId: input.skillId === undefined ? chat.pinned_skill_id : input.skillId,
+      connectorsOff: input.connectorsOff,
     });
   }
   private async queueTurn(
@@ -278,6 +286,7 @@ export class AgentStore {
       manifest: Manifest;
       choice: ModelChoice;
       pinnedSkillId: string | null;
+      connectorsOff?: string[];
     },
   ) {
     const { chat, skill, workflow, manifest } = turn;
@@ -336,6 +345,7 @@ export class AgentStore {
         pinned_skill_id: turn.pinnedSkillId,
         model: turn.choice.model,
         reasoning_effort: turn.choice.effort,
+        ...(turn.connectorsOff ? { connectors_off: JSON.stringify(turn.connectorsOff) } : {}),
         last_activity_at: now,
         updated_at: now,
       })
@@ -543,6 +553,7 @@ export class AgentStore {
         pinned_skill_id: input.skillId ?? null,
         model: choice.model,
         reasoning_effort: choice.effort,
+        connectors_off: JSON.stringify(input.connectorsOff ?? []),
         turn_count: 0,
         created_at: now,
         updated_at: now,

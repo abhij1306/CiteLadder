@@ -30,11 +30,20 @@ export function siteWorkerSettings(env: SettingSource = process.env) {
     dependencyMaxWait: number('analysis_dependency_max_wait_seconds'),
     reclaimBatch: number('lease_reclaim_batch_size'),
     drainBudget: number('drain_budget_seconds'),
+    linkMetrics: {
+      memoryMb: number('link_metrics_worker_max_old_generation_mb'),
+      offThreadAnchors: number('link_metrics_off_thread_min_anchors'),
+    },
+    architecture: {
+      memoryMb: number('architecture_worker_max_old_generation_mb'),
+      offThreadPages: number('architecture_off_thread_min_pages'),
+    },
     lifecycle: {
       stalledSeconds: number('stalled_crawl_reconcile_seconds'),
       overdueSeconds: number('overdue_crawl_seconds'),
       noProgressSeconds: number('crawl_no_progress_seconds'),
       batch: number('stalled_crawl_reconcile_batch'),
+      pruneBatch: number('cancelled_task_prune_batch'),
     },
     scoreRefresh: {
       pageInterval: number('live_score_refresh_page_interval'),

@@ -71,6 +71,10 @@ const screens = {
     () => import('@/components/search-intelligence/search-intelligence-page'),
     'SearchIntelligencePage',
   ),
+  rankTracking: pick(
+    () => import('@/components/rank-tracking/rank-tracking-screen'),
+    'RankTrackingScreen',
+  ),
   performance: pick(
     () => import('@/components/performance/performance-screen'),
     'PerformanceScreen',
@@ -91,6 +95,7 @@ const screens = {
   perception: pick(() => import('@/components/perception/perception-screen'), 'PerceptionScreen'),
   competitors: pick(() => import('@/components/brand/competitors-screen'), 'CompetitorsScreen'),
   competitor: pick(() => import('@/components/brand/competitor-screen'), 'CompetitorScreen'),
+  marketplaces: pick(() => import('@/components/brand/marketplaces-screen'), 'MarketplacesScreen'),
   prompts: pick(() => import('@/components/prompts/prompt-library'), 'PromptLibrary'),
   promptBuilder: pick(
     () => import('@/components/prompts/prompt-builder-page'),
@@ -147,7 +152,6 @@ export const APP_ROUTES = [
 
   page({
     path: '/projects',
-    width: 'narrow',
     title: 'Overview',
     screen: screens.projects,
     loading: { kind: 'overview' },
@@ -195,6 +199,13 @@ export const APP_ROUTES = [
     nav: [listed('Keyword research', 'searchIntelligence', 'search')],
   }),
   page({
+    path: '/rank-tracking',
+    title: 'Rank tracking',
+    screen: screens.rankTracking,
+    loading: cards([figures(4), chart, table(7)]),
+    nav: [listed('Rank tracking', 'rankTracking', 'search')],
+  }),
+  page({
     path: '/products/overview',
     title: 'Shopping',
     screen: screens.shoppingOverview,
@@ -232,7 +243,6 @@ export const APP_ROUTES = [
   }),
   page({
     path: '/actions/:actionId',
-    width: 'detail',
     title: 'Action',
     collection: '/actions',
     screen: screens.action,
@@ -276,6 +286,13 @@ export const APP_ROUTES = [
     collection: '/competitors',
     screen: screens.competitor,
     loading: cards([figures(5), chart, table(3)], { filters: true }),
+  }),
+  page({
+    path: '/marketplaces',
+    title: 'Marketplaces',
+    screen: screens.marketplaces,
+    loading: cards([figures(4), table(7), facts(5)], { filters: true }),
+    nav: [listed('Marketplaces', 'marketplaces', 'brand')],
   }),
   page({
     path: '/agent',

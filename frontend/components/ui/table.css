@@ -7,33 +7,27 @@
 }
 
 :root:not([data-public-surface]) .table-frame {
-  --spacing-cell-y: 8px;
+  --spacing-cell-y: var(--spacing-table-cell-y);
   border: 0;
 }
 :root:not([data-public-surface]) .table-frame thead th {
   height: var(--table-head-height);
-  font-size: var(--text-caption-strong);
-  line-height: var(--text-caption-strong--line-height);
-  font-weight: var(--text-caption-strong--font-weight);
-  letter-spacing: var(--text-caption-strong--letter-spacing);
+  font-size: var(--text-table-head);
+  line-height: var(--text-table-head--line-height);
+  font-weight: var(--text-table-head--font-weight);
+  letter-spacing: var(--text-table-head--letter-spacing);
   text-transform: none;
-  color: var(--text-color-ink-2);
-  background: var(--color-table-head);
-  box-shadow: inset 0 calc(-1 * var(--rule-width)) 0 var(--color-rule);
+  color: var(--text-color-ink);
+  background: var(--color-table-head-ground);
+  box-shadow:
+    inset 0 var(--rule-width) 0 var(--color-rule),
+    inset 0 calc(-1 * var(--rule-width)) 0 var(--color-rule);
 }
 :root:not([data-public-surface]) .table-frame tbody > tr > * {
   background-color: var(--table-ground);
 }
 :root:not([data-public-surface]) .table-frame thead > tr {
   height: auto;
-}
-:root:not([data-public-surface]) .table-frame thead th[aria-sort] {
-  color: var(--text-color-ink);
-}
-@media (hover: hover) and (pointer: fine) {
-  :root:not([data-public-surface]) .table-frame thead th:has(button:hover) {
-    color: var(--text-color-ink);
-  }
 }
 :root:not([data-public-surface]) .table-frame tbody :is(td, th) {
   font-size: var(--text-body);
@@ -51,8 +45,8 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  :root:not([data-public-surface]) .table-frame tbody > tr[data-pressable]:hover > * {
-    background-image: linear-gradient(var(--color-state-hover), var(--color-state-hover));
+  :root:not([data-public-surface]) .table-frame tbody > tr:hover > * {
+    background-image: linear-gradient(var(--color-row-hover), var(--color-row-hover));
   }
 }
 :root:not([data-public-surface]) .table-frame tbody > tr[aria-selected='true'] > * {
@@ -68,29 +62,48 @@
   box-shadow: inset var(--spacing-mark) 0 0 var(--color-accent);
 }
 
-:root:not([data-public-surface])
-  .table-frame
-  tbody
-  td
-  :is([data-button-variant], [role='combobox']) {
-  margin-block: min(
-    0px,
-    calc((var(--spacing-row) - 2 * var(--spacing-cell-y) - var(--spacing-control-md)) / 2)
-  );
-}
-
 .table-frame tr:focus-visible {
   outline-offset: calc(-1 * var(--focus-width));
 }
 
-:root:not([data-public-surface]) .table-frame tbody td:not([data-tone]) {
-  color: var(--text-color-ink-soft);
+[data-column-resizer]::after {
+  content: '';
+  position: absolute;
+  inset-block: 25%;
+  inset-inline-end: 0;
+  border-inline-end: var(--rule-width) solid transparent;
 }
-:root:not([data-public-surface]) .table-frame :is(thead, tbody) > tr > :not(:last-child) {
-  box-shadow:
-    inset calc(-1 * var(--rule-width)) 0 0 var(--color-edge-cell),
-    inset 0 calc(-1 * var(--rule-width)) 0 var(--color-rule);
+th:hover > [data-column-resizer]::after,
+[data-column-resizer]:active::after {
+  border-color: var(--color-rule-strong);
 }
-:root:not([data-public-surface]) .table-frame tbody > tr:last-child > :not(:last-child) {
-  box-shadow: inset calc(-1 * var(--rule-width)) 0 0 var(--color-edge-cell);
+.table-frame td[data-branch] {
+  position: relative;
+}
+.table-frame td[data-branch]::before,
+.table-frame td[data-branch]::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(var(--spacing-cell-x) + 3px);
+  pointer-events: none;
+  border-color: var(--color-edge-control);
+  border-style: solid;
+  border-width: 0;
+}
+.table-frame td[data-branch='mid']::before {
+  top: 0;
+  bottom: 0;
+  border-inline-start-width: var(--rule-width);
+}
+.table-frame td[data-branch]::after {
+  top: calc(50% - var(--spacing) * 2);
+  height: calc(var(--spacing) * 2);
+  width: 9px;
+  border-inline-start-width: var(--rule-width);
+  border-bottom-width: var(--rule-width);
+  border-end-start-radius: 6px;
+}
+.table-frame td[data-branch='last']::after {
+  top: 0;
+  height: 50%;
 }

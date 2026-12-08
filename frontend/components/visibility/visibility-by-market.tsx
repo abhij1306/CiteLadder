@@ -15,7 +15,7 @@ import { queryTableState } from '@/components/ui/state-block';
 import type { ProjectMarkets } from '@/lib/project/use-project-markets';
 
 const COLUMNS: readonly DataTableColumn[] = [
-  { key: 'market', label: 'Market' },
+  { key: 'market', kind: 'identity', label: 'Market' },
   { key: 'mention', label: 'Visibility', width: 'figure', kind: 'number' },
   { key: 'mention-change', label: 'Change', width: 'figure', kind: 'number' },
   {

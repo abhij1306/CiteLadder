@@ -21,19 +21,81 @@ const complete = sql<boolean>`a.id is not null and (r.status = 'succeeded' or a.
     where bad.workspace_id=r.workspace_id and bad.sync_run_id=r.id and bad.dataset=a.dataset
       and (bad.extract_metadata->>'truncated' = 'true' or ${incompatibleLanding('bad')}))`;
 
-export function selectedPartition(alias = 'integration_metric_rows') {
-  const col = (name: string) => aliased(alias, name);
-  return sql<boolean>`(${col('workspace_id')},${col('project_id')},${col('property_ref')},${col('provider')},
-      ${col('dataset')},${col('date')},${col('resync_seq')}) in (
-    select p.workspace_id,p.project_id,p.property_ref,p.provider,p.dataset,d.day::date,max(p.resync_seq)
+const selection = (scope = sql<boolean>`true`) => sql`
+    select p.workspace_id,p.project_id,p.property_ref,p.provider,p.dataset,d.day::date as day,
+      max(p.resync_seq) as resync_seq
     from (select distinct r.workspace_id,r.project_id,r.property_ref,a.provider,a.dataset,r.resync_seq,
         r.window_start,r.window_end
       from integration_sync_runs r
       join integration_import_artifacts a on a.workspace_id=r.workspace_id and a.sync_run_id=r.id
-      where ${complete}) p
+      where ${complete} and ${scope}) p
     cross join lateral generate_series(p.window_start::date - 1,p.window_end::date + 1,interval '1 day') d(day)
     where d.day::date between p.window_start and p.window_end
-    group by p.workspace_id,p.project_id,p.property_ref,p.provider,p.dataset,d.day::date)`;
+    group by p.workspace_id,p.project_id,p.property_ref,p.provider,p.dataset,d.day::date`;
+
+type ProjectScope = Readonly<{ workspaceId: string; projectId: string }>;
+const ownedRuns = (scope: ProjectScope) =>
+  sql<boolean>`r.workspace_id=${scope.workspaceId}::uuid and r.project_id=${scope.projectId}::uuid`;
+
+export function selectedPartition(scope: ProjectScope, alias = 'integration_metric_rows') {
+  const col = (name: string) => aliased(alias, name);
+  return sql<boolean>`(${col('workspace_id')},${col('project_id')},${col('property_ref')},${col('provider')},
+      ${col('dataset')},${col('date')},${col('resync_seq')}) in (${selection(ownedRuns(scope))})`;
+}
+
+export type SelectedPartition = {
+  property_ref: string;
+  provider: string;
+  dataset: string;
+  day: string;
+  resync_seq: number;
+};
+export async function selectedPartitions(
+  db: Database,
+  scope: PartitionScope & { datasets: readonly string[]; dayFirst?: boolean },
+) {
+  const order = scope.dayFirst
+    ? sql`day,property_ref,provider,dataset`
+    : sql`property_ref,provider,dataset,day`;
+  const result = await sql<SelectedPartition>`select property_ref,provider,dataset,
+      to_char(day,'YYYY-MM-DD') as day,resync_seq
+    from (${selection(sql`${ownedRuns(scope)} and a.dataset = any(${[...scope.datasets]}::text[])`)}) s
+    where day between ${scope.start}::date and ${scope.end}::date
+    order by ${order}`.execute(db);
+  return result.rows;
+}
+
+type PageCursor = { dimension_key: string; id: string };
+export function inPartition(
+  partition: SelectedPartition,
+  after: PageCursor | null,
+  alias = 'integration_metric_rows',
+) {
+  const col = (name: string) => aliased(alias, name);
+  const page = after
+    ? sql`(${col('dimension_key')},${col('id')}) > (${after.dimension_key},${after.id}::uuid)`
+    : sql`true`;
+  return sql<boolean>`${col('property_ref')}=${partition.property_ref}
+    and ${col('provider')}=${partition.provider} and ${col('dataset')}=${partition.dataset}
+    and ${col('date')}=${partition.day}::date and ${col('resync_seq')}=${partition.resync_seq}
+    and ${page}`;
+}
+
+export async function* partitionBatches<R extends PageCursor>(
+  partitions: readonly SelectedPartition[],
+  fetch: (partition: SelectedPartition, after: PageCursor | null) => Promise<R[]>,
+  limit: number,
+): AsyncGenerator<{ partition: SelectedPartition; rows: R[] }> {
+  for (const partition of partitions) {
+    let after: R | null = null;
+    for (;;) {
+      const rows: R[] = await fetch(partition, after); // NOSONAR
+      if (rows.length > 0) yield { partition, rows };
+      const last = rows.at(-1);
+      if (rows.length < limit || !last) break;
+      after = last;
+    }
+  }
 }
 
 export type PartitionScope = { workspaceId: string; projectId: string; start: string; end: string };
@@ -90,7 +152,7 @@ const searchConsoleDay = policy.traffic.DATASET_GSC_DAY_DAILY;
 const latestSearchConsoleRow = (workspaceId: string, projectId: string) =>
   sql<string | null>`(select max(m.date) from integration_metric_rows m
     where m.workspace_id=${workspaceId}::uuid and m.project_id=${projectId}::uuid
-      and m.dataset=${searchConsoleDay} and ${selectedPartition('m')})`;
+      and m.dataset=${searchConsoleDay} and ${selectedPartition({ workspaceId, projectId }, 'm')})`;
 
 export async function searchConsoleAnchor(db: Database, workspaceId: string, projectId: string) {
   const result = await sql<{

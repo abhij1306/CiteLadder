@@ -23,10 +23,14 @@ export type AnalyticsKind = {
   run: Executor;
   compensate?: (db: Database, task: QueueTask) => Promise<void>;
   leaseTtlSeconds?: number;
+  maxRuntimeSeconds?: number;
+  fetchesWeb?: true;
 };
 export type AnalyticsKinds = Readonly<Record<string, AnalyticsKind>>;
 
 export class TaskCancelledError extends Error {}
+
+export class TaskRuntimeExceededError extends Error {}
 
 export class TerminalExecutorError extends Error {
   readonly code: string;
@@ -36,13 +40,15 @@ export class TerminalExecutorError extends Error {
   }
 }
 
+const invalidPayload = (message: string) => new TerminalExecutorError('invalid_payload', message);
+
 function payloadField(task: QueueTask, name: string): unknown {
   const payload = task.payload;
   return isRecord(payload) ? payload[name] : undefined;
 }
 
 export function requireProject(task: QueueTask): string {
-  if (task.project_id === null) throw new Error(`${task.task_kind} task missing project_id`);
+  if (task.project_id === null) throw invalidPayload(`${task.task_kind} task missing project_id`);
   return task.project_id;
 }
 
@@ -60,7 +66,8 @@ export async function taskProject(db: Database, task: QueueTask): Promise<string
 export function payloadArtifactId(task: QueueTask): string {
   const raw = payloadField(task, 'import_artifact_id');
   const id = parseUuid(raw);
-  if (!raw || id === null) throw new Error(`${task.task_kind} payload missing import_artifact_id`);
+  if (!raw || id === null)
+    throw invalidPayload(`${task.task_kind} payload missing import_artifact_id`);
   return id;
 }
 
@@ -70,10 +77,15 @@ export function payloadWindow(task: QueueTask): { windowStart: string; windowEnd
   const isDate = (value: unknown): value is string =>
     typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value);
   if (!isDate(start) || !isDate(end)) {
-    throw new Error(`${task.task_kind} payload missing window_start/window_end`);
+    throw invalidPayload(`${task.task_kind} payload missing window_start/window_end`);
   }
-  if (end < start) throw new Error(`${task.task_kind} window_end before window_start`);
+  if (end < start) throw invalidPayload(`${task.task_kind} window_end before window_start`);
   return { windowStart: start, windowEnd: end };
+}
+
+export function payloadCount(task: QueueTask, name: string): number | null {
+  const value = payloadField(task, name);
+  return Number.isInteger(value) && Number(value) >= 0 ? Number(value) : null;
 }
 
 export function payloadString(task: QueueTask, name: string): string | null {

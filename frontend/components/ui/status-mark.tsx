@@ -1,6 +1,7 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 
 import { Spinner } from '@/components/ui/spinner';
+import { textRoleClass } from '@/components/ui/text-role';
 import { cn } from '@/lib/utils';
 
 export type StatusTone = 'neutral' | 'positive' | 'negative' | 'warning' | 'info' | 'you';
@@ -251,7 +252,8 @@ export function StatusMark(props: Readonly<StatusMarkProps>) {
       {...attributes}
       data-status-tone={statusMark.tone}
       className={cn(
-        'text-caption text-ink inline-flex h-5 shrink-0 items-center gap-1 rounded-full ps-1.5 pe-2 align-middle font-emphasis whitespace-nowrap',
+        textRoleClass('chip'),
+        'inline-flex h-5 shrink-0 items-center gap-1 rounded-full ps-1.5 pe-2 align-middle whitespace-nowrap',
         TONE_FILL[statusMark.tone],
         full && 'max-w-full',
       )}

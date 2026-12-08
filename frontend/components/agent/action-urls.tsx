@@ -103,7 +103,7 @@ function UrlPath({ url }: Readonly<{ url: string }>) {
   return (
     <Text variant="caption" box="block" wrap="truncate" title={url}>
       {home ? null : path.slice(0, cut)}
-      <Text as="b" variant="caption-strong" tone="ink">
+      <Text as="b" variant="caption-value">
         {home ? '/' : path.slice(cut)}
       </Text>
     </Text>

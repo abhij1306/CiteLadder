@@ -187,16 +187,18 @@ function measure({ route }: { route: string }) {
       const rect = element.getBoundingClientRect();
       return rect.left + rect.width / 2;
     };
-    for (const element of inFrame('li a > svg, [data-sidebar-lead]'))
+    for (const element of inFrame('li a > svg'))
       add('sidebar.icon-center', element, center(element) - edge.left);
+    for (const element of inFrame('[data-sidebar-lead]'))
+      add('sidebar-ident.lead-center', element, center(element) - edge.left);
     for (const element of inFrame(
       '[data-sidebar-ident-cell] a, [aria-keyshortcuts], [data-sidebar-ident]:not([data-sidebar-ident-cell] *) > svg',
     ))
       add('sidebar.icon-center', element, edge.right - center(element));
-    for (const element of inFrame(
-      'li a > [data-sidebar-text="title"], [data-sidebar-ident] [data-sidebar-text="title"]',
-    ))
+    for (const element of inFrame('li a > [data-sidebar-text="title"]'))
       add('sidebar.text-start', element, element.getBoundingClientRect().left - edge.left);
+    for (const element of inFrame('[data-sidebar-ident] [data-sidebar-text="title"]'))
+      add('sidebar-ident.text-start', element, element.getBoundingClientRect().left - edge.left);
     for (const element of inFrame('li a > svg, [data-sidebar-group-toggle] > span'))
       add('sidebar.icon-start', element, element.getBoundingClientRect().left - edge.left);
   }

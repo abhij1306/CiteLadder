@@ -106,10 +106,6 @@ export function issueCatalogParams(
   return toIssueParams(filters, cursor, limit);
 }
 
-const PRIORITY_ISSUE_COUNT = 3;
-
-export const ISSUE_PRIORITY_PARAMS: IssuesParams = { limit: PRIORITY_ISSUE_COUNT };
-
 export function issueFilterParams(filters: IssueFilters): Record<string, string | null> {
   return {
     section: sectionCodec.serialize(filters.section),

@@ -6,9 +6,6 @@ import {
 } from '@citeladder/contracts/performance';
 import { z } from 'zod';
 
-import { loadWorkerSettings } from '../config/analytics.ts';
-import { AnalyticsWorker } from '../workers/analytics-worker.ts';
-import { projectPerformanceRange } from '../traffic/snapshot.ts';
 import { notFound } from '../errors.ts';
 import { revalidatable } from '../http/revalidate.ts';
 import { performanceRangeTask, requestPerformanceRange } from '../traffic/range-request.ts';
@@ -23,34 +20,6 @@ const string = { scalar: { kind: 'str' } } as const;
 const uuid = { scalar: { kind: 'uuid' } } as const;
 const family = { family: 'performance', authorize: 'active-project' } as const;
 export const performanceRoutes = [
-  definePostRoute({
-    ...family,
-    path: `${root}/range/{task_id}/run`,
-    capability: 'run',
-    params: { path: { ...projectPath, task_id: { ...uuid, required: true } }, query: {} },
-    response: performanceRangeTaskSchema,
-    async handle({ c, db, config }, { path }) {
-      const workspace = c.get('workspace');
-      const read = () =>
-        db
-          .selectFrom('analytics_tasks')
-          .select(['id', 'status', 'payload'])
-          .where('workspace_id', '=', workspace.workspaceId)
-          .where('project_id', '=', path.project_id)
-          .where('task_kind', '=', 'performance_range_projection')
-          .where('id', '=', path.task_id)
-          .executeTakeFirst();
-      if (!(await read())) throw notFound('Performance range task');
-      const worker = new AnalyticsWorker(db, loadWorkerSettings(config.settings), {
-        taskScope: { workspaceId: workspace.workspaceId, taskIds: [path.task_id] },
-        executors: { performance_range_projection: projectPerformanceRange },
-      });
-      await worker.runOnce();
-      const row = await read();
-      if (!row) throw notFound('Performance range task');
-      return performanceRangeTask(row);
-    },
-  }),
   defineGetRoute({
     family: 'readiness',
     authorize: 'active-project',

@@ -96,6 +96,7 @@ export function ReplyComposer({
       }
       placeholder={placeholder}
       commands={turn.commands}
+      connectors={turn.connectors}
       skill={skill}
       model={turn.model}
     />

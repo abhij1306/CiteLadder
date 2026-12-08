@@ -115,7 +115,6 @@ function latestPasses(
 }
 
 export async function finalizeCommerceShelf(db: Database, audit: Selectable<Audits>) {
-  if (audit.audit_scope !== 'commerce') return;
   const frozen = record(record(audit.configuration).commerce_measurement),
     ids = frozenShelfIds(frozen);
   if (!ids.length) return;

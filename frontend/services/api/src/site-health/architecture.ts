@@ -1,15 +1,24 @@
 import { randomUUID } from 'node:crypto';
+import { sql } from 'kysely';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { timeOrderedId } from '../db/ids.ts';
 import { record } from '../db/json.ts';
 import { canonicalUrl } from './url-identity.ts';
-import { buildArchitecture, type ArchitecturePage } from './architecture-model.ts';
-import { architectureRules } from './architecture-rules.ts';
+import type { ArchitecturePage } from './architecture-model.ts';
+import { architectureOf, type BuiltArchitecture } from './architecture-rules.ts';
 import { persistIssueCatalog } from './issue-catalog.ts';
 import { landIssueStates } from './issue-states.ts';
 import { addArchitectureIssues } from './snapshot.ts';
-import type { Crawl } from './site-task.ts';
+import type { SiteTask } from '../queue/task-queue.ts';
+import { computeOffThread } from '../workers/compute-thread.ts';
+import {
+  heldBySlot,
+  loadScope,
+  runInTransaction,
+  type Crawl,
+  type SiteTaskContext,
+} from './site-task.ts';
 
 function string(value: unknown) {
   return typeof value === 'string' ? value : '';
@@ -19,6 +28,21 @@ function indexability(outcome: string): boolean | null {
   if (outcome === 'missing') return false;
   return null;
 }
+const architectureFacts = sql<unknown>`(
+  select coalesce(jsonb_object_agg(fact.key, fact.value), '{}'::jsonb)
+  from jsonb_each(jsonb_build_object(
+    'title', artifact.normalized_facts->'title',
+    'meta_description', artifact.normalized_facts->'meta_description',
+    'canonical_declarations', artifact.normalized_facts->'canonical_declarations',
+    'canonical_url', artifact.normalized_facts->'canonical_url',
+    'extraction', artifact.normalized_facts->'extraction',
+    'structured_data', artifact.normalized_facts->'structured_data',
+    'commerce', case when artifact.normalized_facts->'commerce' ? 'breadcrumb_links'
+      then jsonb_build_object('breadcrumb_links',
+        artifact.normalized_facts->'commerce'->'breadcrumb_links') end
+  )) as fact
+  where fact.value <> 'null'::jsonb)`;
+
 async function architecturePages(db: Database, crawl: Crawl) {
   const rows = await db
     .selectFrom('site_page_analyses as analysis')
@@ -37,7 +61,7 @@ async function architecturePages(db: Database, crawl: Crawl) {
       'analysis.source_evaluation_ids',
       'artifact.id as artifactId',
       'artifact.final_url',
-      'artifact.normalized_facts',
+      architectureFacts.as('normalized_facts'),
       'metric.id as metricId',
       'metric.depth_from_home',
       'metric.inbound_count',
@@ -121,7 +145,7 @@ async function persistRules(
   architectureId: string,
   root: ArchitecturePage,
   pages: ArchitecturePage[],
-  evaluations: ReturnType<typeof architectureRules>,
+  evaluations: BuiltArchitecture['evaluations'],
 ) {
   const versions = policy.site_health.versions;
   for (const evaluation of evaluations) {
@@ -186,7 +210,16 @@ async function persistRules(
       .execute();
   }
 }
-export async function persistArchitecture(db: Database, crawl: Crawl) {
+type ArchitectureInput = Readonly<{
+  snapshotId: string;
+  coverage: string;
+  profile: { id: string; business_context: unknown } | undefined;
+  root: ArchitecturePage;
+  pages: ArchitecturePage[];
+  evaluationIds: string[];
+}>;
+
+async function architectureInput(db: Database, crawl: Crawl): Promise<ArchitectureInput | null> {
   const snapshot = await db
     .selectFrom('site_health_snapshots')
     .select(['id', 'coverage_state'])
@@ -194,10 +227,10 @@ export async function persistArchitecture(db: Database, crawl: Crawl) {
     .where('project_id', '=', crawl.project_id)
     .where('crawl_id', '=', crawl.id)
     .executeTakeFirst();
-  if (!snapshot) return 0;
+  if (!snapshot) return null;
   const { pages, evaluationIds, capped } = await architecturePages(db, crawl);
   const root = pages.find((page) => page.kind === 'homepage') ?? pages[0];
-  if (!root) return 0;
+  if (!root) return null;
   const profile = await db
     .selectFrom('brand_profiles')
     .select(['id', 'business_context'])
@@ -205,7 +238,15 @@ export async function persistArchitecture(db: Database, crawl: Crawl) {
     .where('project_id', '=', crawl.project_id)
     .executeTakeFirst();
   const coverage = capped ? 'partial' : snapshot.coverage_state;
-  const model = buildArchitecture(pages, coverage, profile?.business_context);
+  return { snapshotId: snapshot.id, coverage, profile, root, pages, evaluationIds };
+}
+
+async function persistArchitecture(
+  db: Database,
+  crawl: Crawl,
+  { input, built: { model, evaluations } }: { input: ArchitectureInput; built: BuiltArchitecture },
+) {
+  const { pages, coverage, profile } = input;
   const versions = policy.site_health.versions;
   const row = await db
     .insertInto('site_observed_architectures')
@@ -214,7 +255,7 @@ export async function persistArchitecture(db: Database, crawl: Crawl) {
       workspace_id: crawl.workspace_id,
       project_id: crawl.project_id,
       crawl_id: crawl.id,
-      source_snapshot_id: snapshot.id,
+      source_snapshot_id: input.snapshotId,
       source_brand_profile_id: profile?.id ?? null,
       coverage_state: coverage,
       page_count: model.hierarchy.length,
@@ -225,7 +266,7 @@ export async function persistArchitecture(db: Database, crawl: Crawl) {
       archetype: JSON.stringify(model.archetype),
       source_analysis_ids: pages.map((page) => page.analysisId),
       source_artifact_ids: pages.map((page) => page.artifactId),
-      source_evaluation_ids: evaluationIds,
+      source_evaluation_ids: input.evaluationIds,
       source_link_metric_ids: pages.map((page) => page.metricId),
       extractor_version: crawl.extractor_version || versions.extractor,
       analyzer_version: crawl.analyzer_version || versions.analyzer,
@@ -238,9 +279,36 @@ export async function persistArchitecture(db: Database, crawl: Crawl) {
     .returning('id')
     .executeTakeFirst();
   if (!row) return 0;
-  await persistRules(db, crawl, row.id, root, pages, architectureRules(model, pages, coverage));
+  await persistRules(db, crawl, row.id, input.root, pages, evaluations);
   await addArchitectureIssues(db, crawl);
   await landIssueStates(db, crawl);
   await persistIssueCatalog(db, crawl);
   return 1;
+}
+
+export async function runArchitecture(ctx: SiteTaskContext, claimed: SiteTask) {
+  ctx.signal.throwIfAborted();
+  const scope = await loadScope(ctx.db, claimed);
+  if (!scope || !heldBySlot(scope.task, claimed, ctx.owner)) return;
+  const input = await architectureInput(ctx.db, scope.crawl);
+  const built = input && (await buildOf(ctx, input));
+  await runInTransaction(ctx, claimed, async (trx, crawl) =>
+    input && built ? persistArchitecture(trx, crawl, { input, built }) : 0,
+  );
+}
+
+function buildOf(ctx: SiteTaskContext, input: ArchitectureInput) {
+  const { memoryMb, offThreadPages } = ctx.settings.architecture;
+  const build = {
+    pages: input.pages,
+    coverage: input.coverage,
+    context: input.profile?.business_context,
+  };
+  return input.pages.length < offThreadPages
+    ? Promise.resolve(architectureOf(build))
+    : computeOffThread<BuiltArchitecture>(
+        new URL('./architecture-thread.ts', import.meta.url),
+        build,
+        { memoryMb, signal: ctx.signal },
+      );
 }

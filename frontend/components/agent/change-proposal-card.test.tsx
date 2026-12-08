@@ -15,14 +15,20 @@ beforeAll(() => mswServer.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => mswServer.resetHandlers());
 afterAll(() => mswServer.close());
 
-function proposedChat(outcome: 'open' | 'executed' | 'dismissed', refusal: string | null = null) {
+const AUDIT_ROWS = [{ label: 'Engines', value: 'chatgpt, perplexity', flagged: false }];
+
+function proposedChat(
+  outcome: 'open' | 'executed' | 'dismissed',
+  refusal: string | null = null,
+  rows = AUDIT_ROWS,
+) {
   const chat = detail(revision(REV1, 1, 'agent', 'Body.'));
   chat.messages[1]!.proposals = [
     {
       kind: 'change',
       index: 0,
       title: 'Launch an audit',
-      rows: [{ label: 'Engines', value: 'chatgpt, perplexity' }],
+      rows,
       spend: 'Up to 40 prompt runs, in at most 80 provider attempts',
       opens: { label: 'Open Runs', path: '/runs' },
       outcome,
@@ -145,4 +151,31 @@ it('marks a card whose proposal is gone as no longer available', async () => {
 
   expect(await within(card).findByText('No longer available')).toBeVisible();
   expect(within(card).queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
+});
+
+it('highlights prompts that match nothing in the project and lists many rows', async () => {
+  const rows = [
+    { label: 'Prompt set', value: 'AI Visibility', flagged: false },
+    { label: 'Prompt', value: 'Cheapest flights to Lisbon', flagged: true },
+    ...['Best trail shoes', 'Best road shoes', 'Best racing flats', 'Best socks'].map((value) => ({
+      label: 'Prompt',
+      value,
+      flagged: false,
+    })),
+  ];
+  mswServer.use(
+    http.get('/api/v1/agent/skills', () => HttpResponse.json(skills)),
+    http.get(`/api/v1/agent/chats/${CHAT}`, () =>
+      HttpResponse.json(proposedChat('open', null, rows)),
+    ),
+  );
+  renderChat('member');
+
+  const card = await screen.findByRole('region', { name: 'Launch an audit' });
+  expect(card).toHaveTextContent(
+    'Highlighted prompts don’t match this brand’s products or topics. Check them before you confirm.',
+  );
+  const check = within(card).getByText('Check');
+  expect(check.closest('div')).toHaveTextContent('Cheapest flights to Lisbon');
+  expect(card.querySelector('[data-fact-list]')).toHaveAttribute('data-fact-list', 'ruled');
 });

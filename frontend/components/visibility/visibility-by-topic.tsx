@@ -15,7 +15,7 @@ import { READING_LABELS } from '@/lib/visibility/matrix';
 import { Text } from '@/components/ui/typography';
 
 const COLUMNS: readonly DataTableColumn[] = [
-  { key: 'topic', label: 'Topic' },
+  { key: 'topic', kind: 'identity', label: 'Topic' },
   { key: 'answers', label: 'Prompt runs', width: 'figure', kind: 'number' },
   { key: 'visibility', label: 'Visibility', width: 'figure', kind: 'number' },
   {
@@ -50,7 +50,12 @@ export function VisibilityByTopic({
   onSelectTopic: (topic: string) => void;
 }>) {
   return (
-    <DataTable title="By topic" columns={COLUMNS} {...topicsState(query)}>
+    <DataTable
+      paging={{ noun: 'topics' }}
+      title="By topic"
+      columns={COLUMNS}
+      {...topicsState(query)}
+    >
       {(query.data?.items ?? []).map((row) => (
         <TableRow key={row.topic_id}>
           <TableCell>
@@ -64,7 +69,7 @@ export function VisibilityByTopic({
               </Pressable>
             </TextLink>
             {row.renamed_from.length ? (
-              <Text variant="body" tone="ink-2">
+              <Text variant="description">
                 {' · was '}
                 {row.renamed_from.map((name) => `“${name}”`).join(', ')}
               </Text>

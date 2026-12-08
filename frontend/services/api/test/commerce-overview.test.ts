@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { CommerceShoppingOverview } from '@citeladder/contracts/commerce-suite';
+import type {
+  CommerceMarketplaces,
+  CommerceShoppingOverview,
+} from '@citeladder/contracts/commerce-suite';
+import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../src/app.ts';
@@ -61,11 +65,20 @@ async function read(t: Tenant, query = '', workspace = t.workspaceId) {
   return { status: response.status, body: (await response.json()) as CommerceShoppingOverview };
 }
 
+async function marketplaces(t: Tenant, workspace = t.workspaceId) {
+  const token = await sessionToken({ sub: t.userId, ver: 0 });
+  const response = await app.request(`/api/v1/projects/${t.projectId}/commerce/marketplaces`, {
+    headers: { 'x-workspace-id': workspace, cookie: `${config.session.cookieName}=${token}` },
+  });
+  return { status: response.status, body: (await response.json()) as CommerceMarketplaces };
+}
+
 const names = (rows: { name: string }[]) => rows.map((row) => row.name);
 
 let t: Tenant;
 let foreign: Tenant;
 let roadCategory: string;
+let answered: string[];
 
 async function categoryId(tenant: Tenant, name: string) {
   return (
@@ -105,6 +118,7 @@ beforeAll(async () => {
   await fanout(first, ['best road running shoes', 'best road running shoes', 'acme reviews']);
   await fanout(second, []);
   await fanout(third, ['gait analysis near me']);
+  answered = [first, second, third];
   roadCategory = await categoryId(t, 'Road');
 });
 
@@ -123,12 +137,19 @@ describe('Shopping overview read', () => {
   it('ranks brands with Share of Shelf, and every product holder', async () => {
     const { status, body } = await read(t);
     expect(status).toBe(200);
-    expect(body).toMatchObject({ window_days: 30, category: null, executions: 3, slots: 5 });
+    expect(body).toMatchObject({
+      window_days: 30,
+      category: null,
+      executions: 3,
+      comparison: { status: 'no_baseline', previous_executions: 0 },
+      slots: 5,
+    });
     expect(body.brands).toEqual([
       {
         brand: 'Acme',
         owned: true,
         visibility: 2 / 3,
+        visibility_change: null,
         appearances: 2,
         ordered_appearances: 2,
         win_rate: 0.5,
@@ -140,6 +161,7 @@ describe('Shopping overview read', () => {
         brand: 'Rival',
         owned: false,
         visibility: 2 / 3,
+        visibility_change: null,
         appearances: 2,
         ordered_appearances: 2,
         win_rate: 0.5,
@@ -179,6 +201,31 @@ describe('Shopping overview read', () => {
         { query: 'best road running shoes', answers: 1 },
       ],
     });
+  });
+
+  it('reads the Shopping rate over ChatGPT answers whose formats were read, unknown before any', async () => {
+    const formats = (task: string, state: string, shown: string[] | null) =>
+      db
+        .updateTable('response_analyses')
+        .set({
+          answer_format_state: state,
+          answer_formats: shown,
+          in_text_link_count: shown ? 0 : null,
+        })
+        .where('workspace_id', '=', t.workspaceId)
+        .where('task_id', '=', task)
+        .execute();
+    const [first, second, third] = answered as [string, string, string];
+    for (const task of answered) await formats(task, 'not_applicable', null);
+    expect((await read(t)).body.shopping).toEqual({ carousel: 0, observed: 0, share: null });
+    await formats(first, 'observed', ['shopping', 'image']);
+    await formats(second, 'observed', []);
+    await formats(third, 'unavailable', null);
+    const { body } = await read(t);
+    expect([body.shopping, body.engines]).toEqual([
+      { carousel: 1, observed: 2, share: 0.5 },
+      ['chatgpt'],
+    ]);
   });
 
   it('narrows to a category and reads its latest shelf snapshot', async () => {
@@ -245,12 +292,18 @@ describe('Shopping overview read', () => {
       CATALOG,
     );
     const { body } = await read(empty, 'window=7');
-    expect(body).toMatchObject({ window_days: 7, executions: 0, slots: 0 });
+    expect(body).toMatchObject({
+      window_days: 7,
+      executions: 0,
+      comparison: { status: 'no_observations' },
+      slots: 0,
+    });
     expect(body.brands).toEqual([
       {
         brand: 'Acme',
         owned: true,
         visibility: null,
+        visibility_change: null,
         appearances: 0,
         ordered_appearances: 0,
         win_rate: null,
@@ -260,6 +313,71 @@ describe('Shopping overview read', () => {
       },
     ]);
     expect((await read(empty, 'window=14')).status).toBe(422);
+  });
+
+  it('compares visibility with the previous comparable window, never inventing a zero', async () => {
+    const d = await auditTenant(db, fixtures);
+    await importCatalog(db, { workspaceId: d.workspaceId, projectId: d.projectId }, CATALOG);
+    await answer(d, '1. Acme Road Runner for daily miles');
+    const earlier = [
+      await recordAnswer(db, d, '1. Acme Road Runner for daily miles', {
+        runtime,
+        worker: 'overview-worker',
+      }),
+      await recordAnswer(db, d, 'Most runners should get a gait analysis first.', {
+        runtime,
+        worker: 'overview-worker',
+      }),
+    ];
+    tasks.push(...earlier.map((row) => row.taskId));
+    const thirtyFiveDaysAgo = new Date(Date.now() - 35 * 24 * 60 * 60 * 1000);
+    await asOwner((owner) =>
+      owner
+        .updateTable('audit_tasks')
+        .set({ completed_at: thirtyFiveDaysAgo })
+        .where(
+          'id',
+          'in',
+          earlier.map((row) => row.taskId),
+        )
+        .execute(),
+    );
+    const changes = (body: CommerceShoppingOverview) => ({
+      comparison: body.comparison,
+      brands: body.brands.map((row) => [row.brand, row.visibility_change]),
+      products: body.products.map((row) => [row.name, row.visibility_change]),
+    });
+    expect(changes((await read(d)).body)).toEqual({
+      comparison: { status: 'comparable', previous_executions: 2 },
+      brands: [['Acme', 0.5]],
+      products: [
+        ['Acme Road Runner', 0.5],
+        ['Acme Merino Sock', 0],
+        ['Acme Trail Climber', 0],
+      ],
+    });
+    expect(changes((await read(d, 'window=7')).body)).toEqual({
+      comparison: { status: 'no_baseline', previous_executions: 0 },
+      brands: [['Acme', null]],
+      products: [
+        ['Acme Road Runner', null],
+        ['Acme Merino Sock', null],
+        ['Acme Trail Climber', null],
+      ],
+    });
+    await asOwner((owner) =>
+      owner
+        .updateTable('audits')
+        .set({
+          configuration: sql`jsonb_set(configuration, '{repetitions}', '2'::jsonb)`,
+        })
+        .where('id', '=', earlier[0]!.auditId)
+        .execute(),
+    );
+    expect(changes((await read(d)).body)).toMatchObject({
+      comparison: { status: 'changed_context', previous_executions: 2 },
+      brands: [['Acme', null]],
+    });
   });
 
   it('reads only the authorized workspace’s answers, holders and categories', async () => {
@@ -315,5 +433,35 @@ describe('Shopping overview read', () => {
       slots: 0,
       brands: [{ brand: 'Acme', visibility: null, share_of_shelf: null }],
     });
+  });
+});
+
+describe('Marketplaces read', () => {
+  it('ranks the brand per prompt and merchant over the same answers, per workspace', async () => {
+    const ours = await marketplaces(t);
+    expect(ours.status).toBe(200);
+    expect(ours.body).toEqual({
+      window_days: 30,
+      executions: 3,
+      top_rank: 10,
+      prompt_total: 1,
+      prompts_in_top: 1,
+      merchants: [
+        { domain: 'runnerstore.com', answers: 2, named: true },
+        { domain: 'rival.example', answers: 1, named: false },
+      ],
+      prompts: [
+        expect.objectContaining({
+          prompt_id: t.promptId,
+          answers: 3,
+          ranks: [{ domain: 'runnerstore.com', rank: 1 }],
+          leader: { brand: 'Acme', owned: true },
+        }),
+      ],
+    });
+    const theirs = await marketplaces(foreign);
+    expect(theirs.body).toMatchObject({ executions: 1, prompts_in_top: 0, merchants: [] });
+    expect(theirs.body.prompts[0]).toMatchObject({ ranks: [], leader: { brand: 'Acme' } });
+    expect((await marketplaces(t, foreign.workspaceId)).status).toBe(404);
   });
 });

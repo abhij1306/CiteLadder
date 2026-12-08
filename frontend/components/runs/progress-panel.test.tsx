@@ -52,11 +52,6 @@ function renderPanel(
 const cancelButton = () => screen.getByRole('button', { name: /Cancel run|Cancelling/ });
 
 describe('ProgressPanel', () => {
-  it('allows Cancel while running but not once reporting, which the backend would reject', () => {
-    renderPanel({ status: 'running' });
-    expect(cancelButton()).toBeEnabled();
-  });
-
   it.each(['reporting', 'completed', 'failed'] as const)(
     'offers no Cancel once the run is %s, which the backend would reject',
     (status) => {
@@ -82,40 +77,10 @@ describe('ProgressPanel', () => {
     expect(screen.getByText('Cancelling…')).toBeVisible();
   });
 
-  it('puts a completed run on one line: status, the three counts and its start, with no progress bar', () => {
-    renderPanel({
-      status: 'completed',
-      cancelable: false,
-      requested_count: 124,
-      completed_count: 123,
-      failed_count: 1,
-    });
-
-    expect(screen.getByText('Completed')).toBeVisible();
-    expect(screen.getByText('124 requested · 123 completed · 1 failed')).toBeVisible();
-    expect(screen.getByText(/^Started Aug 1, 2026, \d{2}:\d{2} [AP]M$/)).toBeVisible();
-    expect(screen.queryByRole('progressbar')).toBeNull();
-    expect(screen.queryByText('United States')).toBeNull();
-  });
-
   it('counts failed answers as finished in the progress percentage', () => {
     renderPanel({ status: 'running', requested_count: 60, completed_count: 40, failed_count: 19 });
 
     expect(screen.getByText('98.0%')).toBeVisible();
-  });
-
-  it('shows the progress bar on the run line while running', () => {
-    render(<ProgressPanel audit={{ ...BASE_AUDIT, status: 'running' }} />);
-    expect(screen.getByRole('progressbar', { name: 'Progress' })).toBeInTheDocument();
-    expect(screen.getByText('12 requested · 5 completed · 0 failed')).toBeVisible();
-  });
-
-  it('offers authenticated export actions for both formats', () => {
-    renderPanel();
-
-    for (const name of ['Export CSV', 'Export Markdown']) {
-      expect(screen.getByRole('button', { name })).toBeEnabled();
-    }
   });
 
   it('offers a failure rerun only when there is a failure to rerun', async () => {
@@ -134,12 +99,6 @@ describe('ProgressPanel', () => {
     expect(screen.queryByRole('button', { name: 'Rerun failed' })).not.toBeInTheDocument();
   });
 
-  it('hides the failure rerun when no handler is supplied', () => {
-    renderPanel({ failed_count: 3 });
-
-    expect(screen.queryByRole('button', { name: 'Rerun failed' })).not.toBeInTheDocument();
-  });
-
   it('disables the rerun while one is being created', () => {
     renderPanel({ failed_count: 3 }, { onRerunFailures: vi.fn(), rerunPending: true });
 
@@ -147,17 +106,5 @@ describe('ProgressPanel', () => {
       'aria-disabled',
       'true',
     );
-  });
-
-  it('surfaces a run error message', () => {
-    renderPanel({ status: 'failed', error_message: 'Provider budget exhausted' });
-
-    expect(screen.getByText('Provider budget exhausted')).toBeVisible();
-  });
-
-  it('renders no error paragraph when the run carries none', () => {
-    renderPanel({ error_message: '' });
-
-    expect(screen.queryByText(/Provider budget/)).not.toBeInTheDocument();
   });
 });

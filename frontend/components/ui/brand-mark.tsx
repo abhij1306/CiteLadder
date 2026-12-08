@@ -21,6 +21,11 @@ const PLACEMENT = {
     box: 'size-5 rounded-mark text-caption',
     image: 'size-5',
   },
+  tile: {
+    pixels: 16,
+    box: 'bg-raised-2 size-8 rounded-control text-caption-strong',
+    image: 'size-4',
+  },
   header: {
     pixels: 24,
     box: 'bg-panel size-10 rounded-control text-heading',
@@ -52,7 +57,7 @@ type GlyphSource = Readonly<{ kind: 'glyph'; glyph: EngineKey; children: ReactNo
 export function BrandMark(
   props: Readonly<(LogoSource | GlyphSource) & { placement?: BrandMarkPlacement }>,
 ) {
-  const placement = props.placement ?? 'row';
+  const placement = props.placement ?? 'inline';
   const spec = PLACEMENT[placement];
   return (
     <span
@@ -60,7 +65,7 @@ export function BrandMark(
       data-brand-mark={placement}
       className={cn(
         'grid shrink-0 place-items-center',
-        props.kind === 'glyph' ? spec.image : ['overflow-hidden', spec.box],
+        props.kind === 'glyph' && placement !== 'tile' ? spec.image : ['overflow-hidden', spec.box],
       )}
     >
       {props.kind === 'glyph' ? (

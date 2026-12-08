@@ -8,6 +8,7 @@ import { enqueueDerivedOpportunityRefresh } from '../opportunities/enqueue.ts';
 import { enqueueCoalesced, enqueueTask } from '../queue/enqueue.ts';
 import type { CommerceScope } from './reads.ts';
 import { competitorSchema, productSchema, type ShelfCatalog } from './shelf-parsing.ts';
+import { pageUrls } from './projection-facts.ts';
 
 const ANSWER_MATCHING_KIND = 'commerce_answer_matching';
 
@@ -34,7 +35,17 @@ export type CatalogRevision = { id: string; revision_number: number };
 async function catalogIdentity(db: Database, scope: CommerceScope): Promise<RevisionIdentity> {
   const products = await db
     .selectFrom('commerce_products')
-    .select(['id', 'canonical_url', 'name', 'brand', 'gtin', 'sku', 'mpn', 'attributes'])
+    .select([
+      'id',
+      'canonical_url',
+      'name',
+      'brand',
+      'gtin',
+      'sku',
+      'mpn',
+      'attributes',
+      'variants',
+    ])
     .where('workspace_id', '=', scope.workspaceId)
     .where('project_id', '=', scope.projectId)
     .where('lifecycle_state', '=', 'active')
@@ -60,7 +71,11 @@ async function catalogIdentity(db: Database, scope: CommerceScope): Promise<Revi
     .orderBy('id')
     .execute();
   return revisionIdentitySchema.parse({
-    products: products.map((row) => ({ ...row, category_ids: categories.get(row.id) ?? [] })),
+    products: products.map(({ variants, ...row }) => ({
+      ...row,
+      page_urls: pageUrls(variants),
+      category_ids: categories.get(row.id) ?? [],
+    })),
     approved_competitors: competitors,
   });
 }

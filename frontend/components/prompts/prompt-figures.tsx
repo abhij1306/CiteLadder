@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Absence } from '@/components/ui/absence';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { Delta } from '@/components/ui/delta';
-import { EngineBrandMark } from '@/components/ui/engine-mark';
+import { EngineBrandMark, EngineName } from '@/components/ui/engine-mark';
 import { FigureStrip, type FigureSegment } from '@/components/ui/figure-strip';
 import { InfoHint } from '@/components/ui/info-hint';
 import { Inline } from '@/components/ui/layout';
@@ -12,7 +12,6 @@ import { useDisplayTimeZone } from '@/lib/display-timezone';
 import { formatCount, formatDisplayDate, formatMean, formatPercent } from '@/lib/format';
 import { POSITION_HINT } from '@/lib/config/visibility';
 import { ANSWER_STATES } from '@/lib/prompts/history';
-import { useEngineCatalog } from '@/lib/providers/engines';
 import type { AnswerStates, PromptHistory, PromptMetricItem } from '@citeladder/contracts';
 
 export const NOT_MEASURED = <Absence state="not_measured" />;
@@ -125,7 +124,6 @@ const ENGINE_COLUMNS: readonly DataTableColumn[] = [
 ];
 
 export function PromptEngineCoverage({ latest }: Readonly<{ latest: PromptMetricItem | null }>) {
-  const engines = useEngineCatalog();
   const outcomes = latest?.outcomes ?? [];
   if (!outcomes.length) return null;
   return (
@@ -135,8 +133,10 @@ export function PromptEngineCoverage({ latest }: Readonly<{ latest: PromptMetric
           <TableRow key={outcome.logical_engine}>
             <TableCell>
               <Inline gap="item">
-                <EngineBrandMark engine={outcome.logical_engine} placement="row" />
-                {engines.label(outcome.logical_engine)}
+                <EngineBrandMark engine={outcome.logical_engine} />
+                <span>
+                  <EngineName engine={outcome.logical_engine} />
+                </span>
               </Inline>
             </TableCell>
             <TableCell numeric>{answered(outcome)}</TableCell>

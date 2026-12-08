@@ -242,6 +242,31 @@ export function parseContentGapEvidence(rule: string, evidence: unknown): Conten
   }
 }
 
+const rankCheckFacts = z.object({
+  checked_at: z.string(),
+  position: z.number().int().nullable(),
+  url: z.string().nullable(),
+  aio_cited: z.boolean().nullable(),
+});
+const rankKeywordEvidenceSchema = z.object({
+  keyword_id: z.string(),
+  keyword: z.string(),
+  market: z.object({ country_code: z.string(), language_code: z.string() }),
+  device: z.enum(['desktop', 'mobile']),
+  top_position: z.number().int(),
+  previous: rankCheckFacts,
+  latest: rankCheckFacts,
+  competitors: z.array(
+    z.object({
+      name: z.string(),
+      position: z.number().int().nullable(),
+      url: z.string().nullable(),
+    }),
+  ),
+  statement: z.string(),
+});
+export type RankKeywordEvidence = z.infer<typeof rankKeywordEvidenceSchema>;
+
 const promptGap = promptGapEvidenceSchema;
 const siteIssue = siteIssueEvidenceSchema;
 const siteChange = siteChangeEvidenceSchema;
@@ -269,6 +294,8 @@ export const opportunityEvidenceSchemas = {
   high_traffic_low_visibility: demand,
   low_share_of_voice_theme: json,
   search_keyword_gap: keywordGapEvidenceSchema,
+  rank_keyword_dropped: rankKeywordEvidenceSchema,
+  rank_aio_citation_lost: rankKeywordEvidenceSchema,
   content_gap_improve_page: contentGapImprovePageEvidenceSchema,
   content_gap_new_page: contentGapNewPageEvidenceSchema,
   product_not_mentioned: productMetricEvidenceSchema,

@@ -78,6 +78,13 @@ export const promptImportRequestSchema = z.strictObject({
   prompts: z.array(promptImportRowRequestSchema),
 });
 
+export const promptCheckRequestSchema = z.strictObject({
+  prompts: z.array(
+    z.strictObject({ text: z.string().trim(), topic: z.string().trim().default('') }),
+  ),
+});
+export type PromptCheckRequest = z.input<typeof promptCheckRequestSchema>;
+
 const share = z.number().min(0).max(1);
 const weight = z.number().min(0).max(100);
 export const promptGenerationDistributionRequestSchema = z.object({

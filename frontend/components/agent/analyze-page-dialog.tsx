@@ -225,10 +225,8 @@ function TopicField({
         inline
         message={
           <>
-            <Text variant="label" tone="ink-2">
-              No topics with prompts
-            </Text>{' '}
-            Add prompts to a topic on the Prompts page first.
+            <Text variant="label">No topics with prompts</Text> Add prompts to a topic on the
+            Prompts page first.
           </>
         }
       />

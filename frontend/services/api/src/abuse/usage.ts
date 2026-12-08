@@ -168,11 +168,13 @@ function secondsUntil(expires: Date, now: Date): number {
 function throttled(subjectKind: BudgetSubject, operation: string, expires: Date, now: Date) {
   getLogger('api.abuse').info('request.throttled', { operation, subject_kind: subjectKind });
   const retryAfter = secondsUntil(expires, now);
-  return new ApiError(
-    429,
-    subjectKind === 'workspace' ? 'Workspace usage limit exceeded' : 'Too many requests',
-    { headers: { 'retry-after': String(retryAfter) } },
-  );
+  const headers = { 'retry-after': String(retryAfter) };
+  return subjectKind === 'workspace'
+    ? new ApiError(429, 'Workspace usage limit exceeded', {
+        code: 'workspace_usage_limit_exceeded',
+        headers,
+      })
+    : new ApiError(429, 'Too many requests', { headers });
 }
 
 async function enforceSubjectRequest(

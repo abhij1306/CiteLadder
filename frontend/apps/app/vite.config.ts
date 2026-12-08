@@ -81,6 +81,7 @@ export default defineConfig(({ command, mode }): ViteUserConfig => {
       'process.env.NEXT_PUBLIC_LOGO_DEV_PUBLISHABLE': publicValue(
         'NEXT_PUBLIC_LOGO_DEV_PUBLISHABLE',
       ),
+      'process.env.NEXT_PUBLIC_AMPLITUDE_API_KEY': publicValue('NEXT_PUBLIC_AMPLITUDE_API_KEY'),
     },
     resolve: {
       alias: {

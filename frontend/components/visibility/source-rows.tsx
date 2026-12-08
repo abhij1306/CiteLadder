@@ -45,10 +45,11 @@ export type SourceTableFrame = Pick<
 
 export function OpenSource({
   onOpen,
+  onIntent,
   children,
-}: Readonly<{ onOpen: () => void; children: ReactNode }>) {
+}: Readonly<{ onOpen: () => void; onIntent?: () => void; children: ReactNode }>) {
   return (
-    <Pressable onClick={onOpen} box="block">
+    <Pressable onClick={onOpen} onPointerEnter={onIntent} onFocus={onIntent} box="block">
       {children}
     </Pressable>
   );
@@ -79,7 +80,7 @@ function domainColumns(
   engineLabel: (key: string) => string,
 ): DataTableColumn[] {
   return [
-    { key: 'source', label: 'Source', sort: sortProps(sort, onSort, 'key') },
+    { key: 'source', kind: 'identity', label: 'Source', sort: sortProps(sort, onSort, 'key') },
     {
       key: 'type',
       label: 'Domain type',
@@ -154,6 +155,7 @@ export function DomainTable({
   sort,
   onSort,
   onOpenDomain,
+  onIntent,
   retrieval,
   frame = {},
 }: Readonly<{
@@ -161,6 +163,7 @@ export function DomainTable({
   sort: SortState;
   onSort: (column: string) => void;
   onOpenDomain?: (domain: string) => void;
+  onIntent?: (domain: string) => void;
   retrieval?: SourcesData['retrieval'];
   frame?: SourceTableFrame;
 }>) {
@@ -175,7 +178,10 @@ export function DomainTable({
       {rows.map((row) => (
         <TableRow key={row.key}>
           <TableCell>
-            <OpenSource onOpen={() => onOpenDomain?.(row.key)}>
+            <OpenSource
+              onOpen={() => onOpenDomain?.(row.key)}
+              onIntent={onIntent ? () => onIntent(row.key) : undefined}
+            >
               <SourceName name={row.key || 'Domain unavailable'} host={row.key} />
             </OpenSource>
           </TableCell>
@@ -229,7 +235,7 @@ function urlColumns(
   engineLabel: (key: string) => string,
 ): DataTableColumn[] {
   return [
-    { key: 'url', label: 'URL', sort: sortProps(sort, onSort, 'key') },
+    { key: 'url', kind: 'identity', label: 'URL', sort: sortProps(sort, onSort, 'key') },
     {
       key: 'type',
       label: 'URL type',
@@ -310,6 +316,7 @@ export function UrlTable({
   sort,
   onSort,
   onOpenUrl,
+  onIntent,
   retrieval,
   frame = {},
 }: Readonly<{
@@ -317,6 +324,7 @@ export function UrlTable({
   sort: SortState;
   onSort: (column: string) => void;
   onOpenUrl: (url: string) => void;
+  onIntent?: (url: string) => void;
   retrieval?: SourcesData['retrieval'];
   frame?: SourceTableFrame;
 }>) {
@@ -330,7 +338,10 @@ export function UrlTable({
       {rows.map((row) => (
         <TableRow key={row.key}>
           <TableCell>
-            <OpenSource onOpen={() => onOpenUrl(row.key)}>
+            <OpenSource
+              onOpen={() => onOpenUrl(row.key)}
+              onIntent={onIntent ? () => onIntent(row.key) : undefined}
+            >
               <SourceName
                 name={row.title?.trim() || pathOf(row.key)}
                 host={hostOf(row.key)}

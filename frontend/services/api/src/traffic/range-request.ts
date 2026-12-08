@@ -8,7 +8,7 @@ import { WorkspaceScope } from '../db/workspace-scope.ts';
 import { ApiError, notFound } from '../errors.ts';
 import { enqueueTask, taskKey } from '../queue/enqueue.ts';
 import { scalarText } from '../text-order.ts';
-import { clampedCustomWindow } from './performance.ts';
+import { clampedCustomWindow, exactSnapshot } from './performance.ts';
 
 type Scope = Readonly<{ workspaceId: string; projectId: string }>;
 
@@ -47,7 +47,14 @@ export async function requestPerformanceRange(
     .orderBy('created_at', 'desc')
     .orderBy('id', 'desc')
     .executeTakeFirst();
-  if (previous && !retryable.has(previous.status)) return performanceRangeTask(previous);
+  const fresh = async () => {
+    for (const grain of policy.traffic.TRAFFIC_SNAPSHOT_GRANULARITIES)
+      if (!(await exactSnapshot(db, scope, window, grain))) return false; // NOSONAR
+    return true;
+  };
+  const outdated = previous?.status === statuses.succeeded && !(await fresh());
+  if (previous && !retryable.has(previous.status) && !outdated)
+    return performanceRangeTask(previous);
   const keyParts = previous
     ? [scope.projectId, from, to, 'after', previous.id]
     : [scope.projectId, from, to];

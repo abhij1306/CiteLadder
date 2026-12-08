@@ -10,10 +10,14 @@ import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 
 import type { ServiceConfig } from '../config.ts';
+import { runnerStop } from '../config/execution.ts';
 import type { DB } from '../generated/db-schema.ts';
 import { getLogger } from '../logging.ts';
 
 export type Database = Kysely<DB>;
+
+export const APP_DATABASE_ROLE = 'citeladder_app';
+const SERVER_CANCEL_GRACE_MS = 5000;
 
 /** Run `work` in the caller's transaction when `db` is one, else in a new transaction. */
 export function inTransaction<T>(db: Database, work: (trx: Database) => Promise<T>): Promise<T> {
@@ -37,17 +41,22 @@ export type DatabaseConfig = Pick<ServiceConfig, 'database' | 'databaseUrl' | 'a
   execution?: Pick<ServiceConfig['execution'], 'poolSize'>;
 };
 
-type PoolUse = { execution?: boolean };
+type PoolUse = { execution?: boolean; leases?: boolean };
+
+function poolMax(config: DatabaseConfig, use: PoolUse) {
+  if (use.leases) return runnerStop.leasePoolSize;
+  if (use.execution && config.execution) return config.execution.poolSize;
+  return config.database.poolSize + config.database.maxOverflow;
+}
 
 export function poolOptions(config: DatabaseConfig, use: PoolUse = {}): pg.PoolConfig {
   const db = config.database;
   return {
     connectionString: config.databaseUrl,
-    max:
-      use.execution && config.execution ? config.execution.poolSize : db.poolSize + db.maxOverflow,
+    max: poolMax(config, use),
     maxLifetimeSeconds: db.poolRecycleSeconds,
     connectionTimeoutMillis: Math.max(db.poolTimeoutSeconds, db.connectTimeoutSeconds) * 1000,
-    query_timeout: db.commandTimeoutSeconds * 1000,
+    query_timeout: db.statementTimeoutMs + SERVER_CANCEL_GRACE_MS,
     statement_timeout: db.statementTimeoutMs,
     lock_timeout: db.lockTimeoutMs,
     keepAlive: true,

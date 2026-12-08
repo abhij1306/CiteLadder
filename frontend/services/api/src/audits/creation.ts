@@ -9,6 +9,7 @@ import { auditEvent, transitionAudit } from './state.ts';
 import { auditPolicy, auditRuntime, type AuditRuntime } from './config.ts';
 import { auditInput, type AuditInput } from './inputs.ts';
 import { resolveMarkets, type Market } from '../projects/markets.ts';
+import { rankSearch } from '../rank-tracking/prompts.ts';
 
 export type AuditLaunch = {
   trigger?: string;
@@ -198,6 +199,7 @@ async function persistSnapshots(
     topic_id: prompt.topic_name === null ? null : prompt.topic_id,
     topic_name: prompt.topic_name,
     intent: prompt.intent,
+    persona: prompt.persona?.trim() || null,
     buyer_stage: prompt.buyer_stage,
     prompt_intent: prompt.prompt_intent,
     cohort: prompt.cohort,
@@ -215,7 +217,7 @@ async function persistSnapshots(
   await db.insertInto('audit_engine_snapshots').values(engines).execute();
   return { prompts, engines: new Map(engines.map((row) => [row.logical_engine, row])) };
 }
-function frozenSearch(plan: FrozenAudit, engine: Engine) {
+function frozenSearch(plan: FrozenAudit, engine: Engine, prompt: FrozenAudit['prompts'][number]) {
   const kind = surfaceKindOf(engine);
   if (kind !== 'search_ai' && kind !== 'llm_scraper') return null;
   const scraper = kind === 'llm_scraper';
@@ -229,7 +231,7 @@ function frozenSearch(plan: FrozenAudit, engine: Engine) {
           ...scraperConfiguration(engine),
           recovery_deadline_hours: plan.recoveryDeadlineHours,
         }
-      : {}),
+      : rankSearch(prompt)),
   };
 }
 async function persistTasks(options: {
@@ -290,7 +292,7 @@ async function persistTasks(options: {
             search_events: null,
             citations: null,
             request_snapshot: JSON.stringify({
-              ...frozenSearch(plan, slot.engine),
+              ...frozenSearch(plan, slot.engine, frozen),
               original_prompt_id: frozen.id,
             }),
             provider_route_snapshot: null,

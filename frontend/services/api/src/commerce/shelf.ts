@@ -442,7 +442,6 @@ export async function promptTarget(
   audit: Selectable<Audits>,
   promptSnapshotId: string,
 ): Promise<ShelfTargetRef | null> {
-  if (audit.audit_scope !== 'commerce') return null;
   const ids = frozenShelfIds(record(record(audit.configuration).commerce_measurement));
   if (!ids.length) return null;
   const target = await db

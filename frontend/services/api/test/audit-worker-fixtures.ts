@@ -59,12 +59,33 @@ export function auditWorkerHarness() {
   async function seed(
     surface = false,
     extraPrompts: string[] = [],
-    observed: 'chatgpt_search' | 'google_ai_overview' | 'google_ai_mode' = 'chatgpt_search',
+    observed:
+      | 'chatgpt_search'
+      | 'google_ai_overview'
+      | 'google_ai_mode'
+      | 'gemini_cloro' = 'chatgpt_search',
   ) {
     const t = await auditTenant(db, fixtures);
     workspaces.push(t.workspaceId);
     for (const text of extraPrompts) await prompt(db, t.setId, text);
-    if (surface) {
+    if (surface && observed === 'gemini_cloro') {
+      const c = await createConnection(
+        db,
+        t.workspaceId,
+        t.userId,
+        createConnectionInput.parse({
+          transport_provider: 'cloro',
+          api_key: 'cloro-test-key',
+          routes: [{ logical_engine: observed }],
+        }),
+        auditTestKey,
+        runtime.providers,
+      );
+      await probeConnection(db, t.workspaceId, c.id, auditTestKey, runtime.providers, async () => ({
+        status: 200,
+        body: { remaining: 100 },
+      }));
+    } else if (surface) {
       const login = `worker-${randomUUID()}@example.com`;
       accountPools.push(
         dataforseoSecretIdentity(JSON.stringify({ login, password: 'x' }), auditTestKey),

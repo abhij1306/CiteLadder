@@ -5,7 +5,7 @@ import { Icon } from '@/components/ui/icon';
 import { Stack } from '@/components/ui/layout';
 import { List } from '@/lib/icons';
 import type {
-  IntegrationConnection,
+  AnalyticsConnection,
   IntegrationProperty,
   IntegrationProvider,
 } from '@/lib/api/integrations';
@@ -34,7 +34,7 @@ export function usePropertyChoice({
   autoStart,
 }: Readonly<{
   provider: IntegrationProvider;
-  connection: IntegrationConnection;
+  connection: AnalyticsConnection;
   projectId: string;
   autoStart: boolean;
 }>): { action: ReactNode; body: ReactNode } {

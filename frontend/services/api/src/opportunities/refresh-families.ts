@@ -20,6 +20,7 @@ import { confirmedDeclineHits, loadVisibilityEvidence } from './refresh-evidence
 import { changeHits, commerceHits, demandHits } from './refresh-hits.ts';
 import { loadSiteEvidence } from './refresh-site-evidence.ts';
 import { searchGapHits, searchGapSource, type SearchGapSource } from './search-gap-hits.ts';
+import { rankHits, rankSource, type RankSource } from './rank-hits.ts';
 import {
   currentDemandSnapshot,
   resolveAudit,
@@ -43,6 +44,7 @@ export type Sources = {
   demand: DemandSource | null;
   gaps: SearchGapSource | null;
   contentGaps: ContentGapSource;
+  rank: RankSource | null;
 };
 type Found = {
   hits: DetectorHit[];
@@ -67,6 +69,7 @@ export async function resolveSources(db: Database, scope: Scope, at: Date): Prom
     demand: await currentDemandSnapshot(db, scope),
     gaps: await searchGapSource(db, scope, at),
     contentGaps: await contentGapSource(db, scope, at),
+    rank: await rankSource(db, scope),
   };
 }
 
@@ -186,7 +189,21 @@ const contentGaps: Family = {
   agesOut: ['content_angle_run_id'],
 };
 
-const FAMILIES: readonly Family[] = [demand, visibility, commerce, site, searchGaps, contentGaps];
+const rankTracking: Family = {
+  identity: async (_db, _scope, { rank }) => ({ rank_check_revision: rank?.revision ?? null }),
+  hits: (db, scope, { rank }) => rankHits(db, scope, rank),
+  present: (sources) => sources.rank !== null,
+};
+
+const FAMILIES: readonly Family[] = [
+  demand,
+  visibility,
+  commerce,
+  site,
+  searchGaps,
+  contentGaps,
+  rankTracking,
+];
 
 const EMPTY_IDENTITY: SourceIdentity = {
   audit_id: null,
@@ -201,6 +218,7 @@ const EMPTY_IDENTITY: SourceIdentity = {
   source_pages_revision: null,
   search_gap_revision: null,
   content_angle_run_id: null,
+  rank_check_revision: null,
 };
 
 export async function sourceIdentity(

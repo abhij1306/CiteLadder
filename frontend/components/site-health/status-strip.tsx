@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Inline, Stack } from '@/components/ui/layout';
-import { Spinner } from '@/components/ui/spinner';
 import { Absence } from '@/components/ui/absence';
 import type { SiteCrawl } from '@citeladder/contracts';
 import { useDisplayTimeZone } from '@/lib/display-timezone';
@@ -148,13 +147,11 @@ function ProgressRow({
   crawl,
   narration,
   counts,
-  active,
   children,
 }: Readonly<{
   crawl: SiteCrawl;
   narration: string;
   counts: readonly ProgressCount[];
-  active?: boolean;
   children?: ReactNode;
 }>) {
   return (
@@ -163,11 +160,6 @@ function ProgressRow({
         <Inline gap="meta" justify="between">
           <Inline gap="item">
             <CrawlStatusBadge crawl={crawl} />
-            {active ? (
-              <span data-testid="activity-pulse" className="inline-flex">
-                <Spinner />
-              </span>
-            ) : null}
             <Text variant="body" box="shrink" aria-live="polite">
               {narration}
             </Text>
@@ -175,7 +167,7 @@ function ProgressRow({
           <Inline as="dl" gap="meta" hideEmpty>
             {counts.map((count) => (
               <Inline key={count.label} gap="item">
-                <Text as="dt" variant="body" tone="ink-2">
+                <Text as="dt" variant="description">
                   {count.label}
                 </Text>
                 <Text as="dd" variant="body" numeric>
@@ -228,7 +220,6 @@ function AnalysisStrip({
     <ProgressRow
       crawl={crawl}
       narration={analysisNarration(crawl, cancelPending)}
-      active={!cancelPending && crawl.counters.activity.state !== 'stalled'}
       counts={analysisCounts(crawl)}
     />
   );

@@ -24,9 +24,7 @@ export function JumpList({
 }: Readonly<{ label: string; items: readonly JumpItem[] }>) {
   return (
     <Stack as="nav" gap="tight" aria-label={label}>
-      <Text variant="body" tone="ink-2">
-        {label}
-      </Text>
+      <Text variant="description">{label}</Text>
       <TreeBranch as="ol">
         {items.map((item) => (
           <li key={item.key}>

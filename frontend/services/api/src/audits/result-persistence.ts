@@ -11,6 +11,7 @@ import { appendCostProjection } from './costs.ts';
 import { auditPolicy, type AuditRuntime } from './config.ts';
 import { auditEvent } from './state.ts';
 import { pauseExecutionCredential, type ExecutionContext } from './execution-context.ts';
+import { isSearchResultsPage } from '../analysis/domains.ts';
 
 export type ExecutionResult = Omit<Answer, 'logical_engine' | 'transport_provider'> & {
   logical_engine: Engine;
@@ -71,6 +72,9 @@ export function retryDelay(runtime: AuditRuntime, attempt: number, retryAfter?: 
 }
 
 /** Artifact, analysis, attempts, cost, event and terminal queue state share one commit. */
+const withoutSearchPages = <T extends { url: string }>(sources: T[]) =>
+  sources.filter((source) => !isSearchResultsPage(source.url));
+
 export function persistExecutionSuccess(
   db: Database,
   claimed: AuditTask,
@@ -110,9 +114,11 @@ export function persistExecutionSuccess(
       answer_text: result.answer_text,
       search_used: result.search_used,
       search_events: JSON.stringify(result.search_events),
-      citations: JSON.stringify(result.citations),
+      citations: JSON.stringify(withoutSearchPages(result.citations)),
       retrieved_sources:
-        result.retrieved_sources === null ? null : JSON.stringify(result.retrieved_sources),
+        result.retrieved_sources === null
+          ? null
+          : JSON.stringify(withoutSearchPages(result.retrieved_sources)),
       provider_metadata: JSON.stringify({ ...metadata, raw_body: rawBody }),
       usage: JSON.stringify(usage),
       finish_reason: result.finish_reason,

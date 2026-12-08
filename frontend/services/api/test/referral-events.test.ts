@@ -12,6 +12,17 @@ describe('classifyReferralSignals', () => {
     expect(classifyReferralSignals({ utm_source: 'notperplexity.ai' })).toBeNull();
     expect(classifyReferralSignals({ utm_source: 'news.perplexity' })).toBeNull();
   });
+  it('reads the GA4 AI Assistant medium as AI traffic and keeps a known source', () => {
+    const sources = [
+      ['chatgpt.com', 'ai-assistant'],
+      ['newassistant.example', 'ai-assistant'],
+      ['newassistant.example', 'referral'],
+    ].map(
+      ([utm_source, utm_medium]) =>
+        classifyReferralSignals({ utm_source, utm_medium })?.ai_source ?? null,
+    );
+    expect(sources).toEqual(['chatgpt', 'other', null]);
+  });
 });
 
 describe('referralEventFields', () => {

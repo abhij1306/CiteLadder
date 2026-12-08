@@ -2,7 +2,14 @@ import type { ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
 
-export type EngineKey = 'chatgpt' | 'claude' | 'gemini' | 'google';
+export type EngineKey =
+  | 'chatgpt'
+  | 'claude'
+  | 'gemini'
+  | 'google'
+  | 'perplexity'
+  | 'grok'
+  | 'meta_ai';
 
 const ENGINE_SVG = {
   'aria-hidden': true,
@@ -14,6 +21,7 @@ const ENGINE_SVG = {
 const GLYPH_SIZE = {
   text: 'size-3.5',
   inline: 'size-4',
+  tile: 'size-4',
   row: 'size-5',
   header: 'size-6',
   card: 'size-7',

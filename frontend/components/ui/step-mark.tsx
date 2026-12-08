@@ -6,8 +6,8 @@ export type StepState = 'done' | 'current' | 'next';
 
 const FACE: Record<StepState, string> = {
   done: 'bg-primary text-on-primary',
-  current: 'border-mark-ink text-ink font-emphasis border',
-  next: 'border-control-line text-ink-2 border',
+  current: 'bg-primary text-on-primary',
+  next: 'bg-step-next text-on-primary',
 };
 
 export function StepMark({ state, number }: Readonly<{ state: StepState; number: number }>) {
@@ -15,7 +15,7 @@ export function StepMark({ state, number }: Readonly<{ state: StepState; number:
     <span
       aria-hidden
       className={cn(
-        'text-caption grid size-5 shrink-0 place-items-center rounded-full tabular-nums',
+        'text-body grid size-6 shrink-0 place-items-center rounded-full tabular-nums',
         FACE[state],
       )}
     >

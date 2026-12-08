@@ -1,6 +1,9 @@
 {
   "max_attempts_error": "max_attempts_exceeded",
   "max_drain_batches": 1000,
+  "lease_expired_error": "lease_expired",
+  "lease_expired_retry_seconds": 300,
+  "runner_stopped_error": "runner_stopped",
   "claim_candidate_limit": 500,
   "statuses": {
     "awaiting_provider_result": "awaiting_provider_result",

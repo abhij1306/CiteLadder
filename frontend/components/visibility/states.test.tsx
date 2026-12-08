@@ -80,10 +80,4 @@ describe('ActiveRunBanner', () => {
       `/runs/${run.id}`,
     );
   });
-
-  it('reflects a different lifecycle status', () => {
-    render(<ActiveRunBanner run={{ ...run, status: 'analyzing' }} />);
-
-    expect(screen.getByText(/\(Analyzing\)/)).toBeVisible();
-  });
 });

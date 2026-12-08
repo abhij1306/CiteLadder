@@ -2,9 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
-import { Stack } from '@/components/ui/layout';
-import { RungTrail, type RungStatus } from '@/components/ui/rung-trail';
 import { Text } from '@/components/ui/typography';
+import { countMeter, WorkProgress } from '@/components/ui/work-progress';
 import {
   performanceQueries,
   type ProjectReadiness,
@@ -15,7 +14,6 @@ import { pollReadiness } from '@/lib/performance/status';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { formatWindowDate } from '@/lib/format';
 import { Notice } from '@/components/ui/notice';
-import { Section } from '@/components/ui/section';
 
 /**
  * Where a freshly connected project's data actually is.
@@ -57,11 +55,6 @@ export function useProjectReadiness() {
   });
 }
 
-function ladderStepState(index: number, reached: number): RungStatus {
-  if (index < reached) return 'done';
-  return index === reached ? 'running' : 'pending';
-}
-
 export function ReadinessLadder({
   data,
   sync,
@@ -96,23 +89,20 @@ export function ReadinessLadder({
     .filter(Boolean)
     .join(' ');
   return (
-    <Section aria-label="Data readiness" data-testid="readiness-ladder">
-      <Stack gap="compact">
-        <RungTrail
-          orientation="horizontal"
-          label="Readiness stages"
-          steps={LADDER.map((step, index) => ({
-            id: step.stage,
-            label: step.label,
-            status: ladderStepState(index, reached),
-          }))}
-        />
-        {note ? (
-          <Text as="p" variant="caption">
-            {note}
-          </Text>
-        ) : null}
-      </Stack>
-    </Section>
+    <WorkProgress
+      label="Data readiness"
+      narration={`Step ${reached + 1} of ${LADDER.length} · ${LADDER[reached]?.label ?? ''}`}
+      meter={countMeter({
+        done: reached,
+        total: LADDER.length,
+        label: `${reached} of ${LADDER.length} stages done`,
+      })}
+    >
+      {note ? (
+        <Text as="p" variant="caption">
+          {note}
+        </Text>
+      ) : null}
+    </WorkProgress>
   );
 }

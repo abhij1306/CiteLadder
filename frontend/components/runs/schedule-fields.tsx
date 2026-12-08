@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 
+import { JoinMark, Joined } from '@/components/ui/joined';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ClampText } from '@/components/ui/clamp-text';
 import { EngineLabel, EngineStack } from '@/components/ui/engine-mark';
@@ -27,14 +28,19 @@ const CADENCE_LABELS: Record<AuditScheduleCadence, string> = {
   hourly: 'Hourly',
   daily: 'Daily',
   weekly: 'Weekly',
+  monthly: 'Monthly',
 };
 
 const SCOPE_LABELS: Record<AuditSchedule['audit_scope'], string> = {
   brand: 'Brand visibility',
   commerce: 'Commerce AI Shelf',
   probe: 'Market probe',
+  rank: 'Rank tracking',
 };
 const CREATE_SCOPES = ['brand', 'commerce'] as const;
+
+export const ownedByFeature = (scope: AuditSchedule['audit_scope']): scope is 'probe' | 'rank' =>
+  scope === 'probe' || scope === 'rank';
 
 type SchedulePlan = Pick<
   AuditSchedule,
@@ -87,7 +93,7 @@ export function useScheduleDraft(promptSets: readonly PromptSet[], initial?: Aud
     enginesReady,
     request: {
       ...rest,
-      ...(scope === 'probe' ? {} : { audit_scope: scope }),
+      ...(ownedByFeature(scope) ? {} : { audit_scope: scope }),
       timezone: start.timezone,
     },
     ready:
@@ -112,7 +118,7 @@ function FormRow({
   label,
   width = 'narrow',
   children,
-}: Readonly<{ label: string; width?: 'narrow' | 'wide'; children: ReactNode }>) {
+}: Readonly<{ label: string; width?: 'narrow' | 'wide' | 'choices'; children: ReactNode }>) {
   return <SettingRow label={label} width={width} control={children} />;
 }
 
@@ -140,7 +146,7 @@ export function ScheduleFields({
           options={promptSets.map((promptSet) => ({ value: promptSet.id, label: promptSet.name }))}
         />
       </FormRow>
-      {plan.audit_scope === 'probe' ? null : (
+      {ownedByFeature(plan.audit_scope) ? null : (
         <FormRow label="Measurement scope">
           <Select
             ariaLabel="Measurement scope"
@@ -172,7 +178,7 @@ export function ScheduleFields({
           />
         </FormRow>
       ) : null}
-      <FormRow label="Engines" width="wide">
+      <FormRow label="Engines" width="choices">
         <Columns as="fieldset" aria-label="Engines" template="choices" gap="choices">
           {enginesReady && choices.length === 0 ? (
             <Text variant="body" as="p">
@@ -220,11 +226,10 @@ const cadenceLabel = (plan: SchedulePlan) =>
     : CADENCE_LABELS[plan.cadence];
 
 function marketSummary(plan: SchedulePlan, markets: readonly ProjectMarket[]): string {
-  if (markets.length < 2) return '';
   const labels = plan.market_ids.map(
     (id) => markets.find((market) => market.id === id)?.label ?? 'Removed market',
   );
-  return ` · ${labels.join(', ')}`;
+  return labels.join(', ');
 }
 
 export function ScheduleLine({
@@ -243,9 +248,16 @@ export function ScheduleLine({
   const line = (
     <>
       <Text variant="label">{cadenceLabel(plan)}</Text>
-      {` · ${promptSet} · ${SCOPE_LABELS[plan.audit_scope]} · `}
+      <JoinMark />
+      <Joined parts={[promptSet, SCOPE_LABELS[plan.audit_scope]]} />
+      <JoinMark />
       <EngineStack engines={plan.engines} />
-      {marketSummary(plan, markets)}
+      {markets.length < 2 ? null : (
+        <>
+          <JoinMark />
+          {marketSummary(plan, markets)}
+        </>
+      )}
     </>
   );
   return wrap ? (

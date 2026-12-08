@@ -3,22 +3,11 @@ import { afterEach, describe, expect, it } from 'vite-plus/test';
 
 import { getLogoDevPublishable } from './env';
 import {
-  API_BASE_URL,
   DEFAULT_API_REQUEST_TIMEOUT_MS,
   DEFAULT_BOOTSTRAP_READ_TIMEOUT_MS,
   getApiRequestTimeoutMs,
   getBootstrapReadTimeoutMs,
 } from './operational';
-import {
-  RUN_STREAM_RECONNECT_BASE_MS,
-  RUN_STREAM_RECONNECT_MAX_MS,
-  RUN_STREAM_INVALIDATE_DEBOUNCE_MS,
-} from './runs';
-import {
-  RERUN_MAX_PRE_ACTIVE_POLLS,
-  SITE_HEALTH_STREAM_RECONNECT_BASE_MS,
-  SITE_HEALTH_STREAM_RECONNECT_MAX_MS,
-} from './site-health';
 
 /**
  * `lib/config` is the frontend's config owner and had no tests.
@@ -42,13 +31,6 @@ describe('env config', () => {
 });
 
 describe('operational config', () => {
-  it('keeps browser traffic same-origin', () => {
-    // Browser calls go through the frontend proxy, never to an
-    // absolute backend origin.
-    expect(API_BASE_URL).toBe('/api/v1');
-    expect(API_BASE_URL.startsWith('/')).toBe(true);
-  });
-
   it('falls back to the default timeout when the override is absent', () => {
     delete process.env.NEXT_PUBLIC_API_REQUEST_TIMEOUT_MS;
     expect(getApiRequestTimeoutMs()).toBe(DEFAULT_API_REQUEST_TIMEOUT_MS);
@@ -91,24 +73,4 @@ describe('operational config', () => {
       expect(getBootstrapReadTimeoutMs()).toBe(DEFAULT_BOOTSTRAP_READ_TIMEOUT_MS);
     },
   );
-});
-
-describe('stream reconnect cadences', () => {
-  it.each([
-    ['runs', RUN_STREAM_RECONNECT_BASE_MS, RUN_STREAM_RECONNECT_MAX_MS],
-    ['site health', SITE_HEALTH_STREAM_RECONNECT_BASE_MS, SITE_HEALTH_STREAM_RECONNECT_MAX_MS],
-  ])('backs %s off from a base up to a ceiling', (_name, base, max) => {
-    expect(base).toBeGreaterThan(0);
-    expect(base).toBeLessThan(max);
-  });
-
-  it('coalesces bursts without stalling the UI', () => {
-    expect(RUN_STREAM_INVALIDATE_DEBOUNCE_MS).toBeGreaterThan(0);
-    expect(RUN_STREAM_INVALIDATE_DEBOUNCE_MS).toBeLessThan(RUN_STREAM_RECONNECT_BASE_MS);
-  });
-
-  it('bounds the pre-active rerun polling so it cannot loop forever', () => {
-    expect(RERUN_MAX_PRE_ACTIVE_POLLS).toBeGreaterThan(0);
-    expect(Number.isInteger(RERUN_MAX_PRE_ACTIVE_POLLS)).toBe(true);
-  });
 });

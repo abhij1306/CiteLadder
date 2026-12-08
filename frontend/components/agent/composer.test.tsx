@@ -20,6 +20,7 @@ import { renderWithProviders } from '@/test/render';
 import { Composer } from './composer';
 import { useSkillChoice } from './skill-picker';
 import { useComposerCommands } from './use-composer-commands';
+import { useChatConnectors } from './use-chat-connectors';
 
 beforeAll(() => mswServer.listen({ onUnhandledFrame: 'error' }));
 beforeEach(() => mswServer.use(http.get('/api/v1/agent/skills', () => HttpResponse.json(skills))));
@@ -51,7 +52,77 @@ function Host({ busy = false }: Readonly<{ busy?: boolean }>) {
   );
 }
 
+function ConnectorsHost({ onSend }: Readonly<{ onSend: (off: string[]) => void }>) {
+  const [value, setValue] = useState('');
+  const commands = useComposerCommands({ workspaceId: 'workspace', projectId: PROJECT });
+  const connectors = useChatConnectors('chat', []);
+  const skill = useSkillChoice({ value: undefined, onChange: vi.fn() });
+  return (
+    <Composer
+      id="reply"
+      label="Reply to the agent"
+      value={value}
+      onChange={setValue}
+      onSubmit={() => onSend(connectors.off)}
+      pending={false}
+      disabled={false}
+      placeholder="Ask a follow-up"
+      commands={commands}
+      connectors={connectors}
+      skill={skill}
+    />
+  );
+}
+
+const connection = {
+  status: 'connected',
+  connected_at: '2026-12-01T10:00:00Z',
+  read_tools: 2,
+  write_tools: 1,
+  allowed_tools: [],
+};
+
 describe('Composer', () => {
+  it("switches a connected connector off for the chat's next turn and offers Connect for an unconnected one", async () => {
+    mswServer.use(
+      http.get('/api/v1/agent/connectors', () =>
+        HttpResponse.json({
+          items: [
+            { id: 'notion', name: 'Notion', enabled: true, connection },
+            {
+              id: 'linear',
+              name: 'Linear',
+              enabled: true,
+              connection: { status: 'not_connected' },
+            },
+            { id: 'asana', name: 'Asana', enabled: false, connection: { status: 'not_connected' } },
+          ],
+        }),
+      ),
+    );
+    const sent: string[][] = [];
+    const user = userEvent.setup();
+    renderWithProviders(<ConnectorsHost onSend={(off) => sent.push(off)} />);
+
+    await user.click(screen.getByRole('button', { name: 'Add a skill or Action' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Connectors' }));
+    const notion = await screen.findByRole('menuitemcheckbox', { name: 'Notion' });
+    expect(notion).toBeChecked();
+    expect(screen.getByRole('menuitem', { name: /Linear/u })).toHaveTextContent('LinearConnect');
+    expect(screen.queryByRole('menuitem', { name: /Asana/u })).not.toBeInTheDocument();
+    notion.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Add a skill or Action' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Connectors' }));
+    expect(await screen.findByRole('menuitemcheckbox', { name: 'Notion' })).not.toBeChecked();
+    await user.keyboard('{Escape}{Escape}');
+
+    await user.type(screen.getByLabelText('Reply to the agent'), 'Summarize the plan.');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(sent).toEqual([['notion']]);
+  });
+
   it('lets Send be pressed only with a message', async () => {
     const user = userEvent.setup();
     renderWithProviders(<Host />);

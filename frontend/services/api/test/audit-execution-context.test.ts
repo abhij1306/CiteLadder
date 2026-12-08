@@ -73,6 +73,43 @@ async function seed(surface = false) {
   expect(task?.audit_id).toBe(id);
   return { ...t, connectionId, task: task! };
 }
+async function connectedContext(o: {
+  transport: string;
+  engine: string;
+  apiKey: string;
+  probeBody: Record<string, unknown>;
+}) {
+  const t = await auditTenant(db, fixtures);
+  const connection = await createConnection(
+    db,
+    t.workspaceId,
+    t.userId,
+    createConnectionInput.parse({
+      transport_provider: o.transport,
+      api_key: o.apiKey,
+      routes: [{ logical_engine: o.engine }],
+    }),
+    auditTestKey,
+    runtime.providers,
+  );
+  await probeConnection(
+    db,
+    t.workspaceId,
+    connection.id,
+    auditTestKey,
+    runtime.providers,
+    async () => ({ status: 200, body: o.probeBody }),
+  );
+  const [id] = await createAudits(
+    db,
+    t.workspaceId,
+    auditInput.parse({ project_id: t.projectId, prompt_set_id: t.setId, engines: [o.engine] }),
+    {},
+    runtime,
+  );
+  const [task] = await claimAsWorker(db, queue, 1, { workspaceId: t.workspaceId, auditId: id });
+  return loadExecutionContext(db, task!, 'worker', runtime, auditTestKey, new Date());
+}
 describe('frozen audit execution identity', () => {
   it('builds the detached request from the stored plan despite mutable project and runtime edits', async () => {
     const t = await seed();
@@ -114,47 +151,34 @@ describe('frozen audit execution identity', () => {
     expect(JSON.stringify(stored)).not.toContain('test-key');
   });
   it('carries the Claude thinking mode from the frozen task route into the request', async () => {
-    const t = await auditTenant(db, fixtures);
-    const connection = await createConnection(
-      db,
-      t.workspaceId,
-      t.userId,
-      createConnectionInput.parse({
-        transport_provider: 'anthropic',
-        api_key: 'test-key',
-        routes: [{ logical_engine: 'claude' }],
-      }),
-      auditTestKey,
-      runtime.providers,
-    );
-    await probeConnection(
-      db,
-      t.workspaceId,
-      connection.id,
-      auditTestKey,
-      runtime.providers,
-      async () => ({ status: 200, body: { content: [{ type: 'text', text: 'ok' }] } }),
-    );
-    const [id] = await createAudits(
-      db,
-      t.workspaceId,
-      auditInput.parse({ project_id: t.projectId, prompt_set_id: t.setId, engines: ['claude'] }),
-      {},
-      runtime,
-    );
-    const [task] = await claimAsWorker(db, queue, 1, { workspaceId: t.workspaceId, auditId: id });
-    const context = await loadExecutionContext(
-      db,
-      task!,
-      'worker',
-      runtime,
-      auditTestKey,
-      new Date(),
-    );
+    const context = await connectedContext({
+      transport: 'anthropic',
+      engine: 'claude',
+      apiKey: 'test-key',
+      probeBody: { content: [{ type: 'text', text: 'ok' }] },
+    });
     expect(directRequest(context!)).toMatchObject({
       logical_engine: 'claude',
       reasoning_effort: 'low',
       anthropic_thinking: 'between_tools',
+    });
+  });
+  it('runs a cloro engine from its frozen route with the cloro key and endpoint', async () => {
+    const context = await connectedContext({
+      transport: 'cloro',
+      engine: 'meta_ai',
+      apiKey: 'cloro-test-key',
+      probeBody: { remaining: 50, perCycle: null, cycleResetsAt: null },
+    });
+    expect([context?.secret, context?.endpoint]).toEqual([
+      'cloro-test-key',
+      'https://api.cloro.dev',
+    ]);
+    expect(directRequest(context!)).toMatchObject({
+      logical_engine: 'meta_ai',
+      transport_provider: 'cloro',
+      transport_model: 'meta-ai',
+      country_code: 'US',
     });
   });
   it('rejects a frozen connection from another workspace and never reselects a replacement', async () => {

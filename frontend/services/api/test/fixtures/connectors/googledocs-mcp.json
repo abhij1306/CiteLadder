@@ -1,0 +1,75 @@
+{
+  "protected_resource": {
+    "resource": "https://docsmcp.googleapis.com/mcp/v1",
+    "authorization_servers": ["https://accounts.google.com/"],
+    "bearer_methods_supported": ["header"]
+  },
+  "authorization_server": {
+    "issuer": "https://accounts.google.com",
+    "authorization_endpoint": "https://accounts.google.com/o/oauth2/v2/auth",
+    "token_endpoint": "https://oauth2.googleapis.com/token",
+    "revocation_endpoint": "https://oauth2.googleapis.com/revoke",
+    "code_challenge_methods_supported": ["plain", "S256"]
+  },
+  "registration": {
+    "client_id": "google-workspace-client",
+    "client_secret": "google-workspace-secret"
+  },
+  "initialize": {
+    "protocolVersion": "2025-06-18",
+    "capabilities": {
+      "tools": {
+        "listChanged": false
+      }
+    },
+    "serverInfo": {
+      "name": "Docs MCP",
+      "version": "1.0.0"
+    }
+  },
+  "tools": [
+    {
+      "name": "get_document",
+      "title": "Get document",
+      "description": "Read a Google Doc.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "create_document",
+      "title": "Create document",
+      "description": "Create a Google Doc.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    }
+  ],
+  "results": {
+    "get_document": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Q1 AI visibility brief: publish the pricing FAQ"
+        }
+      ],
+      "isError": false
+    }
+  }
+}

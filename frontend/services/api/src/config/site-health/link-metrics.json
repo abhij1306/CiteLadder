@@ -2,6 +2,9 @@
   "link_metrics": {
     "formula_version": "sh-link-metrics-1",
     "top_neighbour_limit": 10,
+    "diagnostic_destination_limit": 10,
+    "insert_batch_bytes": 4000000,
+    "insert_batch_rows": 2000,
     "generic_texts": ["click here", "learn more", "read more", "view more", "view product"],
     "repeated_destination_min": 2,
     "low_alignment_coverage_max": 0.5,

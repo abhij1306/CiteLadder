@@ -11,7 +11,7 @@ import { frozenComparisonKey } from './comparison.ts';
 import { storedFirstNamed } from './win-rate.ts';
 import { persistObservedCompetitors } from './observed-competitors.ts';
 import { persistFanoutTerms } from './fanout-terms.ts';
-import { persistTopicMetrics, runAggregate, type ScopedTask } from './run-metrics.ts';
+import { persistSegmentMetrics, runAggregate, type ScopedTask } from './run-metrics.ts';
 import { compareText } from '../text-order.ts';
 import { persistSourceAggregates } from '../visibility/source-aggregates.ts';
 
@@ -160,7 +160,7 @@ export async function deriveRunMetrics(
     .returningAll()
     .executeTakeFirstOrThrow();
   await persistSourceAggregates(trx, { workspaceId, auditId, at });
-  await persistTopicMetrics(trx, audit, {
+  await persistSegmentMetrics(trx, audit, {
     rows,
     tasks,
     snapshots,

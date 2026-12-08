@@ -6,6 +6,7 @@ import { TextLink } from '@/components/ui/text-link';
 import { DraftSheet } from '@/components/ui/draft-sheet';
 import { FactList, type Fact } from '@/components/ui/facts';
 import { Notice } from '@/components/ui/notice';
+import { StatusMark } from '@/components/ui/status-mark';
 import { Text } from '@/components/ui/typography';
 import { agentMutations, type AgentMessage } from '@/lib/api/agent';
 import { httpErrorStatus } from '@/lib/api/errors';
@@ -13,10 +14,12 @@ import { useWorkspaceCapability } from '@/lib/project/project-context';
 
 type ChangeProposal = Extract<AgentMessage['proposals'][number], { kind: 'change' }>;
 
+const COLUMNS_MAX = 4;
+
 function facts(proposal: ChangeProposal): Fact[] {
   const rows = proposal.rows.map((row, index) => ({
     key: `row:${index}`,
-    label: row.label,
+    label: row.flagged ? <StatusMark tone="warning">Check</StatusMark> : row.label,
     value: row.value,
   }));
   return proposal.spend
@@ -24,10 +27,27 @@ function facts(proposal: ChangeProposal): Fact[] {
     : rows;
 }
 
+function ProposalFacts({ proposal, open }: Readonly<{ proposal: ChangeProposal; open: boolean }>) {
+  return (
+    <>
+      {open && proposal.rows.some((row) => row.flagged) ? (
+        <Notice tone="warning">
+          Highlighted prompts don’t match this brand’s products or topics. Check them before you
+          confirm.
+        </Notice>
+      ) : null}
+      <FactList
+        facts={facts(proposal)}
+        layout={proposal.rows.length > COLUMNS_MAX ? 'ruled' : 'columns'}
+      />
+    </>
+  );
+}
+
 function OpensLink({ opens }: Readonly<{ opens: ChangeProposal['opens'] }>) {
   if (!opens) return null;
   return (
-    <TextLink underline="hover" box="go" href={opens.path}>
+    <TextLink text="link" underline="hover" box="go" href={opens.path}>
       {opens.label}
     </TextLink>
   );
@@ -61,7 +81,7 @@ export function ChangeProposalCard({
   const decide = useMutation(agentMutations.decideProposal(workspaceId));
   const gone = decide.isError && httpErrorStatus(decide.error) === 404;
   const outcome = gone ? 'unavailable' : proposal.outcome;
-  const shown = <FactList facts={facts(proposal)} layout="columns" />;
+  const shown = <ProposalFacts proposal={proposal} open={outcome === 'open'} />;
   const sheet = useRef<HTMLElement>(null);
   const hold = (node: HTMLElement | null) => {
     sheet.current = node;

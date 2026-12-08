@@ -1,9 +1,13 @@
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { enqueueCoalesced, enqueueTask } from '../queue/enqueue.ts';
+import { integrationPolicy } from './config.ts';
+
+const snapshotProviders: readonly string[] = integrationPolicy.snapshot_providers;
 
 type CompletedSync = {
   id: string;
+  connection_id: string;
   workspace_id: string;
   project_id: string;
   window_start: string;
@@ -30,6 +34,13 @@ export async function enqueuePostSyncProjections(
   run: CompletedSync,
   failed = false,
 ): Promise<void> {
+  const connection = await trx
+    .selectFrom('integration_connections')
+    .select('provider')
+    .where('workspace_id', '=', run.workspace_id)
+    .where('id', '=', run.connection_id)
+    .executeTakeFirst();
+  if (connection && snapshotProviders.includes(connection.provider)) return;
   const artifacts = await trx
     .selectFrom('integration_import_artifacts')
     .select(['id', 'dataset'])
@@ -52,12 +63,12 @@ export async function enqueuePostSyncProjections(
   if (failed || artifacts.some((artifact) => trafficDatasets.has(artifact.dataset)))
     await enqueueTrafficRefresh(trx, run);
   const webAnalytics = policy.analytics.web_analytics;
-  const webAnalyticsDatasets = [
+  const webAnalyticsDatasets = new Set([
     webAnalytics.site_daily_dataset,
     webAnalytics.channel_dataset,
     webAnalytics.source_dataset,
-  ];
-  if (artifacts.some((artifact) => webAnalyticsDatasets.includes(artifact.dataset)))
+  ]);
+  if (artifacts.some((artifact) => webAnalyticsDatasets.has(artifact.dataset)))
     await enqueueCoalesced(trx, {
       workspaceId: run.workspace_id,
       projectId: run.project_id,

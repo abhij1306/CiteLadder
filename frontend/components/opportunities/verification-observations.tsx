@@ -1,4 +1,5 @@
 import { Stack } from '@/components/ui/layout';
+import { Joined } from '@/components/ui/joined';
 import { TextLink } from '@/components/ui/text-link';
 import { Text } from '@/components/ui/typography';
 import { movementLegLabel, movementStateLabel } from '@/lib/agent/vocabulary';
@@ -37,7 +38,7 @@ function ComparableMovement({ result }: Readonly<{ result: VerificationResult | 
   if (!entries.length) return null;
   return (
     <Stack gap="tight">
-      <Text as="p" variant="body" tone="ink-2">
+      <Text as="p" variant="description">
         Comparable movement
       </Text>
       {entries.map(([label, leg]) => (
@@ -71,8 +72,13 @@ function GapChanges({ result }: Readonly<{ result: VerificationResult | undefine
   };
   return (
     <Text as="p" variant="caption">
-      Gaps: {count('no_longer_observed')} no longer observed · {count('persistent')} persistent ·{' '}
-      {count('new')} new
+      <Joined
+        parts={[
+          `Gaps: ${count('no_longer_observed')} no longer observed`,
+          `${count('persistent')} persistent`,
+          `${count('new')} new`,
+        ]}
+      />
     </Text>
   );
 }

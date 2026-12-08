@@ -15,7 +15,10 @@ function isText(node: Node): node is Text {
 }
 
 function standalone(value: string, phrase: string): number {
-  for (let at = value.indexOf(phrase); at !== -1; at = value.indexOf(phrase, at + 1)) {
+  const folds = value.toLowerCase().length === value.length;
+  const haystack = folds ? value.toLowerCase() : value;
+  const needle = folds ? phrase.toLowerCase() : phrase;
+  for (let at = haystack.indexOf(needle); at !== -1; at = haystack.indexOf(needle, at + 1)) {
     const before = value[at - 1] ?? '';
     const after = value[at + phrase.length] ?? '';
     if (!WORD.test(before) && !WORD.test(after)) return at;
@@ -40,7 +43,7 @@ function splitText(value: string, phrases: readonly string[]): Node[] {
       type: 'element',
       tagName: 'span',
       properties: { dataChip: String(index) },
-      children: [{ type: 'text', value: phrase }],
+      children: [{ type: 'text', value: value.slice(at, at + phrase.length) }],
     } satisfies Element,
     ...splitText(value.slice(at + phrase.length), phrases),
   ];

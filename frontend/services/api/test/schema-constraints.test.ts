@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { actionStatusSchema } from '@citeladder/contracts/actions';
 import { agentSuggestionSchema } from '@citeladder/contracts/agent';
+import { ALERT_RULE_KINDS } from '@citeladder/contracts/alerts';
 import { auditStatusSchema } from '@citeladder/contracts/audits';
 import { promptStatusSchema } from '@citeladder/contracts/project';
 import { searchRunStatusSchema } from '@citeladder/contracts/search-intelligence';
@@ -796,6 +797,8 @@ describe('status vocabularies', () => {
     ],
     ['agent_model_attempts', 'outcome', ['dispatched', 'completed', 'failed', 'recovered_unknown']],
     ['execution_cost_projections', 'projection_status', ['complete', 'partial', 'unknown']],
+    ['alerts', 'rule_kind', ALERT_RULE_KINDS],
+    ['project_alert_rules', 'rule_kind', ALERT_RULE_KINDS],
   ];
 
   it.each(columns)(

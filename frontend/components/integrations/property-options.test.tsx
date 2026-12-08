@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vite-plus/test';
 
 import { integrationConnectionSchema } from '@citeladder/contracts/integrations';
+import type { AnalyticsConnection } from '@/lib/api/integrations';
 import { mswServer } from '@/test/msw-server';
 import { projectScope, renderWithProviders } from '@/test/render';
 import { makeProject } from '@/test/fixtures/project';
@@ -17,19 +18,22 @@ const CONN = '33333333-3333-4333-8333-333333333333';
 const PROJECT = '88888888-8888-4888-8888-888888888888';
 const project = makeProject({ id: PROJECT, workspace_id: WS, name: 'Example' });
 
-const connection = integrationConnectionSchema.parse({
-  id: CONN,
-  workspace_id: WS,
-  grant_id: '22222222-2222-4222-8222-222222222222',
+const connection: AnalyticsConnection = {
+  ...integrationConnectionSchema.parse({
+    id: CONN,
+    workspace_id: WS,
+    grant_id: '22222222-2222-4222-8222-222222222222',
+    provider: 'gsc',
+    label: '',
+    account_ref: '',
+    grant_status: 'connected',
+    granted_scopes: [],
+    last_synced_at: null,
+    created_at: '2026-07-20T00:00:00Z',
+    updated_at: '2026-07-20T00:00:00Z',
+  }),
   provider: 'gsc',
-  label: '',
-  account_ref: '',
-  grant_status: 'connected',
-  granted_scopes: [],
-  last_synced_at: null,
-  created_at: '2026-07-20T00:00:00Z',
-  updated_at: '2026-07-20T00:00:00Z',
-});
+};
 
 function SettingsEntry() {
   const picker = usePropertyPicker(connection);

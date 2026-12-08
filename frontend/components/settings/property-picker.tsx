@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Absence } from '@/components/ui/absence';
 import { Dialog } from '@/components/ui/dialog';
 import { StatusMark } from '@/components/ui/status-mark';
-import { integrationsQueries, type IntegrationConnection } from '@/lib/api/integrations';
+import { integrationsQueries, type AnalyticsConnection } from '@/lib/api/integrations';
 import { useProjectContext, useWorkspaceCapability } from '@/lib/project/project-context';
 import { ClampText } from '@/components/ui/clamp-text';
 import { Text } from '@/components/ui/typography';
@@ -29,7 +29,7 @@ export function useActiveMapping(
 
 export function SelectedPropertyMark({
   connection,
-}: Readonly<{ connection: IntegrationConnection }>) {
+}: Readonly<{ connection: AnalyticsConnection }>) {
   const { activeProject } = useProjectContext();
   const mappings = useQuery(integrationsQueries.mappings(connection.workspace_id, connection.id));
   if (mappings.isPending)
@@ -41,14 +41,10 @@ export function SelectedPropertyMark({
   if (mappings.isError) return <Absence state="unavailable" label="Property unavailable" />;
   const selected = activeMappingFor(mappings.data, activeProject?.id ?? null)?.property_ref ?? '';
   if (!selected) return <StatusMark tone="warning">No property selected</StatusMark>;
-  return (
-    <ClampText text="code" tone="ink-2">
-      {selected}
-    </ClampText>
-  );
+  return <ClampText text="caption-mono">{selected}</ClampText>;
 }
 
-export function usePropertyPicker(connection: IntegrationConnection) {
+export function usePropertyPicker(connection: AnalyticsConnection) {
   const { activeProject } = useProjectContext();
   const mayDiscover = useWorkspaceCapability('manage_credentials');
   const activeMapping = useActiveMapping(

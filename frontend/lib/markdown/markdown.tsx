@@ -76,7 +76,7 @@ function MarkdownLink({
   );
 }
 
-export type PhraseChip = Readonly<{ text: string; node: ReactNode }>;
+export type PhraseChip = Readonly<{ text: string; render: (matched: ReactNode) => ReactNode }>;
 
 const ChipsContext = createContext<readonly PhraseChip[]>([]);
 
@@ -86,7 +86,7 @@ function MarkdownSpan({
 }: Readonly<ComponentPropsWithoutRef<'span'> & ExtraProps & { 'data-chip'?: string }>) {
   const chips = useContext(ChipsContext);
   const chip = chipIndex === undefined ? undefined : chips[Number(chipIndex)];
-  if (chip) return <>{chip.node}</>;
+  if (chip) return <>{chip.render(children)}</>;
   return <span data-chip={chipIndex}>{children}</span>;
 }
 

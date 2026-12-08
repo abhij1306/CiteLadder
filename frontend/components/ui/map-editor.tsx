@@ -13,7 +13,7 @@ export function MapGridHead({ lead, heads }: Readonly<{ lead: string; heads: rea
       aria-hidden
       className={cn(
         MAP_GRID,
-        'border-rule column-split:grid h-table-head text-caption-strong text-ink-2 bg-table-head grid hidden items-center gap-1 border-b',
+        'border-rule column-split:grid h-table-head text-caption-strong text-ink-2 bg-table-head-ground grid hidden items-center gap-1 border-b',
       )}
     >
       <span className="px-panel-inset">{lead}</span>
@@ -49,7 +49,7 @@ export function MapGridLead({ label, children }: Readonly<{ label: string; child
 
 export function MapGridCell({ label, children }: Readonly<{ label: string; children: ReactNode }>) {
   return (
-    <div className="column-split:border-s column-split:border-rule column-split:p-1 min-w-0">
+    <div className="column-split:border-s column-split:border-rule column-split:p-row-inset min-w-0">
       <p aria-hidden className="text-caption text-ink-2 column-split:hidden px-2 pt-1">
         {label}
       </p>
@@ -60,7 +60,7 @@ export function MapGridCell({ label, children }: Readonly<{ label: string; child
 
 export function MapGridEnd({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <div className="column-split:flex column-split:border-s column-split:border-rule hidden items-start justify-center pt-2">
+    <div className="column-split:flex column-split:border-s column-split:border-rule pt-row-inset hidden items-start justify-center">
       {children}
     </div>
   );
@@ -68,7 +68,7 @@ export function MapGridEnd({ children }: Readonly<{ children: ReactNode }>) {
 
 export function MapAddRow({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <div className="focus-frame border-rule px-panel-inset flex min-h-10 items-center gap-2 border-t border-transparent">
+    <div className="focus-frame border-rule px-panel-inset min-h-row flex items-center gap-2 border-t border-transparent">
       <Icon icon={Plus} tone="ink-2" />
       {children}
     </div>
@@ -92,8 +92,8 @@ export function FactRow({
   children,
 }: Readonly<{ label: string; count?: string; children: ReactNode }>) {
   return (
-    <div className="column-split:grid-cols-label-value grid min-w-0 items-start gap-x-3 gap-y-1">
-      <div className="column-split:pt-2.5">
+    <div className="column-split:grid-cols-label-value grid min-w-0 items-center gap-x-3 gap-y-1">
+      <div>
         <p className="text-label text-ink">{label}</p>
         {count ? <p className="text-caption text-ink-2 tabular-nums">{count}</p> : null}
       </div>

@@ -12,6 +12,7 @@ import {
 } from '../commands/prompts.ts';
 import { promptBatch, promptUpdate, scopedPrompts } from '../prompts/prompts.ts';
 import { notFound } from '../errors.ts';
+import { unmatchedPrompts } from '../prompts/binding.ts';
 import { listTopics, topicConfirm, topicCreate } from '../prompts/topics.ts';
 import {
   changeKind,
@@ -117,16 +118,28 @@ export const promptKinds = {
     },
     async preview(context, payload) {
       const topics = await topicNames(context);
+      const topicOf = (prompt: (typeof payload.prompts)[number]) =>
+        prompt.topic_id ? topics.get(prompt.topic_id) : undefined;
+      const unmatched = new Set(
+        await unmatchedPrompts(
+          context.db,
+          scopeOf(context),
+          payload.prompts.map((prompt) => ({ text: prompt.text, topic: topicOf(prompt) ?? '' })),
+        ),
+      );
+      const rows = payload.prompts.map((prompt, index) => {
+        const topic = topicOf(prompt);
+        const notes = [topic && `topic: ${topic}`, prompt.cohort && `cohort: ${prompt.cohort}`];
+        const noted = notes.filter(Boolean).join('; ');
+        const value = noted ? `${prompt.text} (${noted})` : prompt.text;
+        return { label: 'Prompt', value, ...(unmatched.has(index) ? { flagged: true } : {}) };
+      });
       return {
         title: `Add ${plural(payload.prompts.length, 'prompt')}`,
         rows: [
           { label: 'Prompt set', value: await promptSetName(context, payload.prompt_set_id) },
-          ...payload.prompts.map((prompt) => {
-            const topic = prompt.topic_id ? topics.get(prompt.topic_id) : undefined;
-            const notes = [topic && `topic: ${topic}`, prompt.cohort && `cohort: ${prompt.cohort}`];
-            const noted = notes.filter(Boolean).join('; ');
-            return { label: 'Prompt', value: noted ? `${prompt.text} (${noted})` : prompt.text };
-          }),
+          ...rows.filter((row) => row.flagged),
+          ...rows.filter((row) => !row.flagged),
         ],
         spend: null,
         opens: null,

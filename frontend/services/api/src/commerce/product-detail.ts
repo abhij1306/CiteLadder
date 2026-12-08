@@ -14,6 +14,7 @@ import {
   type ExecutionScope,
 } from './products.ts';
 import { commerceMissing, targetActions, type CommerceScope } from './reads.ts';
+import { merchantCenterPanel } from './merchant-center.ts';
 
 const count = z.number().int();
 const sectionsSchema = z.object({
@@ -96,7 +97,11 @@ async function sections(
     targeted AS (
       SELECT pt.prompt_id FROM commerce_prompt_targets pt
       WHERE pt.workspace_id = ${ws} AND pt.project_id = ${project}
-        AND pt.target_kind = 'product' AND pt.target_id = ${holder}
+        AND ((pt.target_kind = 'product' AND pt.target_id = ${holder})
+          OR (pt.target_kind = 'category' AND pt.target_id IN (
+            SELECT m.category_id FROM commerce_product_categories m
+            WHERE m.workspace_id = ${ws} AND m.project_id = ${project}
+              AND m.product_id = ${holder})))
     )
     SELECT
       (SELECT coalesce(json_agg(c ORDER BY c.shared DESC, c.name, c.holder_id), '[]'::json) FROM (
@@ -240,20 +245,23 @@ export async function productDetail(
   if (!row) commerceMissing('Product not found');
   const detail = await sections(db, scope, executions, row.holder_id);
   const owned = row.kind === 'owned';
-  const [actions, record] = await Promise.all([
+  const [actions, record, merchantCenter] = await Promise.all([
     owned ? targetActions(db, scope, { kind: 'product', id: holder }) : [],
     owned ? catalogRecord(db, scope, holder) : null,
+    owned ? merchantCenterPanel(db, scope, holder) : null,
   ]);
   const { description, image_url, prompts, answers, ...lists } = detail;
   return commerceProductDetailSchema.parse({
     window_days: page.window_days,
     executions: page.executions,
+    revenue_currency: page.revenue_currency,
     product: {
       ...row,
       description: description ?? '',
       image_url: record?.image_url || image_url,
       catalog: record,
     },
+    merchant_center: merchantCenter,
     ...lists,
     prompts: prompts.map(({ ordered, wins, appearances, executions: asked, ...prompt }) => ({
       ...prompt,

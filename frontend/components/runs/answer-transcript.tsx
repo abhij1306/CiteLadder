@@ -10,6 +10,8 @@ import { BrandMark } from '@/components/ui/brand-mark';
 import { engineMarkKey, GlyphMark } from '@/components/ui/engine-mark';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/typography';
+import type { ReactNode } from 'react';
+
 import { UserRound } from '@/lib/icons';
 import type { Highlight } from '@/lib/markdown/highlight';
 import { ContentMarkdown, type LinkChip, type PhraseChip } from '@/lib/markdown/markdown';
@@ -78,8 +80,9 @@ function brandChips(brands: readonly AnswerBrand[]): PhraseChip[] {
     position === null
       ? []
       : brand.phrases.flatMap((text) => {
-          if (!text.trim() || seen.has(text)) return [];
-          seen.add(text);
+          const key = text.trim().toLowerCase();
+          if (!key || seen.has(key)) return [];
+          seen.add(key);
           const mark = (
             <BrandMark
               name={brand.name}
@@ -88,17 +91,17 @@ function brandChips(brands: readonly AnswerBrand[]): PhraseChip[] {
               placement="inline"
             />
           );
-          const node = (
+          const render = (matched: ReactNode) => (
             <MentionChip
               data-brand-chip={brand.name}
               position={position}
               mark={mark}
               you={brand.you}
             >
-              {text}
+              {matched}
             </MentionChip>
           );
-          return [{ text, node }];
+          return [{ text, render }];
         }),
   );
 }
@@ -182,7 +185,7 @@ export function AnswerTranscript({
             linkChip={sourceLinks(sources)}
           />
         ) : (
-          <Text as="p" variant="body" tone="ink-2">
+          <Text as="p" variant="description">
             {body.text}
           </Text>
         )}

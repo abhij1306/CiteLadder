@@ -27,6 +27,12 @@ const packageSchema = z.object({
   sections: z.record(z.string(), z.json()).default({}),
   summary: z.record(z.string(), z.json()),
 });
+const approvedRefSchema = z.strictObject({
+  message_id: z.uuid(),
+  index: z.number().int().nonnegative(),
+});
+export type ApprovedRef = z.infer<typeof approvedRefSchema>;
+
 export const manifestSchema = z.object({
   version: z.string(),
   refs: z.record(z.string(), z.json()),
@@ -36,6 +42,7 @@ export const manifestSchema = z.object({
   instructions: z.object({ revision: z.number().int(), text: z.string() }).nullable(),
   prompt_summary: z.record(z.string(), z.json()).optional(),
   workflow: z.object({ id: z.string(), format_id: z.string().nullable() }).optional(),
+  approved: approvedRefSchema.optional(),
 });
 export type Manifest = z.infer<typeof manifestSchema>;
 export type ContextReader = (

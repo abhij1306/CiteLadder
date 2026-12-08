@@ -180,7 +180,7 @@ export function SearchableSelect({
                   aria-selected={option.value === value}
                   className={menuItemClasses({
                     className: cn(
-                      'grid h-auto min-h-8 w-full gap-x-3 py-1.5 text-left',
+                      'grid h-auto w-full gap-x-3 py-1.5 text-left',
                       optionGridClass(Boolean(renderLeading), Boolean(renderOptionEnd)),
                       index === activeIndex && 'not-aria-selected:overlay-hover',
                     ),

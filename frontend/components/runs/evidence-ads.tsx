@@ -1,5 +1,6 @@
 import type { ExecutionAds } from '@citeladder/contracts/visibility-ads';
 
+import { Joined } from '@/components/ui/joined';
 import { ClampText } from '@/components/ui/clamp-text';
 import { Inline, Stack } from '@/components/ui/layout';
 import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
@@ -35,7 +36,9 @@ export function EvidenceAds({ ads }: Readonly<{ ads: ExecutionAds }>) {
               </Inline>
               {ad.snippet ? <Text variant="caption">{ad.snippet}</Text> : null}
               <ClampText text="caption">
-                Sponsored by {ad.advertiser_name} · {landingLabel(ad.landing_url)}
+                <Joined
+                  parts={[`Sponsored by ${ad.advertiser_name}`, landingLabel(ad.landing_url)]}
+                />
               </ClampText>
             </Stack>
           ))}

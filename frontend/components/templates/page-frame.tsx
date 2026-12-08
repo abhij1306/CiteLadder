@@ -38,6 +38,7 @@ const Breadcrumb = lazy(() =>
 );
 
 export type PageFrameSlots = Readonly<{
+  width?: Extract<PageWidth, 'full'>;
   title?: string;
   trail?: readonly Crumb[];
   crumb?: Pick<Crumb, 'label' | 'mark'>;
@@ -54,6 +55,7 @@ export function PageFrame({
   tabs,
   filters,
   fill,
+  width: widthOverride,
   variant = 'page',
   children,
 }: PageFrameSlots &
@@ -66,6 +68,7 @@ export function PageFrame({
     title,
     trail,
     fill,
+    widthOverride,
     variant,
   });
   const strips = Boolean(tabs || filters);
@@ -145,17 +148,19 @@ function usePageLayout({
   title,
   trail,
   fill,
+  widthOverride,
   variant,
 }: Readonly<{
   title: string | undefined;
   trail: readonly Crumb[] | undefined;
   fill: true | undefined;
+  widthOverride: PageWidth | undefined;
   variant: PageVariant;
 }>) {
   const pathname = useLocation().pathname ?? '';
   const resolved = useRouteTitle(title, pathname);
   const parents = trail ?? routeTrail(pathname);
-  const width: PageWidth = fill ? 'fill' : routeWidth(pathname);
+  const width: PageWidth = fill ? 'fill' : (widthOverride ?? routeWidth(pathname));
   const narrow = useMediaQuery(MEDIA.compact);
   return {
     pathname,

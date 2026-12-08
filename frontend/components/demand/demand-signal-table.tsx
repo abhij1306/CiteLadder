@@ -94,9 +94,8 @@ function SignalRow({
     <TableRow onOpen={inspectFromRow}>
       <TableCell>
         <TableCellLines
-          title
           primary={
-            <TextLink asChild text="body" underline="hover">
+            <TextLink asChild text="inherit" underline="hover">
               <Pressable box="row" onClick={inspect}>
                 <ClampText>{subject.primary}</ClampText>
               </Pressable>

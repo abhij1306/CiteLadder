@@ -39,6 +39,7 @@ type LeaseColumns = Pick<
   | 'updated_at'
   | 'attempt_count'
   | 'max_attempts'
+  | 'error_code'
 >;
 type QueueDatabase = Kysely<
   Record<LaneTable, LeaseColumns> & { queue_workspace_turns: QueueWorkspaceTurns }
@@ -121,16 +122,27 @@ export const AUDIT_LANE = {
 
 type LeaseOptions = {
   leaseTtlSeconds: number;
+  leaseDb?: Database;
   leaseTtlSecondsByKind?: Readonly<Record<string, number>>;
   now?: () => Date;
 };
 export type ClaimScope = { workspaceId: string; taskIds: readonly string[] };
 export type ClaimFilter = (column: (name: string) => RawBuilder<unknown>) => RawBuilder<boolean>;
+export type Suspects = 'exclude' | 'only';
 type ClaimOptions = {
   kinds?: readonly string[];
   scope?: ClaimScope;
   where?: ClaimFilter;
+  suspects?: Suspects;
 };
+
+export function suspectFilter(suspects: Suspects): ClaimFilter {
+  const code = policy.task_queue.lease_expired_error;
+  return (column) =>
+    suspects === 'only'
+      ? sql<boolean>`${column('error_code')} = ${code}`
+      : sql<boolean>`${column('error_code')} <> ${code}`;
+}
 
 function scopeFilter(scope: ClaimScope): ClaimFilter {
   return (column) =>
@@ -147,6 +159,7 @@ export function claimStatement(
   const filters = [
     ...(options.scope ? [scopeFilter(options.scope)] : []),
     ...(options.where ? [options.where] : []),
+    ...(options.suspects ? [suspectFilter(options.suspects)] : []),
   ];
   const inner = (name: string) => sql.ref(`${table}.${name}`);
   const outer = (name: string) => sql.ref(`queued.${name}`);
@@ -280,6 +293,7 @@ export async function fenceLease<T extends LaneTable>(
 
 export class TaskQueue<T extends LaneTable = 'analytics_tasks'> {
   readonly #db: Database;
+  readonly #leaseDb: Database;
   readonly #lane: LaneDescriptor<T>;
   readonly #table: LaneTable;
   readonly #leaseTtlSeconds: RawBuilder<number>;
@@ -290,6 +304,7 @@ export class TaskQueue<T extends LaneTable = 'analytics_tasks'> {
     if (!Number.isFinite(options.leaseTtlSeconds) || options.leaseTtlSeconds <= 0)
       throw new TypeError('Invalid lease TTL');
     this.#db = db;
+    this.#leaseDb = options.leaseDb ?? db;
     this.#lane = lane;
     this.#table = lane.table;
     const overrides = Object.entries(options.leaseTtlSecondsByKind ?? {});
@@ -408,8 +423,8 @@ export class TaskQueue<T extends LaneTable = 'analytics_tasks'> {
         )
         .executeTakeFirst();
     const updated = await (this.#lane.asyncCommit
-      ? asyncCommit(this.#db, extend)
-      : extend(this.#db));
+      ? asyncCommit(this.#leaseDb, extend)
+      : extend(this.#leaseDb));
     const live = updated.numUpdatedRows > 0n;
     if (!live)
       await reportLeaseLoss(

@@ -296,20 +296,14 @@ function FigureLabelLink({
 }: Readonly<{ action: FigureLink; children: ReactNode }>) {
   if (action.onSelect)
     return (
-      <TextLink asChild text="inherit" underline="hover" tone="quiet">
+      <TextLink asChild text="inherit" underline="hover">
         <button type="button" className="text-start" onClick={action.onSelect}>
           {children}
         </button>
       </TextLink>
     );
   return (
-    <TextLink
-      href={action.href}
-      projectId={action.projectId}
-      text="inherit"
-      underline="hover"
-      tone="quiet"
-    >
+    <TextLink href={action.href} projectId={action.projectId} text="inherit" underline="hover">
       {children}
     </TextLink>
   );

@@ -17,7 +17,7 @@ import { readBody } from '../http/body.ts';
 import { getAction, getActionUrls, listActions } from '../opportunities/actions.ts';
 import { actionTree, urlActions } from '../opportunities/action-tree.ts';
 import { analyzePage, listAnalyzablePages } from '../page-documents/analyze.ts';
-import { mapped } from './agent.ts';
+import { mapped } from './agent-errors.ts';
 import { defineGetRoute, definePatchRoute, definePostRoute } from './define.ts';
 import {
   ACTION_TOPIC_MAX_CHARS,

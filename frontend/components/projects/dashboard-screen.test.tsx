@@ -2,43 +2,111 @@ import { render as raw, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
-const { project, downloadOverviewReport, queryResult, promptsResult, layoutResult } = vi.hoisted(
-  () => ({
-    project: {
-      id: '00000000-0000-4000-8000-000000000001',
-      workspace_id: '00000000-0000-4000-8000-000000000002',
-      name: 'Acme',
-      brand_name: 'Acme',
-      website_url: 'https://acme.com',
-      brand: { alias_suggestions: [], aliases: [], logo_url: null },
-      competitors: [],
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+const { project, downloadOverviewReport, queryResult, promptsResult, reads } = vi.hoisted(() => ({
+  project: {
+    id: '00000000-0000-4000-8000-000000000001',
+    workspace_id: '00000000-0000-4000-8000-000000000002',
+    name: 'Acme',
+    brand_name: 'Acme',
+    website_url: 'https://acme.com',
+    brand: { alias_suggestions: [], aliases: [], logo_url: null },
+    competitors: [],
+  },
+  downloadOverviewReport: vi.fn().mockResolvedValue(new Blob(['pdf'])),
+  reads: { current: undefined as unknown },
+  queryResult: {
+    data: undefined as unknown,
+    error: null as unknown,
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn(),
+  },
+  promptsResult: {
+    data: [] as unknown,
+    error: null as unknown,
+    isPending: false,
+    isError: false,
+    isFetching: false,
+    refetch: vi.fn(),
+  },
+}));
+function action(id: string, title: string, severity: string) {
+  return {
+    id,
+    project_id: project.id,
+    rule_id: 'visibility.gap',
+    opportunity_type: 'visibility_gap',
+    severity,
+    priority_score: 1,
+    title,
+    target_key: title,
+    target_prompt_id: null,
+    target_url: null,
+    target_theme: null,
+    target_label: null,
+    action_id: id,
+    system_rank: 1,
+    display_rank: 1,
+    order_source: 'system',
+    priority_factors: {},
+    evidence_summary: { count: 1, kinds: [] },
+    created_at: '2026-07-28T00:00:00Z',
+    updated_at: '2026-07-28T00:00:00Z',
+  };
+}
+
+const loaded = <T,>(data: T) => ({ kind: 'loaded', data }) as const;
+
+function overviewReads() {
+  return {
+    channels: {
+      visibility: loaded({
+        counts: { responses: 40, brand_responses: 4 },
+        citation_totals: { citations: 231, owned_citations: 7, owned_share: 0.03 },
+        rankings: [{ name: 'Rival', is_brand: false, mention_rate: 0.3 }],
+      }),
+      perception: { kind: 'loading' },
+      site: loaded({
+        phase: 'dashboard',
+        crawl: { completed_at: '2026-07-28T00:00:00Z' },
+        score_summary: {
+          web_fundamentals_score: 83,
+          aeo_readiness_score: 82,
+          analyzed_count: 1558,
+        },
+      }),
+      shopping: loaded({ executions: 0 }),
+      search: loaded({ selected: { evidence_state: 'not_run' } }),
+      analytics: loaded({ connected: false, visits: null, day: null }),
+      traffic: loaded({ crawl: { connection: 'not_connected' } }),
     },
-    downloadOverviewReport: vi.fn().mockResolvedValue(new Blob(['pdf'])),
-    layoutResult: {
-      data: undefined as unknown,
-      error: null as unknown,
+    topics: {
       isError: false,
-      isFetching: false,
-      refetch: () => undefined,
+      data: {
+        source_audit_ids: [],
+        items: [
+          {
+            kind: 'measured',
+            topic_id: 't1',
+            name: 'Cushion covers',
+            renamed_from: [],
+            visibility_rate: 0.25,
+          },
+          { kind: 'not_run', topic_id: 't2', name: 'Kitchen towels', renamed_from: [] },
+          {
+            kind: 'measured',
+            topic_id: 't3',
+            name: 'Knitted bed covers',
+            renamed_from: [],
+            visibility_rate: 0.5,
+          },
+        ],
+      },
     },
-    queryResult: {
-      data: undefined as unknown,
-      error: null as unknown,
-      isLoading: false,
-      isError: false,
-      refetch: vi.fn(),
-    },
-    promptsResult: {
-      data: [] as unknown,
-      error: null as unknown,
-      isPending: false,
-      isError: false,
-      isFetching: false,
-      refetch: vi.fn(),
-    },
-  }),
-);
+  };
+}
+
 const commandCenter = {
   project,
   facts: {
@@ -108,7 +176,10 @@ const commandCenter = {
   movements: [
     { label: 'chatgpt', direction: 'positive', current: 72.5, previous: 68.3, delta: 4.2 },
   ],
-  actions: [],
+  actions: [
+    action('11111111-1111-4111-8111-111111111111', 'Who sells good soft toys online?', 'high'),
+    action('22222222-2222-4222-8222-222222222222', 'Which cotton quilt brand is best?', 'medium'),
+  ],
   action_order_version: 0,
   report_available: true,
   stale: false,
@@ -128,7 +199,6 @@ vi.mock('@tanstack/react-query', () => ({
   useQuery: (options: { queryKey: readonly unknown[] }) => {
     if (options.queryKey[0] === 'providers') return { data: providerCatalogFixture };
     if (options.queryKey[0] === 'prompts') return promptSetsResult;
-    if (options.queryKey[1] === 'overview-layout') return layoutResult;
     return options.queryKey[0] === 'visibility' ? promptsResult : queryResult;
   },
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
@@ -140,20 +210,17 @@ vi.mock('@/lib/api/projects', () => ({
     commandCenter: ({ projectId }: { projectId: string }) => ({
       queryKey: ['projects', 'command-center', projectId],
     }),
-    overviewLayout: ({ projectId }: { projectId: string }) => ({
-      queryKey: ['projects', 'overview-layout', projectId],
-    }),
   },
-  projectMutations: { reorderActions: () => ({}), saveOverviewLayout: () => ({}) },
 }));
-vi.mock('@/lib/api/opportunities', () => ({
-  opportunitiesApi: { updateOrder: vi.fn() },
+vi.mock('@/lib/overview/overview-queries', () => ({
+  useOverviewReads: () => reads.current,
 }));
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ActiveProjectScopeProvider } from '@/lib/project/active-project-scope';
 import { ProjectSelectionProvider } from '@/lib/project/project-scope';
 import { projectScope, testProjectSelection, type TestRole } from '@/test/render';
 import { makeProject } from '@/test/fixtures/project';
+import { ApiError } from '@/lib/api/errors';
 import { providerCatalogFixture } from '@/test/provider-catalog-fixture';
 import { DashboardScreen } from './dashboard-screen';
 
@@ -179,30 +246,10 @@ function renderDashboard(ui: ReactElement, role: TestRole = 'owner') {
   return raw(ui, { wrapper: RouterTestWrapper });
 }
 
-async function openPageActions(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: 'Page actions' }));
-  return screen.findByRole('menu');
-}
-
 async function exportPdf(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(
-    within(await openPageActions(user)).getByRole('menuitem', { name: 'Export PDF' }),
-  );
+  await user.click(screen.getByRole('button', { name: 'Export PDF' }));
 }
 
-const DEFAULT_LAYOUT = {
-  widgets: [
-    { key: 'project_state', size: 'full' },
-    { key: 'movement', size: 'half' },
-    { key: 'next_action', size: 'half' },
-    { key: 'missing_prompts', size: 'full' },
-    { key: 'ranked_actions', size: 'full' },
-    { key: 'company_facts', size: 'full' },
-  ],
-  version: 0,
-  customized: false,
-  updated_at: null,
-};
 describe('DashboardScreen', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -215,258 +262,98 @@ describe('DashboardScreen', () => {
     queryResult.isError = false;
     queryResult.refetch.mockReset();
     promptsResult.data = [];
-    layoutResult.data = DEFAULT_LAYOUT;
+    reads.current = overviewReads();
   });
-  it('renders state, comparable movement and actions', () => {
-    renderDashboard(
-      <TooltipProvider>
-        <DashboardScreen />
-      </TooltipProvider>,
-    );
-    expect(screen.queryByRole('heading', { name: 'Acme' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /^acme\.com/ })).not.toBeInTheDocument();
-    const state = within(screen.getByRole('region', { name: 'Project state' }));
-    expect(state.getByText('Visibility')).toBeVisible();
-    expect(state.getByText('72.5%')).toBeVisible();
-    expect(state.getByText('Share of voice')).toBeVisible();
-    expect(state.getByText('48.1%')).toBeVisible();
-    expect(state.getByText('Rank')).toBeVisible();
-    expect(state.getByText('#2')).toBeVisible();
-    expect(state.queryByText('Brand rank')).not.toBeInTheDocument();
-    const rankChange = state
-      .getAllByText('compared with the previous run')
-      .map((context) => context.closest('[data-outcome]'))
-      .find((delta) => delta?.textContent === 'down −1 compared with the previous run');
-    expect(rankChange).toHaveAttribute('data-outcome', 'improved');
-    expect(screen.queryByText('vs previous')).toBeNull();
-    expect(
-      within(screen.getByRole('region', { name: 'Project state' })).getByText('32.5%'),
-    ).toBeVisible();
-    expect(
-      within(screen.getByRole('region', { name: 'Movement' })).getByText('68.3%'),
-    ).toBeVisible();
-    const ranked = within(screen.getByRole('region', { name: 'Ranked actions' }));
-    expect(ranked.getByRole('heading', { name: 'No open actions' })).toBeVisible();
-    expect(ranked.getByRole('link', { name: 'View all' })).toHaveAttribute(
-      'href',
-      '/actions?project=00000000-0000-4000-8000-000000000001',
-    );
-    expect(screen.getByText('Evidence-first analytics')).toBeVisible();
-    expect(screen.getByText('Growth leaders')).toBeVisible();
-    expect(screen.getByText('Analytics')).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Company facts' })).toBeVisible();
-    expect(screen.getByText('Monitor — no required action')).toBeVisible();
-  });
-  it('ranks open actions with their evidence and links each to its Action', () => {
-    queryResult.data = {
-      ...commandCenter,
-      actions: [
-        {
-          id: '00000000-0000-4000-8000-0000000000c1',
-          action_id: '00000000-0000-4000-8000-0000000000d1',
-          title: 'Publish a comparison page',
-          severity: 'critical',
-          target_label: '/pricing',
-          evidence_summary: { count: 3 },
-          priority_score: 7.46,
-        },
-      ],
-    };
-    renderDashboard(
-      <TooltipProvider>
-        <DashboardScreen />
-      </TooltipProvider>,
-    );
-    const ranked = within(screen.getByRole('region', { name: 'Ranked actions' }));
-    expect(ranked.getByRole('link', { name: 'Publish a comparison page' })).toHaveAttribute(
-      'href',
-      '/actions/00000000-0000-4000-8000-0000000000d1?project=00000000-0000-4000-8000-000000000001',
-    );
-    expect(ranked.getByText('/pricing')).toBeVisible();
-    expect(ranked.getByText('· 3 evidence items')).toBeVisible();
-    expect(ranked.getByText('High')).toBeVisible();
-    expect(ranked.queryByText('7.5')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'No open actions' })).not.toBeInTheDocument();
-  });
-  it('notes why no run is comparable in one line of the movement card', async () => {
-    const user = userEvent.setup();
-    queryResult.data = {
-      ...commandCenter,
-      measurement: {
-        ...commandCenter.measurement,
-        comparable_audit_id: null,
-        comparison_status: 'changed_context',
-      },
-      movements: [],
-    };
-    const viewer = renderDashboard(
-      <TooltipProvider>
-        <DashboardScreen />
-      </TooltipProvider>,
-      'viewer',
-    );
-    expect(
-      within(screen.getByRole('region', { name: 'Movement' })).getByText(
-        'The earlier run used different settings.',
-      ),
-    ).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Launch run' })).not.toBeInTheDocument();
-    viewer.unmount();
-    renderDashboard(
-      <TooltipProvider>
-        <DashboardScreen />
-      </TooltipProvider>,
-    );
-    const movement = within(screen.getByRole('region', { name: 'Movement' }));
-    const reason = 'The earlier run used different settings. Launch run to measure movement.';
-    expect(movement.getByText(reason)).toBeVisible();
-    expect(screen.queryByRole('heading', { name: reason })).not.toBeInTheDocument();
-    expect(movement.queryByRole('button', { name: 'Launch run' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('dialog', { name: 'Launch run' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Launch run' }));
-    expect(screen.getByRole('dialog', { name: 'Launch run' })).toBeInTheDocument();
-  });
-  it('shows a matched-subset change with its note, and says why per-engine movement is absent', () => {
-    queryResult.data = {
-      ...commandCenter,
-      measurement: {
-        ...commandCenter.measurement,
-        comparable_audit_id: null,
-        comparison_status: 'matched_subset',
-        comparison_answers: { matched: 8, total: 12 },
-      },
-      track: {
-        ...commandCenter.track,
-        citation_share: { value: 83, delta: 25 },
-        limitations: ['8 of 12 answers comparable'],
-      },
-      movements: [],
-    };
-    renderDashboard(
-      <TooltipProvider>
-        <DashboardScreen />
-      </TooltipProvider>,
-    );
-    const state = within(screen.getByRole('region', { name: 'Project state' }));
-    expect(state.getByRole('button', { name: 'Basis of Visibility' })).toHaveAccessibleDescription(
-      '8 of 12 answers comparable',
-    );
-    expect(state.getByText('8 of 12 answers comparable')).not.toBeVisible();
-    expect(
-      state.getByRole('button', { name: 'Basis of Owned citation rate' }),
-    ).toHaveAccessibleDescription(/^\d+ engines? · 8 of 12 answers comparable$/);
-    expect(state.getByRole('link', { name: 'Owned citation rate' })).toHaveAttribute(
-      'href',
-      expect.stringContaining('/insights?metric=owned_citation_rate'),
-    );
-    const movement = within(screen.getByRole('region', { name: 'Movement' }));
-    expect(movement.getByText('8 of 12 answers comparable')).toBeVisible();
-    expect(movement.queryByRole('button', { name: 'Launch run' })).not.toBeInTheDocument();
-  });
-  it('says a comparable run produced no change, without offering another run', () => {
-    queryResult.data = { ...commandCenter, movements: [] };
-    renderDashboard(
-      <TooltipProvider>
-        <DashboardScreen />
-      </TooltipProvider>,
-    );
-    const movement = within(screen.getByRole('region', { name: 'Movement' }));
-    expect(movement.getByText('No movement to show')).toBeVisible();
-    expect(movement.queryByText(/earlier run/)).not.toBeInTheDocument();
-    expect(movement.queryByRole('button', { name: 'Launch run' })).not.toBeInTheDocument();
-  });
-  it("gives the next Action its reason and the Action's evidence", () => {
-    queryResult.data = {
-      ...commandCenter,
-      next_action: {
-        kind: 'opportunity',
-        title: 'Publish a comparison page',
-        href: '/actions/00000000-0000-4000-8000-0000000000d1',
-        opportunity_id: '00000000-0000-4000-8000-0000000000c1',
-      },
-      actions: [
-        {
-          id: '00000000-0000-4000-8000-0000000000c1',
-          action_id: '00000000-0000-4000-8000-0000000000d1',
-          title: 'Publish a comparison page',
-          severity: 'critical',
-          target_label: '/pricing',
-          evidence_summary: { count: 3 },
-          priority_score: 7.46,
-        },
-      ],
-    };
-    renderDashboard(
-      <TooltipProvider>
-        <DashboardScreen />
-      </TooltipProvider>,
-    );
-    const next = within(screen.getByRole('region', { name: 'Next action' }));
-    expect(next.getByText('Publish a comparison page')).toBeVisible();
-    expect(next.getByText('/pricing')).toBeVisible();
-    expect(next.getByText('· 3 evidence items')).toBeVisible();
-    expect(next.getByText('High')).toBeVisible();
-    expect(next.getByRole('link', { name: 'Open Action' })).toHaveAttribute(
-      'href',
-      '/actions/00000000-0000-4000-8000-0000000000d1?project=00000000-0000-4000-8000-000000000001',
-    );
-  });
-  it("lists prompts where answers named a competitor but not the brand, with each prompt's Action", () => {
-    const outcome = (engine: string, gaps: Record<string, number>) => ({
-      logical_engine: engine,
-      transport_model: 'model',
-      counts: {
-        state: 'measured',
-        responses: 2,
-        brand_responses: 0,
-        owned_citation_responses: 0,
-        entity_presences: null,
-        expected: 2,
-        failed: 0,
-        not_run: 0,
-      },
-      visibility_rate: 0,
-      owned_citation_rate: 0,
-      gap_counts: gaps,
-    });
-    const item = (id: string, text: string, actionId: string | null, outcomes: unknown[]) => ({
-      prompt_id: id,
-      prompt_text: text,
-      action_id: actionId,
-      outcomes,
-    });
-    promptsResult.data = [
-      item('00000000-0000-4000-8000-0000000000a1', 'best crm', null, [
-        outcome('chatgpt', { Globex: 1 }),
-      ]),
-      item(
-        '00000000-0000-4000-8000-0000000000a2',
-        'crm for agencies',
-        '00000000-0000-4000-8000-0000000000b2',
-        [outcome('chatgpt', { Globex: 2, Initech: 1 }), outcome('gemini', { Globex: 1 })],
-      ),
-      item('00000000-0000-4000-8000-0000000000a3', 'what is a crm', null, [outcome('claude', {})]),
-    ];
-    renderDashboard(
-      <TooltipProvider>
-        <DashboardScreen />
-      </TooltipProvider>,
-    );
 
-    const section = within(screen.getByRole('region', { name: "Where you're missing" }));
-    const rows = section.getAllByRole('listitem');
-    expect(rows.map((row) => row.textContent)).toEqual([
-      'crm for agenciesOpen ActionChatGPT API, Gemini API named Globex, Initech',
-      'best crm—No Action yetChatGPT API named Globex',
+  function renderOverview(role: TestRole = 'owner') {
+    return renderDashboard(
+      <TooltipProvider>
+        <DashboardScreen />
+      </TooltipProvider>,
+      role,
+    );
+  }
+
+  it('reads top to bottom: the figures, the channel table, then topics beside top actions', () => {
+    renderOverview();
+    const figures = screen.getByRole('group', { name: 'Overview figures' });
+    expect(within(figures).getByText('72.5%')).toBeVisible();
+    expect(within(figures).getByText('Named in 4 of 40 answers · Insights')).toBeVisible();
+    expect(within(figures).getByText('7 of 231')).toBeVisible();
+    expect(within(figures).getByText('82')).toBeVisible();
+    expect(within(figures).getByText('1,558 pages crawled · Site health')).toBeVisible();
+    expect(within(figures).getByText('3 of 9')).toBeVisible();
+    const order = [
+      figures,
+      screen.getByRole('heading', { name: 'Where buyers find Acme' }),
+      screen.getByRole('heading', { name: 'AI visibility by topic' }),
+      screen.getByRole('heading', { name: 'Top actions' }),
+    ];
+    for (const [index, node] of order.slice(1).entries())
+      expect(order[index]?.compareDocumentPosition(node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('shows a measured channel with its leader and links each unconnected channel to its setup', () => {
+    const { container } = renderOverview();
+    const answers = container.querySelector<HTMLElement>('[data-channel="answers"]');
+    expect(answers).not.toBeNull();
+    expect(within(answers ?? document.body).getByText('vs Rival 30.0%')).toBeVisible();
+    const search = container.querySelector<HTMLElement>('[data-channel="search"]');
+    expect(within(search ?? document.body).getByText('Not connected')).toBeVisible();
+    expect(
+      within(search ?? document.body).getByRole('link', { name: 'Connect Search Console' }),
+    ).toHaveAttribute('href', expect.stringContaining('/performance'));
+  });
+
+  it('hides setup buttons from a Viewer but keeps the channel state', () => {
+    const { container } = renderOverview('viewer');
+    const search = container.querySelector<HTMLElement>('[data-channel="search"]');
+    expect(within(search ?? document.body).getByText('Not connected')).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Connect Search Console' })).not.toBeInTheDocument();
+  });
+
+  it('ranks measured topics by visibility and leaves unmeasured ones out', () => {
+    renderOverview();
+    const topics = screen.getByRole('list', { name: 'AI visibility by topic' });
+    expect(
+      within(topics)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Knitted bed covers50.0%', 'Cushion covers25.0%']);
+  });
+
+  it('shows topics as not measured when no audit has completed, and other read failures as errors', () => {
+    const failed = (code: string) => ({
+      ...overviewReads(),
+      topics: {
+        isError: true,
+        error: new ApiError('No completed audit', 404, '', undefined, { code }),
+      },
+    });
+    reads.current = failed('visibility_not_measured');
+    const { unmount } = renderOverview();
+    expect(screen.getByText('No topic measured yet.')).toBeVisible();
+    expect(screen.queryByText("Couldn't load topics")).not.toBeInTheDocument();
+    unmount();
+
+    reads.current = failed('not_found');
+    renderOverview();
+    expect(screen.getByText("Couldn't load topics")).toBeVisible();
+  });
+
+  it('lists open actions in their shared order with priority, each linked to its Action', () => {
+    renderOverview();
+    const list = screen.getByRole('list', { name: 'Top actions' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items.map((item) => within(item).getByRole('link').textContent)).toEqual([
+      'Who sells good soft toys online?',
+      'Which cotton quilt brand is best?',
     ]);
-    expect(section.getByRole('link', { name: 'Open Action for crm for agencies' })).toHaveAttribute(
+    expect(within(items[0] ?? list).getByRole('link')).toHaveAttribute(
       'href',
-      '/actions/00000000-0000-4000-8000-0000000000b2?project=00000000-0000-4000-8000-000000000001',
+      expect.stringContaining('/actions/11111111-1111-4111-8111-111111111111'),
     );
-    expect(section.getByRole('link', { name: 'best crm' })).toHaveAttribute(
-      'href',
-      '/prompts/00000000-0000-4000-8000-0000000000a1?project=00000000-0000-4000-8000-000000000001',
-    );
+    expect(within(items[0] ?? list).getByText('High')).toBeVisible();
   });
 
   it('does not remount unrelated dashboard state when the action order changes', () => {
@@ -602,112 +489,5 @@ describe('DashboardScreen', () => {
         screen.queryByText('The report could not be downloaded. Try again.'),
       ).not.toBeInTheDocument(),
     );
-  });
-  it('renders facts and a real next action before the first audit', async () => {
-    const user = userEvent.setup();
-    queryResult.data = {
-      ...commandCenter,
-      measurement: null,
-      report_available: false,
-      track: {
-        citation_share: { value: null, delta: null },
-        engine_coverage: 0,
-        observed_at: null,
-        limitations: ['No visibility audit has run yet.'],
-      },
-      loop: {
-        ...commandCenter.loop,
-        tracked: {
-          state: 'not_run',
-          observed_at: null,
-          freshness: 'unknown',
-          coverage: [],
-          limitations: ['No visibility audit has run yet.'],
-        },
-      },
-      next_action: {
-        kind: 'audit',
-        title: 'Run the first visibility audit',
-        href: '/runs',
-        opportunity_id: null,
-      },
-    };
-    renderDashboard(
-      <TooltipProvider>
-        <DashboardScreen />
-      </TooltipProvider>,
-    );
-    const start = within(screen.getByRole('region', { name: 'Get your first results' }));
-    expect(start.getByRole('list', { name: 'Steps to your first results' })).toBeVisible();
-    const next = within(start.getByRole('listitem', { current: 'step' }));
-    expect(next.getByText('Next')).toBeVisible();
-    expect(next.getByRole('button', { name: 'Launch run' })).toBeVisible();
-    expect(start.getAllByRole('listitem')[0]).toHaveTextContent('Add prompts, Done');
-    expect(screen.getAllByRole('button', { name: 'Launch run' })).toHaveLength(1);
-    expect(screen.queryByRole('region', { name: 'Project state' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Company facts' })).toBeVisible();
-    expect(
-      within(await openPageActions(user)).getByRole('menuitem', { name: 'Export PDF' }),
-    ).toBeVisible();
-  });
-  it('asks a project with no active prompts to add some', () => {
-    queryResult.data = { ...commandCenter, active_prompt_count: 0 };
-    renderDashboard(
-      <TooltipProvider>
-        <DashboardScreen />
-      </TooltipProvider>,
-    );
-    const setup = within(screen.getByRole('region', { name: 'Track prompts again' }));
-    expect(setup.getByRole('link', { name: 'Add prompts' })).toHaveAttribute(
-      'href',
-      '/prompts/build?project=00000000-0000-4000-8000-000000000001',
-    );
-    expect(screen.getByRole('region', { name: 'Project state' })).toBeVisible();
-  });
-  it('omits the start card once a run is measured and prompts are tracked', () => {
-    renderDashboard(
-      <TooltipProvider>
-        <DashboardScreen />
-      </TooltipProvider>,
-    );
-    expect(screen.queryByRole('region', { name: 'Track prompts again' })).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('region', { name: 'Get your first results' }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Project state' })).toBeVisible();
-  });
-  it('labels a null owned citation rate from an observed run as unavailable', () => {
-    queryResult.data = {
-      ...commandCenter,
-      track: {
-        ...commandCenter.track,
-        citation_share: { value: null, delta: null },
-        limitations: ['The completed audit did not produce a citation-share value.'],
-      },
-    };
-    renderDashboard(
-      <TooltipProvider>
-        <DashboardScreen />
-      </TooltipProvider>,
-    );
-    expect(
-      within(screen.getByRole('region', { name: 'Project state' })).getByText('Unavailable'),
-    ).toBeVisible();
-  });
-  it('keeps observed zero distinct from an unavailable value', () => {
-    queryResult.data = {
-      ...commandCenter,
-      track: {
-        ...commandCenter.track,
-        citation_share: { value: 0, delta: 0 },
-      },
-    };
-    renderDashboard(
-      <TooltipProvider>
-        <DashboardScreen />
-      </TooltipProvider>,
-    );
-    expect(screen.getByText('0.0%')).toBeVisible();
-    expect(screen.queryByText('Not measured')).not.toBeInTheDocument();
   });
 });

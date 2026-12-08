@@ -61,6 +61,8 @@ export const aiReferralsSchema = responseObject({
         engagement_rate: z.number().nullable(),
         transactions: z.number().nullable(),
         purchase_revenue: z.number().nullable(),
+        attributed_key_events: z.number().nullable().default(null),
+        attributed_purchase_revenue: z.number().nullable().default(null),
       }),
     )
     .default([]),
@@ -82,6 +84,7 @@ export const aiReferralsSchema = responseObject({
         ai_source: aiSourceSchema,
         sessions: z.number().nullable(),
         key_events: z.number().nullable(),
+        purchase_revenue: z.number().nullable().default(null),
         analytics_quality: z.array(z.string()),
       }),
     )
@@ -126,6 +129,7 @@ const aiTrafficPageSchema = z.object({
   search_position: z.number().nullable(),
   organic_sessions: trafficLegSchema,
   key_events: z.number().nullable(),
+  purchase_revenue: z.number().nullable(),
   last_crawl: z.string().nullable(),
   errors_4xx: z.number().nullable(),
   errors_5xx: z.number().nullable(),
@@ -133,6 +137,7 @@ const aiTrafficPageSchema = z.object({
 export const aiTrafficPagesSchema = z.object({
   window_start: z.string(),
   window_end: z.string(),
+  currency_code: z.string().nullable(),
   items: z.array(aiTrafficPageSchema),
   next_cursor: z.string().nullable(),
   observed_crawl_coverage: z.object({

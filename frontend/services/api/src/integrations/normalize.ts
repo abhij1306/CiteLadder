@@ -37,6 +37,29 @@ export function normalizedRows(
   return { rows, invalid, received: source.length };
 }
 
+function ga4Row(item: Record<string, unknown>, template: Dataset): Record<string, unknown> | null {
+  const dimensions = Array.isArray(item.dimensionValues) ? item.dimensionValues : [];
+  const metrics = Array.isArray(item.metricValues) ? item.metricValues : [];
+  if (
+    dimensions.length !== template.dimensions.length ||
+    metrics.length !== template.metrics.length
+  )
+    return null;
+  const keys = dimensions.map((value) =>
+    value !== null && typeof value === 'object' && 'value' in value ? value.value : null,
+  );
+  const numeric = metrics.map((value) =>
+    value !== null && typeof value === 'object' && 'value' in value
+      ? providerNumber(value.value)
+      : null,
+  );
+  if (keys.some((value) => typeof value !== 'string') || numeric.includes(null)) return null;
+  return {
+    keys,
+    ...Object.fromEntries(template.metrics.map((name, index) => [name, numeric[index]])),
+  };
+}
+
 function parsedRow({
   provider,
   dataset,
@@ -51,29 +74,8 @@ function parsedRow({
   windowEnd: string;
 }>) {
   if (!isRecord(item)) return null;
-  let row = item;
-  if (provider === 'ga4') {
-    const dimensions = Array.isArray(row.dimensionValues) ? row.dimensionValues : [];
-    const metrics = Array.isArray(row.metricValues) ? row.metricValues : [];
-    if (
-      dimensions.length !== template.dimensions.length ||
-      metrics.length !== template.metrics.length
-    )
-      return null;
-    const keys = dimensions.map((value) =>
-      value !== null && typeof value === 'object' && 'value' in value ? value.value : null,
-    );
-    const numeric = metrics.map((value) =>
-      value !== null && typeof value === 'object' && 'value' in value
-        ? providerNumber(value.value)
-        : null,
-    );
-    if (keys.some((value) => typeof value !== 'string') || numeric.includes(null)) return null;
-    row = {
-      keys,
-      ...Object.fromEntries(template.metrics.map((name, index) => [name, numeric[index]])),
-    };
-  }
+  const row = provider === 'ga4' ? ga4Row(item, template) : item;
+  if (row === null) return null;
   const keys = values(row);
   if (keys.length !== template.dimensions.length || keys.some((key) => typeof key !== 'string'))
     return null;

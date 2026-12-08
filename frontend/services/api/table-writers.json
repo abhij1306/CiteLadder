@@ -8,6 +8,11 @@
       "src/opportunities/action-sync.ts",
       "src/opportunities/actions.ts"
     ],
+    "agent_connector_clients": ["src/connectors/sign-in.ts"],
+    "agent_connector_enablements": ["src/connectors/grants.ts"],
+    "agent_connector_grants": ["src/connectors/tokens.ts"],
+    "agent_connector_oauth_states": ["src/connectors/sign-in.ts"],
+    "agent_connector_tool_allows": ["src/connectors/allows.ts"],
     "agent_chats": ["src/agent/messages.ts", "src/agent/store.ts", "src/agent/target-adapter.ts"],
     "agent_instruction_revisions": ["src/agent/outputs.ts"],
     "agent_messages": ["src/agent/messages.ts"],
@@ -28,6 +33,8 @@
     "ai_referral_landing_daily": ["src/referrals/landing.ts"],
     "ai_referrals_snapshots": ["src/referrals/snapshot.ts"],
     "ai_traffic_insights": ["src/ai-traffic/insights.ts"],
+    "alert_deliveries": ["src/alerts/delivery.ts"],
+    "alerts": ["src/alerts/emit.ts"],
     "aio_entity_links": ["src/audits/surface-persistence.ts"],
     "aio_observations": ["src/audits/surface-persistence.ts"],
     "analytics_tasks": [
@@ -55,6 +62,7 @@
       "src/queue/audit-queue.ts",
       "src/workers/audit-scheduler.ts"
     ],
+    "audit_segment_metrics": ["src/analysis/run-metrics.ts"],
     "audit_source_aggregates": ["src/visibility/source-aggregates.ts"],
     "audit_tasks": [
       "src/analysis/execution.ts",
@@ -65,7 +73,6 @@
       "src/audits/submission-intent.ts",
       "src/audits/surface-persistence.ts"
     ],
-    "audit_topic_metrics": ["src/analysis/run-metrics.ts"],
     "audits": [
       "src/audits/creation.ts",
       "src/audits/finalization.ts",
@@ -157,14 +164,16 @@
     "entity_sentiments": ["src/perception/executor.ts"],
     "execution_cost_projections": ["src/audits/costs.ts"],
     "fact_verifications": ["src/perception/fact-verification.ts"],
+    "ga4_item_revenue_daily": ["src/referrals/item-revenue.ts"],
+    "ga4_item_revenue_days": ["src/referrals/item-revenue.ts"],
     "integration_connections": [
       "src/integrations/oauth.ts",
       "src/routes/integrations.ts",
       "src/workers/integration-worker.ts"
     ],
     "integration_events": ["src/integrations/events.ts"],
-    "integration_import_artifacts": ["src/workers/integration-worker.ts"],
-    "integration_metric_rows": ["src/workers/integration-worker.ts"],
+    "integration_import_artifacts": ["src/integrations/import-artifacts.ts"],
+    "integration_metric_rows": ["src/workers/integration-metric-rows.ts"],
     "integration_oauth_grants": [
       "src/integrations/grants.ts",
       "src/integrations/oauth.ts",
@@ -174,11 +183,12 @@
     "integration_property_mappings": [
       "src/integrations/grants.ts",
       "src/routes/integrations.ts",
-      "src/workers/integration-worker.ts"
+      "src/workers/integration-metric-rows.ts"
     ],
     "integration_sync_runs": ["src/integrations/sync.ts", "src/workers/integration-worker.ts"],
     "mcp_oauth_clients": ["src/mcp/token-auth.ts"],
     "mcp_oauth_grants": ["src/mcp/maintenance.ts", "src/mcp/token-auth.ts"],
+    "merchant_center_product_statuses": ["src/integrations/merchant-center-sync.ts"],
     "metric_snapshots": ["src/analysis/finalization.ts"],
     "model_calls": ["src/models/metering.ts"],
     "monitored_site_urls": ["src/site-health/admission-writes.ts", "src/site-health/frontier.ts"],
@@ -194,8 +204,11 @@
     "organic_landing_daily": ["src/traffic/page-days.ts"],
     "overview_layouts": ["src/projects/overview-layout.ts"],
     "page_snapshots": ["src/page-documents/fetch-task.ts"],
-    "performance_dimension_stats": ["src/traffic/snapshot.ts"],
+    "performance_dimension_stats": ["src/traffic/snapshot-store.ts"],
+    "project_alert_recipients": ["src/alerts/settings.ts"],
+    "project_alert_rules": ["src/alerts/settings.ts"],
     "project_markets": ["src/projects/markets.ts"],
+    "project_notes": ["src/projects/notes.ts"],
     "project_themes": ["src/projects/themes.ts"],
     "projects": [
       "src/projects/service.ts",
@@ -224,12 +237,15 @@
     "query_evidence_rows": ["src/demand/query-evidence.ts"],
     "query_evidence_snapshots": ["src/demand/query-evidence.ts"],
     "queue_workspace_turns": ["src/queue/task-queue.ts"],
+    "rank_checks": ["src/rank-tracking/derive.ts"],
+    "rank_keywords": ["src/rank-tracking/keywords.ts"],
     "raw_response_artifacts": ["src/audits/result-persistence.ts"],
     "referral_classifications": ["src/referrals/classify.ts", "src/referrals/retention.ts"],
     "referral_events": ["src/referrals/ingest.ts", "src/referrals/retention.ts"],
     "response_analyses": ["src/analysis/execution.ts"],
     "retrieved_sources": ["src/analysis/execution.ts"],
     "robots_snapshots": ["src/site-health/robots-snapshots.ts"],
+    "runner_start_requests": ["src/workers/start-runner.ts"],
     "search_console_page_daily": ["src/traffic/page-days.ts"],
     "search_intelligence_calls": [
       "src/search-intelligence/acquisition-state.ts",
@@ -272,6 +288,7 @@
       "src/site-health/snapshot.ts",
       "src/site-health/terminal-counters.ts"
     ],
+    "page_meta_suggestions": ["src/site-health/meta-suggestions.ts"],
     "site_discovery_frontier": [
       "src/site-health/admission-writes.ts",
       "src/site-health/frontier.ts"
@@ -330,14 +347,15 @@
       "src/prompts/generation-context.ts",
       "src/prompts/topics.ts"
     ],
-    "traffic_page_stats": ["src/traffic/snapshot.ts"],
-    "traffic_query_stats": ["src/traffic/snapshot.ts"],
-    "traffic_snapshots": ["src/traffic/snapshot.ts"],
+    "traffic_page_stats": ["src/traffic/snapshot-store.ts"],
+    "traffic_query_stats": ["src/traffic/snapshot-store.ts"],
+    "traffic_snapshots": ["src/traffic/snapshot-store.ts"],
     "usage_windows": ["src/abuse/usage.ts"],
     "users": ["src/auth/local.ts"],
     "web_acquisition_controls": ["src/web-evidence/control.ts"],
     "web_analytics_snapshots": ["src/web-analytics/snapshot.ts"],
     "web_analytics_views": ["src/web-analytics/views.ts"],
+    "workspace_alert_webhooks": ["src/alerts/settings.ts"],
     "workspace_members": ["src/auth/local.ts"],
     "workspace_site_health_runtime": ["src/site-health/planner.ts"],
     "workspaces": ["src/auth/local.ts"]
@@ -347,6 +365,6 @@
     "src/queue/audit-queue.ts",
     "src/queue/recovery.ts",
     "src/queue/task-queue.ts",
-    "src/traffic/snapshot.ts"
+    "src/traffic/snapshot-store.ts"
   ]
 }

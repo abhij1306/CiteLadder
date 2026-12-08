@@ -112,7 +112,7 @@ export function PageChecks({ evaluations }: Readonly<{ evaluations: readonly Eva
           {group.rows.map((evaluation) => (
             <TableRow key={evaluation.id}>
               <TableCell>
-                <TableCellLines title primary={evaluation.title || evaluation.rule_id} />
+                <TableCellLines primary={evaluation.title || evaluation.rule_id} />
               </TableCell>
               <TableCell>
                 <ResultMark result={checkResult(evaluation.outcome)} />

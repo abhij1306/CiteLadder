@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.ts';
-import { createSecretCipher } from '../src/integrations/fernet.ts';
 import {
   createConnection,
   getConnection,
@@ -252,6 +251,34 @@ describe('provider credential custody', () => {
     expect(result.detail).not.toContain('raw-secret-echo');
   });
 
+  it('cloro tests the key on the free credit balance and reads an empty balance as out of credit', async () => {
+    const row = await create({
+      transport_provider: 'cloro',
+      api_key: 'cloro-test-key',
+      routes: [{ logical_engine: 'meta_ai' }, { logical_engine: 'bing_ai_mode' }],
+    });
+    const sent: { url: string; authorization: string | undefined; body: unknown }[] = [];
+    const probe = (remaining: number) =>
+      probeConnection(db, workspace, row.id, key, settings, async (request) => {
+        sent.push({
+          url: request.url,
+          authorization: request.headers.authorization,
+          body: request.body,
+        });
+        return { status: 200, body: { remaining, perCycle: null, cycleResetsAt: null } };
+      });
+    expect(await probe(120)).toMatchObject({ status: 'ok', transport_provider: 'cloro' });
+    expect(await probe(0)).toMatchObject({
+      status: 'failed',
+      error_code: 'provider_account_unavailable',
+    });
+    expect(sent[0]).toEqual({
+      url: 'https://api.cloro.dev/v1/credits',
+      authorization: 'Bearer cloro-test-key',
+      body: undefined,
+    });
+  });
+
   it.each([
     'not-json',
     JSON.stringify({ login: '', password: 'fixture' }),
@@ -333,9 +360,18 @@ describe('provider credential custody', () => {
     ).toEqual([
       ['chatgpt_search', 'ChatGPT Search', 'llm_scraper'],
       ['gemini_consumer', 'Gemini', 'llm_scraper'],
+      ['chatgpt_full_cloro', 'ChatGPT full', 'llm'],
+      ['chatgpt_search_cloro', 'ChatGPT web search', 'llm'],
+      ['google_ai_overview_cloro', 'Google AI Overview', 'llm'],
+      ['google_ai_mode_cloro', 'Google AI Mode', 'llm'],
+      ['gemini_cloro', 'Gemini', 'llm'],
+      ['bing_ai_mode', 'Bing AI Mode', 'llm'],
+      ['meta_ai', 'Meta AI', 'llm'],
       ['chatgpt', 'ChatGPT API', 'llm'],
       ['gemini', 'Gemini API', 'llm'],
       ['claude', 'Claude API', 'llm'],
+      ['perplexity', 'Perplexity', 'llm'],
+      ['grok', 'Grok API', 'llm'],
       ['google_ai_overview', 'Google AI Overview', 'search_ai'],
       ['google_ai_mode', 'Google AI Mode', 'search_ai'],
     ]);

@@ -70,6 +70,12 @@ export function formatPercent(fraction: number | null): Formatted {
   return percentText(fraction);
 }
 
+const PERCENT_TICK = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 2 });
+
+export function percentTick(value: number): string {
+  return `${PERCENT_TICK.format(value)}%`;
+}
+
 export function percentText(fraction: number): string {
   return `${(fraction * 100).toFixed(1)}%`;
 }

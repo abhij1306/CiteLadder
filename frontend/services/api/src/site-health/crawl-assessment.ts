@@ -1,5 +1,6 @@
 import { sql } from 'kysely';
 
+import { enqueueAlertEvaluation } from '../alerts/triggers.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { expectedTaskFailure, inventoryComplete } from './coverage.ts';
@@ -186,4 +187,10 @@ export async function saveState(db: Database, crawl: Crawl) {
     .where('workspace_id', '=', crawl.workspace_id)
     .where('id', '=', crawl.id)
     .execute();
+  if (crawl.status === 'failed')
+    await enqueueAlertEvaluation(
+      db,
+      { workspaceId: crawl.workspace_id, projectId: crawl.project_id },
+      { source_kind: 'site_crawl', source_id: crawl.id },
+    );
 }

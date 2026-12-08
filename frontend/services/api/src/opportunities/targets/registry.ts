@@ -1,7 +1,7 @@
 import { actionTargetKindSchema, type ActionTargetKind } from '@citeladder/contracts/actions';
 
 import type { ActionMember } from '../../analysis/opportunities/actions.ts';
-import { targetColumns, targetKey } from '../../analysis/opportunities/targets.ts';
+import { targetColumns, targetKey, type TargetRef } from '../../analysis/opportunities/targets.ts';
 import { policy } from '../../config.ts';
 import type { Database } from '../../db/database.ts';
 import { notFound } from '../../errors.ts';
@@ -69,12 +69,38 @@ function target(
   };
 }
 
+type Member = Pick<ActionMember, 'target' | 'label_hint' | 'title'>;
+type SearchRef = Extract<TargetRef, { kind: 'demand' | 'search_gap' | 'rank_keyword' }>;
+const SEARCH_KINDS = new Set<TargetRef['kind']>(['demand', 'search_gap', 'rank_keyword']);
+const isSearchRef = (ref: TargetRef): ref is SearchRef => SEARCH_KINDS.has(ref.kind);
+const queryTarget = (member: Member, query: string) =>
+  target(member, `query:${query.toLowerCase().trim()}`, 'query');
+
+function searchTargetOf(member: Member, ref: SearchRef, key: string): ActionTarget {
+  if (ref.url) return target(member, pageKey(ref.url), 'page', { url: ref.url });
+  switch (ref.kind) {
+    case 'demand':
+      return ref.query ? queryTarget(member, ref.query) : target(member, key, 'query');
+    case 'search_gap': {
+      const planned = plannedPageKey(ref.keyword);
+      return planned ? target(member, planned, 'planned_page') : target(member, key, 'query');
+    }
+    case 'rank_keyword':
+      return queryTarget(member, ref.keyword);
+    default: {
+      const unknownTarget: never = ref;
+      throw new Error(`Unknown search target: ${JSON.stringify(unknownTarget)}`);
+    }
+  }
+}
+
 export function actionTargetOf(
   member: Pick<ActionMember, 'target' | 'label_hint' | 'title'>,
 ): ActionTarget {
   const ref = member.target;
   const key = targetKey(ref);
   const page = (url: string) => target(member, pageKey(url), 'page', { url });
+  if (isSearchRef(ref)) return searchTargetOf(member, ref, key);
   switch (ref.kind) {
     case 'issue_family':
       return target(member, key, 'issue_family');
@@ -92,16 +118,6 @@ export function actionTargetOf(
     case 'site_change':
     case 'link_source':
       return page(ref.url);
-    case 'demand':
-      if (ref.url) return page(ref.url);
-      return ref.query
-        ? target(member, `query:${ref.query.toLowerCase().trim()}`, 'query')
-        : target(member, key, 'query');
-    case 'search_gap': {
-      if (ref.url) return page(ref.url);
-      const planned = plannedPageKey(ref.keyword);
-      return planned ? target(member, planned, 'planned_page') : target(member, key, 'query');
-    }
     case 'planned_page':
       return target(member, ref.key, 'planned_page');
     default: {

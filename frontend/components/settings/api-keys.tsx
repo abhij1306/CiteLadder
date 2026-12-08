@@ -105,18 +105,14 @@ function KeyRow({
         {apiKey.expires_at ? (
           <DisplayTime value={apiKey.expires_at} dateOnly />
         ) : (
-          <Text variant="body" tone="ink-2">
-            Never
-          </Text>
+          <Text variant="description">Never</Text>
         )}
       </TableCell>
       <TableCell>
         {apiKey.last_used_at ? (
           <DisplayTime value={apiKey.last_used_at} dateOnly />
         ) : (
-          <Text variant="body" tone="ink-2">
-            Not used yet
-          </Text>
+          <Text variant="description">Not used yet</Text>
         )}
       </TableCell>
       <TableActionsCell>

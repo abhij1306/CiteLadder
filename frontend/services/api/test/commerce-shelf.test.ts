@@ -1,20 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { asOwner, testDatabase } from './support.ts';
+import { testDatabase } from './support.ts';
 import { VisibilityFixtures } from './visibility-fixtures.ts';
-import { auditTenant } from './audit-fixtures.ts';
 import { carousel, carouselAnswer, carouselCard } from './commerce-answer-fixtures.ts';
-import { auditRuntime } from '../src/audits/config.ts';
-import { auditInput } from '../src/audits/inputs.ts';
-import { createAudits } from '../src/audits/creation.ts';
+import { cleanupShelf, shelfAudit } from './commerce-shelf-support.ts';
 import { AuditQueue, type AuditTask } from '../src/queue/audit-queue.ts';
 import { persistExecutionSuccess, type ExecutionResult } from '../src/audits/result-persistence.ts';
-import { categoryByName, newProduct, addMembership } from '../src/commerce/catalog-store.ts';
 import { prepareShelfExecution } from '../src/commerce/shelf.ts';
 import { finalizeCommerceShelf, shelfMetrics } from '../src/commerce/shelf-metrics.ts';
 import { auditProjections } from '../src/audits/projections.ts';
 import {
   observedPrice,
+  matchPageUrl,
   matchRecommendation,
   prepareRecommendations,
   resolvedCompetitorUrl,
@@ -22,28 +19,10 @@ import {
 } from '../src/commerce/shelf-parsing.ts';
 
 const db = testDatabase(),
-  fixtures = new VisibilityFixtures(db),
-  runtime = auditRuntime({});
+  fixtures = new VisibilityFixtures(db);
 const tasks: string[] = [],
   workspaces: string[] = [];
-afterEach(async () => {
-  if (tasks.length) {
-    await db.deleteFrom('execution_cost_projections').where('task_id', 'in', tasks).execute();
-    await asOwner((owner) =>
-      owner.deleteFrom('provider_attempts').where('task_id', 'in', tasks).execute(),
-    );
-  }
-  if (workspaces.length)
-    await asOwner((owner) =>
-      owner
-        .deleteFrom('commerce_recommendation_observations')
-        .where('workspace_id', 'in', workspaces)
-        .execute(),
-    );
-  await fixtures.cleanup();
-  tasks.length = 0;
-  workspaces.length = 0;
-});
+afterEach(() => cleanupShelf(db, fixtures, { tasks, workspaces }));
 afterAll(async () => {
   await db.destroy();
 });
@@ -53,48 +32,9 @@ const emptyTarget: FrozenShelfTarget = {
   products: [],
   approved_competitors: [],
 };
-async function shoeAudit(repetitions: number) {
-  const t = await auditTenant(db, fixtures),
-    foreign = await auditTenant(db, fixtures);
-  workspaces.push(t.workspaceId, foreign.workspaceId);
-  const scope = { workspaceId: t.workspaceId, projectId: t.projectId };
-  const category = await categoryByName(db, scope, 'Shoes');
-  const product = await newProduct(db, scope, 'https://shop.example/products/road');
-  await db
-    .updateTable('commerce_products')
-    .set({ name: 'Frozen road shoe', brand: 'Acme', price: '12.50' })
-    .where('id', '=', product.id)
-    .execute();
-  await addMembership(db, scope, product.id, category.id, null);
-  await db
-    .insertInto('commerce_prompt_targets')
-    .values({
-      id: randomUUID(),
-      workspace_id: t.workspaceId,
-      project_id: t.projectId,
-      prompt_id: t.promptId,
-      target_kind: 'category',
-      target_id: category.id,
-      template_version: 'test',
-      approved_at: new Date(),
-      created_at: new Date(),
-    })
-    .execute();
-  const [auditId] = await createAudits(
-    db,
-    t.workspaceId,
-    auditInput.parse({
-      project_id: t.projectId,
-      prompt_ids: [t.promptId],
-      engines: ['chatgpt'],
-      repetitions,
-      audit_scope: 'commerce',
-    }),
-    {},
-    runtime,
-  );
-  return { t, foreign, product, auditId };
-}
+const shoeAudit = (repetitions: number) =>
+  shelfAudit(db, fixtures, workspaces, { repetitions, auditScope: 'commerce' });
+
 describe('frozen Commerce shelf projections', () => {
   it('retains list rank and prose boundaries across long whitespace runs', async () => {
     const gap = ' '.repeat(20_000);
@@ -212,6 +152,7 @@ describe('frozen Commerce shelf projections', () => {
     const product = {
       id: randomUUID(),
       canonical_url: 'https://shop.example/p/runner',
+      page_urls: [],
       name: 'Acme Runner',
       brand: 'Acme',
       attributes: { colour: 'black', size: 10, series: 'Trailblazer' },
@@ -247,6 +188,36 @@ describe('frozen Commerce shelf projections', () => {
     expect(holder('Acme Runners club meets weekly')).toBe('none');
     expect(holder('Anything black from Acme')).toBe('none');
     expect(holder('Acme Trailblazer edition')).toBe('owned:Acme Runner');
+  });
+  it('matches a model name without gender words or the brand, and any page of the product', () => {
+    const shoe = (gender: string, slug: string) => ({
+      id: randomUUID(),
+      canonical_url: `https://www.allbirds.com/products/${slug}`,
+      page_urls: [
+        `https://www.allbirds.com/products/${slug}`,
+        `https://www.allbirds.com/products/${slug}-natural-black`,
+      ],
+      name: `${gender} Tree Runner`,
+      brand: 'Allbirds',
+      attributes: {},
+    });
+    const mens = shoe("Men's", 'mens-tree-runners'),
+      womens = shoe("Women's", 'womens-tree-runners');
+    const cruiser = { ...shoe("Men's", 'mens-cruiser'), name: "Men's Cruiser" };
+    const target = { products: [mens, womens, cruiser], approved_competitors: [] };
+    const holder = (text: string) => matchRecommendation(text, target).product?.name ?? 'none';
+    expect(holder('1. **Allbirds Tree Runners** – $98, breathable eucalyptus knit')).toBe(
+      "Men's Tree Runner",
+    );
+    expect(holder("2. Allbirds Women's Tree Runner – light for travel")).toBe(
+      "Women's Tree Runner",
+    );
+    expect(holder("Allbirds Women's Tree Runners for travel")).toBe("Women's Tree Runner");
+    expect(holder('3. The Allbirds Cruiser for casual wear')).toBe('none');
+    expect(
+      matchPageUrl('https://www.allbirds.com/products/womens-tree-runners-natural-black', target)
+        .product?.name,
+    ).toBe("Women's Tree Runner");
   });
   it('distinguishes zero visibility from unavailable slot and position metrics', () => {
     const row = (values: Record<string, unknown> = {}) => ({
@@ -733,6 +704,7 @@ describe('frozen Commerce shelf projections', () => {
       .select(['id', 'target_kind', 'canonical_url', 'product_name', 'state'])
       .where('workspace_id', '=', t.workspaceId)
       .orderBy('target_kind')
+      .orderBy('state')
       .execute();
     expect(candidates.map(({ id: _id, ...row }) => row)).toEqual([
       {

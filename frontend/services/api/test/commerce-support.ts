@@ -8,7 +8,26 @@ import { SiteFixtures, storedFacts } from './site-health-fixtures.ts';
 import { prompt, promptSet } from './prompt-fixtures.ts';
 import { testDatabase } from './support.ts';
 
-async function seed(db: Database) {
+type CatalogPage = { url: string; kind: 'product' | 'category'; facts: Record<string, unknown> };
+const defaultPages: CatalogPage[] = [false, true].map((product) => {
+  const url = product
+    ? 'https://example.com/products/widget'
+    : 'https://example.com/collections/tools';
+  return {
+    url,
+    kind: product ? 'product' : 'category',
+    facts: {
+      canonical_url: url,
+      headings: { h1_texts: [product ? 'Widget' : 'Tools'] },
+      structured_data: product
+        ? { product: { sku: ['W1'], price: ['12.50'], price_currency: ['USD'] } }
+        : {},
+      links: { anchors: [{ region: 'main', url: '/collections/tools/products/widget' }] },
+    },
+  };
+});
+
+async function seed(db: Database, pages = defaultPages) {
   const fixtures = new SiteFixtures(db);
   const seed = await fixtures.crawl('queued');
   const brandId = randomUUID();
@@ -43,25 +62,12 @@ async function seed(db: Database) {
     })
     .execute();
   const analyses: string[] = [];
-  for (const product of [false, true]) {
-    const url = product
-      ? 'https://example.com/products/widget'
-      : 'https://example.com/collections/tools';
-    const page = await /* NOSONAR */ fixtures.page(
-      seed,
-      url,
-      storedFacts({
-        canonical_url: url,
-        headings: { h1_texts: [product ? 'Widget' : 'Tools'] },
-        structured_data: product
-          ? { product: { sku: ['W1'], price: ['12.50'], price_currency: ['USD'] } }
-          : {},
-        links: { anchors: [{ region: 'main', url: '/collections/tools/products/widget' }] },
-      }),
-    );
+  for (const { url, kind, facts } of pages) {
+    const page = await /* NOSONAR */ fixtures.page(seed, url, storedFacts(facts));
     await db // NOSONAR
       .updateTable('site_page_analyses')
-      .set({ page_kind: product ? 'product' : 'category' })
+      .set({ page_kind: kind })
+      .where('workspace_id', '=', seed.workspaceId)
       .where('id', '=', page.analysisId)
       .execute();
     analyses.push(page.analysisId);
@@ -137,6 +143,7 @@ export async function commerceFixture<T>(phase: string, ...args: string[]): Prom
   try {
     return await db.transaction().execute(async (trx) => {
       if (phase === 'seed') return (await seed(trx)) as T;
+      if (phase === 'pages') return (await seed(trx, JSON.parse(args[0]!))) as T;
       if (phase === 'prompt')
         return (await commercePrompt(trx, args[0]!, args[1]!, args[2]!, args[3])) as T;
       throw new Error(`Unknown Commerce fixture phase: ${phase}`);

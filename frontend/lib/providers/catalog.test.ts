@@ -37,11 +37,31 @@ describe('engine catalogue', () => {
     expect(engines.order.map((engine) => [engine, engines.label(engine)])).toEqual([
       ['chatgpt_search', 'ChatGPT Search'],
       ['gemini_consumer', 'Gemini'],
+      ['meta_ai', 'Meta AI'],
       ['chatgpt', 'ChatGPT API'],
       ['gemini', 'Gemini API'],
       ['claude', 'Claude API'],
       ['google_ai_overview', 'Google AI Overview'],
       ['google_ai_mode', 'Google AI Mode'],
+    ]);
+  });
+
+  it('names the provider only for an engine whose label another engine shares', () => {
+    const metaAi = providerCatalogFixture.engines.find(
+      (engine) => engine.logical_engine === 'meta_ai',
+    );
+    const shared = engineCatalog({
+      ...providerCatalogFixture,
+      engines: [
+        ...providerCatalogFixture.engines,
+        { ...metaAi, logical_engine: 'gemini_cloro', label: 'Gemini' },
+      ],
+    } as never);
+    expect(['gemini_consumer', 'gemini_cloro', 'meta_ai', 'chatgpt'].map(shared.provider)).toEqual([
+      'DataForSEO',
+      'cloro',
+      null,
+      null,
     ]);
   });
 
@@ -167,6 +187,7 @@ describe('buildProviderGroups', () => {
         'basic',
         ['chatgpt_search', 'gemini_consumer', 'google_ai_overview', 'google_ai_mode'],
       ],
+      ['cloro', 'key', ['meta_ai']],
       ['openai', 'key', ['chatgpt']],
       ['google', 'key', ['gemini']],
       ['anthropic', 'key', ['claude']],

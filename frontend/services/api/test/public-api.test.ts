@@ -699,7 +699,9 @@ describe('public API requests', () => {
       paths: Record<string, Record<string, unknown>>;
       components: { schemas: Record<string, unknown> };
     };
-    expect(document.paths['/v1/projects/{project_id}/audits']).toHaveProperty('post');
+    expect(document.paths['/v1/projects/{project_id}/audits']).toMatchObject({
+      post: { security: [{ apiKey: ['audits:run'] }] },
+    });
     expect(Object.keys(document.paths).every((path) => path.startsWith('/v1/'))).toBe(true);
     expect(document.paths['/v1/projects/{project_id}/prompt-sets/{prompt_set_id}']).toMatchObject({
       get: {
@@ -708,6 +710,7 @@ describe('public API requests', () => {
             content: { 'application/json': { schema: { $ref: '#/components/schemas/PromptSet' } } },
           },
         },
+        security: [{ apiKey: ['read'] }],
       },
     });
     const refs = [
