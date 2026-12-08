@@ -35,7 +35,7 @@ export function CompetitorsScreen() {
   return (
     <ReportPage
       actions={
-        <TextLink underline="hover" box="go" href="/agent/context?tab=competitors">
+        <TextLink text="link" underline="hover" box="go" href="/agent/context?tab=competitors">
           Edit competitors
         </TextLink>
       }

@@ -1,6 +1,8 @@
 import {
+  commerceProductIssuesFilterSchema,
   commerceProductSortSchema,
   commerceProductSourceSchema,
+  type CommerceProductIssuesFilter,
   type CommerceProductSort,
   type CommerceProductSource,
 } from '@citeladder/contracts/commerce-suite';
@@ -11,7 +13,12 @@ import {
   type ProductWindowDays,
 } from '@/lib/config/commerce';
 import { TABLE_DEFAULT_PAGE_SIZE, type TablePageSize } from '@/lib/config/tables';
-import { optionalStringUrlCodec, stringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
+import {
+  optionalStringUrlCodec,
+  stringUrlCodec,
+  useUrlState,
+  type UrlCodec,
+} from '@/lib/navigation/url-state';
 
 export type ProductFilters = Readonly<{
   source: CommerceProductSource;
@@ -20,12 +27,17 @@ export type ProductFilters = Readonly<{
   engine: string | null;
   promptSet: string | null;
   q: string;
+  issues: CommerceProductIssuesFilter | null;
   sort: CommerceProductSort;
 }>;
 
 const SOURCE_CODEC = stringUrlCodec(commerceProductSourceSchema.options, 'catalog');
 const SORT_CODEC = stringUrlCodec(commerceProductSortSchema.options, 'visibility');
 const WINDOW_CODEC = stringUrlCodec(PRODUCT_WINDOW_DAYS, PRODUCT_DEFAULT_WINDOW);
+const ISSUES_CODEC: UrlCodec<CommerceProductIssuesFilter | null> = {
+  parse: (raw) => commerceProductIssuesFilterSchema.safeParse(raw).data ?? null,
+  serialize: (value) => value,
+};
 
 export const DEFAULT_PRODUCT_FILTERS: ProductFilters = {
   source: 'catalog',
@@ -34,6 +46,7 @@ export const DEFAULT_PRODUCT_FILTERS: ProductFilters = {
   engine: null,
   promptSet: null,
   q: '',
+  issues: null,
   sort: 'visibility',
 };
 
@@ -50,6 +63,7 @@ export function productSearch(
   if (filters.category) params.set('category', filters.category);
   if (filters.engine) params.set('engine', filters.engine);
   if (filters.promptSet) params.set('prompt_set', filters.promptSet);
+  if (filters.issues) params.set('issues', filters.issues);
   const q = filters.q.trim();
   if (q) params.set('q', q);
   return params.toString();
@@ -68,9 +82,13 @@ export function overviewSearch(filters: OverviewFilters): string {
   return params.toString();
 }
 
+export function useProductWindow() {
+  return useUrlState('window', WINDOW_CODEC);
+}
+
 export function useOverviewFilters() {
   const [category, setCategory] = useUrlState('category', optionalStringUrlCodec);
-  const [windowDays, setWindow] = useUrlState('window', WINDOW_CODEC);
+  const [windowDays, setWindow] = useProductWindow();
   const filters: OverviewFilters = { category, window: windowDays };
   return { filters, setCategory, setWindow };
 }
@@ -104,6 +122,7 @@ export function useProductFilters() {
   const [promptSet, setPromptSet] = useUrlState('prompt_set', optionalStringUrlCodec);
   const [q, setQ] = useUrlState('q', optionalStringUrlCodec, { history: 'replace' });
   const [sort, setSort] = useUrlState('sort', SORT_CODEC);
+  const [issues, setIssues] = useUrlState('issues', ISSUES_CODEC);
   const filters: ProductFilters = {
     source,
     category,
@@ -111,6 +130,7 @@ export function useProductFilters() {
     engine,
     promptSet,
     q: q ?? '',
+    issues,
     sort,
   };
   return {
@@ -122,5 +142,6 @@ export function useProductFilters() {
     setPromptSet,
     setQ: (value: string) => setQ(value || null),
     setSort,
+    setIssues,
   };
 }

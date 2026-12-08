@@ -308,7 +308,11 @@ describe('opportunity_refresh', () => {
   });
 
   async function uncoveredCategoryRun(tenant: Tenant, completedAt: Date) {
-    const auditId = await visibility.audit(tenant, { scope: 'commerce', completedAt });
+    const auditId = await visibility.audit(tenant, {
+      scope: 'commerce',
+      completedAt,
+      configuration: { commerce_measurement: { targets: [], prompt_target_ids: [] } },
+    });
     const categoryId = randomUUID();
     const promptId = await prompt(db, await promptSet(db, tenant.projectId), `best ${categoryId}`);
     await db

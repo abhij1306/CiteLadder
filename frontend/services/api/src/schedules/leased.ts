@@ -4,6 +4,7 @@ import type { Database } from '../db/database.ts';
 import { ApiError } from '../errors.ts';
 import type { CrawlSchedules } from '../generated/db-schema.ts';
 import type { Logger } from '../logging.ts';
+import { projectLive } from '../projects/live.ts';
 
 type ClaimTable = 'audit_schedules' | LeasedTable;
 export type LeasedTable = 'crawl_schedules';
@@ -50,6 +51,7 @@ export function claimDueLeased(
       .select(['id', 'workspace_id', 'project_id', 'next_run_at'])
       .where('enabled', '=', true)
       .where('next_run_at', '<=', options.at)
+      .where(projectLive(`${source.table}.project_id`))
       .where((eb) =>
         eb.or([
           eb('lease_expires_at', 'is', null),

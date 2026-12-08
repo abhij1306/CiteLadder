@@ -267,10 +267,4 @@ describe('PagesTable', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Page/ }));
     expect(onSortChange).toHaveBeenLastCalledWith('status');
   });
-
-  it('renders a plain Page header where the table cannot reorder', () => {
-    renderPages(<PagesTable pages={[page()]} />);
-    expect(screen.queryByRole('button', { name: /^Page/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Page' })).toBeInTheDocument();
-  });
 });

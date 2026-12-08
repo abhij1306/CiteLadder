@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 
 import { cohortNamesBrand, scoringConfig } from '../analysis/scoring.ts';
+import { enqueuePerceptionAlertEvaluation } from '../alerts/triggers.ts';
 import { policy } from '../config.ts';
 import { meterFor } from '../models/metering.ts';
 import type { FactCheckPolicy, PerceptionPolicy } from '../config/perception.ts';
@@ -171,6 +172,11 @@ function persist({
       .returning('id')
       .executeTakeFirst();
     if (!inserted || outcome.outcome !== 'classified') return;
+    await enqueuePerceptionAlertEvaluation(db, {
+      workspaceId: task.workspace_id,
+      projectId,
+      auditId: subject.audit_id,
+    });
     if (labelled.stored.length)
       await db
         .insertInto('entity_sentiments')

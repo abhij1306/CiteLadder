@@ -216,8 +216,13 @@ describe('prompt generation at the PostgreSQL boundary', () => {
     ).rejects.toMatchObject({ status: 429 });
     await spendBudget(db, calls, tenant.workspaceId, { amount: calls.limit });
     const deps = dependencies();
-    await expect(generate(deps)).rejects.toMatchObject({ status: 429 });
+    await expect(generate(deps)).rejects.toMatchObject({
+      status: 429,
+      code: 'workspace_usage_limit_exceeded',
+    });
     expect(deps.io.fetch).not.toHaveBeenCalled();
+    const result = await generate({ ...deps, unlimited: true });
+    expect(result.candidates).toHaveLength(2);
   });
   it('windows platform judge calls per workspace across runs', async () => {
     const deps = dependencies(0.9);

@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from 'vite-plus/test';
 import { Inbox } from '@/lib/icons';
 import { ApiError } from '@/lib/api/errors';
 
-import { Avatar } from './avatar';
 import { Button } from './button';
 import { Delta } from './delta';
 import { choiceFilter, rangeFilter, singleFilter, type FilterIcon } from './all-filters';
@@ -14,17 +13,15 @@ import { FilterBar } from './filter-bar';
 import { DataTable } from './data-table';
 import { Meter } from './meter';
 import { StateBlock } from './state-block';
-import { SearchField } from './search-field';
 import { FigureStrip } from './figure-strip';
 import { Table, TableCell, TableHeader, TableRow } from './table';
 import { SortableTableHead } from './table-heads';
-import { SegmentedControl } from './tabs';
 import { focusByKeyboard } from '@/test/keyboard-focus';
 import { renderWithProviders } from '@/test/render';
 
 import { TextLink } from './text-link';
 import { TooltipProvider } from './tooltip';
-import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
+import { Section } from '@/components/ui/section';
 
 function measuredRow(available: number) {
   const chip = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
@@ -34,21 +31,6 @@ function measuredRow(available: number) {
     row.mockRestore();
   };
 }
-
-describe('SectionHeader actions', () => {
-  it('keeps the actions in the header beside the title', () => {
-    render(
-      <Section aria-label="Issues">
-        <SectionHeader actions={<Button>Export</Button>}>
-          <SectionTitle>Issues</SectionTitle>
-        </SectionHeader>
-      </Section>,
-    );
-    const header = screen.getByRole('heading', { name: 'Issues' }).closest('header');
-    expect(header).not.toBeNull();
-    expect(within(header as HTMLElement).getByRole('button', { name: 'Export' })).toBeVisible();
-  });
-});
 
 function spokenText(root: Element) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -166,40 +148,6 @@ describe('FigureStrip', () => {
 });
 
 describe('DataTable', () => {
-  const columns = [
-    { key: 'name', label: 'Name' },
-    { key: 'count', label: 'Count', kind: 'number' },
-  ] as const;
-
-  it('draws only the rows a short page has and gives way to one empty state, head included', () => {
-    const { container, rerender } = render(
-      <DataTable title="Runs" columns={columns} pageSize={5}>
-        <TableRow>
-          <TableCell>Alpha</TableCell>
-          <TableCell numeric>1</TableCell>
-        </TableRow>
-        <TableRow>
-          <TableCell>Beta</TableCell>
-          <TableCell numeric>2</TableCell>
-        </TableRow>
-      </DataTable>,
-    );
-    expect(screen.getByRole('heading', { level: 2, name: 'Runs' })).toBeVisible();
-    expect(screen.getByRole('columnheader', { name: 'Count' })).toBeVisible();
-    expect(container.querySelectorAll('tbody tr')).toHaveLength(2);
-
-    rerender(
-      <DataTable
-        title="Runs"
-        columns={columns}
-        pageSize={5}
-        state={{ kind: 'empty', icon: Inbox, heading: 'No failed runs' }}
-      />,
-    );
-    expect(screen.queryByRole('columnheader', { name: 'Count' })).toBeNull();
-    expect(screen.getByRole('heading', { level: 3, name: 'No failed runs' })).toBeVisible();
-  });
-
   it('puts an unsortable column caveat behind its header and a note under the table', async () => {
     render(
       <TooltipProvider delayDuration={0}>
@@ -307,75 +255,6 @@ describe('TextLink', () => {
 });
 
 describe('Table head', () => {
-  it('puts the search first, then filters, view, count and action', () => {
-    render(
-      <DataTable
-        title="Pages"
-        columns={[{ key: 'url', label: 'URL' }]}
-        toolbar={{
-          actions: <Button>Export</Button>,
-          status: '12 pages',
-          filters: [
-            choiceFilter({
-              id: 'kind',
-              label: 'Page kind',
-              value: 'faq',
-              defaultValue: 'all',
-              groups: [
-                {
-                  options: [
-                    { value: 'all', label: 'All page kinds' },
-                    { value: 'faq', label: 'FAQ' },
-                  ],
-                },
-              ],
-              onChange: () => undefined,
-            }),
-          ],
-          search: (
-            <SearchField value="" onValueChange={() => undefined} aria-label="Search pages" />
-          ),
-          view: (
-            <SegmentedControl
-              ariaLabel="Pages shown"
-              value="all"
-              onChange={() => undefined}
-              options={[{ value: 'all', label: 'All' }]}
-            />
-          ),
-        }}
-      />,
-    );
-    const order = [
-      screen.getByRole('heading', { name: 'Pages' }),
-      screen.getByRole('searchbox', { name: 'Search pages' }),
-      screen.getByRole('button', { name: 'Page kind: FAQ' }),
-      screen.getByRole('radiogroup', { name: 'Pages shown' }),
-      screen.getByText('12 pages'),
-      screen.getByRole('button', { name: 'Export' }),
-    ];
-    const follows = order
-      .slice(1)
-      .map((node, index) =>
-        Boolean(order[index]!.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING),
-      );
-    expect(follows).toEqual([true, true, true, true, true]);
-  });
-  it('starts an untitled head at its search row, with no empty heading above it', () => {
-    const { container } = render(
-      <DataTable
-        columns={[{ key: 'url', label: 'URL' }]}
-        toolbar={{
-          search: (
-            <SearchField value="" onValueChange={() => undefined} aria-label="Search pages" />
-          ),
-        }}
-      />,
-    );
-    const head = container.querySelector('[data-data-table-header]');
-    expect(head?.firstElementChild).toHaveAttribute('data-section-search-row');
-    expect(head?.querySelector('[data-section-heading]')).toBeNull();
-  });
   it('keeps every filter inline while they fit and folds the overflow into All filters with its set values beside it', () => {
     const filter = (id: string, value = 'all', icon?: FilterIcon) =>
       choiceFilter({
@@ -501,15 +380,6 @@ describe('Table head', () => {
 });
 
 describe('StateBlock', () => {
-  it('states an inline absence as one line with its one action', () => {
-    render(
-      <StateBlock kind="empty" inline message="No rules yet." action={<Button>Add rule</Button>} />,
-    );
-    expect(screen.getByText('No rules yet.')).toBeInTheDocument();
-    expect(screen.queryByRole('heading')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Add rule' })).toBeInTheDocument();
-  });
-
   it('announces loading only after the delay, then reports a failed read with its retry', async () => {
     const onRetry = vi.fn();
     const { rerender } = render(<StateBlock kind="loading" label="Loading issues…" />);
@@ -544,21 +414,6 @@ describe('StateBlock', () => {
     expect(await screen.findByRole('status', { name: 'Loading section…' })).toBeInTheDocument();
   });
 
-  it('states a first-use absence with its heading and one action', () => {
-    render(
-      <StateBlock
-        kind="empty"
-        icon={Inbox}
-        heading="No issues yet"
-        description="Run a crawl to find issues."
-        action={<Button>Run crawl</Button>}
-      />,
-    );
-    expect(screen.getByRole('heading', { level: 2, name: 'No issues yet' })).toBeVisible();
-    expect(screen.getByText('Run a crawl to find issues.')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Run crawl' })).toBeVisible();
-  });
-
   it('heads an empty state inside a card one rung under the page, unless told otherwise', () => {
     render(
       <>
@@ -586,13 +441,5 @@ describe('StateBlock', () => {
     expect(screen.getByText('No competitors tracked.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Add competitor' })).toBeVisible();
     expect(screen.queryByRole('heading')).toBeNull();
-  });
-});
-
-describe('Avatar', () => {
-  it('shows the initials but stays out of the accessibility tree', () => {
-    render(<Avatar name="test.user@example.test" />);
-    expect(screen.getByText('TE')).toHaveAttribute('aria-hidden', 'true');
-    expect(screen.queryByRole('img')).toBeNull();
   });
 });

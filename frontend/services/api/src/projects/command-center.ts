@@ -6,6 +6,7 @@ import type { z } from 'zod';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { notFound } from '../errors.ts';
+import { ANALYTICS_PROVIDERS } from '../integrations/config.ts';
 import type { Audits } from '../generated/db-schema.ts';
 import { listOpportunities, readOpportunityOrder } from '../opportunities/reads.ts';
 import { currentSiteCrawl } from '../site-health/reads/crawl.ts';
@@ -239,6 +240,7 @@ async function loopEvidence(db: Database, scope: ProjectScope) {
       .selectAll()
       .where('workspace_id', '=', scope.workspaceId)
       .where('project_id', '=', scope.projectId)
+      .where('provider', 'in', ANALYTICS_PROVIDERS)
       .where('status', '=', 'active')
       .orderBy('updated_at', 'desc')
       .limit(1)

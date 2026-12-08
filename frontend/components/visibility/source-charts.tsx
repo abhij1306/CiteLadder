@@ -74,6 +74,7 @@ function UsagePlot({
       data={(query.data?.buckets ?? []).map((bucket, index) => ({
         label: bucketLabel(bucket),
         value: first.points[index]?.value ?? null,
+        timestamp: Date.parse(bucket),
       }))}
       series={usageComparisons(rest)}
       you={false}

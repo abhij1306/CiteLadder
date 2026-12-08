@@ -56,6 +56,7 @@ function SiteFactsViewPanel({ crawl, view }: Readonly<{ crawl: SiteCrawl; view: 
       <SectionHeader
         actions={
           <TextLink
+            text="link"
             underline="hover"
             box="go"
             projectId={crawl.project_id}

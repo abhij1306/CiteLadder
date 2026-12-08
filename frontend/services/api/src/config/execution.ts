@@ -8,16 +8,32 @@ export const interactiveExecution = {
 };
 
 export const interactiveCapacity = {
-  slots: 6,
+  slots: 4,
   retryAfterSeconds: 15,
   shutdownGraceMs: 8000,
 };
 
 export const runnerLanes = {
   idlePollMs: 5000,
+  transientFailureLimit: 3,
+  transientRetryMs: 5000,
+  transientRetryMaxMs: 60_000,
+  admissionRssBytes: 768 * 1024 * 1024,
 };
 
+export const runnerStart = { claimSeconds: 120 };
+
 export const handoverLeadMs = 180_000;
+
+const runnerTailMs = 600_000;
+
+export const runnerStop = {
+  laneGraceMs: 120_000,
+  hardStopMs: runnerTailMs - 60_000,
+  shutdownGraceMs: 5000,
+  releaseCapMs: 3000,
+  leasePoolSize: 2,
+};
 
 const defaults = {
   drainLockWaitMs: 15_000,

@@ -31,16 +31,21 @@ import {
   providerKeys,
   topicKeys,
   workspaceKeys,
+  agentConnectorKeys,
   apiKeyKeys,
+  alertKeys,
 } from './query-keys/core';
 import { integrationKeys } from './query-keys/integrations';
 import { runKeys, visibilityKeys } from './query-keys/runs';
 import { siteHealthKeys } from './query-keys/site-health';
 import { performanceKeys } from './query-keys/performance';
 import { webAnalyticsKeys } from './query-keys/web-analytics';
+import { projectNoteKeys } from './query-keys/project-notes';
 
 export const queryKeys = {
   auth: authKeys,
+  alerts: alertKeys,
+  agentConnectors: agentConnectorKeys,
   apiKeys: apiKeyKeys,
   brandDiscovery: brandDiscoveryKeys,
   workspaces: workspaceKeys,
@@ -57,6 +62,7 @@ export const queryKeys = {
   searchIntelligence: searchIntelligenceKeys,
   aiTraffic: aiTrafficKeys,
   webAnalytics: webAnalyticsKeys,
+  projectNotes: projectNoteKeys,
   actions: actionKeys,
   agent: agentKeys,
   commerce: commerceKeys,

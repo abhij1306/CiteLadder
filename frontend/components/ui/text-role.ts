@@ -1,24 +1,10 @@
 import { cn } from '@/lib/utils';
 
-const TEXT_ROLE = {
-  caption: 'text-caption font-sans',
-  'caption-strong': 'text-caption-strong font-sans',
-  'caption-mono': 'text-caption font-mono',
-  code: 'text-code font-mono',
-  body: 'text-body font-sans',
-  'body-lg': 'text-body-lg font-sans',
-  label: 'text-label font-sans',
-  heading: 'text-heading font-sans',
-  title: 'text-title font-display',
-  'page-title': 'text-page-title font-sans',
-  figure: 'text-figure font-figure tabular-nums',
-} as const;
-
-export type TextRole = keyof typeof TEXT_ROLE;
-
 export const TEXT_TONE_CLASS = {
   ink: 'text-ink',
+  'ink-soft': 'text-ink-soft',
   'ink-2': 'text-ink-2',
+  faint: 'text-faint',
   'accent-text': 'text-accent-text',
   positive: 'text-positive',
   negative: 'text-negative',
@@ -29,13 +15,47 @@ export const TEXT_TONE_CLASS = {
 
 export type TextTone = keyof typeof TEXT_TONE_CLASS;
 
-const SECONDARY_ROLES: ReadonlySet<TextRole> = new Set([
-  'caption',
-  'caption-strong',
-  'caption-mono',
-]);
+export type StatusTextTone = Extract<
+  TextTone,
+  'accent-text' | 'positive' | 'negative' | 'warning' | 'info'
+>;
 
-export const roleTone = (role: TextRole): TextTone => (SECONDARY_ROLES.has(role) ? 'ink-2' : 'ink');
+const role = (type: string, tone: TextTone) => ({ type, tone });
 
-export const textRoleClass = (role: TextRole, tone: TextTone = roleTone(role)) =>
-  cn(TEXT_ROLE[role], TEXT_TONE_CLASS[tone]);
+const TEXT_ROLE = {
+  'page-title': role('text-page-title font-sans', 'ink'),
+  title: role('text-title font-display', 'ink'),
+  heading: role('text-heading font-sans', 'ink'),
+  figure: role('text-figure font-figure tabular-nums', 'ink'),
+  label: role('text-label font-sans', 'ink'),
+  value: role('text-label font-sans tabular-nums', 'ink'),
+  'caption-value': role('text-caption-strong font-sans tabular-nums', 'ink'),
+  chip: role('text-caption-strong font-sans', 'ink'),
+  link: role('text-body font-sans', 'ink'),
+  code: role('text-code font-mono', 'ink'),
+  body: role('text-body font-sans', 'ink-soft'),
+  'body-lg': role('text-body-lg font-sans', 'ink-soft'),
+  description: role('text-body font-sans', 'ink-2'),
+  caption: role('text-caption font-sans', 'ink-2'),
+  'caption-strong': role('text-caption-strong font-sans', 'ink-2'),
+  'caption-mono': role('text-caption font-mono', 'ink-2'),
+  'table-head': role('text-table-head font-sans', 'ink-2'),
+} as const;
+
+export type TextRole = keyof typeof TEXT_ROLE;
+
+const roleTone = (name: TextRole): TextTone => TEXT_ROLE[name].tone;
+
+export const textRoleClass = (name: TextRole, tone: TextTone = roleTone(name)) =>
+  cn(TEXT_ROLE[name].type, TEXT_TONE_CLASS[tone]);
+
+export const ABSENCE_CLASS = cn('font-plain', TEXT_TONE_CLASS.faint);
+
+export const roleDeclarations = (name: TextRole) => {
+  const { type, tone } = TEXT_ROLE[name];
+  const size = type.split(' ')[0];
+  return [
+    `color: var(--${TEXT_TONE_CLASS[tone].replace('text-', 'text-color-')})`,
+    `font-weight: var(--${size}--font-weight)`,
+  ];
+};

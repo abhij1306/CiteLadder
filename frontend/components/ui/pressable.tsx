@@ -3,8 +3,8 @@ import type { ButtonHTMLAttributes, ReactElement, Ref } from 'react';
 import {
   textRoleClass,
   TEXT_TONE_CLASS,
+  type StatusTextTone,
   type TextRole,
-  type TextTone,
 } from '@/components/ui/text-role';
 import { cn } from '@/lib/utils';
 
@@ -13,7 +13,7 @@ export type PressableProps = Omit<
   'className' | 'style'
 > & {
   ref?: Ref<HTMLButtonElement>;
-  tone?: TextTone;
+  tone?: StatusTextTone;
   text?: TextRole;
   numeric?: boolean;
   look?: keyof typeof LOOK | SelectableLook;

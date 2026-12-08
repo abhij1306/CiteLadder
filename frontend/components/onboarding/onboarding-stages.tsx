@@ -22,6 +22,7 @@ import { hasConfirmedIcp, IcpAudience, IcpCategory } from './icp-confirmation';
 import { ReviewStep } from './review-step';
 import { useStaggeredSteps } from './use-staggered-steps';
 import { Notice } from '@/components/ui/notice';
+import { TitledSection } from '@/components/ui/section';
 
 const MARKET_OPTIONS = [{ value: 'GLOBAL', label: 'Global' }, ...MARKET_COUNTRIES];
 
@@ -134,7 +135,8 @@ export function DiscoveryStage({
   const warnings = discovery.discovery?.warnings ?? [];
   const failed = discovery.discovery?.status === 'failed';
   const errorCode = discovery.discovery?.error_code ?? '';
-  const rerunWarning = failed ? undefined : warnings.find((code) => RERUN_WARNINGS.has(code));
+  const canRerun = warnings.some((code) => RERUN_WARNINGS.has(code));
+  const missing = warnings.some((code) => MISSING_WARNINGS.has(code));
   const rerun = (
     <Button variant="secondary" onClick={onRerun} disabled={discovery.isRunning}>
       Run discovery again
@@ -157,11 +159,11 @@ export function DiscoveryStage({
         </div>
         {found.length > 0 ? <StepFindings title="Found so far" items={found} /> : null}
       </StepColumns>
-      {warningCallouts(warnings, rerunWarning).map(({ message, rerunnable }) => (
-        <Notice key={message} tone="warning" action={rerunnable ? rerun : undefined}>
-          {message}
+      {!failed && missing ? (
+        <Notice tone="warning" action={canRerun ? rerun : undefined}>
+          Some details could not be found. Add them in the next step.
         </Notice>
-      ))}
+      ) : null}
       {failed ? (
         <Notice
           tone="negative"
@@ -263,6 +265,7 @@ export function ReviewStage({
       title="Does this look right?"
       back={actions.back}
       next={actions.next}
+      framed={false}
     >
       <ReviewNotices failed={complete.isError}>
         {catalog.isError ? (
@@ -283,45 +286,49 @@ export function ReviewStage({
         <CompletionStateAlert failed={completionFailed} />
       </ReviewNotices>
       <StepColumns>
-        <Stack gap="workspace" box="shrink">
-          <ReviewStep
-            domains={domains}
-            competitors={competitors}
-            onToggleDomain={toggle(flow.setDomains)}
-            onToggleCompetitor={(index) =>
-              setCompetitors((items) =>
-                toggleCompetitor(items, { index, maximum: maximumCompetitors }),
-              )
-            }
-            onEditCompetitor={(index, name, domain) =>
-              setCompetitors((items) => editCompetitor(items, { index, name, domain }))
-            }
-            onRemoveCompetitor={(index) =>
-              setCompetitors((current) => current.filter((_, itemIndex) => itemIndex !== index))
-            }
-            onAddCompetitor={() =>
-              setCompetitors((items) => addCompetitor(items, maximumCompetitors))
-            }
-            maximumCompetitors={maximumCompetitors}
-            domainNote={
-              hasSelectedDomain ? undefined : 'Keep at least one website address selected.'
-            }
-            competitorNote={
-              flow.hasIncompleteCompetitor
-                ? 'Add a name and website for each selected competitor.'
-                : undefined
-            }
-          />
-        </Stack>
-        {profile ? (
+        <TitledSection title="Websites and competitors">
           <Stack gap="workspace" box="shrink">
-            <IcpCategory
-              profile={profile}
-              onChange={setProfile}
-              note={hasConfirmedIcp(profile) ? undefined : 'Choose or describe what you sell.'}
+            <ReviewStep
+              domains={domains}
+              competitors={competitors}
+              onToggleDomain={toggle(flow.setDomains)}
+              onToggleCompetitor={(index) =>
+                setCompetitors((items) =>
+                  toggleCompetitor(items, { index, maximum: maximumCompetitors }),
+                )
+              }
+              onEditCompetitor={(index, name, domain) =>
+                setCompetitors((items) => editCompetitor(items, { index, name, domain }))
+              }
+              onRemoveCompetitor={(index) =>
+                setCompetitors((current) => current.filter((_, itemIndex) => itemIndex !== index))
+              }
+              onAddCompetitor={() =>
+                setCompetitors((items) => addCompetitor(items, maximumCompetitors))
+              }
+              maximumCompetitors={maximumCompetitors}
+              domainNote={
+                hasSelectedDomain ? undefined : 'Keep at least one website address selected.'
+              }
+              competitorNote={
+                flow.hasIncompleteCompetitor
+                  ? 'Add a name and website for each selected competitor.'
+                  : undefined
+              }
             />
-            <IcpAudience profile={profile} onChange={setProfile} />
           </Stack>
+        </TitledSection>
+        {profile ? (
+          <TitledSection title="Your business">
+            <Stack gap="workspace" box="shrink">
+              <IcpCategory
+                profile={profile}
+                onChange={setProfile}
+                note={hasConfirmedIcp(profile) ? undefined : 'Choose or describe what you sell.'}
+              />
+              <IcpAudience profile={profile} onChange={setProfile} />
+            </Stack>
+          </TitledSection>
         ) : null}
       </StepColumns>
     </SetupStep>
@@ -366,6 +373,7 @@ function CompletionStateAlert({ failed }: Readonly<{ failed: boolean }>) {
 }
 
 const RERUN_WARNINGS = new Set(['research_degraded', 'competitors_not_found']);
+const MISSING_WARNINGS = new Set(['competitors_not_found', 'insufficient_evidence']);
 const SITE_FAILURES = new Set(['invalid_url', 'site_not_found', 'ssrf_blocked', 'out_of_scope']);
 
 function FailureRecovery({
@@ -389,29 +397,4 @@ function failureMessage(code: string): string {
   if (code === 'invalid_url') return 'The website address is invalid.';
   if (SITE_FAILURES.has(code)) return 'We could not open this website.';
   return 'Research did not finish.';
-}
-
-/** One callout per distinct message: several codes share the same reader-facing text. */
-export function warningCallouts(warnings: readonly string[], rerunWarning: string | undefined) {
-  const callouts = new Map<string, boolean>();
-  for (const code of warnings) {
-    const message = warningMessage(code);
-    callouts.set(message, (callouts.get(message) ?? false) || code === rerunWarning);
-  }
-  return [...callouts].map(([message, rerunnable]) => ({ message, rerunnable }));
-}
-
-const PARTIAL_RESEARCH = 'Some website details could not be confirmed.';
-
-function warningMessage(code: string): string {
-  const messages: Record<string, string> = {
-    research_degraded: PARTIAL_RESEARCH,
-    competitors_not_found: 'No competitors were confirmed.',
-    external_research_unavailable: PARTIAL_RESEARCH,
-    external_research_no_results: PARTIAL_RESEARCH,
-    conflicting_evidence: 'Sources disagreed about this business.',
-    insufficient_evidence: 'Too little evidence to confirm this business.',
-    site_health_deferred: 'The Website review was not started.',
-  };
-  return messages[code] ?? 'Some research could not be confirmed.';
 }

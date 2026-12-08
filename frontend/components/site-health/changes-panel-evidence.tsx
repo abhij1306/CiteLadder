@@ -36,7 +36,7 @@ function ChangeValue({ value, depth = 0 }: Readonly<{ value: unknown; depth?: nu
           </li>
         ))}
         {value.length > CHANGE_EVIDENCE_LIMIT ? (
-          <Text as="li" variant="body" tone="ink-2">
+          <Text as="li" variant="description">
             {value.length - CHANGE_EVIDENCE_LIMIT} more items not shown
           </Text>
         ) : null}
@@ -98,10 +98,10 @@ function ChangeRecord({ value, depth }: Readonly<{ value: object; depth: number 
     <TreeBranch as="dl">
       {fields.slice(0, CHANGE_EVIDENCE_LIMIT).map(([key, item]) => (
         <div key={key}>
-          <Text as="dt" variant="body" tone="ink-2" box="inline">
+          <Text as="dt" variant="description" box="inline">
             {boundedText(changeFieldLabel(key))}:{' '}
           </Text>
-          <Text as="dd" variant="body" tone="ink-2" box="inline" wrap="anywhere">
+          <Text as="dd" variant="description" box="inline" wrap="anywhere">
             {key === 'shingles' && Array.isArray(item) ? (
               `${item.length} text fingerprints`
             ) : (
@@ -113,7 +113,7 @@ function ChangeRecord({ value, depth }: Readonly<{ value: object; depth: number 
       {fields.length > CHANGE_EVIDENCE_LIMIT ? (
         <div>
           <dt className="sr-only">Additional evidence</dt>
-          <Text as="dd" variant="body" tone="ink-2">
+          <Text as="dd" variant="description">
             {fields.length - CHANGE_EVIDENCE_LIMIT} more fields not shown
           </Text>
         </div>
@@ -128,7 +128,7 @@ function EvidenceValue({ heading, value }: Readonly<{ heading: string; value: un
       <SectionHeader>
         <SectionTitle>{heading}</SectionTitle>
       </SectionHeader>
-      <Text as="div" variant="body" tone="ink-2" wrap="anywhere">
+      <Text as="div" variant="description" wrap="anywhere">
         <ChangeValue value={value} />
       </Text>
     </Section>

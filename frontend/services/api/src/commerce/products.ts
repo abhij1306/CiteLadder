@@ -3,6 +3,7 @@ import {
   commerceProductRowSchema,
 } from '@citeladder/contracts/commerce-suite';
 import type {
+  CommerceProductIssuesFilter,
   CommerceProductSort,
   CommerceProductSource,
 } from '@citeladder/contracts/commerce-suite';
@@ -18,6 +19,7 @@ import {
   encodeKeysetCursor,
   InvalidCursorError,
 } from '../http/keyset-cursor.ts';
+import { merchantIssueCounts } from './merchant-center.ts';
 import { UNCATEGORIZED_KEY } from './projection-facts.ts';
 import type { CommerceScope } from './reads.ts';
 
@@ -28,6 +30,7 @@ export type ProductQuery = {
   engine: string | null;
   promptSet: string | null;
   q: string | null;
+  issues?: CommerceProductIssuesFilter | null;
   sort: CommerceProductSort;
   cursor: string | null;
   limit: number;
@@ -81,7 +84,71 @@ const rowSchema = z.object({
   price_other: z.number().int().nullable(),
   merchants: z.array(z.object({ domain: z.string(), count: z.number().int() })).nullable(),
   category_ids: z.array(z.uuid()).nullable(),
+  feed_gtin: z.boolean().nullable(),
+  feed_brand: z.boolean().nullable(),
+  feed_description_chars: z.number().int().nullable(),
+  feed_category_depth: z.number().int().nullable(),
+  feed_image_count: z.number().int().nullable(),
+  revenue_currency: z.string().nullable(),
+  ai_revenue: z.number().nullable(),
+  merchant_issues: z.number().int().nullable(),
 });
+
+type FeedRow = Pick<
+  z.infer<typeof rowSchema>,
+  | 'kind'
+  | 'feed_gtin'
+  | 'feed_brand'
+  | 'feed_description_chars'
+  | 'feed_category_depth'
+  | 'feed_image_count'
+>;
+
+function feedSignals(row: FeedRow) {
+  if (
+    row.kind !== 'owned' ||
+    row.feed_gtin === null ||
+    row.feed_brand === null ||
+    row.feed_description_chars === null ||
+    row.feed_category_depth === null
+  )
+    return null;
+  return {
+    gtin: row.feed_gtin,
+    brand: row.feed_brand,
+    description_chars: row.feed_description_chars,
+    category_depth: row.feed_category_depth,
+    image_count: row.feed_image_count,
+  };
+}
+
+function feedLateral(scope: CommerceScope) {
+  const ws = scope.workspaceId,
+    project = scope.projectId;
+  return sql`
+      LEFT JOIN LATERAL (
+        SELECT (coalesce(p.gtin, '') ~ '[^[:space:]]'
+                  OR jsonb_path_exists(p.variants, '$[*].gtin ? (@ like_regex "[^[:space:]]")')) AS gtin,
+               p.brand ~ '[^[:space:]]' AS brand,
+               char_length(p.description)::int AS description_chars,
+               p.image_count,
+               (WITH RECURSIVE up(id, depth) AS (
+                  SELECT m.category_id, 1
+                  FROM commerce_product_categories m
+                  JOIN commerce_categories c ON c.id = m.category_id AND c.workspace_id = m.workspace_id
+                  WHERE m.workspace_id = ${ws} AND m.project_id = ${project}
+                    AND m.product_id = p.id AND c.normalized_name <> ${UNCATEGORIZED_KEY}
+                  UNION ALL
+                  SELECT c.parent_category_id, up.depth + 1
+                  FROM up JOIN commerce_categories c ON c.id = up.id
+                  WHERE c.workspace_id = ${ws} AND c.parent_category_id IS NOT NULL
+                ) CYCLE id SET looped USING trail
+                SELECT coalesce(max(depth), 0)::int FROM up WHERE NOT looped) AS category_depth
+        FROM commerce_products p
+        WHERE k.kind = 'owned' AND p.id = k.holder_id
+          AND p.workspace_id = ${ws} AND p.project_id = ${project}
+      ) feed ON true`;
+}
 
 const ESCAPED_MATCH = String.raw`\$&`;
 const likePattern = (text: string) => `%${text.replaceAll(/[\\%_]/gu, ESCAPED_MATCH)}%`;
@@ -223,6 +290,41 @@ export function holderRows(
       ${competitors}`;
 }
 
+function revenueRows(scope: CommerceScope, query: ProductQuery) {
+  const ws = scope.workspaceId,
+    project = scope.projectId,
+    days = query.windowDays;
+  const until = query.until ? sql`AND d.reporting_date <= ${query.until}::date` : NOTHING;
+  return sql`
+    revenue_window AS MATERIALIZED (
+      SELECT max(d.reporting_date) AS end_day, max(d.reporting_date) - ${days - 1}::int AS start_day
+      FROM ga4_item_revenue_days d
+      WHERE d.workspace_id = ${ws} AND d.project_id = ${project} AND d.complete ${until}
+    ),
+    revenue_days AS MATERIALIZED (
+      SELECT CASE WHEN count(*) FILTER (WHERE d.complete) = ${days}
+                   AND count(DISTINCT d.currency_code) = 1 AND bool_and(d.currency_code IS NOT NULL)
+                   AND sum(d.item_rows) > 0
+              THEN min(d.currency_code) END AS currency
+      FROM revenue_window w
+      JOIN ga4_item_revenue_days d ON d.workspace_id = ${ws} AND d.project_id = ${project}
+        AND d.reporting_date BETWEEN w.start_day AND w.end_day
+    ),
+    sku_owners AS MATERIALIZED (
+      SELECT s.sku, (array_agg(s.product_id))[1] AS product_id
+      FROM (
+        SELECT p.id AS product_id, p.sku FROM commerce_products p
+        WHERE p.workspace_id = ${ws} AND p.project_id = ${project} AND coalesce(p.sku, '') <> ''
+        UNION
+        SELECT p.id, v.value ->> 'sku' FROM commerce_products p
+        CROSS JOIN LATERAL jsonb_array_elements(p.variants) v
+        WHERE p.workspace_id = ${ws} AND p.project_id = ${project}
+          AND coalesce(v.value ->> 'sku', '') <> ''
+      ) s
+      GROUP BY s.sku HAVING count(DISTINCT s.product_id) = 1
+    )`;
+}
+
 export async function productMetrics(db: Database, scope: CommerceScope, query: ProductQuery) {
   const slotsInScope = scopedSlots(scope, query);
   const { cursor: _cursor, limit: _limit, ...rest } = query;
@@ -235,6 +337,7 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
     ? sql`AND (h.name ILIKE ${search} OR h.brand ILIKE ${search} OR h.url ILIKE ${search})`
     : NOTHING;
   const holderFilter = query.holder ? sql`AND ${query.holder}::uuid = ANY(h.members)` : NOTHING;
+  const issuesFilter = query.issues === 'with_issues' ? sql`AND mi.issues > 0` : NOTHING;
   const merchantLimit = query.allMerchants ? null : policy.commerce.products.merchant_limit;
   const afterCursor = position
     ? sql`WHERE (k.sort_key, k.name_key, k.holder_id)
@@ -242,6 +345,7 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
     : NOTHING;
   const result = await sql<unknown>`
     WITH ${slotsInScope},
+    ${merchantIssueCounts(scope)},
     slot_metrics AS (
       SELECT holder_id, count(*)::int AS appearances, count(best_rank)::int AS ordered,
              count(*) FILTER (WHERE best_rank = 1)::int AS wins,
@@ -259,6 +363,7 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
       FROM observed o WHERE o.holder_id IS NOT NULL AND o.merchant_domain <> ''
       GROUP BY o.holder_id, o.merchant_domain
     ),
+    ${revenueRows(scope, query)},
     holders AS (${holderRows(scope, query)}),
     filtered AS (
       SELECT h.*, lower(h.name) AS name_key,
@@ -266,13 +371,16 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
              coalesce(m.ordered, 0) AS ordered_appearances,
              m.position,
              CASE WHEN e.n > 0 THEN coalesce(m.appearances, 0)::float8 / e.n END AS visibility,
-             CASE WHEN m.ordered > 0 THEN m.wins::float8 / m.ordered END AS win_rate
+             CASE WHEN m.ordered > 0 THEN m.wins::float8 / m.ordered END AS win_rate,
+             mi.issues AS merchant_issues
       FROM holders h CROSS JOIN executions e
       LEFT JOIN slot_metrics m ON m.holder_id = h.holder_id
-      WHERE true ${searchFilter} ${holderFilter}
+      LEFT JOIN merchant_issues mi ON mi.product_id = h.holder_id AND h.kind = 'owned'
+      WHERE true ${searchFilter} ${holderFilter} ${issuesFilter}
     ),
     keyed AS (SELECT f.*, ${SORT_KEYS[query.sort]} AS sort_key FROM filtered f)
-    SELECT e.n AS executions, (SELECT count(*)::int FROM filtered) AS total, page.*
+    SELECT e.n AS executions, (SELECT count(*)::int FROM filtered) AS total,
+           (SELECT currency FROM revenue_days) AS revenue_currency, page.*
     FROM executions e
     LEFT JOIN LATERAL (
       SELECT k.holder_id, k.kind, k.name, k.name_key, k.brand, k.url, k.sort_key,
@@ -280,7 +388,11 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
              k.catalog_price, k.catalog_price_max, k.catalog_currency,
              cur.currency AS price_currency, price.median AS price_median,
              price.quoted AS price_quoted, price.other AS price_other,
-             merch.merchants, cats.category_ids
+             merch.merchants, cats.category_ids,
+             feed.gtin AS feed_gtin, feed.brand AS feed_brand,
+             feed.description_chars AS feed_description_chars,
+             feed.category_depth AS feed_category_depth, feed.image_count AS feed_image_count,
+             rev.ai_revenue, k.merchant_issues
       -- Cut the page first so the per-holder laterals below run only for its rows.
       FROM (SELECT * FROM keyed k ${afterCursor}
             ORDER BY k.sort_key, k.name_key, k.holder_id LIMIT ${query.limit + 1}) k
@@ -310,6 +422,16 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
         WHERE m.workspace_id = ${ws} AND m.project_id = ${project}
           AND m.product_id = k.holder_id AND c.normalized_name <> ${UNCATEGORIZED_KEY}
       ) cats ON true
+      ${feedLateral(scope)}
+      LEFT JOIN LATERAL (
+        SELECT CASE WHEN k.kind = 'owned' AND rd.currency IS NOT NULL AND bool_or(so.sku IS NOT NULL)
+                    THEN coalesce(sum(r.ai_item_revenue), 0) END AS ai_revenue
+        FROM revenue_days rd CROSS JOIN revenue_window w
+        LEFT JOIN sku_owners so ON so.product_id = k.holder_id
+        LEFT JOIN ga4_item_revenue_daily r ON r.workspace_id = ${ws} AND r.project_id = ${project}
+          AND r.item_id = so.sku AND r.reporting_date BETWEEN w.start_day AND w.end_day
+        GROUP BY rd.currency
+      ) rev ON true
       ORDER BY k.sort_key, k.name_key, k.holder_id
     ) page ON true
     ORDER BY page.sort_key, page.name_key, page.holder_id
@@ -324,6 +446,7 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
     window_days: query.windowDays,
     executions: first.executions,
     total: first.total,
+    revenue_currency: first.revenue_currency,
     items: shown.map((row) => ({
       holder_id: row.holder_id,
       kind: row.kind,
@@ -351,6 +474,9 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
               currency: row.catalog_currency ?? '',
             },
       merchants: row.merchants ?? [],
+      feed: feedSignals(row),
+      ai_revenue: row.ai_revenue,
+      merchant_issues: row.merchant_issues,
     })),
     next_cursor:
       present.length > query.limit && last

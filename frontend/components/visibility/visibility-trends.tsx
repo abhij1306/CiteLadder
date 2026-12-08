@@ -9,6 +9,7 @@ import { StateBlock } from '@/components/ui/state-block';
 import { AreaChart } from '@/components/ui/area-chart';
 import { type TrendSeries } from '@/components/ui/series-data';
 import { RankedBrandMark } from '@/components/visibility/ranked-brand-mark';
+import { ChartNotesAction } from '@/components/visibility/chart-notes';
 import { Text } from '@/components/ui/typography';
 import type {
   NetSentiment,
@@ -66,7 +67,7 @@ export function InsightsLede({ selected }: Readonly<{ selected: Visibility }>) {
             {headline}
           </Text>
           {sub ? (
-            <Text as="p" variant="body" tone="ink-2">
+            <Text as="p" variant="description">
               {sub}
             </Text>
           ) : null}
@@ -236,6 +237,7 @@ export function BrandTrendPanel({
               ]}
               onChange={(value) => onFocus(value === ALL_BRANDS ? null : value)}
             />
+            <ChartNotesAction />
           </>
         }
       >

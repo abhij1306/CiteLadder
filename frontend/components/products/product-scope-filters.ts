@@ -7,7 +7,11 @@ import {
 import { formatCount } from '@/lib/format';
 import { nestedCategories } from '@/lib/products/category-tree';
 import type { useEngineCatalog } from '@/lib/providers/engines';
-import type { CommerceCatalog } from '@citeladder/contracts/commerce-suite';
+import {
+  commerceProductIssuesFilterSchema,
+  type CommerceCatalog,
+  type CommerceProductIssuesFilter,
+} from '@citeladder/contracts/commerce-suite';
 
 export function windowFilter(
   value: ProductWindowDays,
@@ -58,6 +62,20 @@ export function productScopeFilters({
       onChange: scope.setPromptSet,
     }),
   ];
+}
+
+export function issuesFilter(
+  value: CommerceProductIssuesFilter | null,
+  onChange: (value: CommerceProductIssuesFilter | null) => void,
+): FilterDefinition {
+  return singleFilter({
+    id: 'issues',
+    label: 'Issues',
+    allLabel: 'All products',
+    value,
+    options: [{ value: 'with_issues', label: 'With Merchant Center issues' }],
+    onChange: (next) => onChange(commerceProductIssuesFilterSchema.safeParse(next).data ?? null),
+  });
 }
 
 export function categoryFilter(

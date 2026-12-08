@@ -13,6 +13,7 @@ export async function recoverAnalyticsLeases(db: Database, batchSize: number, sc
   const rows = await reclaimExpiredLeases(db, {
     lane: ANALYTICS_LANE,
     batchSize,
+    retryNow: scope !== undefined,
     scope: scope
       ? sql<boolean>`${kinds} and workspace_id = ${scope.workspaceId} and id in (${sql.join(scope.taskIds)})`
       : kinds,

@@ -1,5 +1,6 @@
 import type { VisibilityAdsResponse } from '@citeladder/contracts/visibility-ads';
 
+import { Joined } from '@/components/ui/joined';
 import { Button } from '@/components/ui/button';
 import { DataTable, type DataTableColumn, type DataTableState } from '@/components/ui/data-table';
 import { ClampText } from '@/components/ui/clamp-text';
@@ -178,7 +179,7 @@ function AdvertiserTable({
 }
 
 const ADVERTISER_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'advertiser', label: 'Advertiser' },
+  { key: 'advertiser', kind: 'identity', label: 'Advertiser' },
   { key: 'appearances', label: 'Appearances', width: 'figure', kind: 'number' },
   { key: 'prompts', label: 'Prompts', width: 'figure', kind: 'number' },
   { key: 'share', label: 'Share', width: 'figure', kind: 'number' },
@@ -186,7 +187,7 @@ const ADVERTISER_COLUMNS: readonly DataTableColumn[] = [
 ];
 
 const PROMPT_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'prompt', label: 'Prompt' },
+  { key: 'prompt', kind: 'identity', label: 'Prompt' },
   { key: 'ads', label: 'Ads seen', width: 'figure', kind: 'number' },
   { key: 'top', label: 'Top advertiser', width: 'status' },
   {
@@ -260,14 +261,15 @@ function CreativeList({
                 <Text variant="label">{creative.title || 'Untitled ad'}</Text>
                 <AdOwnershipChip ownership={creative.ownership} />
               </Inline>
-              {creative.snippet ? (
-                <Text variant="body" tone="ink-2">
-                  {creative.snippet}
-                </Text>
-              ) : null}
+              {creative.snippet ? <Text variant="description">{creative.snippet}</Text> : null}
               <ClampText text="caption">
-                {creative.advertiser_name} · {landingLabel(creative.landing_url)} ·{' '}
-                {pluralCount(creative.appearances, 'appearance')}
+                <Joined
+                  parts={[
+                    creative.advertiser_name,
+                    landingLabel(creative.landing_url),
+                    pluralCount(creative.appearances, 'appearance'),
+                  ]}
+                />
               </ClampText>
             </Stack>
           ))}

@@ -1,9 +1,17 @@
-import { agentChatDetailSchema } from '@citeladder/contracts/agent';
+import { agentChatDetailSchema, agentRequestSchemas } from '@citeladder/contracts/agent';
+import { agentBindings } from '../agent/bindings.ts';
 import { agentPolicy } from '../agent/contracts.ts';
-import { decideProposal } from '../agent/proposal-outcomes.ts';
+import { decideCard } from '../agent/proposal-outcomes.ts';
 import { readChat } from '../agent/reads.ts';
+import { agentConnectors } from '../config/agent-connectors.ts';
+import { readOptionalBody } from '../http/body.ts';
 import { definePostRoute } from './define.ts';
+import { mapped } from './agent-errors.ts';
 
+const body = agentRequestSchemas({
+  ...agentPolicy,
+  connectors_max: agentConnectors.connectors.length,
+}).decision;
 const proposalPath = {
   chat_id: { scalar: { kind: 'uuid' }, required: true },
   message_id: { scalar: { kind: 'uuid' }, required: true },
@@ -19,14 +27,21 @@ function decisionRoute(decision: 'confirm' | 'dismiss') {
     path: `/api/v1/agent/chats/{chat_id}/messages/{message_id}/proposals/{index}/${decision}`,
     capability: 'run',
     params: { path: proposalPath, query: {} },
+    body: body.nullable().optional(),
     response: agentChatDetailSchema,
     async handle({ db, config, c }, { path }) {
       const workspaceId = c.get('workspace').workspaceId;
-      await decideProposal(db, config, {
-        scope: { workspaceId, userId: c.get('user').id },
-        ref: { chatId: path.chat_id, messageId: path.message_id, index: path.index },
-        decision,
-      });
+      const input = await readOptionalBody(c, body);
+      const { store } = await agentBindings(db);
+      await mapped(() =>
+        decideCard(db, config, {
+          scope: { workspaceId, userId: c.get('user').id },
+          ref: { chatId: path.chat_id, messageId: path.message_id, index: path.index },
+          decision,
+          alwaysAllow: decision === 'confirm' && input?.always_allow === true,
+          queue: (trx, scope, turn) => store.enqueueWith(trx, scope, turn),
+        }),
+      );
       return readChat(db, { workspaceId }, path.chat_id);
     },
   });

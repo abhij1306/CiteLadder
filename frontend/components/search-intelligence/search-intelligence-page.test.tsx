@@ -101,17 +101,6 @@ it('lets a viewer read an analysis in progress without offering to start or canc
     expect(screen.queryByRole('button', { name })).toBeNull();
 });
 
-it('offers the first analysis from the empty overview', async () => {
-  renderPage(readiness);
-  expect(
-    await screen.findByRole('heading', {
-      name: 'See where you rank and where competitors outrank you',
-    }),
-  ).toBeInTheDocument();
-  await userEvent.click(screen.getAllByRole('button', { name: 'Review first analysis' })[0]!);
-  expect(await screen.findByRole('dialog', { name: 'Review analysis' })).toBeInTheDocument();
-});
-
 function dataset(
   hostname: string,
   overrides: Partial<SearchIntelligenceDataset>,

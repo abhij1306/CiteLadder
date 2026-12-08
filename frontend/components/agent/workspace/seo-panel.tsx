@@ -55,7 +55,7 @@ export function SeoPanel({ fetch }: Readonly<{ fetch: AgentPageFetchDone | null 
           ))}
         </SectionBleed>
       ) : (
-        <Text as="p" variant="body" tone="ink-2">
+        <Text as="p" variant="description">
           {fetch?.checks.length ? 'Every page check passed.' : 'No page checks ran on this fetch.'}
         </Text>
       )}

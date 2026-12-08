@@ -48,7 +48,7 @@ export function SidebarFrame({
         </div>
         {mode}
         {nav}
-        <div className="labelled:gap-0.5 flex shrink-0 flex-col">
+        <div className="labelled:gap-0.5 border-rule flex shrink-0 flex-col border-t pt-2">
           <div className="labelled:flex-row labelled:items-center flex min-w-0 flex-col gap-0.5">
             <div className="labelled:flex-1 min-w-0">{foot}</div>
             <SidebarCollapseToggle />
@@ -145,14 +145,19 @@ export function SidebarNavGroup({
   );
 }
 
+export const SEGMENT_TRACK = 'rounded-track bg-segment-track border border-rule p-0.5';
+export const SEGMENT_FACE = 'border border-transparent h-segment';
+export const SEGMENT_CURRENT = 'bg-panel border-rule text-ink';
+
 const CURRENT_FILL = 'bg-nav-current shadow-card';
-const CURRENT_TILE = cn(CURRENT_FILL, 'text-ink');
+const CURRENT_TILE =
+  'shadow-nav-bar bg-nav-active text-nav-current-ink [&_svg]:text-nav-current-ink';
 const AT_REST = 'text-ink-2 hover:overlay-hover hover:text-ink';
-const NAV_AT_REST = 'text-nav-ink hover:overlay-hover hover:shadow-card';
+const NAV_AT_REST = 'text-nav-ink [&_svg]:text-nav-icon hover:bg-nav-hover active:bg-nav-pressed';
 
 export function sidebarNavRowClasses(active: boolean, className?: string) {
   return cn(
-    'focus-ring text-body text-ink rounded-control relative flex h-nav-row w-full min-w-0 shrink-0 items-center gap-2 px-2 text-left transition-colors',
+    'focus-ring text-body text-ink rounded-nav relative flex h-nav-row w-full min-w-0 shrink-0 items-center gap-2 px-2 text-left transition-colors',
     active ? CURRENT_TILE : NAV_AT_REST,
     className,
   );
@@ -204,7 +209,12 @@ export function SidebarRailFace({
   ...props
 }: FaceProps & Readonly<{ current: boolean }>) {
   const Root = asChild ? Slot : 'span';
-  return <Root {...props} className={cn(RAIL_BUTTON, current ? CURRENT_TILE : NAV_AT_REST)} />;
+  return (
+    <Root
+      {...props}
+      className={cn(RAIL_BUTTON, 'rounded-nav', current ? CURRENT_TILE : NAV_AT_REST)}
+    />
+  );
 }
 
 export function SidebarModeTrack({
@@ -216,9 +226,7 @@ export function SidebarModeTrack({
     <Root
       {...props}
       className={
-        rail
-          ? 'flex flex-col items-center'
-          : 'rounded-track h-tray bg-state-fill p-tray-inset flex w-full min-w-0 shrink-0'
+        rail ? 'flex flex-col items-center' : cn(SEGMENT_TRACK, 'flex w-full min-w-0 shrink-0')
       }
     />
   );
@@ -233,8 +241,12 @@ export function SidebarModeSegment({
   const Root = asChild ? Slot : 'span';
   const shape = rail
     ? RAIL_BUTTON
-    : 'focus-ring text-label text-ink rounded-tray-item relative flex h-full min-w-0 flex-1 basis-0 items-center justify-center px-2 transition-colors';
-  return <Root {...props} className={cn(shape, current ? CURRENT_TILE : AT_REST)} />;
+    : cn(
+        SEGMENT_FACE,
+        'focus-ring text-label text-ink rounded-tray-item relative flex min-w-0 flex-1 basis-0 items-center justify-center px-2 transition-colors',
+      );
+  if (rail) return <Root {...props} className={cn(shape, current ? CURRENT_TILE : AT_REST)} />;
+  return <Root {...props} className={cn(shape, current ? SEGMENT_CURRENT : AT_REST)} />;
 }
 
 export function SidebarFootList({
@@ -301,16 +313,13 @@ export function SidebarIdentButton({
       data-sidebar-ident=""
       aria-current={current ? 'page' : undefined}
       className={cn(
-        'focus-ring text-ink not-data-[state=open]:hover:overlay-hover data-[state=open]:overlay-pressed disabled:text-ink-2 labelled:w-full labelled:h-control-lg labelled:justify-start labelled:px-(--spacing-nav-row-x) rounded-control flex h-rail-button w-rail-button min-w-0 items-center justify-center gap-(--spacing-nav-gap) text-left transition-colors disabled:pointer-events-none',
+        'focus-ring text-ink not-data-[state=open]:hover:overlay-hover data-[state=open]:overlay-pressed disabled:text-ink-2 labelled:w-full labelled:h-control-lg labelled:justify-start labelled:gap-3 labelled:px-(--spacing-nav-row-x) rounded-control flex h-rail-button w-rail-button min-w-0 items-center justify-center gap-(--spacing-nav-gap) text-left transition-colors disabled:pointer-events-none',
         current && CURRENT_FILL,
         className,
       )}
       {...props}
     >
-      <span
-        data-sidebar-lead=""
-        className="flex w-(--spacing-nav-icon) shrink-0 justify-center *:shrink-0"
-      >
+      <span data-sidebar-lead="" className="flex w-6 shrink-0 justify-center *:shrink-0">
         {lead}
       </span>
       <span className="labelled:flex hidden min-w-0 flex-1 flex-col">
@@ -325,7 +334,7 @@ export function SidebarIdentButton({
               {title}
             </span>
             {meta ? (
-              <span data-sidebar-text="meta" className="text-caption text-ink-2 truncate">
+              <span data-sidebar-text="meta" className="text-caption text-ink-2 -mt-0.5 truncate">
                 {meta}
               </span>
             ) : null}

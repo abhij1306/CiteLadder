@@ -27,6 +27,7 @@ export const catalogImportRequestSchema = z.discriminatedUnion('source', [
   z.strictObject({ source: z.literal('csv'), content: z.string(), filename: fileName }),
   z.strictObject({ source: z.literal('merchant_center'), content: z.string(), filename: fileName }),
   z.strictObject({ source: z.literal('shopify'), store: z.string().trim().min(1).max(255) }),
+  z.strictObject({ source: z.literal('bigcommerce'), connection_id: z.uuid() }),
 ]);
 export type CatalogImportRequest = z.input<typeof catalogImportRequestSchema>;
 

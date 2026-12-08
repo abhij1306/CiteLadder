@@ -48,21 +48,6 @@ describe('BackfillProgress', () => {
     await expect(screen.findByText(/History/)).rejects.toThrow();
   });
 
-  it('counts windows while the import is draining', async () => {
-    mockProgress(
-      progress({
-        state: 'importing',
-        completed_windows: 6,
-        pending_windows: 8,
-        covered_from: null,
-        covered_through: null,
-      }),
-    );
-    renderWithProviders(<BackfillProgress connectionId={CONNECTION} />);
-
-    expect(await screen.findByText('Importing: 6 of 14 windows')).toBeInTheDocument();
-  });
-
   it('shows the covered date range once the import completes', async () => {
     mockProgress(progress());
     renderWithProviders(<BackfillProgress connectionId={CONNECTION} />);

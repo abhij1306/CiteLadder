@@ -4,6 +4,7 @@ import { compareText } from '../text-order.ts';
 import { WorkspaceScope } from '../db/workspace-scope.ts';
 import type { Scope } from '../opportunities/sources.ts';
 import { isoDateText } from '../db/timestamps.ts';
+import { ANALYTICS_PROVIDERS } from './config.ts';
 
 type BackfillWindow = {
   connection_id: string;
@@ -85,6 +86,7 @@ export async function readProjectReadiness(db: Database, scope: Scope) {
     ])
     .where('integration_property_mappings.project_id', '=', scope.projectId)
     .where('integration_property_mappings.status', '=', 'active')
+    .where('c.provider', 'in', ANALYTICS_PROVIDERS)
     .orderBy('c.provider')
     .orderBy('c.id')
     .execute();

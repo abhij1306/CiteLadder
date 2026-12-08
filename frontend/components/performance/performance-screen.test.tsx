@@ -305,10 +305,10 @@ describe('PerformanceScreen evidence states', () => {
     expect(
       await screen.findByRole('heading', { name: 'No Search Console history yet' }),
     ).toBeVisible();
-    expect(screen.queryByTestId('readiness-ladder')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Data readiness' })).not.toBeInTheDocument();
 
     act(() => release());
-    expect(await screen.findByTestId('readiness-ladder')).toBeVisible();
+    expect(await screen.findByRole('region', { name: 'Data readiness' })).toBeVisible();
   });
 
   it('shows the data-through date without a covered-history subtitle, with no notice for flagged days', async () => {

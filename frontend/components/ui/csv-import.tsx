@@ -24,8 +24,8 @@ export function useCsvImportFile<T>(parse: (text: string) => T) {
     if (inputRef.current) inputRef.current.value = '';
   };
 
-  const selectFile = async (file: File | undefined) => {
-    if (!file) return;
+  const selectFile = async (file: File | undefined): Promise<T | null> => {
+    if (!file) return null;
     const current = ++selection.current;
     setFileName(file.name);
     setParsed(null);
@@ -35,14 +35,16 @@ export function useCsvImportFile<T>(parse: (text: string) => T) {
     try {
       text = await readCsvFileText(file);
     } catch (cause) {
-      if (current !== selection.current) return;
+      if (current !== selection.current) return null;
       setReadError(cause instanceof Error ? cause.message : READ_FAILED_MESSAGE);
       setReading(false);
-      return;
+      return null;
     }
-    if (current !== selection.current) return;
-    setParsed(parse(text));
+    if (current !== selection.current) return null;
+    const next = parse(text);
+    setParsed(next);
     setReading(false);
+    return next;
   };
 
   return { fileName, inputRef, parsed, readError, reading, reset, selectFile };
@@ -114,8 +116,12 @@ type PreviewRow = Readonly<{
   input: { topic?: string | null };
 }>;
 
-export function CsvRowStatus({ errors }: Readonly<{ errors: readonly string[] }>) {
+export function CsvRowStatus({
+  errors,
+  flagged = false,
+}: Readonly<{ errors: readonly string[]; flagged?: boolean }>) {
   if (errors.length > 0) return <StatusMark tone="negative">{errors.join(' ')}</StatusMark>;
+  if (flagged) return <StatusMark tone="warning">Check</StatusMark>;
   return <StatusMark tone="positive">Ready</StatusMark>;
 }
 
@@ -139,10 +145,10 @@ export function CsvPreviewTable<R extends PreviewRow>({
     { key: 'status', label: 'Status', width: 'category' },
   ];
   return (
-    <DataTable label={label} columns={columns}>
+    <DataTable paging={{ noun: 'rows' }} label={label} columns={columns}>
       {rows.map((row) => (
         <TableRow key={row.line} dimmed={row.errors.length > 0}>
-          <TableCell numeric tone="ink-2">
+          <TableCell numeric meta>
             {row.line}
           </TableCell>
           <TableCell>{row.input.topic || <Absence state="not_set" />}</TableCell>

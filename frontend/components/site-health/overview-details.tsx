@@ -25,7 +25,7 @@ export function OverviewDetails({
           state={data.aeo_measurement_state}
           dimensions={data.aeo_dimensions}
           actions={
-            <TextLink underline="hover" box="go" href="/aeo-readiness">
+            <TextLink text="link" underline="hover" box="go" href="/aeo-readiness">
               Open report
             </TextLink>
           }

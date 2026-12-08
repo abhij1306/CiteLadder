@@ -129,6 +129,9 @@ describe('loadConfig', () => {
 
   it('refuses placeholder secrets outside development', () => {
     expect(() => loadConfig({ APP_ENV: 'production' })).toThrow(/ENCRYPTION_KEY/u);
+    expect(() => loadConfig({ ...productionEnv, DB_POOL_SIZE: '4', DB_MAX_OVERFLOW: '0' })).toThrow(
+      /interactive work slots/u,
+    );
     const config = loadConfig(productionEnv);
     expect(poolOptions(config).ssl).toEqual({ rejectUnauthorized: false });
   });
@@ -136,6 +139,7 @@ describe('loadConfig', () => {
   it('carries the backend timeouts into the pool', () => {
     const options = poolOptions(loadConfig({ APP_ENV: 'test', DB_STATEMENT_TIMEOUT_MS: '9000' }));
     expect(options.statement_timeout).toBe(9000);
+    expect(options.query_timeout).toBeGreaterThan(9000);
     expect(options.max).toBe(
       policy.settings.db_pool_size.default + policy.settings.db_max_overflow.default,
     );

@@ -18,6 +18,7 @@ import { scopedNavigationDestination } from '@/lib/navigation/project-destinatio
 import { useUrlSearch } from '@/lib/navigation/url-params';
 import { useProjectContext } from '@/lib/project/project-context';
 import { Avatar } from '@/components/ui/avatar';
+import { emailDisplayName } from '@/lib/utils';
 
 import { ACCOUNT_MENU_ITEMS, isAccountCurrent, isNavItemActive } from './nav-items';
 import { Icon } from '@/components/ui/icon';
@@ -87,10 +88,10 @@ export function UserMenuTrigger({ presenter }: Readonly<{ presenter: UserMenuPre
           <MenuTrigger asChild>
             <SidebarIdentButton
               aria-label={label}
-              title={email}
+              title={emailDisplayName(email)}
               meta={activeWorkspace?.name}
               current={isAccountCurrent(pathname, searchParams)}
-              lead={<Avatar name={email} />}
+              lead={<Avatar name={email} tone="self" />}
             />
           </MenuTrigger>
         </SidebarTextTooltip>

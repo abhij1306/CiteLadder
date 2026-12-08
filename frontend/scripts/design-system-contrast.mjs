@@ -63,8 +63,11 @@ const GROUNDS = { website: WEBSITE_GROUNDS, marketing: MARKETING_GROUNDS, app: A
 const TEXT_ON = {
   'on-ink': { surfaces: [color('mark-ink')] },
   'on-primary': { surfaces: [color('primary-from'), color('primary-to')] },
+  'on-tooltip': { surfaces: [color('tooltip')], only: 'app' },
   'accent-text': { surfaces: [color('ground'), color('panel'), color('accent-wash')] },
   'site-chip-ink': { surfaces: [color('site-chip')], only: 'marketing' },
+  'site-footer-ink': { surfaces: [color('site-footer')], only: 'marketing' },
+  'site-footer-ink-2': { surfaces: [color('site-footer')], only: 'marketing' },
   'site-band-ink-2': {
     surfaces: ['site-band-from', 'site-band-mid', 'site-band-to'].map(color),
     only: 'marketing',
@@ -74,14 +77,21 @@ const TEXT_ON = {
     only: 'app',
   },
   'metric-ink-dark': { surfaces: [color('metric-position')], only: 'app' },
+  faint: { minimum: 3 },
 };
 
 const CONTRAST_PAIRS = [
   {
-    inks: ['ink', 'ink-2'].map(text),
+    inks: ['ink', 'ink-soft', 'ink-2'].map(text),
     surfaces: ['state-hover', 'state-pressed', 'state-selected'].map(color),
     over: SHARED_GROUNDS,
     minimum: 4.5,
+  },
+  {
+    inks: [text('faint')],
+    surfaces: ['state-hover', 'state-pressed', 'state-selected'].map(color),
+    over: SHARED_GROUNDS,
+    minimum: 3,
   },
   {
     inks: [text('ink')],
@@ -111,7 +121,7 @@ const CONTRAST_PAIRS = [
     only: 'app',
   },
   {
-    inks: ['ink', 'ink-2'].map(text),
+    inks: ['ink', 'ink-soft', 'ink-2'].map(text),
     surfaces: [
       'state-hover',
       'state-pressed',
@@ -154,9 +164,7 @@ function textRows(palette) {
     .filter((token) => token.startsWith(TEXT))
     .map((token) => {
       const placed = TEXT_ON[token.slice(TEXT.length)];
-      return placed
-        ? { inks: [token], minimum: 4.5, ...placed }
-        : { inks: [token], surfaces: undefined, minimum: 4.5 };
+      return { inks: [token], surfaces: undefined, minimum: 4.5, ...placed };
     });
 }
 
@@ -171,7 +179,10 @@ export function contrastRoles() {
       ]),
     ],
     surfaces: [
-      ...new Set([...rows.flatMap(({ surfaces }) => surfaces), ...Object.values(GROUNDS).flat()]),
+      ...new Set([
+        ...rows.flatMap(({ surfaces = [] }) => surfaces),
+        ...Object.values(GROUNDS).flat(),
+      ]),
     ],
   };
 }
@@ -375,6 +386,29 @@ export function resolvePalette(source, selector) {
   return new Map([...values.keys()].map((token) => [token, resolve(token)]));
 }
 
+const LADDER = ['ink', 'ink-soft', 'ink-2', 'faint'].map(text);
+const LADDER_GAP = 0.06;
+
+function ladderViolations(palette, scope) {
+  const panel = palette.get(color('panel'));
+  const lightness = [color('panel'), ...LADDER].map((token) => {
+    const hex = composite(palette.get(token), panel);
+    return isHex(hex) ? channelsToOklch(channels(hex))[0] : undefined;
+  });
+  if (lightness.includes(undefined))
+    return [`${TOKEN_CSS}: ${scope} cannot resolve the ink ladder`];
+  const [ground, ...levels] = lightness;
+  const distance = levels.map((level) => Math.abs(level - ground));
+  return LADDER.slice(1).flatMap((token, index) => {
+    const step = distance[index] - distance[index + 1];
+    return step < LADDER_GAP
+      ? [
+          `${TOKEN_CSS}: ${scope} ${token} steps ${step.toFixed(3)} lightness from ${LADDER[index]}; needs ${LADDER_GAP}`,
+        ]
+      : [];
+  });
+}
+
 function rowViolations(palette, scope, { inks, surfaces, over = [color('panel')], minimum }) {
   return over.flatMap((groundToken) =>
     surfaces.flatMap((surfaceToken) => {
@@ -414,6 +448,7 @@ export function paletteViolations(source) {
     for (const row of rows.filter(holds)) {
       violations.push(...rowViolations(palette, name, row));
     }
+    if (kind === 'app') violations.push(...ladderViolations(palette, name));
   }
   return violations;
 }

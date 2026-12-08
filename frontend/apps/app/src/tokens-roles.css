@@ -17,6 +17,8 @@
   --color-state-fill: oklch(from var(--color-mark-ink) l c h / 8%);
   --color-state-fill-hover: oklch(from var(--color-mark-ink) l c h / 11%);
   --color-field-hover: var(--color-well);
+  --color-field-disabled: var(--ramp-bd-secondary-20);
+  --color-tooltip: var(--ramp-bd-secondary-70);
   --color-link: currentColor;
   --color-rule: var(--ramp-neutral-92_2);
   --color-rule-strong: var(--ramp-neutral-87);
@@ -26,16 +28,25 @@
   --text-color-ink: var(--ramp-neutral-17_8);
   --text-color-ink-2: var(--ramp-neutral-43_9);
   --text-color-ink-placeholder: var(--text-color-ink-2);
+  --text-color-ink-soft: var(--text-color-ink);
+  --text-color-faint: color-mix(in oklch, var(--text-color-ink-2) 78%, var(--color-panel));
   --text-color-on-ink: var(--ramp-white);
+  --text-color-on-tooltip: var(--ramp-white);
   --color-accent: var(--ramp-orange-63_4-h38);
   --text-color-accent-text: var(--ramp-orange-52_3);
+  --text-color-accent-hover: var(--text-color-accent-text);
   --color-accent-wash: var(--ramp-orange-94_2);
+  --color-accent-wash-strong: var(--ramp-bd-primary-20);
   --color-focus: var(--color-mark-ink);
+  --color-focus-negative: var(--ramp-bd-danger-20);
+  --color-focus-halo: var(--ramp-bd-primary-20);
   --color-positive: var(--ramp-teal-48_7);
   --color-positive-wash: var(--ramp-teal-94);
   --color-negative: var(--ramp-red-52_4);
   --color-negative-wash: var(--ramp-red-93_8);
   --color-negative-hover: color-mix(in oklch, var(--color-negative), var(--ramp-black) 12%);
+  --color-negative-pressed: var(--ramp-bd-danger-60);
+  --color-negative-wash-strong: var(--ramp-bd-danger-20);
   --color-warning: var(--ramp-amber-48_8);
   --color-warning-wash: var(--ramp-amber-95_9-h85);
   --color-score-low: var(--ramp-red-62_6);
@@ -58,6 +69,8 @@
   --text-color-on-primary: var(--ramp-white);
   --color-primary: var(--color-primary-from);
   --color-primary-hover: var(--color-primary-to);
+  --color-primary-pressed: var(--ramp-bd-primary-60);
+  --color-disabled: var(--ramp-bd-secondary-30);
   --color-thumb: var(--color-panel);
   --color-data-you: var(--color-accent);
   --color-data-rival-1: var(--color-mark-ink);
@@ -66,6 +79,8 @@
   --color-data-rival-4: var(--ramp-teal-53_4);
   --text-color-nav-ink: color-mix(in oklch, var(--text-color-ink) 80%, var(--color-ground));
   --text-color-nav-section-ink: color-mix(in oklch, var(--text-color-ink) 58%, var(--color-ground));
+  --text-color-nav-icon: var(--text-color-ink-2);
+  --text-color-nav-current-ink: var(--text-color-ink);
   --color-mark-ink: var(--text-color-ink);
   --color-mark-ink-2: var(--text-color-ink-2);
   --color-thumb-checked: var(--text-color-on-primary);
@@ -84,13 +99,23 @@
   --color-brand-chatgpt: var(--ramp-brand-chatgpt);
   --color-brand-claude: var(--ramp-brand-claude);
   --color-brand-gemini: var(--ramp-brand-gemini);
+  --color-brand-perplexity: var(--ramp-brand-perplexity);
+  --color-brand-grok: var(--ramp-brand-grok);
+  --color-brand-meta: var(--ramp-brand-meta);
   --color-nav-current: transparent;
-  --color-table-head: transparent;
+  --color-table-head-ground: transparent;
+  --color-nav-hover: var(--ramp-bd-primary-10);
+  --color-segment-track: var(--ramp-black-a4);
+  --color-nav-active: var(--ramp-bd-primary-20);
+  --color-nav-pressed: var(--ramp-bd-primary-20);
+  --color-nav-bar: var(--ramp-bd-primary-40);
+  --color-step-next: var(--ramp-bd-secondary-60);
+  --color-progress-track: var(--ramp-bd-secondary-20);
 
   --text-*: initial;
   --font-weight-*: initial;
   --font-weight-plain: var(--weight-regular);
-  --font-weight-emphasis: var(--weight-medium);
+  --font-weight-emphasis: var(--weight-semibold);
   --leading-*: initial;
   --tracking-*: initial;
 
@@ -100,7 +125,7 @@
   --radius-sm: 4px;
   --radius-full: 9999px;
   --rule-width: 1px;
-  --heading-weight: var(--weight-medium);
+  --heading-weight: var(--weight-regular);
   --radius-mark: 2px;
   --radius-inner: var(--radius-sm);
   --radius-control: 6px;
@@ -109,8 +134,11 @@
   --radius-track: var(--radius-control);
   --radius-tray-item: calc(var(--radius-track) - var(--spacing-tray-inset));
   --radius-popup-item: var(--radius-mark);
+  --radius-nav: 0px;
 
   --shadow-*: initial;
+  --shadow-nav-bar: inset var(--spacing-nav-bar) 0 0 var(--color-nav-bar);
+  --shadow-nav-bar-under: inset 0 calc(-1 * var(--spacing-nav-bar)) 0 var(--color-nav-bar);
 
   --container-app: 1440px;
   --container-page: 1040px;
@@ -137,7 +165,7 @@
   --default-transition-duration: var(--transition-duration-fast);
   --default-transition-timing-function: var(--ease-standard);
   --animate-live-rung: live-rung 1200ms linear infinite;
-  --animate-busy-sweep: busy-sweep 1400ms var(--ease-fluid) infinite;
+  --animate-busy-ring: busy-ring 800ms linear infinite;
 
   --opacity-disabled: 50%;
   --opacity-muted: 80%;
@@ -145,20 +173,22 @@
   --z-index-behind: -1;
   --z-index-base: 1;
   --z-index-raised: 10;
-  --z-index-sticky: 20;
-  --z-index-overlay: 40;
-  --z-index-modal: 50;
-  --z-index-toast: 60;
+  --z-index-sticky: 1020;
+  --z-index-overlay: 1040;
+  --z-index-modal: 1050;
+  --z-index-toast: 1070;
 
   --spacing-control-sm: 28px;
   --spacing-control-md: 32px;
   --spacing-control-lg: 48px;
   --spacing-control-coarse: var(--spacing-control-md);
   --spacing-control-x: 12px;
+  --spacing-field-x: 12px;
   --spacing-tag: 24px;
   --spacing-check: 16px;
   --spacing-target: 24px;
   --spacing-nav-row: 32px;
+  --spacing-nav-bar: 4px;
   --spacing-rail-button: 40px;
   --spacing-masthead: 48px;
   --spacing-page-tabs: var(--spacing-control-md);
@@ -168,6 +198,11 @@
   --spacing-sidebar-rail: calc(var(--spacing-control-md) + 24px);
   --spacing-mark: 2px;
   --spacing-row: 44px;
+  --spacing-segment: calc(var(--spacing-control-md) - 2px - var(--spacing));
+  --spacing-row-inset: max(
+    var(--spacing),
+    calc((var(--spacing-row) - var(--spacing-control-md)) / 2)
+  );
   --spacing-table-head: var(--spacing-control-md);
   --spacing-cell-x: 12px;
   --spacing-cell-y: 8px;
@@ -203,6 +238,15 @@
   --transition-property-field: background-color, border-color, outline-color;
   --transition-property-tint: background-color, color;
   --transition-property-edge: border-color, box-shadow;
+
+  --color-notice-positive: var(--ramp-bd-success-40);
+  --color-notice-negative: var(--ramp-bd-danger-40);
+  --color-notice-warning: var(--ramp-bd-warning-50);
+  --color-notice-info: var(--ramp-bd-primary-60);
+  --color-status-art-from: var(--ramp-bd-status-info-from);
+  --color-status-art-to: var(--ramp-bd-status-info-to);
+  --color-status-art-glyph: var(--ramp-bd-white);
+  --spacing-status-art: 120px;
 }
 
 @theme inline {

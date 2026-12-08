@@ -20,7 +20,7 @@ const DECLINED: Readonly<Record<string, string>> = {
   baseline_pending: BASELINE_PENDING,
 };
 
-export function comparisonDeclinedReason(status: string, skippedRuns = 0): string | null {
+function comparisonDeclinedReason(status: string, skippedRuns = 0): string | null {
   if (status === 'comparable') return null;
   if (status === 'no_baseline') {
     if (!skippedRuns) return 'No earlier run to compare with yet.';

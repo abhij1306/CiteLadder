@@ -18,6 +18,9 @@
       <g:item_group_id>TR-1</g:item_group_id>
       <title>Trail Runner - Size 10</title>
       <link>https://shop.example/products/trail-runner?variant=10</link>
+      <g:additional_image_link>https://cdn.example/trail.png</g:additional_image_link>
+      <g:additional_image_link>https://cdn.example/trail-side.png</g:additional_image_link>
+      <g:additional_image_link>https://cdn.example/trail-sole.png</g:additional_image_link>
       <g:price>129.00 EUR</g:price>
       <g:brand>Acme</g:brand>
       <g:gtin>0012345678912</g:gtin>

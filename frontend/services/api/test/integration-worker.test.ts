@@ -107,7 +107,7 @@ describe('integration worker paging and resume', () => {
       };
       const run = await db
         .updateTable('integration_sync_runs')
-        .set({ attempt_count: 3 })
+        .set({ attempt_count: 3, error_code: 'lease_expired' })
         .where('id', '=', runId)
         .returning('max_attempts')
         .executeTakeFirstOrThrow();
@@ -116,10 +116,10 @@ describe('integration worker paging and resume', () => {
       expect(
         await db
           .selectFrom('integration_sync_runs')
-          .select(['status', 'attempt_count'])
+          .select(['status', 'attempt_count', 'error_code'])
           .where('id', '=', runId)
           .executeTakeFirstOrThrow(),
-      ).toEqual({ status: 'queued', attempt_count: 3 });
+      ).toEqual({ status: 'queued', attempt_count: 3, error_code: '' });
       const worker = new IntegrationWorker(db, client, settings, async () => 'recorded-token');
       expect(await worker.nextDue()).not.toBeNull();
     } finally {
@@ -398,7 +398,7 @@ describe('integration worker paging and resume', () => {
                 dimensionValues: ['/guide', 'chatgpt.com', 'referral', host, '20260720'].map(
                   (value) => ({ value }),
                 ),
-                metricValues: ['4', '2', '0'].map((value) => ({ value })),
+                metricValues: ['4', '2', '0', '0'].map((value) => ({ value })),
               }))
             : [];
         return {
@@ -727,6 +727,15 @@ describe('integration worker paging and resume', () => {
     });
     expect(terminal.completed_at).not.toBeNull();
     const client = { page: vi.fn(async () => ({ payload: { rows: [] }, rawRowCount: 0 })) };
+    expect(await runWorker(retry, client).runOnce()).toBe(false);
+    const backedOff = await db
+      .updateTable('integration_sync_runs')
+      .set({ available_at: new Date(0) })
+      .where('id', '=', retry.runId)
+      .where('available_at', '>', new Date())
+      .returning(['status', 'error_code'])
+      .executeTakeFirstOrThrow();
+    expect(backedOff).toEqual({ status: 'retry_wait', error_code: 'lease_expired' });
     expect(await runWorker(retry, client).runOnce()).toBe(true);
     expect(
       await db
@@ -881,7 +890,7 @@ describe('integration worker paging and resume', () => {
       .select('dimension_key')
       .where('project_id', '=', run.projectId)
       .where('dataset', '=', 'bing_query_daily')
-      .where(selectedPartition())
+      .where(selectedPartition({ workspaceId: run.workspaceId, projectId: run.projectId }))
       .orderBy('dimension_key')
       .execute();
     expect(selected.map((row) => row.dimension_key)).toEqual([

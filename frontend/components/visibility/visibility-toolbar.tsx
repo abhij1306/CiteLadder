@@ -53,6 +53,9 @@ type ToolbarProps = Readonly<{
   topics?: readonly { id: string; name: string }[];
   topic?: string | null;
   onChangeTopic?: (topic: string | null) => void;
+  personas?: readonly string[];
+  persona?: string | null;
+  onChangePersona?: (persona: string | null) => void;
 }>;
 
 export function useVisibilityFilterMenu(props: ToolbarProps): FilterDefinition[] {
@@ -75,6 +78,7 @@ export function useVisibilityFilterMenu(props: ToolbarProps): FilterDefinition[]
     }),
     engine: engineFilter(props, catalog),
     topic: topicFilter(props),
+    persona: personaFilter(props),
     prompt: evidence ? promptFilter(props) : null,
     outcome: evidence ? outcomeFilter(props) : null,
     granularity:
@@ -99,12 +103,17 @@ export function placesTopic(view: VisibilityView) {
   return placement(view).row.includes('topic');
 }
 
+export function placesPersona(view: VisibilityView) {
+  return placement(view).row.includes('persona');
+}
+
 type FilterId =
   | 'market'
   | 'measurement'
   | 'cohort'
   | 'engine'
   | 'topic'
+  | 'persona'
   | 'prompt'
   | 'outcome'
   | 'granularity';
@@ -115,7 +124,10 @@ function placement(view: VisibilityView): Readonly<{
 }> {
   const tail = ['prompt', 'outcome', 'granularity'] as const;
   if (view === 'insights')
-    return { row: ['measurement', 'engine', 'market', 'cohort', 'topic'], inFilters: tail };
+    return {
+      row: ['measurement', 'engine', 'market', 'cohort', 'topic', 'persona'],
+      inFilters: tail,
+    };
   if (view === 'perception')
     return { row: ['measurement', 'engine', 'market', 'cohort'], inFilters: [] };
   if (view === 'competitors' || view === 'competitor')
@@ -204,6 +216,7 @@ function engineFilter(
     value: key,
     label: catalog.label(key),
     mark: engineOptionMark(key),
+    detail: catalog.provider(key) ?? undefined,
   });
   const asked = catalog.order.filter((key) => !catalog.isSearchSurface(key));
   const observed = catalog.order.filter((key) => catalog.isSearchSurface(key));
@@ -250,6 +263,37 @@ function topicFilter({
       },
     ],
     onChange: (value) => onChangeTopic(value === EVERY_TOPIC ? null : value),
+  });
+}
+
+const EVERY_PERSONA = '__all__';
+const PERSONA_VALUE = 'persona:';
+
+function personaFilter({
+  personas = [],
+  persona = null,
+  onChangePersona,
+}: ToolbarProps): FilterDefinition | null {
+  if (!onChangePersona || (personas.length === 0 && persona === null)) return null;
+  const options =
+    persona === null || personas.includes(persona) ? personas : [persona, ...personas];
+  return choiceFilter({
+    id: 'persona',
+    label: 'Persona',
+    icon: 'persona',
+    value: persona === null ? EVERY_PERSONA : PERSONA_VALUE + persona,
+    defaultValue: EVERY_PERSONA,
+    valueLabel: persona ?? 'All personas',
+    groups: [
+      {
+        options: [
+          { value: EVERY_PERSONA, label: 'All personas' },
+          ...options.map((option) => ({ value: PERSONA_VALUE + option, label: option })),
+        ],
+      },
+    ],
+    onChange: (value) =>
+      onChangePersona(value === EVERY_PERSONA ? null : value.slice(PERSONA_VALUE.length)),
   });
 }
 

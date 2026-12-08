@@ -1,7 +1,16 @@
 import { mutationOptions, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { isTerminalCrawl, type IssueFixes, type PageDetail } from '@citeladder/contracts';
-import type { CrawlScheduleUpdateRequest } from '@citeladder/contracts/site-health-requests';
-import { ISSUE_RERUN_MAX_POLLS, RERUN_POLL_INTERVAL_MS } from '@/lib/config/site-health';
+import type {
+  CrawlScheduleUpdateRequest,
+  MetaSuggestionGenerateRequest,
+} from '@citeladder/contracts/site-health-requests';
+import {
+  ISSUE_RERUN_MAX_POLLS,
+  META_SUGGESTION_POLL_MS,
+  RERUN_POLL_INTERVAL_MS,
+} from '@/lib/config/site-health';
+import { INTERACTIVE_EXECUTION_REQUEST_TIMEOUT_MS } from '@/lib/config/operational';
+import type { MetaSuggestions } from '@citeladder/contracts/site-health';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
 import { retainPreviousDataForScope } from './query-client';
@@ -213,6 +222,20 @@ export const siteHealthQueries = {
       placeholderData: (previousData, previousQuery) =>
         retainPreviousDataForScope(crawlId, previousData, previousQuery),
     }),
+  metaSuggestions: (
+    workspaceId: string | null,
+    crawlId: string,
+    query: Readonly<{ groupId: string; siteUrlIds: readonly string[] }>,
+  ) =>
+    queryOptions({
+      queryKey: queryKeys.siteHealth.metaSuggestions(workspaceId, crawlId, query),
+      queryFn: ({ signal }) =>
+        siteHealthApi.getMetaSuggestions(crawlId, query, { signal, workspaceId }),
+      enabled: query.siteUrlIds.length > 0,
+      placeholderData: (previousData, previousQuery) =>
+        retainPreviousDataForScope(crawlId, previousData, previousQuery),
+      refetchInterval: (query) => (generating(query.state.data) ? META_SUGGESTION_POLL_MS : false),
+    }),
   issueFixes: (workspaceId: string | null, crawlId: string) =>
     queryOptions({
       queryKey: queryKeys.siteHealth.issueFixes(workspaceId, crawlId),
@@ -300,7 +323,22 @@ function refreshCrawlBudgets(client: QueryClient) {
   });
 }
 
+function generating(data: MetaSuggestions | undefined) {
+  return Boolean(data?.items.some((item) => item.suggestion?.status === 'pending'));
+}
+
 export const siteHealthMutations = {
+  requestMetaSuggestions: (workspaceId: string | null, crawlId: string, groupId: string) =>
+    mutationOptions({
+      mutationFn: (body: MetaSuggestionGenerateRequest) =>
+        siteHealthApi.requestMetaSuggestions(
+          crawlId,
+          { groupId, body },
+          { workspaceId, timeoutMs: INTERACTIVE_EXECUTION_REQUEST_TIMEOUT_MS },
+        ),
+      onSuccess: (_result, _body, _context, { client }) =>
+        client.invalidateQueries({ queryKey: queryKeys.siteHealth.allMetaSuggestions() }),
+    }),
   createCrawl: (workspaceId: string | null) =>
     mutationOptions({
       mutationFn: (input: StartCrawlInput) => siteHealthApi.createCrawl(input, { workspaceId }),

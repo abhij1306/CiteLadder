@@ -48,6 +48,11 @@ it('collapses repeated destinations, retains off-crawl links and only follows el
   expect(rows.get('category')!.depth_from_home).toBe(1);
   expect(rows.get('product')!.depth_from_home).toBeNull();
   expect(rows.get('product')!.nofollow_inbound_count).toBe(1);
+  expect(rows.get('product')!.source_artifact_ids).toEqual([
+    'artifact-category',
+    'artifact-product',
+  ]);
+  expect(rows.get('home')!.source_artifact_ids).toEqual(['artifact-category', 'artifact-home']);
 });
 it('links a page through an encoded tracking query, as discovery admitted it', () => {
   const rows = graph([
@@ -117,6 +122,23 @@ it('groups generic and reused labels while retaining destination-specific lexica
   const reused = row.anchor_diagnostics.find((entry) => entry.kind === 'repeated_destination')!;
   expect(reused.occurrences).toBe(2);
   expect(reused.destination_count).toBe(2);
+  const products = Array.from(
+    { length: 12 },
+    (_, index) => `/products/p${String(index).padStart(2, '0')}`,
+  );
+  const shop = graph([
+    page(
+      'home',
+      '/',
+      products.map((path) => anchor(path, 'main', '', 'Shop now')),
+    ),
+    ...products.map((path, index) => page(`p${index}`, path)),
+  ]).get('home')!;
+  const shopNow = shop.anchor_diagnostics.find((entry) => entry.kind === 'repeated_destination')!;
+  expect(shopNow.destination_count).toBe(12);
+  expect(shopNow.destinations).toEqual(
+    products.slice(0, 10).map((path) => `https://example.test${path}`),
+  );
   expect(
     row.anchor_diagnostics.filter((entry) => entry.kind === 'low_lexical_alignment'),
   ).toHaveLength(3);

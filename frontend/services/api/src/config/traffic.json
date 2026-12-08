@@ -5,7 +5,11 @@
   "TRAFFIC_DEFAULT_GRANULARITY": "day",
   "TRAFFIC_GA4_ORGANIC_CHANNEL_GROUPS": ["Organic Search"],
   "TRAFFIC_GA4_ORGANIC_MEDIUMS": ["organic"],
-  "TRAFFIC_GA4_REFERRAL_DATASETS": ["ga4_referrer_daily", "ga4_source_medium_daily"],
+  "TRAFFIC_GA4_REFERRAL_DATASETS": [
+    "ga4_attributed_source_medium_daily",
+    "ga4_referrer_daily",
+    "ga4_source_medium_daily"
+  ],
   "TRAFFIC_CONSUMED_DATASETS": [
     "ga4_channel_daily",
     "ga4_landing_daily",
@@ -47,6 +51,7 @@
   ],
   "TRAFFIC_PROVENANCE_ID_LIMIT": 500,
   "TRAFFIC_METRIC_ROW_BATCH_SIZE": 1000,
+  "TRAFFIC_DELETE_BATCH_SIZE": 5000,
   "PERFORMANCE_RANGE_LAST_SYNCED": "last_synced",
   "PERFORMANCE_PRESET_RANGE_DAYS": {
     "day": 1,
@@ -95,6 +100,7 @@
   "PERFORMANCE_SORT_WHITELIST": ["clicks", "ctr", "dimension_key", "impressions", "position"],
   "PERFORMANCE_PAGE_SIZE_OPTIONS": [10, 25, 50, 100],
   "PERFORMANCE_DEFAULT_PAGE_SIZE": 10,
+  "PERFORMANCE_TABLE_MAX_ROWS": 1000,
   "PERFORMANCE_DIMENSION_DEFAULT_SORT": {
     "query": "-clicks",
     "page": "-clicks",

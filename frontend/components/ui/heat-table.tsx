@@ -15,6 +15,7 @@ import { SectionBleed } from '@/components/ui/section';
 import { Tooltip } from '@/components/ui/tooltip';
 
 import type { DataAvailabilityState, Formatted } from '@/lib/format';
+import { textRoleClass } from '@/components/ui/text-role';
 import { cn } from '@/lib/utils';
 
 const heatShare = (place: number) => `${Math.round(4 + 46 * Math.min(1, Math.max(0, place)))}%`;
@@ -65,9 +66,9 @@ export function HeatTable({ labelledBy, corner, columns, rows }: HeatTableProps)
                       className="rounded-mark bg-heat flex min-h-10 flex-col items-center justify-center"
                       style={{ '--heat-share': heatShare(cell.tint) }}
                     >
-                      <span className="text-label text-ink tabular-nums">{cell.text}</span>
+                      <span className={textRoleClass('value')}>{cell.text}</span>
                       {cell.detail === null ? null : (
-                        <span className="text-caption text-ink">{cell.detail}</span>
+                        <span className={textRoleClass('caption')}>{cell.detail}</span>
                       )}
                     </div>
                   )}

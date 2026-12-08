@@ -79,6 +79,9 @@ export async function appendMessage(
     .returningAll()
     .executeTakeFirstOrThrow();
 }
+export function chatConnectorsOff(chat: Pick<Chat, 'connectors_off'>) {
+  return z.array(z.string()).parse(chat.connectors_off);
+}
 export async function turnRequest(db: Database, chat: Chat, messageId: string) {
   const messages = await db
     .selectFrom('agent_messages')

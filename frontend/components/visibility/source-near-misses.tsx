@@ -6,24 +6,23 @@ import { queryTableState } from '@/components/ui/state-block';
 import type { TableToolbarProps } from '@/components/ui/filter-bar';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { NumericCell, SourceName } from '@/components/visibility/source-cells';
-import { OpenSource, type SourceFilters } from '@/components/visibility/source-rows';
+import { OpenSource } from '@/components/visibility/source-rows';
 import { Link2Off } from '@/lib/icons';
 import { retainPreviousDataForScope } from '@/lib/api/query-client';
 import { visibilityQueries } from '@/lib/api/visibility-queries';
 import { useEngineCatalog } from '@/lib/providers/engines';
 import { count, hostOf, pathOf, sinceLabel } from '@/lib/visibility/sources';
-import { topicSelectionParams, type SourceQueries } from '@/lib/visibility/use-source-analysis';
+import type { SourceQueries } from '@/lib/visibility/use-source-analysis';
 import type { visibilitySourceNearMissesSchema } from '@citeladder/contracts/visibility-evidence';
 
 type NearMisses = z.infer<typeof visibilitySourceNearMissesSchema>;
 
 export function useSourceNearMisses(
-  filters: SourceFilters,
   queries: SourceQueries,
   input: { enabled: boolean; limit: number },
 ) {
-  const params = { ...topicSelectionParams(filters, queries), limit: input.limit };
-  const enabled = input.enabled && Boolean(queries.activeRunId);
+  const params = { ...queries.sourceSelection, limit: input.limit };
+  const enabled = input.enabled && queries.selectionKnown;
   return useQuery({
     ...visibilityQueries.sourceNearMisses(
       { workspaceId: queries.workspaceId, projectId: queries.projectId },
@@ -52,7 +51,7 @@ function nearMissColumns(
   engineLabel: EngineLabel,
 ): DataTableColumn[] {
   return [
-    { key: 'page', label: 'Your page' },
+    { key: 'page', kind: 'identity', label: 'Your page' },
     {
       key: 'read',
       label: 'Read in',

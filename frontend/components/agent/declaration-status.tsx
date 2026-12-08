@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 
 import { VerificationObservations } from '@/components/opportunities/verification-observations';
+import { JoinMark } from '@/components/ui/joined';
 import { StatusMark } from '@/components/ui/status-mark';
 import { Tag } from '@/components/ui/tag';
 import { Button } from '@/components/ui/button';
@@ -34,19 +35,19 @@ const LEG_OWNER: Record<MeasurementLeg['leg'], { href: string; label: string } |
 function Measurement({ declaration }: Readonly<{ declaration: ActionDeclaration }>) {
   if (declaration.resolved_before_snapshot_id)
     return (
-      <Text as="p" variant="body" tone="ink-2">
+      <Text as="p" variant="description">
         Resolved before go-live: not credited, not measured.
       </Text>
     );
   if (declaration.checks.length === 0)
     return (
-      <Text as="p" variant="body" tone="ink-2">
+      <Text as="p" variant="description">
         No automatic check applies. Recorded, not verified.
       </Text>
     );
   return (
     <>
-      <Text as="p" variant="body" tone="ink-2" aria-live="polite">
+      <Text as="p" variant="description" aria-live="polite">
         {IMPLEMENTATION_STATE_LABEL[declaration.state]}
       </Text>
       <Stack as="ul" gap="compact" aria-label="Checks">
@@ -79,7 +80,7 @@ export function DeclarationStatus({
   );
   return (
     <Stack gap="compact">
-      <Text as="p" variant="body" tone="ink-2">
+      <Text as="p" variant="description">
         Went live on <DisplayTime value={declaration.declared_implemented_at} dateOnly />
         {revisionNote(declaration.output_revision_id, shownRevision)}
       </Text>
@@ -133,7 +134,7 @@ function CheckRow({ check }: Readonly<{ check: ActionDeclaration['checks'][numbe
       {reason || check.observed_at ? (
         <Text variant="caption">
           {reason}
-          {reason && check.observed_at ? ' · ' : null}
+          {reason && check.observed_at ? <JoinMark /> : null}
           {check.observed_at ? (
             <>
               Read <DisplayTime value={check.observed_at} dateOnly />
@@ -165,7 +166,7 @@ function Deployment({ declaration }: Readonly<{ declaration: ActionDeclaration }
       {by ? `Deployment recorded by ${by}` : 'Deployment recorded by a former workspace member'}
       {reference ? (
         <>
-          {' · '}
+          <JoinMark />
           <TextLink variant="external" href={reference} text="inherit">
             {reference}
           </TextLink>

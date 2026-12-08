@@ -3,6 +3,7 @@ import {
   connectionTestResultSchema,
   providerCatalogSchema,
   providerConnectionSchema,
+  type TransportProvider,
 } from '@citeladder/contracts/providers';
 import { providerConnectionStatesSchema } from '@citeladder/contracts/providers';
 import { policy } from '../config.ts';
@@ -41,12 +42,7 @@ export const providerRoutes = [
     response: providerCatalogSchema,
     handle() {
       return Promise.resolve({
-        transports: providerPolicy.transports as (
-          | 'openai'
-          | 'anthropic'
-          | 'google'
-          | 'dataforseo'
-        )[],
+        transports: providerPolicy.transports as TransportProvider[],
         engines: logicalEngines
           .map((engine) => [engine, providerPolicy.routes[engine]] as const)
           .map(([engine, route]) => ({
@@ -54,11 +50,7 @@ export const providerRoutes = [
             label: engineLabel(engine),
             routes: [
               {
-                transport_provider: route.transport_provider as
-                  | 'openai'
-                  | 'anthropic'
-                  | 'google'
-                  | 'dataforseo',
+                transport_provider: route.transport_provider as TransportProvider,
                 transport_model: route.transport_model,
                 retrieval_enabled: route.retrieval_enabled,
                 reasoning_effort: route.reasoning_effort,

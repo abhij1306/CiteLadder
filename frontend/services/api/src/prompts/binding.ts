@@ -1,10 +1,7 @@
-import { asApiErrorCode } from '@citeladder/contracts/error-codes';
-
 import { DENSE_SCRIPT } from '../analysis/aliases.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { record, strings } from '../db/json.ts';
-import { ApiError } from '../errors.ts';
 import type { ProjectScope } from '../projects/brand-profile.ts';
 
 const {
@@ -18,22 +15,6 @@ const WORDS = new Intl.Segmenter(undefined, { granularity: 'word' });
 
 export type BindingFailure = 'off_topic' | 'vocabulary_empty';
 export type Vocabulary = { tokens: ReadonlySet<string>; phrases: ReadonlySet<string> };
-
-export const BINDING_FAILURES: Record<BindingFailure, { code: string; message: string }> = {
-  off_topic: {
-    code: policy.prompts.binding.off_topic,
-    message:
-      "Prompt text does not share any brand, owned-domain, or category term with this project's " +
-      'identity (brand name/aliases, owned domains, topics, or brand profile).',
-  },
-  vocabulary_empty: {
-    code: policy.prompts.binding.vocabulary_empty,
-    message:
-      'This project has no brand identity to bind prompts against yet. Complete the project ' +
-      'identity (brand name/aliases, owned domains, topics, or brand profile) or use prompt ' +
-      'generation first.',
-  },
-};
 
 function normalize(text: string): string {
   const folded = text
@@ -97,12 +78,12 @@ function buildVocabulary(input: {
   const tokens = new Set<string>();
   const phrases = new Set<string>();
   for (const value of [...(input.names ?? []), ...(input.texts ?? [])]) {
-    tokensOf(value).forEach((token) => tokens.add(token));
+    bindingTokens(value).forEach((token) => tokens.add(token));
     const phrase = phraseOf(value);
     if (phrase) phrases.add(phrase);
   }
   for (const host of input.hosts ?? []) {
-    hostLabels(host).forEach((label) => tokensOf(label).forEach((token) => tokens.add(token)));
+    hostLabels(host).forEach((label) => bindingTokens(label).forEach((token) => tokens.add(token)));
   }
   return { tokens, phrases };
 }
@@ -117,7 +98,7 @@ export function bindingFailure(
   const normalized = normalize(text);
   const hasToken = (token: string) =>
     vocabulary.tokens.has(token) || (topic?.tokens.has(token) ?? false);
-  if (normalized.split(' ').some((token) => eligible(token) && hasToken(token))) return null;
+  if (normalized.split(' ').some((token) => eligible(token) && hasToken(stem(token)))) return null;
   const padded = ` ${normalized} `;
   const phrases = [...vocabulary.phrases, ...(topic?.phrases ?? [])];
   return phrases.some((phrase) => padded.includes(` ${phrase} `)) ? null : 'off_topic';
@@ -196,13 +177,13 @@ export async function loadVocabulary(
   return buildVocabulary({ names, hosts: domains.map((row) => row.domain), texts });
 }
 
-export function bindingError(
-  failure: BindingFailure,
-  message: string = BINDING_FAILURES[failure].message,
-  details?: Record<string, unknown>,
-): ApiError {
-  return new ApiError(422, message, {
-    code: asApiErrorCode(BINDING_FAILURES[failure].code),
-    details,
-  });
+export async function unmatchedPrompts(
+  db: Database,
+  scope: ProjectScope,
+  rows: readonly Readonly<{ text: string; topic: string }>[],
+): Promise<number[]> {
+  const vocabulary = await loadVocabulary(db, scope);
+  return rows.flatMap((row, index) =>
+    row.text && bindingFailure(row.text, vocabulary, row.topic) !== null ? [index] : [],
+  );
 }

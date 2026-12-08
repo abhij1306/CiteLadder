@@ -705,11 +705,11 @@ describe('issue catalog', () => {
     const exportPath = `/site-crawls/${seed.crawlId}/export.csv?view=issue&group_id=${groupId}`;
     const lines = (await (await get(seed, exportPath)).text()).split('\r\n');
     expect(lines[0]).toBe(
-      'normalized_url,page_kind,value,value_length,evidence.max_chars,evidence.min_chars,evidence.reason,remediation',
+      'normalized_url,page_kind,value,value_length,suggested_meta_description,evidence.max_chars,evidence.min_chars,evidence.reason,remediation',
     );
-    expect(lines.slice(1).map((line) => line.split(',').slice(0, 7))).toEqual([
-      ['https://example.test/', 'homepage', 'Short text', '10', '160', '70', 'too_short'],
-      ['https://example.test/shop', 'product', 'Tiny', '4', '160', '70', 'too_short'],
+    expect(lines.slice(1).map((line) => line.split(',').slice(0, 8))).toEqual([
+      ['https://example.test/', 'homepage', 'Short text', '10', '', '160', '70', 'too_short'],
+      ['https://example.test/shop', 'product', 'Tiny', '4', '', '160', '70', 'too_short'],
       [''],
     ]);
     const outsider = await fixtures.crawl();

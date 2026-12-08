@@ -95,9 +95,7 @@ const performanceApi = {
   ) => {
     const path = withQuery(`/projects/${projectId}/performance/range`, definedQuery(params));
     const res = await apiClient.post<PerformanceRangeTask>(path, undefined, options);
-    const task = strictValidate(performanceRangeTaskSchema, res, 'performance.enqueueRange');
-    startInteractiveWork(`/projects/${projectId}/performance/range/${task.task_id}/run`, options);
-    return task;
+    return strictValidate(performanceRangeTaskSchema, res, 'performance.enqueueRange');
   },
   getRangeTask: async (projectId: string, taskId: string, options?: ApiRequestOptions) => {
     const res = await apiClient.get<PerformanceRangeTask>(

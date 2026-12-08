@@ -7,7 +7,16 @@
   "estimate_search_calls": {
     "chatgpt": 2,
     "claude": 2,
-    "gemini": 1
+    "gemini": 1,
+    "perplexity": 1,
+    "grok": 2,
+    "chatgpt_full_cloro": 1,
+    "chatgpt_search_cloro": 1,
+    "google_ai_overview_cloro": 1,
+    "google_ai_mode_cloro": 1,
+    "gemini_cloro": 1,
+    "bing_ai_mode": 1,
+    "meta_ai": 1
   },
   "unverified_pricing": {
     "uncached_input_microusd_per_million": null,
@@ -69,6 +78,40 @@
           "search_fee_microusd": 14000,
           "currency": "USD",
           "effective_date": "2026-08-03",
+          "pricing_version": "official-2026-10-08-v1"
+        }
+      },
+      {
+        "identity": {
+          "logical_engine": "perplexity",
+          "transport_provider": "dataforseo",
+          "transport_model": "sonar"
+        },
+        "pricing": {
+          "uncached_input_microusd_per_million": 1000000,
+          "cached_input_microusd_per_million": null,
+          "output_microusd_per_million": 1000000,
+          "reasoning_microusd_per_million": 1000000,
+          "search_fee_microusd": 5600,
+          "currency": "USD",
+          "effective_date": "2026-12-05",
+          "pricing_version": "official-2026-10-08-v1"
+        }
+      },
+      {
+        "identity": {
+          "logical_engine": "grok",
+          "transport_provider": "xai",
+          "transport_model": "grok-4.7"
+        },
+        "pricing": {
+          "uncached_input_microusd_per_million": 2000000,
+          "cached_input_microusd_per_million": 500000,
+          "output_microusd_per_million": 6000000,
+          "reasoning_microusd_per_million": 6000000,
+          "search_fee_microusd": 5000,
+          "currency": "USD",
+          "effective_date": "2026-12-05",
           "pricing_version": "official-2026-10-08-v1"
         }
       },

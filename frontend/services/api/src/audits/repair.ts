@@ -2,6 +2,7 @@ import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { auditRepairRequestSchema } from '@citeladder/contracts/audit-requests';
 import type { z } from 'zod';
 import { inTransaction, type Database } from '../db/database.ts';
+import { policy } from '../config.ts';
 import { record } from '../db/json.ts';
 import { ApiError, notFound } from '../errors.ts';
 import { auditPolicy, type AuditRuntime } from './config.ts';
@@ -16,6 +17,8 @@ function repairable<Audit extends { audit_scope: string; status: string }>(
   parent: Audit | undefined,
 ) {
   if (!parent) throw notFound('Audit');
+  if (parent.audit_scope === policy.rank_tracking.audit_scope)
+    throw denied('Run a new rank check instead of repairing one');
   if (!auditPolicy.constants.audit_terminal_statuses.includes(parent.status))
     throw denied('Only a terminal audit can be repaired');
   return parent;

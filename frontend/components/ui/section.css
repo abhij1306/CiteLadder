@@ -104,15 +104,17 @@
 }
 
 [data-bleed-rows] > * {
-  padding: calc((var(--spacing-row) - var(--spacing-body-line)) / 2) var(--spacing-panel-inset);
+  min-height: var(--spacing-row);
+  align-content: center;
+  padding: var(--spacing-row-inset) var(--spacing-panel-inset);
 }
 
 [data-bleed-rows] > [data-flush-row] {
   padding: 0;
 }
 
-[data-bleed-rows] > * [data-button-shape='icon'] {
-  margin-block: calc((var(--spacing-body-line) - var(--spacing-control-md)) / 2);
+:root:not([data-public-surface]) [data-bleed-rows] > [data-notice-tone] {
+  padding-block: var(--spacing-row-inset);
 }
 
 [data-bleed] .table-frame tr > :first-child {
@@ -127,10 +129,13 @@
 }
 
 :root:not([data-public-surface]) :is([data-panel='card'], [data-panel-frame]) {
-  --card-edge: var(--color-edge-card);
+  --card-edge: transparent;
   --card-frame: 0px;
   position: relative;
-  box-shadow: none;
+  box-shadow: var(--shadow-card);
+}
+:root:not([data-public-surface]) :is([data-panel], [data-slot-host]) {
+  gap: var(--spacing-loose);
 }
 :root:not([data-public-surface]) :is([data-panel='card'], [data-panel-frame])::after {
   content: '';
@@ -165,7 +170,9 @@
   position: relative;
   z-index: 1;
   margin: calc(-1 * var(--spacing-panel-inset)) calc(-1 * var(--spacing-panel-inset)) 0;
-  padding: var(--spacing-tray-head-top) var(--spacing-tray-head-end) var(--spacing-tray-head-bottom)
+  min-height: var(--spacing-row);
+  align-content: center;
+  padding: var(--spacing-row-inset) var(--spacing-tray-head-end) var(--spacing-row-inset)
     var(--spacing-tray-head-start);
   background: var(--color-tray);
 }
@@ -202,6 +209,7 @@
   :is(
     [data-tray] > header + [data-bleed],
     [data-tray] > header + [data-panel='flat'] > [data-bleed]:first-child,
+    [data-tray] > header + [data-panel='flat'] > header:first-child,
     [data-tray] > [data-panel='flat']:only-child > header:first-child + [data-bleed],
     [data-tray]
       > [data-panel='flat']:only-child
@@ -215,8 +223,20 @@
       > [data-panel='flat']:first-child
       > [data-bleed]:first-child
   ) {
-  margin-top: calc(-1 * var(--spacing-card));
+  margin-top: calc(-1 * var(--spacing-loose));
   border-top-width: 0;
+}
+
+:root:not([data-public-surface])
+  [data-panel]
+  > header:has(> [data-section-search-row]:first-child) {
+  padding-block: var(--spacing-row-inset);
+}
+:root:not([data-public-surface])
+  [data-panel]
+  > header:has(> [data-section-search-row]:first-child)
+  + [data-bleed] {
+  margin-top: calc(-1 * var(--spacing-loose));
 }
 
 :root:not([data-public-surface]) [data-section-description] > span:has(> button) {

@@ -25,9 +25,7 @@ const RULES = [
 const CATALOG = new Map(policy.site_health.rule_catalog.map((rule) => [rule.rule_id, rule]));
 
 const db = testDatabase();
-const fixtureDb = testDatabase(
-  testConfig({ DB_STATEMENT_TIMEOUT_MS: '300000', DB_COMMAND_TIMEOUT_SECONDS: '300' }),
-);
+const fixtureDb = testDatabase(testConfig({ DB_STATEMENT_TIMEOUT_MS: '300000' }));
 const fixtures = new FinalizeFixtures(fixtureDb);
 const harness = acquisitionHarness(db, fixtures);
 afterAll(async () => {

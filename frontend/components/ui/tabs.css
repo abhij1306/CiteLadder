@@ -1,4 +1,17 @@
-:root:not([data-public-surface]) [data-segmented-track] {
-  background-color: var(--color-well);
-  box-shadow: var(--shadow-well);
+:root:not([data-public-surface]) [data-tab-face='line'] {
+  color: var(--text-color-ink-2);
+  transition-property: var(--transition-property-tint);
+}
+@media (hover: hover) {
+  :root:not([data-public-surface]) [data-tab-face='line']:not(:disabled, .tab-line):hover {
+    color: var(--text-color-ink);
+    background-color: var(--color-nav-hover);
+  }
+}
+:root:not([data-public-surface]) [data-tab-face='line']:not(:disabled, .tab-line):active {
+  background-color: var(--color-nav-pressed);
+}
+:root:not([data-public-surface]) [data-tab-face='line'].tab-line {
+  color: var(--text-color-ink);
+  box-shadow: var(--shadow-nav-bar-under);
 }

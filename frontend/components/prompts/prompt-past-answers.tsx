@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { EngineName } from '@/components/ui/engine-mark';
 
 import type { FirstNamed, PromptAnswer, PromptAnswerPage } from '@citeladder/contracts';
 import type { ProjectMarket } from '@citeladder/contracts/markets';
@@ -108,7 +109,9 @@ export function PromptPastAnswers({
                 </Pressable>
               </TextLink>
             </TableCell>
-            <TableCell>{engines.label(answer.logical_engine)}</TableCell>
+            <TableCell>
+              <EngineName engine={answer.logical_engine} />
+            </TableCell>
             <TableCell>{marketCode ?? <Absence state="unavailable" />}</TableCell>
             <TableCell>
               <BrandsNamed brands={answer.brands} first={answer.first_named} />

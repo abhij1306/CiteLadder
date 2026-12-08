@@ -42,6 +42,34 @@ export function jaccard<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): number {
   return shared / union;
 }
 
+function settled<Result>(work: Promise<Result>): Promise<PromiseSettledResult<Result>> {
+  return work.then(
+    (value) => ({ status: 'fulfilled' as const, value }),
+    (reason: unknown) => ({ status: 'rejected' as const, reason }),
+  );
+}
+
+export async function pooled<Item, Result>(
+  items: readonly Item[],
+  work: (item: Item) => Promise<Result>,
+  { concurrency, done = () => false }: Readonly<{ concurrency: number; done?: () => boolean }>,
+): Promise<(PromiseSettledResult<Result> | undefined)[]> {
+  const results: (PromiseSettledResult<Result> | undefined)[] = Array.from({
+    length: items.length,
+  });
+  const queue = items.entries();
+  const lane = async () => {
+    while (!done()) {
+      const next = queue.next();
+      if (next.done) return;
+      const [index, item] = next.value;
+      results[index] = await settled(work(item)); // NOSONAR
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, lane));
+  return results;
+}
+
 const ID_CHUNK = 5000;
 
 export function chunksOf<T>(items: readonly T[], size: number): T[][] {

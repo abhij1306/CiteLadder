@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from '../db/database.ts';
 import { ApiError, notFound } from '../errors.ts';
+import { enqueueAlertEvaluation } from '../alerts/triggers.ts';
+import { enqueueRankChecks } from '../rank-tracking/derive.ts';
 import { auditPolicy } from './config.ts';
 
 export async function transitionAudit(
@@ -39,6 +41,19 @@ export async function transitionAudit(
     message || `status -> ${target}`,
     { status: target },
     at,
+  );
+  if (!auditPolicy.constants.audit_terminal_statuses.includes(target)) return;
+  const ended = {
+    workspaceId,
+    projectId: audit.project_id,
+    scope: audit.audit_scope,
+    launchId: audit.launch_id,
+  };
+  await enqueueRankChecks(db, { ...ended, auditId });
+  await enqueueAlertEvaluation(
+    db,
+    { workspaceId, projectId: audit.project_id },
+    { source_kind: 'audit', source_id: auditId, phase: 'finalized' },
   );
 }
 export function auditEvent(

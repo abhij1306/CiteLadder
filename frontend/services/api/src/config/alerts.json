@@ -1,0 +1,79 @@
+{
+  "evaluation_task_kind": "alert_evaluation",
+  "delivery_task_kind": "alert_delivery",
+  "task_max_attempts": 5,
+  "perception_settle_seconds": 900,
+  "crawl_logs_settle_seconds": 900,
+  "sentiment_min_assessed": 5,
+  "crawler_errors_min_requests": 50,
+  "crawler_error_status_from": 400,
+  "max_names_listed": 5,
+  "error_max_chars": 240,
+  "slack": {
+    "origin": "https://hooks.slack.com",
+    "path_prefix": "/services/",
+    "timeout_ms": 10000
+  },
+  "rules": {
+    "visibility_drop": {
+      "title": "Visibility dropped",
+      "link": "/visibility",
+      "enabled": true,
+      "threshold": 10
+    },
+    "share_of_voice_drop": {
+      "title": "Share of voice dropped",
+      "link": "/visibility",
+      "enabled": true,
+      "threshold": 10
+    },
+    "new_competitor": {
+      "title": "New competitor",
+      "link": "/competitors",
+      "enabled": true,
+      "threshold": null
+    },
+    "sentiment_shift": {
+      "title": "Negative sentiment rose",
+      "link": "/perception",
+      "enabled": true,
+      "threshold": 15
+    },
+    "contradicted_fact": {
+      "title": "Fact contradicted",
+      "link": "/perception",
+      "enabled": true,
+      "threshold": null
+    },
+    "new_objection": {
+      "title": "New objection",
+      "link": "/customer-voice",
+      "enabled": true,
+      "threshold": null
+    },
+    "crawler_errors": {
+      "title": "AI crawler errors",
+      "link": "/ai-traffic",
+      "enabled": true,
+      "threshold": 20
+    },
+    "log_source_stalled": {
+      "title": "Log source stalled",
+      "link": "/ai-traffic",
+      "enabled": true,
+      "threshold": null
+    },
+    "run_failed": {
+      "title": "Run failed",
+      "link": "/runs",
+      "enabled": true,
+      "threshold": null
+    },
+    "crawl_failed": {
+      "title": "Crawl failed",
+      "link": "/site",
+      "enabled": true,
+      "threshold": null
+    }
+  }
+}

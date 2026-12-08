@@ -24,7 +24,6 @@ export const projectKeys = {
   detail: (projectId: string) => ['projects', 'detail', projectId] as const,
   isDetail: (key: readonly unknown[]) => key[0] === 'projects' && key[1] === 'detail',
   commandCenter: (scope: ProjectScope) => projects.read('command-center', scope),
-  overviewLayout: (scope: ProjectScope) => projects.read('overview-layout', scope),
   brandProfile: (scope: ProjectScope) => projects.read('brand-profile', scope),
   businessMap: (scope: ProjectScope) => projects.read('business-map', scope),
   brandFacts: (scope: ProjectScope) => projects.read('brand-facts', scope),
@@ -36,6 +35,9 @@ export const projectKeys = {
   probeRead: (scope: ProjectScope, view: 'market' | 'objections', basis: string) =>
     projects.read('probes', scope, view, basis),
   markets: (scope: ProjectScope) => projects.read('markets', scope),
+  rankTracking: (scope: ProjectScope) => projects.read('rank-tracking', scope),
+  rankHistory: (scope: ProjectScope, keywordId: string) =>
+    projects.read('rank-tracking', scope, 'history', keywordId),
 };
 
 const prompts = scopedKeys('prompts');
@@ -66,4 +68,13 @@ export const providerKeys = {
 export const apiKeyKeys = {
   all: ['api-keys'] as const,
   list: (workspaceId: string) => ['api-keys', workspaceId] as const,
+};
+
+export const alertKeys = {
+  all: ['alerts'] as const,
+  settings: (projectId: string) => ['alerts', 'settings', projectId] as const,
+};
+export const agentConnectorKeys = {
+  all: ['agent-connectors'] as const,
+  list: (workspaceId: string | null) => ['agent-connectors', workspaceId] as const,
 };

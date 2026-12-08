@@ -3,7 +3,6 @@ import { z } from 'zod';
 
 import { getBootstrapReadTimeoutMs } from '@/lib/config/operational';
 import { apiClient, type ApiRequestOptions } from './client';
-import { opportunitiesApi } from './opportunities';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
 import { refreshSeedQueries } from './topics';
@@ -14,12 +13,6 @@ import {
   factCheckPromptListSchema,
 } from '@citeladder/contracts/fact-checking';
 import { commandCenterSchema } from '@citeladder/contracts/opportunities';
-import {
-  overviewLayoutSchema,
-  type OverviewLayout,
-  type OverviewLayoutUpdate,
-  type OverviewWidget,
-} from '@citeladder/contracts/overview';
 import {
   brandProfileSchema,
   businessMapSchema,
@@ -42,7 +35,6 @@ import type {
   BrandProfile,
   BusinessMap,
   CommandCenter,
-  Opportunity,
   Project,
   ProjectSummary,
 } from '@citeladder/contracts';
@@ -65,25 +57,6 @@ export const projectsApi = {
       options,
     );
     return strictValidate(commandCenterSchema, res, 'projects.getCommandCenter');
-  },
-  getOverviewLayout: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<OverviewLayout>(
-      `/projects/${projectId}/overview/layout`,
-      options,
-    );
-    return strictValidate(overviewLayoutSchema, res, 'projects.getOverviewLayout');
-  },
-  updateOverviewLayout: async (
-    projectId: string,
-    input: OverviewLayoutUpdate,
-    options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.put<OverviewLayout>(
-      `/projects/${projectId}/overview/layout`,
-      input,
-      options,
-    );
-    return strictValidate(overviewLayoutSchema, res, 'projects.updateOverviewLayout');
   },
   downloadOverviewReport: (projectId: string, options?: ApiRequestOptions) =>
     apiClient.getBlob(`/projects/${projectId}/overview/report.pdf`, options),
@@ -231,12 +204,6 @@ export const projectQueries = {
       queryKey: queryKeys.projects.markets(scope),
       queryFn: ({ signal }) => projectsApi.listMarkets(scope.projectId, scoped(scope, signal)),
     }),
-  overviewLayout: (scope: ProjectScope) =>
-    queryOptions({
-      queryKey: queryKeys.projects.overviewLayout(scope),
-      queryFn: ({ signal }) =>
-        projectsApi.getOverviewLayout(scope.projectId, scoped(scope, signal)),
-    }),
   list: (workspaceId: string) =>
     queryOptions({
       queryKey: queryKeys.projects.summaries(workspaceId),
@@ -304,8 +271,6 @@ type BusinessUpdate = Readonly<{
   profile: BrandProfileUpdateRequest | null;
   map: BusinessMapUpdateRequest | null;
 }>;
-type ActionOrder = Readonly<{ ordered: Opportunity[]; expectedVersion: number }>;
-
 export const projectMutations = {
   update: (scope: WorkspaceProjectScope) =>
     mutationOptions({
@@ -397,54 +362,4 @@ export const projectMutations = {
       onSuccess: (_data, _input, _result, { client }) =>
         refreshSeedQueries(client, scope.projectId),
     }),
-  saveOverviewLayout: (scope: ProjectScope) => {
-    const queryKey = queryKeys.projects.overviewLayout(scope);
-    return mutationOptions({
-      mutationFn: ({ widgets, version }: { widgets: OverviewWidget[] | null; version: number }) =>
-        projectsApi.updateOverviewLayout(
-          scope.projectId,
-          { widgets, expected_version: version },
-          scoped(scope),
-        ),
-      onMutate: async ({ widgets }, { client }) => {
-        await client.cancelQueries({ queryKey });
-        const previous = client.getQueryData<OverviewLayout>(queryKey);
-        if (widgets && previous)
-          client.setQueryData<OverviewLayout>(queryKey, { ...previous, widgets });
-        return { previous };
-      },
-      onSuccess: (layout, _input, _result, { client }) => client.setQueryData(queryKey, layout),
-      onError: (_error, _input, result, { client }) => {
-        if (result?.previous) client.setQueryData(queryKey, result.previous);
-        void client.invalidateQueries({ queryKey });
-      },
-    });
-  },
-  reorderActions: (scope: ProjectScope) => {
-    const queryKey = queryKeys.projects.commandCenter(scope);
-    return mutationOptions({
-      mutationFn: ({ ordered, expectedVersion }: ActionOrder) =>
-        opportunitiesApi.updateOrder(
-          scope.projectId,
-          {
-            ordered_opportunity_ids: ordered.map((row) => row.id),
-            expected_version: expectedVersion,
-          },
-          scoped(scope),
-        ),
-      onMutate: async ({ ordered }, { client }) => {
-        await client.cancelQueries({ queryKey });
-        const previous = client.getQueryData<CommandCenter>(queryKey);
-        client.setQueryData<CommandCenter>(queryKey, (current) =>
-          current ? { ...current, actions: ordered } : current,
-        );
-        return { previous };
-      },
-      onError: (_error, _input, result, { client }) => {
-        if (result?.previous) client.setQueryData(queryKey, result.previous);
-      },
-      onSettled: (_data, _error, _input, _result, { client }) =>
-        client.invalidateQueries({ queryKey }),
-    });
-  },
 };

@@ -34,6 +34,7 @@ function chatDetail(): AgentChatDetail {
       running: false,
     },
     pinned_skill_id: 'growth_plan',
+    connectors_off: [],
     model: CHAT_MODEL,
     context: {
       refs: { site_facts_reference: { crawl_id: RUN } },

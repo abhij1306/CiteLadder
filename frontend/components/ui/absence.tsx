@@ -8,6 +8,7 @@ import {
   type Formatted,
   isAbsent,
 } from '@/lib/format';
+import { ABSENCE_CLASS } from '@/components/ui/text-role';
 import { cn } from '@/lib/utils';
 
 type AbsenceProps = Readonly<
@@ -37,7 +38,7 @@ export function Absence({
       {...props}
       data-absence={state}
       title={reason ? undefined : word}
-      className={cn('text-ink-2 font-plain whitespace-nowrap', body && 'text-body', className)}
+      className={cn(ABSENCE_CLASS, 'whitespace-nowrap', body && 'text-body', className)}
     >
       <span aria-hidden>{ABSENCE_MARK}</span>
       <span className="sr-only">{word}</span>

@@ -183,6 +183,7 @@ function Headline({ data, lede }: Readonly<{ data: AccuracyResponse; lede?: Reac
 function ContradictedClaims({ claims }: Readonly<{ claims: AccuracyClaim[] }>) {
   return (
     <DataTable
+      paging={{ noun: 'claims' }}
       label="Contradicted claims"
       columns={CONTRADICTED_COLUMNS}
       state={
@@ -212,6 +213,7 @@ function BreakdownTable({
   if (!rows.length) return null;
   return (
     <DataTable
+      paging={{ noun: 'rows' }}
       title={title}
       columns={[
         { key: 'key', label: column },
@@ -242,6 +244,7 @@ function BreakdownTable({
 function CitedTable({ cited }: Readonly<{ cited: AccuracyResponse['cited_alongside'] }>) {
   return (
     <DataTable
+      paging={{ noun: 'sources' }}
       title="Sources cited alongside contradictions"
       columns={[
         { key: 'domain', label: 'Domain' },

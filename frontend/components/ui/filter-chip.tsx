@@ -10,6 +10,7 @@ import {
 
 import {
   OptionText,
+  type ChoiceFilter,
   type FilterDefinition,
   type FilterIcon,
   type FilterPages,
@@ -29,7 +30,17 @@ import {
 } from '@/components/ui/menu';
 import { SearchField } from '@/components/ui/search-field';
 import { Tooltip } from '@/components/ui/tooltip';
-import { Bot, CalendarDays, ChevronDown, Folder, Globe, Tag, X, type IconGlyph } from '@/lib/icons';
+import {
+  Bot,
+  CalendarDays,
+  ChevronDown,
+  Folder,
+  Globe,
+  Tag,
+  UserRound,
+  X,
+  type IconGlyph,
+} from '@/lib/icons';
 import { cn } from '@/lib/utils';
 
 export function FilterTrigger({
@@ -91,6 +102,7 @@ const GLYPHS: Record<FilterIcon, IconGlyph> = {
   market: Globe,
   prompts: Tag,
   topic: Folder,
+  persona: UserRound,
 };
 
 function engineStack(filter: FilterDefinition): ReactNode {
@@ -159,7 +171,7 @@ export function FilterChip({
 export function ValueChip({ filter }: Readonly<{ filter: FilterDefinition }>) {
   return (
     <Tooltip content={filter.label}>
-      <span className="rounded-control text-body text-ink bg-state-fill min-h-control-md pe-tray-inset inline-flex max-w-full min-w-0 shrink-0 items-center gap-1 border border-transparent ps-3">
+      <span className="rounded-control text-body text-ink bg-raised app:shadow-[var(--shadow-field,0_0_transparent)] min-h-control-md pe-tray-inset inline-flex max-w-full min-w-0 shrink-0 items-center gap-1 border border-transparent ps-3">
         <span className="min-w-0 truncate">{filter.valueLabel}</span>
         <IconButton
           icon={X}
@@ -174,8 +186,6 @@ export function ValueChip({ filter }: Readonly<{ filter: FilterDefinition }>) {
 }
 
 const SEARCH_FROM = 10;
-
-type ChoiceFilter = Extract<FilterDefinition, { kind: 'choice' }>;
 
 function isSearchable(filter: ChoiceFilter): boolean {
   const total = filter.groups.reduce((sum, group) => sum + group.options.length, 0);
@@ -203,7 +213,7 @@ function resetTarget(label: string): string {
   return named ? label : `${label.charAt(0).toLowerCase()}${label.slice(1)}`;
 }
 
-function ChoiceOptions({ filter }: Readonly<{ filter: ChoiceFilter }>) {
+export function ChoiceOptions({ filter }: Readonly<{ filter: ChoiceFilter }>) {
   const [query, setQuery] = useState('');
   const needle = query.trim().toLowerCase();
   const groups = needle
@@ -217,7 +227,7 @@ function ChoiceOptions({ filter }: Readonly<{ filter: ChoiceFilter }>) {
   return (
     <>
       {isSearchable(filter) ? (
-        <div className="bg-raised z-raised sticky top-0 pb-1">
+        <div className="bg-raised z-raised app:px-(--spacing-list-item-x) app:pb-2 sticky top-0 pb-1">
           <SearchField
             value={query}
             onValueChange={setQuery}
@@ -243,7 +253,7 @@ function ChoiceOptions({ filter }: Readonly<{ filter: ChoiceFilter }>) {
               >
                 <span className="flex min-w-0 items-center">
                   {option.mark ? (
-                    <OptionText mark={option.mark} label={option.label} />
+                    <OptionText mark={option.mark} label={option.label} detail={option.detail} />
                   ) : (
                     <span className="min-w-0 truncate">{option.label}</span>
                   )}
@@ -254,7 +264,9 @@ function ChoiceOptions({ filter }: Readonly<{ filter: ChoiceFilter }>) {
           </Fragment>
         ))}
       </MenuRadioGroup>
-      {groups.length === 0 ? <p className="text-body text-ink-2 px-2 py-2">No matches</p> : null}
+      {groups.length === 0 ? (
+        <p className="text-body text-ink-2 app:px-(--spacing-list-item-x) px-2 py-2">No matches</p>
+      ) : null}
       {filter.pages ? <PageSteps pages={filter.pages} /> : null}
     </>
   );

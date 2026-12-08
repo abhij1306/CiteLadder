@@ -16,6 +16,7 @@ import {
   chartRows,
   distinctTicks,
   eventsInSpan,
+  legendEvents,
   gapRanges,
   isolated,
   niceTicks,
@@ -57,6 +58,7 @@ import {
   type TrendSeries,
 } from '@/components/ui/series-data';
 import { StateBlock } from '@/components/ui/state-block';
+import { useTrendNotes } from '@/components/ui/trend-notes-context';
 import { isAbsent } from '@/lib/format';
 import {
   EventLegend,
@@ -78,6 +80,7 @@ const EVENT_COLOR = {
   panel: 'var(--color-mark-ink-2)',
   model: 'var(--color-warning)',
   action: 'var(--color-positive)',
+  note: 'var(--color-mark-ink)',
 } as const;
 
 const defaultFormat = (value: number) => `${Math.round(value * 100) / 100}`;
@@ -121,6 +124,8 @@ export function AreaChart({
   breakNote?: 'caption' | 'hint';
   empty?: string;
 }>) {
+  const notes = useTrendNotes();
+  const placed = eventsInSpan(data, [...events, ...notes]);
   const plotted = plottedLines({ data, name: name ?? label, mark, series });
   const tones = useSeriesTones(plotted, you);
   const keyed = plotted.length > 1;
@@ -140,7 +145,7 @@ export function AreaChart({
       data={data}
       lines={lines}
       shown={shown}
-      eventLabels={eventsInSpan(data, events).map((event) => event.label)}
+      eventLabels={placed.map((event) => event.label)}
     />
   );
   const [only] = data;
@@ -157,7 +162,6 @@ export function AreaChart({
     const value = shown(line.values[at]);
     return asOf && !isAbsent(value) ? `${value} · as of ${asOf.axisLabel ?? asOf.label}` : value;
   };
-  const placed = eventsInSpan(data, events);
   const note = legend ? breakNote : 'caption';
   return (
     <ChartFrame height={heightRole} summary={summarise(label, data, lines, shown)}>
@@ -193,7 +197,7 @@ export function AreaChart({
         {note === 'caption' ? (
           <ChartBreakNote data={data} lines={lines} placement="caption" bridged />
         ) : null}
-        <EventLegend events={placed} shown={eventLegend} />
+        <EventLegend events={legendEvents(placed, eventLegend)} shown />
       </div>
       {table}
     </ChartFrame>

@@ -12,12 +12,16 @@ import { bucketStart, buildAiReferralsProjection, type ReferralFact } from './pr
 import { compareText, textSpan } from '../text-order.ts';
 import { isNonEmpty } from '../lists.ts';
 import {
+  inPartition,
   observesZero,
-  selectedPartition,
   partitionAnchor,
+  partitionBatches,
   partitionEpoch,
+  selectedPartitions,
+  type SelectedPartition,
 } from '../integrations/partitions.ts';
 import { referralEvidence, referralExtras, replaceReferralLandings } from './landing.ts';
+import { itemRevenue, replaceItemRevenue } from './item-revenue.ts';
 import { insightsRefresh } from '../config/ai-traffic.ts';
 import { enqueueCoalesced } from '../queue/enqueue.ts';
 import { isRecord } from '../db/json.ts';
@@ -60,10 +64,14 @@ function sessionCount(metrics: unknown): number {
 
 function factBatch(
   db: Database,
-  scope: { workspaceId: string; projectId: string; start: string; end: string },
-  afterId: string | null,
+  scope: { workspaceId: string; projectId: string },
+  page: Readonly<{
+    partition: SelectedPartition;
+    after: { id: string; dimension_key: string } | null;
+  }>,
 ) {
-  let query = db
+  const { partition, after } = page;
+  return db
     .selectFrom('integration_metric_rows as row')
     .leftJoin('referral_events as event', (join) =>
       join
@@ -92,14 +100,11 @@ function factBatch(
     ])
     .where('row.workspace_id', '=', scope.workspaceId)
     .where('row.project_id', '=', scope.projectId)
-    .where('row.date', '>=', sql<Date>`${scope.start}::date`)
-    .where('row.date', '<=', sql<Date>`${scope.end}::date`)
-    .where('row.dataset', '=', SOURCE_MEDIUM)
-    .where(selectedPartition('row'))
-    .orderBy('row.id', 'asc')
-    .limit(BATCH_SIZE);
-  if (afterId !== null) query = query.where('row.id', '>', afterId);
-  return query.execute();
+    .where(inPartition(partition, after, 'row'))
+    .orderBy('row.dimension_key')
+    .orderBy('row.id')
+    .limit(BATCH_SIZE)
+    .execute();
 }
 
 export const refreshAiReferralsSnapshot: Executor = async (task, { db, checkCancelled }) => {
@@ -113,31 +118,34 @@ export const refreshAiReferralsSnapshot: Executor = async (task, { db, checkCanc
     if (!isNonEmpty(windows)) throw new Error('Expected at least one referral refresh window');
     const scope = { workspaceId: task.workspace_id, projectId, ...textSpan(windows) };
 
-    const facts: ReferralFact[] = [];
-    let afterId: string | null = null;
-    for (;;) {
+    const partitions = await selectedPartitions(trx, { ...scope, datasets: [SOURCE_MEDIUM] });
+    const rows: Awaited<ReturnType<typeof factBatch>> = [];
+    for await (const batch of partitionBatches(
+      partitions,
+      (partition, after) => factBatch(trx, scope, { partition, after }),
+      BATCH_SIZE,
+    )) {
       await checkCancelled('classification batch');
-      const batch = await factBatch(trx, scope, afterId);
-      for (const row of batch) {
-        facts.push({
-          classification_id: row.classification_id,
-          is_ai_referral: row.classification_id === null ? null : Boolean(row.is_ai_referral),
-          ai_source: row.ai_source ?? '',
-          occurred_date: row.date,
-          sessions: sessionCount(row.metrics),
-          row_identity: [row.property_ref, row.provider, row.dataset, row.date, row.dimension_key],
-          resync_seq: row.resync_seq,
-        });
-      }
-      const last = batch.at(-1);
-      if (batch.length < BATCH_SIZE || !last) break;
-      afterId = last.id;
+      rows.push(...batch.rows);
     }
+    const facts = rows
+      .sort((a, b) => compareText(a.id, b.id))
+      .map((row): ReferralFact => ({
+        classification_id: row.classification_id,
+        is_ai_referral: row.classification_id === null ? null : Boolean(row.is_ai_referral),
+        ai_source: row.ai_source ?? '',
+        occurred_date: row.date,
+        sessions: sessionCount(row.metrics),
+        row_identity: [row.property_ref, row.provider, row.dataset, row.date, row.dimension_key],
+        resync_seq: row.resync_seq,
+      }));
 
     const evidence = await referralEvidence(trx, scope);
+    const items = await itemRevenue(trx, scope, evidence.classifications);
     if ((await partitionEpoch(trx, scope)) !== epoch)
       throw new Error('Integration partitions changed during Referrals projection; retry');
     await replaceReferralLandings(trx, scope, referralExtras(evidence, scope.start, scope.end));
+    await replaceItemRevenue(trx, scope, items);
     for (const window of windows) {
       const projection = buildAiReferralsProjection({
         facts,

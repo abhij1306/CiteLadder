@@ -6,15 +6,18 @@ import { CrawlLogConnections } from '@/components/ai-traffic/crawl-log-connectio
 import {
   FAMILY_META,
   GRANT_FAMILY,
+  isIntegrationProvider,
   type GrantFamily,
   type GrantModel,
 } from '@/components/settings/grant-model';
+import { BigCommerceCard } from '@/components/settings/bigcommerce-card';
 import { IntegrationCardView } from '@/components/settings/integration-card-view';
 import { IntegrationsEmptyState } from '@/components/settings/integrations-empty-state';
 import {
   integrationsQueries,
   refreshIntegrations,
-  type IntegrationConnection,
+  isAnalyticsConnection,
+  type AnalyticsConnection,
 } from '@/lib/api/integrations';
 import { oauthErrorMessage } from '@/components/integrations/data-sources';
 import { useActiveWorkspaceId } from '@/lib/project/project-context';
@@ -22,15 +25,16 @@ import { Notice, readErrorProps } from '@/components/ui/notice';
 import { SettingsGroup } from '@/components/ui/setting-row';
 import { StateBlock } from '@/components/ui/state-block';
 
-const PROVIDER_ORDER: Record<IntegrationConnection['provider'], number> = {
+const PROVIDER_ORDER: Record<AnalyticsConnection['provider'], number> = {
   gsc: 0,
   ga4: 1,
   bing: 2,
+  merchant_center: 3,
 };
 
 const FAMILY_ORDER: GrantFamily[] = ['google', 'microsoft'];
 
-function groupIntoGrants(connections: IntegrationConnection[]): GrantModel[] {
+function groupIntoGrants(connections: AnalyticsConnection[]): GrantModel[] {
   const byGrant = new Map<string, GrantModel['connections']>();
   for (const connection of connections) {
     const group = byGrant.get(connection.grant_id);
@@ -56,10 +60,7 @@ function CallbackNotice({
   notice,
 }: Readonly<{ notice: { connected: string | null; error: string | null } }>) {
   if (notice.connected) {
-    const family =
-      notice.connected === 'gsc' || notice.connected === 'ga4' || notice.connected === 'bing'
-        ? GRANT_FAMILY[notice.connected]
-        : null;
+    const family = isIntegrationProvider(notice.connected) ? GRANT_FAMILY[notice.connected] : null;
     return (
       <Notice tone="positive">
         <strong>{family ? FAMILY_META[family].title : 'Integration'} connected.</strong> Nothing
@@ -105,17 +106,19 @@ export function IntegrationSettings() {
     enabled: workspaceId !== null,
   });
 
-  const connections = connectionsQuery.data ?? [];
+  const all = connectionsQuery.data ?? [];
+  const connections = all.filter(isAnalyticsConnection);
   const grants = groupIntoGrants(connections);
 
   if (!workspaceId)
     return <StateBlock kind="loading" label="Loading your workspace…" shape={{ kind: 'list' }} />;
 
   const settled = !connectionsQuery.isLoading && !connectionsQuery.isError;
+  const showCards = settled && connections.length > 0;
   return (
     <>
       <CallbackNotice notice={notice} />
-      {settled && connections.length > 0 ? null : (
+      {showCards ? null : (
         <SettingsGroup title="Search and analytics">
           {connectionsQuery.isError ? (
             <StateBlock
@@ -131,7 +134,7 @@ export function IntegrationSettings() {
           {settled ? <IntegrationsEmptyState workspaceId={workspaceId} /> : null}
         </SettingsGroup>
       )}
-      {settled && connections.length > 0
+      {showCards
         ? FAMILY_ORDER.map((family) => (
             <IntegrationCardView
               workspaceId={workspaceId}
@@ -141,6 +144,12 @@ export function IntegrationSettings() {
             />
           ))
         : null}
+      {settled ? (
+        <BigCommerceCard
+          workspaceId={workspaceId}
+          stores={all.filter((connection) => !isAnalyticsConnection(connection))}
+        />
+      ) : null}
       <CrawlLogConnections />
     </>
   );

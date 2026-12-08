@@ -12,8 +12,8 @@ import {
   readProject,
   listProjectSummaries,
   updateProject,
-  deleteProject,
 } from '../projects/service.ts';
+import { deleteProject } from '../projects/deletion.ts';
 import { commandCenter } from '../projects/command-center.ts';
 import { addMarket, deleteMarket, listMarkets } from '../projects/markets.ts';
 import { refreshProjectLogos } from '../projects/logo-refresh.ts';

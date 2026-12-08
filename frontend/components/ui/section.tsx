@@ -92,7 +92,10 @@ export function SectionHeader({
     );
   }
   const heading = children ? (
-    <div data-section-heading="" className="grid max-w-full min-w-0 shrink-0 grid-cols-1 gap-1">
+    <div
+      data-section-heading=""
+      className="min-h-control-md grid max-w-full min-w-0 shrink-0 grid-cols-1 content-center gap-1"
+    >
       {children}
     </div>
   ) : null;
@@ -101,22 +104,17 @@ export function SectionHeader({
       data-section-actions=""
       className={cn(
         'min-h-control-md phone:min-w-fit flex max-w-full min-w-[min(100%,16rem)] grow basis-0 flex-wrap items-center justify-end gap-2',
-        search ? 'phone:justify-start' : '-my-2',
+        search && 'phone:justify-start',
       )}
     >
       {actions}
     </div>
   ) : null;
   return (
-    <header
-      {...props}
-      className={
-        search ? 'grid min-w-0 gap-3' : 'flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2'
-      }
-    >
+    <header {...props} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
       {heading}
       {search ? (
-        <div data-section-search-row="" className="flex min-w-0 flex-wrap items-center gap-2">
+        <div data-section-search-row="" className="flex min-w-0 grow flex-wrap items-center gap-2">
           <div className="rail:max-w-64 phone:basis-full min-w-0 grow basis-50">{search}</div>
           {controls}
         </div>

@@ -3,5 +3,5 @@ import { compensatePageFetch, pageFetchTask } from './fetch-task.ts';
 import { PAGE_FETCH_KIND } from './keys.ts';
 
 export const pageDocumentKinds = {
-  [PAGE_FETCH_KIND]: { run: pageFetchTask(), compensate: compensatePageFetch() },
+  [PAGE_FETCH_KIND]: { run: pageFetchTask(), compensate: compensatePageFetch(), fetchesWeb: true },
 } as const satisfies AnalyticsKinds;

@@ -33,7 +33,7 @@ import { queryTableState } from '@/components/ui/state-block';
 import { SectionStack } from '@/components/ui/section';
 
 const CRAWLER_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'crawler', label: 'Crawler', width: 'name' },
+  { key: 'crawler', kind: 'identity', label: 'Crawler', width: 'name' },
   { key: 'purpose', label: 'Purpose', width: 'category', priority: 'low' },
   { key: 'requests', label: 'Requests', width: 'figure', kind: 'number' },
   { key: 'pages', label: 'Path-level pages', width: 'metric', kind: 'number' },
@@ -272,7 +272,7 @@ function SourceLines({
 }
 function CellLines({ lines }: Readonly<{ lines: string[] }>) {
   const [first, ...rest] = lines.filter(Boolean);
-  return <TableCellLines primary={first} secondary={rest.join(' · ')} />;
+  return <TableCellLines primary={first} secondary={rest} />;
 }
 function reasonEntries(values: Record<string, number>) {
   return Object.entries(values)

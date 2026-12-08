@@ -1,4 +1,8 @@
-import type { AffectedPage } from '@citeladder/contracts/site-health';
+import {
+  isMetaSuggestionRule,
+  metaSuggestionField,
+  type AffectedPage,
+} from '@citeladder/contracts/site-health';
 
 import { policy } from '../../config.ts';
 import type { Database } from '../../db/database.ts';
@@ -10,6 +14,7 @@ import {
   issueOccurrences,
   issues,
   type IssueFilters,
+  type IssueGroup,
   type IssueView,
   type Paging,
 } from './issues.ts';
@@ -122,10 +127,36 @@ function valueCells(value: AffectedPage['value']) {
   }
 }
 
-export async function issueExport(db: Database, request: ExportScope & { groupId: string }) {
+async function readySuggestions(db: Database, group: IssueGroup, siteUrlIds: readonly string[]) {
+  const ruleId = group.representative.rule_id;
+  if (!isMetaSuggestionRule(ruleId) || !siteUrlIds.length) return null;
+  const rows = await db
+    .selectFrom('page_meta_suggestions')
+    .select(['site_url_id', 'suggestion'])
+    .where('workspace_id', '=', group.crawl.workspace_id)
+    .where('project_id', '=', group.crawl.project_id)
+    .where('rule_id', '=', ruleId)
+    .where('status', '=', 'ready')
+    .where('site_url_id', 'in', [...siteUrlIds])
+    .execute();
+  return {
+    column: `suggested_${metaSuggestionField(ruleId)}`,
+    bySite: new Map(rows.map((row) => [row.site_url_id, row.suggestion])),
+  };
+}
+
+export async function issueExport(
+  db: Database,
+  request: ExportScope & { groupId: string; siteUrlIds: readonly string[] | null },
+) {
   const group = await issueGroup(db, request);
   const { rows: shown, truncated } = await drain((paging) =>
-    issueOccurrences(db, group, { paging }),
+    issueOccurrences(db, group, { paging, siteUrlIds: request.siteUrlIds }),
+  );
+  const suggested = await readySuggestions(
+    db,
+    group,
+    shown.map((page) => page.site_url_id),
   );
   const { remediation } = group.representative;
   const repeated = new Set(shown.flatMap((page) => VALUE_EVIDENCE[page.value.kind]));
@@ -136,11 +167,13 @@ export async function issueExport(db: Database, request: ExportScope & { groupId
     normalized_url: page.normalized_url,
     page_kind: page.page_kind,
     ...valueCells(page.value),
+    ...(suggested ? { [suggested.column]: suggested.bySite.get(page.site_url_id) ?? null } : {}),
     ...Object.fromEntries(evidenceKeys.map((key) => [`evidence.${key}`, page.evidence[key]])),
     remediation,
   }));
   const columns = [
     ...ISSUE_PAGE_COLUMNS,
+    ...(suggested ? [suggested.column] : []),
     ...evidenceKeys.map((key) => `evidence.${key}`),
     'remediation',
   ];

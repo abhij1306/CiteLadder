@@ -58,6 +58,7 @@ export function usePromptAnswerFilters({
           value: key,
           label: catalog.label(key),
           mark: engineOptionMark(key),
+          detail: catalog.provider(key) ?? undefined,
         })),
         onChange: setEngine,
       }),

@@ -56,6 +56,7 @@ import {
   validateEngineAndRange,
   type RunSelection,
 } from './selection.ts';
+import { segmentBlock, segmented } from './segments.ts';
 import { foldBucket, type TrendPoint } from './trend-folding.ts';
 
 const visibility = policy.visibility;
@@ -74,41 +75,38 @@ export type DashboardQuery = {
   cohort: string;
 };
 
-export async function getVisibility(
-  db: Database,
-  requested: RunScope,
-  query: DashboardQuery,
-): Promise<VisibilityResponse> {
+function validateDashboardQuery(
+  query: Pick<
+    DashboardQuery,
+    'auditId' | 'logicalEngine' | 'selectionMode' | 'fromAt' | 'toAt' | 'cohort'
+  >,
+): void {
   validateEngineAndRange(query);
   validateCohort(query.cohort);
   if (query.selectionMode === 'run' && query.auditId === null) {
     throw new TrendQueryError('A specific run selection requires audit_id');
   }
+}
+
+export async function getVisibility(
+  db: Database,
+  requested: RunScope,
+  query: DashboardQuery,
+): Promise<VisibilityResponse> {
+  validateDashboardQuery(query);
   if (query.selectionMode === 'range') return rangeVisibility(db, requested, query);
   const run = await selectedRun(db, requested, query.auditId);
   const scope = { ...requested, marketId: run.marketId };
   const view = await runView(db, scope, run, query);
   const [comparison, gaps] = await Promise.all([
-    compareSelection(
-      db,
-      scope,
-      {
-        auditId: run.auditId,
-        workspaceId: scope.workspaceId,
-        configuration: run.configuration,
-        completedAt: run.completedAt,
-        analyzerVersion: run.analyzerVersion,
-        scoringRuleVersion: run.scoringRuleVersion,
-        metrics: view.metrics,
-      },
-      { cohort: query.cohort, engine: query.logicalEngine, baselineId: query.baselineId },
-    ),
+    compareRun(db, { scope, run, metrics: view.metrics, query }),
     competitorGaps(db, {
       workspaceId: scope.workspaceId,
       auditIds: [run.auditId],
       cohort: query.cohort,
       engine: query.logicalEngine,
       topicId: scope.topicId,
+      persona: scope.persona,
     }),
   ]);
   applyRankingComparison(view.response.rankings, comparison, gaps);
@@ -134,21 +132,79 @@ export async function getRunComparison(
   validateCohort(cohort);
   const run = await selectedRun(db, scope, auditId);
   const runScope = { ...scope, marketId: run.marketId };
-  const view = await runView(db, runScope, run, { auditId, logicalEngine: null, cohort });
+  const query = { logicalEngine: null, cohort, baselineId: null };
+  return compareRun(db, { scope: runScope, run, metrics: selectedMetrics(run, query), query });
+}
+
+export type ResolvedRuns = {
+  auditId: string | null;
+  auditIds: string[] | null;
+  baselineAuditIds: string[] | null;
+};
+
+const comparableRuns = (comparison: VisibilityComparison) =>
+  comparison.status === 'comparable' ? comparison.baseline_audit_ids : null;
+
+export async function resolvedRuns(
+  db: Database,
+  requested: RunScope,
+  query: DashboardQuery & { compare: boolean },
+): Promise<ResolvedRuns> {
+  validateDashboardQuery(query);
+  if (query.selectionMode === 'range') {
+    const range = await rangeSelection(db, requested, query);
+    return {
+      auditId: null,
+      auditIds: range.sources.map((source) => source.auditId),
+      baselineAuditIds: query.compare ? comparableRuns(await range.compare()) : null,
+    };
+  }
+  const run = await selectedRun(db, requested, query.auditId);
+  const scope = { ...requested, marketId: run.marketId };
+  const baselineAuditIds = query.compare
+    ? comparableRuns(
+        await compareRun(db, { scope, run, metrics: selectedMetrics(run, query), query }),
+      )
+    : null;
+  return { auditId: run.auditId, auditIds: null, baselineAuditIds };
+}
+
+function compareRun(
+  db: Database,
+  {
+    scope,
+    run,
+    metrics,
+    query,
+  }: Readonly<{
+    scope: RunScope;
+    run: SelectedRun;
+    metrics: Metrics;
+    query: Pick<DashboardQuery, 'cohort' | 'logicalEngine' | 'baselineId'>;
+  }>,
+): Promise<VisibilityComparison> {
   return compareSelection(
     db,
-    runScope,
+    scope,
     {
       auditId: run.auditId,
-      workspaceId: runScope.workspaceId,
+      workspaceId: scope.workspaceId,
       configuration: run.configuration,
       completedAt: run.completedAt,
       analyzerVersion: run.analyzerVersion,
       scoringRuleVersion: run.scoringRuleVersion,
-      metrics: view.metrics,
+      metrics,
     },
-    { cohort, engine: null, baselineId: null },
+    { cohort: query.cohort, engine: query.logicalEngine, baselineId: query.baselineId },
   );
+}
+
+function selectedMetrics(
+  run: Pick<SelectedRun, 'metrics'>,
+  query: Pick<DashboardQuery, 'logicalEngine' | 'cohort'>,
+): Metrics {
+  const cohort = cohortMetrics(run.metrics, query.cohort);
+  return query.logicalEngine === null ? cohort : engineMetrics(cohort, query.logicalEngine);
 }
 
 type SelectedRun = Omit<MeasuredRun, 'completedAt'> & { completedAt: string | null };
@@ -227,9 +283,8 @@ async function selectedRun(
     .executeTakeFirst();
   if (snapshot === undefined)
     throw new AnalysisNotFoundError('Metrics not available for audit', 'metrics_pending');
-  const topicId = scope.topicId;
-  const measured = topicId
-    ? await topicBlock(db, { workspaceId: scope.workspaceId, auditId: audit.id, topicId })
+  const measured = segmented(scope)
+    ? await segmentBlock(db, { ...scope, auditId: audit.id })
     : snapshot;
   const routes = await engineSnapshots(db, scope.workspaceId, [audit.id]);
   return {
@@ -246,22 +301,6 @@ async function selectedRun(
     marketId: audit.market_id,
     provenance: modelProvenanceFor(routes.get(audit.id) ?? [], audit.configuration),
   };
-}
-
-export async function topicBlock(
-  db: Database,
-  key: { workspaceId: string; auditId: string; topicId: string },
-) {
-  const block = await db
-    .selectFrom('audit_topic_metrics')
-    .select(['id', 'visibility_score', 'metrics'])
-    .where('workspace_id', '=', key.workspaceId)
-    .where('audit_id', '=', key.auditId)
-    .where('topic_id', '=', key.topicId)
-    .executeTakeFirst();
-  if (block === undefined)
-    throw new AnalysisNotFoundError('The run asked no prompt in this topic', 'not_measured');
-  return block;
 }
 
 function engineRow(engine: string, metrics: Metrics): EngineRow {
@@ -298,9 +337,8 @@ async function runView(
   run: SelectedRun,
   query: Pick<DashboardQuery, 'auditId' | 'logicalEngine' | 'cohort'>,
 ): Promise<{ metrics: Metrics; response: VisibilityResponse & { rankings: RankingRow[] } }> {
-  const cohort = cohortMetrics(run.metrics, query.cohort);
   const engine = query.logicalEngine;
-  const metrics = engine === null ? cohort : engineMetrics(cohort, engine);
+  const metrics = selectedMetrics(run, query);
   const rankings = rankingRows(metrics);
   applyIdentities(rankings, await brandIdentities(db, scope));
   const counts = measurementCounts(metrics);
@@ -524,16 +562,12 @@ export async function selectionRuns(
   requested: RunScope,
   query: Omit<DashboardQuery, 'baselineId'>,
 ): Promise<MeasuredRun[]> {
-  validateEngineAndRange(query);
-  validateCohort(query.cohort);
+  validateDashboardQuery(query);
   const scope = { ...requested, topicId: null };
   if (query.selectionMode === 'range') {
     const runs = await loadMeasuredRuns(db, scope, rangeWindow(query));
     const selected = new Set(rangeGroups(runs, query).sources.map((source) => source.auditId));
     return runs.filter((run) => selected.has(run.auditId));
-  }
-  if (query.selectionMode === 'run' && query.auditId === null) {
-    throw new TrendQueryError('A specific run selection requires audit_id');
   }
   const run = await selectedRun(db, scope, query.auditId);
   return loadMeasuredRuns(
@@ -543,24 +577,35 @@ export async function selectionRuns(
   );
 }
 
+async function rangeSelection(db: Database, scope: RunScope, query: DashboardQuery) {
+  const { fromAt, toAt } = rangeWindow(query);
+  const runs = await loadMeasuredRuns(db, scope, { fromAt, toAt });
+  const { groups, key, sources } = rangeGroups(runs, query);
+  const point = foldBucket(lastOf(sources).completedAt, sources);
+  const compare = () =>
+    fromAt
+      ? comparePeriod(db, scope, sources, point, query, { fromAt, toAt })
+      : Promise.resolve(emptyComparison());
+  return { fromAt, toAt, runs, groups, key, sources, point, compare };
+}
+
 async function rangeVisibility(
   db: Database,
   scope: RunScope,
   query: DashboardQuery,
 ): Promise<VisibilityResponse> {
-  const { fromAt, toAt } = rangeWindow(query);
-  const runs = await loadMeasuredRuns(db, scope, { fromAt, toAt });
-  const { groups, key, sources } = rangeGroups(runs, query);
+  const { fromAt, toAt, runs, groups, key, sources, point, compare } = await rangeSelection(
+    db,
+    scope,
+    query,
+  );
   const latest = lastOf(sources);
   const last = runs.find((run) => run.auditId === latest.auditId)!;
   const { response } = await runView(db, scope, last, { ...query, auditId: last.auditId });
-  const point = foldBucket(latest.completedAt, sources);
   const counts = point.counts!;
   const rankings = point.rankings.map(asRankingRow);
   applyIdentities(rankings, await brandIdentities(db, scope));
-  const comparison = fromAt
-    ? await comparePeriod(db, scope, sources, point, query, { fromAt, toAt })
-    : emptyComparison();
+  const comparison = await compare();
   const sourceAuditIds = sources.map((source) => source.auditId);
   const gaps = await competitorGaps(db, {
     workspaceId: scope.workspaceId,
@@ -568,6 +613,7 @@ async function rangeVisibility(
     cohort: query.cohort,
     engine: query.logicalEngine,
     topicId: scope.topicId,
+    persona: scope.persona,
   });
   applyRankingComparison(rankings, comparison, gaps);
   return {

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const overviewWidgetKeySchema = z.enum([
+const overviewWidgetKeySchema = z.enum([
   'project_state',
   'movement',
   'next_action',
@@ -53,4 +53,3 @@ export const overviewLayoutUpdateSchema = z.strictObject({
   widgets: z.array(overviewWidgetSchema).min(1).nullable(),
   expected_version: z.number().int().nonnegative(),
 });
-export type OverviewLayoutUpdate = z.infer<typeof overviewLayoutUpdateSchema>;

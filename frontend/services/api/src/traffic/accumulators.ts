@@ -36,9 +36,54 @@ export function numberOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+export type Tracking = 'none' | 'counted' | 'sampled';
+
+export class IdSample {
+  private kept: string[] = [];
+  private ceiling: string | null = null;
+  private readonly keep: boolean;
+  total = 0;
+
+  constructor(keep = true) {
+    this.keep = keep;
+  }
+
+  add(id: string) {
+    this.total += 1;
+    if (!this.keep) return;
+    if (this.ceiling !== null && compareText(id, this.ceiling) >= 0) return;
+    this.kept.push(id);
+    if (this.kept.length >= 2 * policy.traffic.TRAFFIC_PROVENANCE_ID_LIMIT) this.trim();
+  }
+
+  get held() {
+    return this.kept.length;
+  }
+
+  ids(): string[] {
+    this.trim();
+    return [...this.kept];
+  }
+
+  private trim() {
+    const limit = policy.traffic.TRAFFIC_PROVENANCE_ID_LIMIT;
+    this.kept = [...new Set(this.kept)].sort(compareText).slice(0, limit);
+    if (this.kept.length === limit) this.ceiling = this.kept.at(-1) ?? null;
+  }
+}
+
 export function provenance(ids: Iterable<string>) {
   const all = [...new Set(ids)].sort(compareText);
   return { ids: all.slice(0, policy.traffic.TRAFFIC_PROVENANCE_ID_LIMIT), total: all.length };
+}
+
+function track(
+  accum: { tracking: Tracking; rowIds: IdSample; artifactIds: Set<string> },
+  row: MetricRow,
+) {
+  if (accum.tracking === 'none') return;
+  accum.rowIds.add(row.id);
+  accum.artifactIds.add(row.source_artifact_id);
 }
 
 export class GscAccum {
@@ -47,8 +92,14 @@ export class GscAccum {
   weighted = 0;
   positionImpressions = 0;
   hasRows = false;
-  rowIds = new Set<string>();
-  artifactIds = new Set<string>();
+  readonly rowIds: IdSample;
+  readonly artifactIds = new Set<string>();
+  readonly tracking: Tracking;
+
+  constructor(tracking: Tracking = 'sampled') {
+    this.tracking = tracking;
+    this.rowIds = new IdSample(tracking === 'sampled');
+  }
 
   add(row: MetricRow) {
     this.hasRows = true;
@@ -60,8 +111,7 @@ export class GscAccum {
       this.weighted += position * impressions;
       this.positionImpressions += impressions;
     }
-    this.rowIds.add(row.id);
-    this.artifactIds.add(row.source_artifact_id);
+    track(this, row);
   }
 
   measures(observed = false) {
@@ -79,16 +129,21 @@ export class Ga4Accum {
   engaged = 0;
   events = 0;
   hasRows = false;
-  rowIds = new Set<string>();
-  artifactIds = new Set<string>();
+  readonly rowIds: IdSample;
+  readonly artifactIds = new Set<string>();
+  readonly tracking: Tracking;
+
+  constructor(tracking: Tracking = 'sampled') {
+    this.tracking = tracking;
+    this.rowIds = new IdSample(tracking === 'sampled');
+  }
 
   add(row: MetricRow) {
     this.hasRows = true;
     this.sessions += metricCount(row, 'sessions');
     this.engaged += metricCount(row, 'engagedSessions');
     this.events += numberOrNull(row.metrics?.keyEvents) ?? 0;
-    this.rowIds.add(row.id);
-    this.artifactIds.add(row.source_artifact_id);
+    track(this, row);
   }
 
   measures() {
@@ -101,7 +156,10 @@ export class Ga4Accum {
 }
 
 export function sourceFields(...accums: (GscAccum | Ga4Accum)[]) {
-  const rows = provenance(accums.flatMap((a) => [...a.rowIds]));
+  const rows = {
+    ids: provenance(accums.flatMap((a) => a.rowIds.ids())).ids,
+    total: accums.reduce((sum, a) => sum + a.rowIds.total, 0),
+  };
   const artifacts = provenance(accums.flatMap((a) => [...a.artifactIds]));
   const counts: Record<string, number> = {};
   if (rows.ids.length < rows.total) counts.source_metric_row_count = rows.total;

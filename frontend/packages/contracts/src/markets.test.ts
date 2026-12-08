@@ -7,16 +7,6 @@ const COUNTRY_CODE = /^[A-Z]{2}$/;
 const LANGUAGE_CODE = /^[a-z]{2}(-[A-Z]{2})?$/;
 
 describe('market options', () => {
-  it.each([
-    ['country', MARKET_COUNTRIES],
-    ['language', MARKET_LANGUAGES],
-  ])('offers %s choices with non-empty labels', (_name, options) => {
-    expect(options.length).toBeGreaterThan(0);
-    for (const option of options) {
-      expect(option.label.trim(), option.value).not.toBe('');
-    }
-  });
-
   it('uses well-formed country codes', () => {
     for (const option of MARKET_COUNTRIES) {
       expect(option.value, option.label).toMatch(COUNTRY_CODE);

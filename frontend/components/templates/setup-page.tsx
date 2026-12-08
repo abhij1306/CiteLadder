@@ -73,11 +73,7 @@ function SetupStepper({
           <Inline as="li" key={step} aria-current={index === current ? 'step' : undefined}>
             {index > 0 ? <StepConnector done={index <= current} /> : null}
             <StepMark state={stepState(index, current)} number={index + 1} />
-            <Text
-              variant={index === current ? 'label' : 'body'}
-              tone={index > current ? 'ink-2' : 'ink'}
-              wrap="nowrap"
-            >
+            <Text variant={stepRole(index, current)} wrap="nowrap">
               {step}
             </Text>
           </Inline>
@@ -94,6 +90,7 @@ export function SetupStep({
   back,
   next,
   width = 'wide',
+  framed = true,
   children,
 }: Readonly<{
   title: ReactNode;
@@ -102,6 +99,7 @@ export function SetupStep({
   back?: ReactNode;
   next?: ReactNode;
   width?: StepWidth;
+  framed?: boolean;
   children: ReactNode;
 }>) {
   const generatedId = useId();
@@ -110,7 +108,11 @@ export function SetupStep({
     <div className="flex flex-1 flex-col">
       <StepBody width={width}>
         <FlowHead id={headingId} title={title} sub={help} />
-        <Section aria-labelledby={headingId}>{children}</Section>
+        {framed ? (
+          <Section aria-labelledby={headingId}>{children}</Section>
+        ) : (
+          <Stack gap="workspace">{children}</Stack>
+        )}
       </StepBody>
       {back || next ? (
         <EdgeFootBar width={width}>
@@ -164,4 +166,9 @@ export function StepBack({
       {children}
     </Button>
   );
+}
+
+function stepRole(index: number, current: number) {
+  if (index === current) return 'label';
+  return index > current ? 'description' : 'body';
 }

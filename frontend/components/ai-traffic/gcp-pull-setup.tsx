@@ -72,7 +72,7 @@ export function GcpSourceSetup({
   const outcome = verify.data;
   return (
     <Stack>
-      <Text as="p" variant="body" tone="ink-2">
+      <Text as="p" variant="description">
         Run these in Cloud Shell, then enable logging on each load balancer backend service.
       </Text>
       <CodeText

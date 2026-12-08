@@ -8,7 +8,7 @@ import { useProjectMarketsState } from '@/lib/project/use-project-markets';
 
 export function useMarketVisibility(
   requestScope: Pick<ActiveProjectScope, 'workspaceId' | 'projectId'>,
-  params: { cohort: VisibilityCohortParam; topic?: string },
+  params: { cohort: VisibilityCohortParam; topic?: string; persona?: string },
   onInsights: boolean,
 ) {
   const { workspaceId, projectId } = requestScope;

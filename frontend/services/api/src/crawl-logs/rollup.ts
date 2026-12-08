@@ -13,6 +13,7 @@ import { lockCrawlState, type CrawlScope } from './state.ts';
 import type { Executor } from '../queue/executor.ts';
 import { insightsRefresh } from '../config/ai-traffic.ts';
 import { enqueueCoalesced } from '../queue/enqueue.ts';
+import { enqueueCrawlLogAlertEvaluation } from '../alerts/triggers.ts';
 import { gapMinutes, pullCoverage } from './pull-coverage.ts';
 import { isLiveKind } from './sources.ts';
 
@@ -142,6 +143,7 @@ export async function refreshCrawlLogs(
       .where('project_id', '=', scope.projectId)
       .execute();
     await enqueueCoalesced(trx, { ...insightsRefresh, ...scope, now });
+    await enqueueCrawlLogAlertEvaluation(trx, scope);
   });
 }
 export const crawlLogRollupRefresh: Executor = async (task, { db, checkCancelled }) => {

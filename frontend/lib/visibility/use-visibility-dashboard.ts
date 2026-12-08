@@ -163,6 +163,9 @@ export function useVisibilityFilters({
   const [topic, setTopic] = useUrlState('topic', optionalStringUrlCodec, {
     clearKeys: pageKeys,
   });
+  const [persona, setPersona] = useUrlState('persona', optionalStringUrlCodec, {
+    clearKeys: pageKeys,
+  });
   const [competitor] = useUrlState('competitor', optionalStringUrlCodec);
   const [domain] = useUrlState('domain', optionalStringUrlCodec);
   const [url] = useUrlState('url', optionalStringUrlCodec);
@@ -198,6 +201,8 @@ export function useVisibilityFilters({
     setOutcome,
     topic,
     setTopic,
+    persona,
+    setPersona,
     competitor,
     domain,
     url,
@@ -265,6 +270,9 @@ function useSelectionInputs(filters: ReturnType<typeof useVisibilityFilters>) {
   return { from, window, asksWindow, engine };
 }
 
+const insightsPersona = (persona: string | null, insights: boolean) =>
+  insights ? (persona ?? undefined) : undefined;
+
 export function useVisibilityQueries(
   filters: ReturnType<typeof useVisibilityFilters>,
   view: VisibilityView,
@@ -283,9 +291,10 @@ export function useVisibilityQueries(
       active,
     });
   const topic = filters.topic ?? undefined;
+  const persona = insightsPersona(filters.persona, insights);
   const { markets, marketsState, marketRowsQuery } = useMarketVisibility(
     requestScope,
-    { cohort: filters.cohort, topic },
+    { cohort: filters.cohort, topic, persona },
     insights,
   );
 
@@ -295,7 +304,10 @@ export function useVisibilityQueries(
     fallback: filters.defaultSelection,
     rangeHasRuns,
   });
-  const selectedParams = selectionParams(filters, { mode: selectionMode, window, engine });
+  const selectedParams = {
+    ...selectionParams(filters, { mode: selectionMode, window, engine }),
+    persona,
+  };
   const projectionOptions = visibilityQueries.project(requestScope, selectedParams);
   const visibilityQuery = useQuery({
     ...projectionOptions,
@@ -303,12 +315,14 @@ export function useVisibilityQueries(
     placeholderData: (data, query) => retainPreviousDataForScope(projectId, data, query),
   });
   const { activeRunId, selectedRunIds } = resolvedSelection(visibilityQuery.data);
-  const selectionReady =
-    active && auditsQuery.isSuccess && hasRuns && (!asksWindow || rangeHasRuns !== undefined);
+  const selectionKnown = active && (!asksWindow || rangeHasRuns !== undefined);
+  const selectionReady = selectionKnown && auditsQuery.isSuccess && hasRuns;
+  const { persona: _persona, ...sourceSelection } = selectedParams;
   const trendParams = {
     market: filters.market ?? undefined,
     engine,
     topic,
+    persona,
     from,
     to: window.to,
     granularity: filters.granularity,
@@ -370,6 +384,8 @@ export function useVisibilityQueries(
     selectedRunIds,
     window,
     selectionReady,
+    selectionKnown,
+    sourceSelection,
     visibilityQuery,
     trendQuery,
     topicsQuery,

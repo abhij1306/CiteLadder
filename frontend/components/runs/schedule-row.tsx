@@ -1,7 +1,12 @@
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { ScheduleFields, ScheduleLine, useScheduleDraft } from '@/components/runs/schedule-fields';
+import {
+  ownedByFeature,
+  ScheduleFields,
+  ScheduleLine,
+  useScheduleDraft,
+} from '@/components/runs/schedule-fields';
 import { Absence } from '@/components/ui/absence';
 import { Button, IconButton } from '@/components/ui/button';
 import { ClampText } from '@/components/ui/clamp-text';
@@ -93,7 +98,7 @@ export function ScheduleRow({
             <IconButton icon={MoreHorizontal} label="Schedule actions" tooltip={false} />
           </MenuTrigger>
           <MenuContent align="end">
-            {schedule.audit_scope === 'probe' ? null : (
+            {ownedByFeature(schedule.audit_scope) ? null : (
               <MenuItem icon={<Icon icon={Pencil} />} onSelect={() => setOpened('edit')}>
                 Edit
               </MenuItem>

@@ -4,7 +4,6 @@
 :root:not([data-public-surface]) [data-sidebar-state='expanded'] [data-sidebar-ident-cell] {
   margin: calc(-2 * var(--spacing)) calc(-1 * var(--spacing-sidebar-pad)) 0;
   padding-inline: var(--spacing-sidebar-pad);
-  border-bottom: var(--rule-width) solid var(--color-rule);
 }
 :root:not([data-public-surface])
   [data-sidebar-frame]
@@ -12,7 +11,6 @@
   :is(a, button):has(> [data-sidebar-text='title']) {
   gap: var(--spacing-nav-gap);
   padding-inline: var(--spacing-nav-row-x);
-  color: var(--text-color-ink-2);
 }
 :root:not([data-public-surface]) [data-sidebar-frame] [data-sidebar-group-toggle] {
   padding-inline-start: var(--spacing-nav-row-x);
@@ -26,18 +24,9 @@
   height: var(--spacing-nav-icon);
 }
 :root:not([data-public-surface])
+  [data-sidebar-state='expanded']
   [data-sidebar-frame]
-  li
-  :is(a, button):has(> [data-sidebar-text='title']):is(:hover, [aria-current='page']) {
-  color: var(--text-color-ink);
-}
-:root:not([data-public-surface])
-  [data-sidebar-frame]
-  li
-  [aria-current='page']:has(> [data-sidebar-text='title']) {
-  font-weight: var(--weight-medium);
-}
-:root:not([data-public-surface]) [data-sidebar-frame] [data-segmented-track] {
-  --color-nav-current: var(--color-panel);
-  --shadow-card: var(--shadow-segment-thumb);
+  [data-button-shape='icon'] {
+  width: var(--spacing-nav-row);
+  height: var(--spacing-nav-row);
 }

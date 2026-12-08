@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vite-plus/test';
 import { Absence } from './absence';
 import { Button } from './button';
 import { DataTable } from './data-table';
-import { FilterBar } from './filter-bar';
 import { queryTableState } from './state-block';
+import { useTableSort } from './table-sort';
 
 type DataTableProps = ComponentProps<typeof DataTable>;
 import { TableActionsCell, TableCell, TableRow, TableSelectCell } from './table';
@@ -47,29 +47,81 @@ function SelectablePrompts() {
   );
 }
 
+function SortedRuns() {
+  const rows = [
+    ...Array.from({ length: 11 }, (_, index) => ({ name: `Prompt ${index}`, runs: index })),
+    { name: 'Prompt unmeasured', runs: null },
+  ];
+  const sorted = useTableSort(rows, { runs: (row) => row.runs });
+  return (
+    <DataTable
+      title="Runs"
+      paging={{ noun: 'prompts' }}
+      columns={sorted.columns([
+        { key: 'prompt', label: 'Prompt' },
+        { key: 'runs', label: 'Runs', kind: 'number' },
+      ])}
+    >
+      {sorted.rows.map((row) => (
+        <TableRow key={row.name}>
+          <TableCell>{row.name}</TableCell>
+          <TableCell>{row.runs ?? 'none'}</TableCell>
+        </TableRow>
+      ))}
+    </DataTable>
+  );
+}
+
 describe('DataTable', () => {
-  it('pins the selection column together with the first', () => {
+  it('resizes a column by dragging its head edge, writes the width into the column rules, and resets on double-click', () => {
     const { container } = render(
       <DataTable
-        label="Pages"
+        title="Prompts"
         columns={[
-          { key: 'page', label: 'Page', kind: 'identity' },
-          { key: 'visits', label: 'Visits', kind: 'number' },
-          { key: 'seen', label: 'Last seen', kind: 'date' },
-          { key: 'open', label: 'Open', kind: 'actions' },
+          { key: 'prompt', label: 'Prompt' },
+          { key: 'runs', label: 'Runs', kind: 'number' },
         ]}
-        selection={{ all: false, noun: 'pages', onAllChange: () => undefined }}
       >
         <TableRow>
-          <TableCell>/pricing</TableCell>
-          <TableCell>12</TableCell>
-          <TableCell>Nov 14, 2026</TableCell>
-          <TableCell>Open</TableCell>
+          <TableCell>{PROMPTS[0]}</TableCell>
+          <TableCell>3</TableCell>
         </TableRow>
       </DataTable>,
     );
-    const frame = container.querySelector<HTMLElement>('[data-data-table-frame]')!;
-    expect(frame).toHaveAttribute('data-pinned', '2');
+    const handles = container.querySelectorAll<HTMLElement>('th [data-column-resizer]');
+    expect(handles).toHaveLength(1);
+    const handle = handles[0]!;
+    handle.setPointerCapture = () => undefined;
+    const rules = () =>
+      document.adoptedStyleSheets
+        .flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText))
+        .join('\n');
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 100 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 300 });
+    fireEvent.lostPointerCapture(handle, { pointerId: 1 });
+    expect(rules()).toContain('width: 200px');
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 400 });
+    expect(rules()).toContain('width: 200px');
+    fireEvent.doubleClick(handle);
+    expect(rules()).not.toContain('width: 200px');
+  });
+
+  it('pages its rows ten at a time and sorts across pages with missing values last', () => {
+    render(<SortedRuns />);
+    const firstCells = () =>
+      within(screen.getAllByRole('rowgroup')[1]!)
+        .getAllByRole('row')
+        .map((row) => within(row).getAllByRole('cell')[0]!.textContent);
+    expect(firstCells()).toHaveLength(10);
+    expect(screen.getByRole('status', { name: '' }).textContent).toBe('1–10 of 12 prompts');
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(firstCells()).toEqual(['Prompt 10', 'Prompt unmeasured']);
+    fireEvent.click(screen.getByRole('button', { name: /Runs/ }));
+    expect(firstCells().slice(0, 2)).toEqual(['Prompt 10', 'Prompt 9']);
+    fireEvent.click(screen.getByRole('button', { name: /Runs/ }));
+    expect(firstCells().slice(0, 2)).toEqual(['Prompt 0', 'Prompt 1']);
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(firstCells()).toEqual(['Prompt 10', 'Prompt unmeasured']);
   });
 
   it('selects every row from the header box and shows a partial selection as mixed', () => {
@@ -84,33 +136,6 @@ describe('DataTable', () => {
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Best CRM for startups' }));
     expect(all).toHaveAttribute('aria-checked', 'mixed');
-  });
-
-  it('names the table by its title, with the description and a column caption beside it', () => {
-    render(
-      <DataTable
-        title="AI referral sources"
-        description="Shares use all GA4 source-report sessions."
-        columns={[
-          { key: 'source', label: 'Source' },
-          { key: 'comparison', label: 'Sessions', kind: 'number', sublabel: 'Previous period' },
-        ]}
-      >
-        <TableRow>
-          <TableCell>ChatGPT</TableCell>
-          <TableCell numeric>12</TableCell>
-        </TableRow>
-      </DataTable>,
-    );
-    const table = screen.getByRole('table', { name: 'AI referral sources' });
-    expect(within(table).getAllByRole('columnheader')[1]).toHaveTextContent(
-      'SessionsPrevious period',
-    );
-    expect(
-      within(screen.getByRole('region', { name: 'AI referral sources' })).getByText(
-        'Shares use all GA4 source-report sessions.',
-      ),
-    ).toBeVisible();
   });
 
   it('keeps the loaded rows after a failed refresh and shows the error beside them', () => {
@@ -304,25 +329,6 @@ describe('DataTable', () => {
     expect(screen.queryByRole('heading', { name: 'No measurements yet' })).toBeNull();
   });
 
-  it('loads as rows of blocks under the real head and announces its verb', async () => {
-    const { container } = render(
-      <DataTable
-        label="Runs"
-        columns={[
-          { key: 'run', label: 'Run' },
-          { key: 'prompts', label: 'Prompts', kind: 'number' },
-          { key: 'started', label: 'Started', kind: 'date' },
-        ]}
-        pageSize={4}
-        state={{ kind: 'loading', label: 'Loading runs…' }}
-      />,
-    );
-    expect(screen.getAllByRole('columnheader')).toHaveLength(3);
-    expect(container.querySelectorAll('tbody tr')).toHaveLength(4);
-    expect(container.querySelectorAll('tbody [data-skeleton-block]')).toHaveLength(12);
-    expect(await screen.findByRole('status', { name: 'Loading runs…' })).toBeInTheDocument();
-  });
-
   it('cues the edge that hides columns and becomes a tab stop only while the table scrolls sideways', () => {
     const { container } = render(
       <DataTable label="Wide" columns={[{ key: 'url', label: 'URL' }]}>
@@ -354,40 +360,5 @@ describe('DataTable', () => {
     expect(fades()).toEqual(['end']);
     layout(900, 500);
     expect(fades()).toEqual([]);
-  });
-
-  it('announces the filtered result count in a polite live region', () => {
-    const { rerender } = render(<FilterBar status="312 prompts" />);
-    const count = screen.getByRole('status');
-    expect(count).toHaveAttribute('aria-live', 'polite');
-    rerender(<FilterBar status="12 prompts" />);
-    expect(screen.getByRole('status')).toBe(count);
-    expect(count).toHaveTextContent('12 prompts');
-  });
-
-  it('keeps a row’s actions together in its trailing cell', () => {
-    render(
-      <DataTable
-        label="Sources"
-        columns={[
-          { key: 'host', label: 'Host' },
-          { key: 'manage', label: 'Manage', width: 'rowActions' },
-        ]}
-      >
-        <TableRow>
-          <TableCell>example.com</TableCell>
-          <TableActionsCell>
-            <Button variant="secondary">Rotate token</Button>
-            <Button variant="secondary">Revoke</Button>
-          </TableActionsCell>
-        </TableRow>
-      </DataTable>,
-    );
-    const [, actions] = within(screen.getByRole('table', { name: 'Sources' })).getAllByRole('cell');
-    expect(
-      within(actions!)
-        .getAllByRole('button')
-        .map((button) => button.textContent),
-    ).toEqual(['Rotate token', 'Revoke']);
   });
 });

@@ -90,7 +90,12 @@ export function SettingFlushRow({ children }: Readonly<{ children: ReactNode }>)
   return <div data-flush-row="">{children}</div>;
 }
 
-const CONTROL_WIDTH = { narrow: 'w-56', standard: 'w-80', wide: 'w-120' } as const;
+const CONTROL_WIDTH = {
+  narrow: 'w-56',
+  standard: 'w-80',
+  wide: 'w-120',
+  choices: 'w-160',
+} as const;
 
 export function SettingRow({
   label,

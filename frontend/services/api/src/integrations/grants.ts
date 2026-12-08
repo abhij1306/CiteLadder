@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
+
 import { insightsRefresh } from '../config/ai-traffic.ts';
 import type { Database } from '../db/database.ts';
-import { notFound } from '../errors.ts';
+import { ApiError, notFound } from '../errors.ts';
 import { enqueueCoalesced } from '../queue/enqueue.ts';
 import { integrationSettings } from './config.ts';
-import { recordIntegrationEvents } from './events.ts';
+import { recordIntegrationEvents, recordRetiredMappings } from './events.ts';
 
 export async function disconnectConnection(
   db: Database,
@@ -196,4 +198,77 @@ export async function markGrantNeedsReauth(
     .where('status', '=', 'connected')
     .executeTakeFirst();
   return updated.numUpdatedRows > 0n;
+}
+
+type Scope = Readonly<{ workspaceId: string; projectId: string }>;
+
+function activeStoreMapping(db: Database, workspaceId: string, storeHash: string) {
+  return db
+    .selectFrom('integration_property_mappings')
+    .select(['id', 'project_id'])
+    .where('workspace_id', '=', workspaceId)
+    .where('provider', '=', 'bigcommerce')
+    .where('property_ref', '=', storeHash)
+    .where('status', '=', 'active');
+}
+
+const ownedElsewhere = () =>
+  new ApiError(409, 'This BigCommerce store already syncs into another project', {
+    code: 'mapping_active_owner_conflict',
+  });
+
+export async function refuseStoreOwnedElsewhere(db: Database, scope: Scope, storeHash: string) {
+  const owner = await activeStoreMapping(db, scope.workspaceId, storeHash).executeTakeFirst();
+  if (owner && owner.project_id !== scope.projectId) throw ownedElsewhere();
+}
+
+export async function linkCatalogStore(trx: Database, scope: Scope, storeHash: string) {
+  const connection = await trx
+    .selectFrom('integration_connections as connection')
+    .innerJoin('integration_oauth_grants as grant', (join) =>
+      join
+        .onRef('grant.id', '=', 'connection.grant_id')
+        .onRef('grant.workspace_id', '=', 'connection.workspace_id'),
+    )
+    .select(['connection.id', 'grant.status'])
+    .where('connection.workspace_id', '=', scope.workspaceId)
+    .where('connection.provider', '=', 'bigcommerce')
+    .where('connection.account_ref', '=', storeHash)
+    .forShare()
+    .executeTakeFirst();
+  if (!connection) return;
+  if (connection.status !== 'connected')
+    throw new ApiError(422, 'Reconnect the BigCommerce store in Settings', {
+      code: 'grant_auth_failed',
+    });
+  const owner = await activeStoreMapping(trx, scope.workspaceId, storeHash)
+    .forUpdate()
+    .executeTakeFirst();
+  if (owner?.project_id === scope.projectId) return;
+  if (owner) throw ownedElsewhere();
+  const now = new Date();
+  const retired = await trx
+    .updateTable('integration_property_mappings')
+    .set({ status: 'disabled', updated_at: now })
+    .where('workspace_id', '=', scope.workspaceId)
+    .where('project_id', '=', scope.projectId)
+    .where('provider', '=', 'bigcommerce')
+    .where('status', '=', 'active')
+    .returning(['id', 'connection_id', 'provider', 'property_ref', 'project_id'])
+    .execute();
+  await recordRetiredMappings(trx, scope.workspaceId, retired, now);
+  await trx
+    .insertInto('integration_property_mappings')
+    .values({
+      id: randomUUID(),
+      workspace_id: scope.workspaceId,
+      connection_id: connection.id,
+      provider: 'bigcommerce',
+      property_ref: storeHash,
+      project_id: scope.projectId,
+      status: 'active',
+      created_at: now,
+      updated_at: now,
+    })
+    .execute();
 }

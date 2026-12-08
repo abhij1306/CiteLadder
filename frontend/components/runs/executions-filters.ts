@@ -40,6 +40,7 @@ export function useExecutionFilters(executions: readonly Execution[]): Readonly<
                 value,
                 label: catalog.label(value),
                 mark: engineOptionMark(value),
+                detail: catalog.provider(value) ?? undefined,
               })),
             ],
           },

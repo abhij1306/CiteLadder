@@ -34,6 +34,27 @@ export function domainMatches(candidate: unknown, target: unknown): boolean {
   return Boolean(left && right && (left === right || left.endsWith(`.${right}`)));
 }
 
+const searchResultPages = policy.source_pages.search_result_pages.map(([host, path, query]) => ({
+  host: new RegExp(host, 'u'),
+  path: new RegExp(path, 'u'),
+  query,
+}));
+
+export function isSearchResultsPage(value: unknown): boolean {
+  if (typeof value !== 'string' || !value.trim()) return false;
+  try {
+    const raw = value.trim();
+    const url = new URL(raw.includes('://') ? raw : `https://${raw}`);
+    const host = stripTrailing(url.hostname.toLowerCase(), '.');
+    return searchResultPages.some(
+      (page) =>
+        page.host.test(host) && page.path.test(url.pathname) && url.searchParams.has(page.query),
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function isGroundingRedirect(value: unknown): boolean {
   if (typeof value !== 'string') return false;
   const raw = value.trim();

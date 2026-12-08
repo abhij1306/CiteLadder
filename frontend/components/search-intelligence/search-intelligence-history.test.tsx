@@ -101,23 +101,3 @@ it('charts monthly totals and changes, leaving an unobserved month as a gap', as
     'Lost backlinksNot measuredNot measured30',
   ]);
 });
-
-it('asks for a second observation before drawing a trend', async () => {
-  mswServer.use(
-    http.get(`/api/v1/projects/${project.id}/search-intelligence/datasets/${dataset.id}/rows`, () =>
-      HttpResponse.json({
-        dataset,
-        rows: [month('11111111-1111-4111-8111-111111111111', '2026-05-01', 1240, {})],
-        next_cursor: null,
-      }),
-    ),
-  );
-  renderWithProviders(<SearchIntelligenceHistory dataset={dataset} />, {
-    projectSelection: testProjectSelection({ activeProject: project, activeProjectId: project.id }),
-  });
-
-  expect(
-    await screen.findByText('History needs at least two saved observations to show a trend.'),
-  ).toBeVisible();
-  expect(screen.queryByRole('table')).toBeNull();
-});

@@ -29,6 +29,7 @@ const product = (overrides: Partial<CommerceOverviewProduct>): CommerceOverviewP
   name: 'Acme Road Runner',
   brand: 'Acme',
   visibility: 2 / 3,
+  visibility_change: 0.125,
   appearances: 2,
   ordered_appearances: 2,
   win_rate: 0.5,
@@ -40,11 +41,13 @@ const RIVAL_PACER = product({
   kind: 'approved_competitor',
   name: 'Rival Pacer',
   brand: 'Rival',
+  visibility_change: -0.05,
 });
 const SOCK_ROW = product({
   holder_id: SOCK,
   name: 'Acme Merino Sock',
   visibility: 0,
+  visibility_change: 0,
   appearances: 0,
   ordered_appearances: 0,
   win_rate: null,
@@ -55,12 +58,14 @@ const OVERVIEW: CommerceShoppingOverview = {
   window_days: 30,
   category: null,
   executions: 3,
+  comparison: { status: 'comparable', previous_executions: 4 },
   slots: 5,
   brands: [
     {
       brand: 'Acme',
       owned: true,
       visibility: 2 / 3,
+      visibility_change: 0.25,
       appearances: 2,
       ordered_appearances: 2,
       win_rate: 0.5,
@@ -80,6 +85,8 @@ const OVERVIEW: CommerceShoppingOverview = {
     queries: [{ query: 'best road running shoes', answers: 2 }],
   },
   category_shelf: null,
+  shopping: { carousel: 2, observed: 4, share: 0.5 },
+  engines: ['chatgpt'],
 };
 
 function Harness() {
@@ -115,7 +122,14 @@ describe('Shopping overview', () => {
     renderWithProviders(<Harness />, projectRoute);
 
     const ranking = await screen.findByRole('region', { name: 'Ranking' });
-    expect(rowCells(ranking, 'Acme')).toEqual(['AcmeYour brand', '66.7%', '50.0%', '1.5', '60.0%']);
+    expect(rowCells(ranking, 'Acme')).toEqual([
+      'AcmeYour brand',
+      '66.7%',
+      '50.0%',
+      '1.5',
+      '60.0%',
+      'up +25.0 pp',
+    ]);
     const shareHead = { name: /share of shelf/i };
     expect(within(ranking).getByRole('columnheader', shareHead)).toBeInTheDocument();
 
@@ -128,12 +142,14 @@ describe('Shopping overview', () => {
       '66.7%',
       '50.0%',
       '1.5',
+      'down −5.0 pp',
     ]);
     expect(rowCells(ranking, 'Acme Merino Sock')).toEqual([
       'Acme Merino SockAcme',
       '0.0%',
       '—Unavailable',
       '—Unavailable',
+      'no change±0 pp',
     ]);
     expect(within(ranking).getByRole('link', { name: 'Acme Road Runner' })).toHaveAttribute(
       'href',
@@ -143,6 +159,18 @@ describe('Shopping overview', () => {
       'href',
       `/products/${RIVAL}?window=90`,
     );
+  });
+
+  it('says the change is not measured when the previous period is not comparable', async () => {
+    serve({
+      ...OVERVIEW,
+      comparison: { status: 'changed_context', previous_executions: 4 },
+      brands: OVERVIEW.brands.map((row) => ({ ...row, visibility_change: null })),
+    });
+    renderWithProviders(<Harness />, projectRoute);
+
+    const ranking = await screen.findByRole('region', { name: 'Ranking' });
+    expect(rowCells(ranking, 'Acme').at(-1)).toBe('—Not measured');
   });
 
   it('shows the extremes, merchants and fan-out queries', async () => {
@@ -189,12 +217,33 @@ describe('Shopping overview', () => {
       name: 'No shopping answers in the last 30 days',
     });
     const empty = heading.closest<HTMLElement>('[data-state-block]')!;
-    expect(within(empty).getByRole('link', { name: 'Open Products' })).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: 'Open Products' })).toHaveLength(1);
+    const generate = within(empty).getByRole('link', { name: 'Generate shopping prompts' });
+    expect(
+      new URL(generate.getAttribute('href')!, 'https://app.test').searchParams.get('generate'),
+    ).toBe('shopping');
     expect(screen.queryByRole('region', { name: 'Ranking' })).not.toBeInTheDocument();
     expect(screen.queryByText('Acme Merino Sock')).not.toBeInTheDocument();
     expect(screen.queryByText(/0 answers ·/)).not.toBeInTheDocument();
   });
+  it('reads the Shopping rate over ChatGPT answers, and no rate without one', async () => {
+    serve(OVERVIEW);
+    const { unmount } = renderWithProviders(<Harness />, projectRoute);
+    const rate = (await screen.findByText('Shopping rate')).parentElement!.parentElement!;
+    expect(rate).toHaveTextContent('50.0%');
+    expect(rate).toHaveTextContent('2 of 4 ChatGPT answers');
+    unmount();
+
+    serve({
+      ...OVERVIEW,
+      shopping: { carousel: 0, observed: 0, share: null },
+      engines: ['gemini'],
+    });
+    renderWithProviders(<Harness />, projectRoute);
+    const unread = (await screen.findByText('Shopping rate')).parentElement!.parentElement!;
+    expect(unread).toHaveTextContent('No ChatGPT answers');
+    expect(unread).not.toHaveTextContent('0.0%');
+  });
+
   it('gives an empty table its own empty state, without its head', async () => {
     serve({
       ...OVERVIEW,

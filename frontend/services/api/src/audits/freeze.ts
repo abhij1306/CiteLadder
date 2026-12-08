@@ -13,13 +13,15 @@ import { approvedEndpoint } from '../providers/connections.ts';
 import { auditPolicy, auditSettings } from './config.ts';
 import type { AuditInput } from './inputs.ts';
 import { frozenConfiguration } from './frozen-configuration.ts';
-import { freezeCatalogRevision, freezeCommerceContext } from '../commerce/audit-context.ts';
+import { freezeCommerce } from '../commerce/audit-context.ts';
 import { frozenEntityMatching, projectEntityMatching } from '../analysis/entity-matching.ts';
 import { strings } from '../db/json.ts';
 import { admittedFactCheck, admittedPerceptionVersions } from '../perception/admission.ts';
 import { gatewaySettings } from '../models/gateway.ts';
 import { marketLabel } from '@citeladder/contracts/markets';
 import type { Market } from '../projects/markets.ts';
+import { policy } from '../config.ts';
+import { rankPrompts, type FrozenPrompt } from '../rank-tracking/prompts.ts';
 import {
   isSearchSurface,
   searchContext,
@@ -36,7 +38,6 @@ import {
 const invalid = (message: string) => new ApiError(400, message);
 const promptSelection = (input: Pick<AuditInput, 'prompt_ids'>): 'selected' | 'set' =>
   input.prompt_ids.length ? 'selected' : 'set';
-type FrozenPrompt = Awaited<ReturnType<typeof loadPrompts>>[number];
 
 export function marketEngines(
   requested: readonly Engine[],
@@ -376,14 +377,22 @@ async function panelOf(
     workspaceId,
     projectId,
     input,
+    market,
     settings,
   }: {
     workspaceId: string;
     projectId: string;
     input: AuditInput;
+    market: Market;
     settings: ReturnType<typeof auditSettings>;
   },
 ): Promise<{ prompts: FrozenPrompt[]; requested: Engine[]; repetitions: number }> {
+  if (input.audit_scope === policy.rank_tracking.audit_scope)
+    return {
+      prompts: await rankPrompts(db, { workspaceId, projectId }, market),
+      requested: [policy.rank_tracking.engine],
+      repetitions: 1,
+    };
   const prompts = await loadPrompts(db, workspaceId, projectId, input, settings);
   return {
     prompts,
@@ -434,6 +443,7 @@ export async function prepareAudit(
     workspaceId,
     projectId: project.id,
     input,
+    market,
     settings,
   });
   if (requested.some((engine) => !auditPolicy.selectable_engines.includes(engine)))
@@ -529,16 +539,14 @@ export async function prepareAudit(
         { ...route, ...auditPolicy.route_policies[route.logical_engine] },
       ]),
     ),
-    ...(await freezeCatalogRevision(db, { workspaceId, projectId: project.id })),
-    ...(input.audit_scope === 'commerce'
-      ? {
-          commerce_measurement: await freezeCommerceContext(
-            db,
-            { workspaceId, projectId: project.id },
-            prompts.flatMap((prompt) => (prompt.id ? [prompt.id] : [])),
-          ),
-        }
-      : {}),
+    ...(await freezeCommerce(
+      db,
+      { workspaceId, projectId: project.id },
+      {
+        measured: input.audit_scope === 'commerce',
+        promptIds: prompts.flatMap((prompt) => (prompt.id ? [prompt.id] : [])),
+      },
+    )),
   });
   return {
     project,

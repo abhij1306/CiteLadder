@@ -48,7 +48,6 @@ export function BrandsRail({ brands }: Readonly<{ brands: readonly AnswerBrand[]
                   name={brand.name}
                   logoUrl={brand.logoUrl}
                   websiteUrl={brand.websiteUrl}
-                  placement="row"
                 />
                 <Text variant="body" box="shrink" wrap="truncate">
                   {brand.name}
@@ -92,7 +91,7 @@ export function SourcesRail({ sources }: Readonly<{ sources: readonly AnswerSour
                 </RailCount>
               </RailLine>
               {source.title ? (
-                <Text variant="caption" tone="ink" wrap="truncate" title={source.title}>
+                <Text variant="caption-value" wrap="truncate" title={source.title}>
                   {source.title}
                 </Text>
               ) : null}

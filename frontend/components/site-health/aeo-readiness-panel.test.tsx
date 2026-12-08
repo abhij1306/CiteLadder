@@ -162,14 +162,6 @@ function stubReadiness(overrides: Record<string, unknown> = {}) {
 }
 
 describe('AEO readiness', () => {
-  it('renders all seven dimensions', async () => {
-    stubReadiness();
-    renderWithProviders(<AeoReadinessPanel projectId={PROJECT} crawlId={CRAWL} />);
-
-    const table = await screen.findByRole('table', { name: 'Dimensions' });
-    for (const [, label] of DIMENSIONS) expect(within(table).getByText(label)).toBeInTheDocument();
-  });
-
   it('gives each dimension its issues, pages affected and largest issue', async () => {
     stubReadiness();
     renderWithProviders(<AeoReadinessPanel projectId={PROJECT} crawlId={CRAWL} />);

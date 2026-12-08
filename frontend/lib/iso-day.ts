@@ -9,6 +9,10 @@ export function isIsoDay(value: string): boolean {
   return z.iso.date().safeParse(value).success;
 }
 
+export function isoDayTimestamp(isoDay: string): number {
+  return Date.parse(`${isoDay}T00:00:00Z`);
+}
+
 export function todayIso(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);
 }

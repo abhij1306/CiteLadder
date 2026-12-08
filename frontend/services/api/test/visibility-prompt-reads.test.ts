@@ -20,7 +20,7 @@ describe('GET /visibility/prompts', () => {
     const tenant = await fixtures.tenant();
     const auditId = await fixtures.audit(tenant, { configuration: frozen() });
     const best = { auditId, promptIndex: 0, promptText: 'best crm' };
-    await fixtures.execution(tenant, {
+    const carousel = await fixtures.execution(tenant, {
       ...best,
       engine: 'chatgpt',
       transportModel: 'model-a',
@@ -61,6 +61,11 @@ describe('GET /visibility/prompts', () => {
       .set({ fanout_state: 'unavailable' })
       .where('id', '=', silent.analysisId!)
       .execute();
+    await db
+      .updateTable('response_analyses')
+      .set({ answer_format_state: 'observed', answer_formats: ['shopping'], in_text_link_count: 0 })
+      .where('id', '=', carousel.analysisId!)
+      .execute();
     await fixtures.promptScore(tenant, auditId, {
       promptIndex: 0,
       promptText: 'best crm',
@@ -92,6 +97,10 @@ describe('GET /visibility/prompts', () => {
     expect([body[0]!.share_of_voice, body[0]!.web_search]).toEqual([
       null,
       { searched: 0, reported: 0, share: null },
+    ]);
+    expect([scored.shopping, body[0]!.shopping]).toEqual([
+      { carousel: 1, observed: 1, share: 1 },
+      { carousel: 0, observed: 0, share: null },
     ]);
     expect(scored).toMatchObject({
       mentions: 3,

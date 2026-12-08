@@ -9,7 +9,8 @@ import { visibilityTrendListSchema } from '@citeladder/contracts/visibility-tren
 import { WorkspaceScope } from '../db/workspace-scope.ts';
 import type { Database } from '../db/database.ts';
 import { parseDatetime } from '../http/datetimes.ts';
-import { scopedSelection, topicBlock } from '../visibility/dashboard.ts';
+import { scopedSelection } from '../visibility/dashboard.ts';
+import { segmentBlock } from '../visibility/segments.ts';
 import { getVisibilityMatrix } from '../visibility/matrix.ts';
 import { getRankedVisibility } from '../visibility/ranking-sentiment.ts';
 import { getVisibilityTopics } from '../visibility/topics.ts';
@@ -317,7 +318,7 @@ export async function oneRun(
     ran = true;
     if (args.topic_id && selection.auditId) {
       const { workspaceId } = read.scope;
-      await topicBlock(read.db, {
+      await segmentBlock(read.db, {
         workspaceId,
         auditId: selection.auditId,
         topicId: args.topic_id,

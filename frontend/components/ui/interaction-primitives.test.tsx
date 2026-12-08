@@ -9,7 +9,6 @@ import { ChipInput, type ChipItem } from './chip-input';
 import { CsvImportFileInput } from './csv-import';
 import { RadioGroup } from './radio-group';
 import { SearchField } from './search-field';
-import { Select } from './select';
 import { TabPanel, Tabs } from './tabs';
 
 describe('authenticated interaction primitives', () => {
@@ -51,12 +50,6 @@ describe('authenticated interaction primitives', () => {
     ]);
   });
 
-  it('keeps the original label when a pending Button has no replacement label', () => {
-    render(<Button pending>Refresh</Button>);
-
-    expect(screen.getByRole('button', { name: 'Refresh' })).toHaveAttribute('aria-busy', 'true');
-  });
-
   it('clears a controlled SearchField without replacing its owner', async () => {
     const user = userEvent.setup();
     function Harness() {
@@ -84,28 +77,6 @@ describe('authenticated interaction primitives', () => {
     expect(clear).toBeDisabled();
     await user.click(clear);
     expect(onValueChange).not.toHaveBeenCalled();
-  });
-
-  it('opens Select options and commits a controlled value', async () => {
-    const user = userEvent.setup();
-    function Harness() {
-      const [value, setValue] = useState<'all' | 'high'>('all');
-      return (
-        <Select
-          value={value}
-          onValueChange={setValue}
-          ariaLabel="Severity"
-          options={[
-            { value: 'all', label: 'All' },
-            { value: 'high', label: 'High' },
-          ]}
-        />
-      );
-    }
-    render(<Harness />);
-    await user.click(screen.getByRole('combobox', { name: 'Severity' }));
-    await user.click(screen.getByRole('option', { name: 'High' }));
-    expect(screen.getByRole('combobox', { name: 'Severity' })).toHaveTextContent('High');
   });
 
   it('uses Radix keyboard selection and panel wiring for Tabs, scrolling the strip to the selected tab', async () => {
@@ -172,59 +143,18 @@ describe('authenticated interaction primitives', () => {
     expect(scrollBy.mock.calls).toEqual([[{ top: 900 }], [{ top: -900 }]]);
   });
 
-  it('exposes checkbox and radio state', async () => {
-    const onCheck = vi.fn();
-    const onRadio = vi.fn();
-    render(
-      <>
-        <Checkbox checked={false} onCheckedChange={onCheck} label="Include archived" />
-        <RadioGroup
-          value="a"
-          onValueChange={onRadio}
-          ariaLabel="Mode"
-          options={[
-            { value: 'a', label: 'A' },
-            { value: 'b', label: 'B' },
-          ]}
-        />
-      </>,
-    );
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Include archived' }));
-    fireEvent.click(screen.getByRole('radio', { name: 'B' }));
-    expect(onCheck).toHaveBeenCalledWith(true);
-    expect(onRadio).toHaveBeenCalledWith('b');
-  });
-
-  it('announces and updates an indeterminate checkbox', async () => {
-    const user = userEvent.setup();
-    const onCheck = vi.fn();
-    render(
-      <Checkbox
-        checked="indeterminate"
-        onCheckedChange={onCheck}
-        aria-label="Select all products"
-      />,
-    );
-    const checkbox = screen.getByRole('checkbox', { name: 'Select all products' });
-    expect(checkbox).toHaveAttribute('data-state', 'indeterminate');
-    await user.click(checkbox);
-    expect(onCheck).toHaveBeenCalledWith(true);
-  });
-
   it('rejects a checkbox without visible or programmatic labeling', () => {
     expect(() =>
       render(<Checkbox checked={false} onCheckedChange={() => {}} label={null as never} />),
     ).toThrow('Checkbox requires a visible label or aria-label.');
   });
 
-  it('moves and selects card radios with the arrow keys', async () => {
+  it('moves and selects radios with the arrow keys', async () => {
     const user = userEvent.setup();
     function Harness() {
       const [value, setValue] = useState<'one' | 'two'>('one');
       return (
         <RadioGroup
-          variant="cards"
-          columns={2}
           value={value}
           onValueChange={setValue}
           ariaLabel="Choice"

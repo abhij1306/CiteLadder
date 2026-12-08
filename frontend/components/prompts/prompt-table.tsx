@@ -21,6 +21,7 @@ import { ClampText } from '@/components/ui/clamp-text';
 import { NamedBrandMarks } from '@/components/visibility/named-brand-marks';
 import { SentimentValue } from '@/components/visibility/sentiment-value';
 import type { NamedBrand, NetSentiment, Prompt, PromptStatus } from '@citeladder/contracts';
+import type { ShoppingShare } from '@citeladder/contracts/commerce-suite';
 import { Archive, Check, ICONS, MoreHorizontal, Pencil, Power, Trash2 } from '@/lib/icons';
 import { POSITION_HINT, SHARE_OF_VOICE_HINT } from '@/lib/config/visibility';
 import { useProjectHref } from '@/lib/navigation/project-destination';
@@ -44,6 +45,7 @@ export type PromptMeasurement = PromptMentions & {
   position: number | null;
   shareOfVoice: number | null;
   sentiment: NetSentiment | null;
+  shopping: ShoppingShare | null;
   mentions: number;
   brands: readonly NamedBrand[];
   answer: PromptAnswerRef;
@@ -71,7 +73,6 @@ export function PromptTable({
   measurements,
   setNames,
   topicNames,
-  commerceSetIds,
   selection,
   onClearFilters,
   onOpenAnswer,
@@ -84,7 +85,6 @@ export function PromptTable({
   onOpenAnswer?: (prompt: Prompt, answer: PromptAnswerRef) => void;
   topicNames?: ReadonlyMap<string, string>;
   selection?: RowSelectionState;
-  commerceSetIds?: ReadonlySet<string>;
   setNames?: ReadonlyMap<string, string>;
   actions?: PromptRowActions;
   measurements?: ReadonlyMap<string, PromptMeasurement>;
@@ -93,8 +93,7 @@ export function PromptTable({
   const compared = [...(measurements?.values() ?? [])].some(
     (measurement) => measurement.change.kind !== 'first',
   );
-  const shelf = prompts.some((prompt) => commerceSetIds?.has(prompt.prompt_set_id));
-  const measuredColumns = hasRun ? measuredColumnsFor({ compared, shelf }) : [];
+  const measuredColumns = hasRun ? measuredColumnsFor(compared) : [];
   const { page, setPage, pageCount, from, to, pageSize, pageSizeControl } = useResizableTablePage(
     prompts.length,
     { resetKey, urlKey: 'page' },
@@ -145,7 +144,6 @@ export function PromptTable({
             ) : null}
             <TableCell>
               <TableCellLines
-                title
                 primary={<PromptQuestion prompt={prompt} openAnswer={openAnswer} />}
                 secondary={rowCaption(prompt, setNames?.get(prompt.prompt_set_id))}
               />
@@ -153,10 +151,7 @@ export function PromptTable({
             <TableCell>
               <TopicName topicId={prompt.topic_id} names={topicNames} />
             </TableCell>
-            {hasRun && commerceSetIds?.has(prompt.prompt_set_id) ? (
-              <ShelfMeasuredCells columns={measuredColumns} />
-            ) : null}
-            {hasRun && !commerceSetIds?.has(prompt.prompt_set_id) ? (
+            {hasRun ? (
               <MeasuredCells measurement={measurements?.get(prompt.id)} compared={compared} />
             ) : null}
             {actions ? <PromptRowMenu prompt={prompt} actions={actions} /> : null}
@@ -176,9 +171,8 @@ function pageTicked(
   return ticked === pageIds.length ? true : 'indeterminate';
 }
 
-function rowCaption(prompt: Prompt, setName: string | undefined): string | undefined {
-  const parts = [setName, prompt.enabled || prompt.status === 'archived' ? '' : 'Disabled'];
-  return parts.filter(Boolean).join(' · ') || undefined;
+function rowCaption(prompt: Prompt, setName: string | undefined) {
+  return [setName, prompt.enabled || prompt.status === 'archived' ? '' : 'Disabled'];
 }
 
 function answerOpener(
@@ -219,7 +213,7 @@ function TopicName({
   if (!topicId) return <Absence state="none" label="No topic" />;
   const name = names?.get(topicId);
   if (name === undefined) return <Absence state="unavailable" />;
-  return <ClampText tone="ink-2">{name}</ClampText>;
+  return <ClampText>{name}</ClampText>;
 }
 
 function PromptRowMenu({
@@ -289,9 +283,6 @@ const VISIBILITY_COLUMN: DataTableColumn = {
   kind: 'number',
 };
 
-const SHELF_HINT =
-  'Shopping prompts are measured with the shopping shelf on Shopping, not one prompt at a time, so their figures here are not applicable.';
-
 const CHANGE_COLUMN: DataTableColumn = {
   key: 'change',
   label: 'Change',
@@ -335,6 +326,14 @@ const MEASURED_COLUMNS: readonly DataTableColumn[] = [
     hint: SHARE_OF_VOICE_HINT,
   },
   {
+    key: 'shopping',
+    label: 'Shopping',
+    width: 'figure',
+    kind: 'number',
+    priority: 'low',
+    hint: "The share of this prompt's ChatGPT answers that showed a product carousel.",
+  },
+  {
     key: 'sentiment',
     label: 'Sentiment',
     width: 'figure',
@@ -344,12 +343,8 @@ const MEASURED_COLUMNS: readonly DataTableColumn[] = [
   },
 ];
 
-function measuredColumnsFor({
-  compared,
-  shelf,
-}: Readonly<{ compared: boolean; shelf: boolean }>): readonly DataTableColumn[] {
-  const visibility = shelf ? { ...VISIBILITY_COLUMN, hint: SHELF_HINT } : VISIBILITY_COLUMN;
-  return [visibility, ...(compared ? [CHANGE_COLUMN] : []), ...MEASURED_COLUMNS];
+function measuredColumnsFor(compared: boolean): readonly DataTableColumn[] {
+  return [VISIBILITY_COLUMN, ...(compared ? [CHANGE_COLUMN] : []), ...MEASURED_COLUMNS];
 }
 
 function RateValue({
@@ -412,6 +407,9 @@ function FigureCells({ measurement }: Readonly<{ measurement?: PromptMeasurement
         <ShareOfVoice measurement={measurement} />
       </TableCell>
       <TableCell numeric>
+        <ShoppingRate measurement={measurement} />
+      </TableCell>
+      <TableCell numeric>
         {measurement?.sentiment ? (
           <SentimentValue sentiment={measurement.sentiment} tooFew="Too few" showCount={false} />
         ) : (
@@ -430,19 +428,19 @@ function ShareOfVoice({ measurement }: Readonly<{ measurement?: PromptMeasuremen
   return percentText(measurement.shareOfVoice);
 }
 
+function ShoppingRate({ measurement }: Readonly<{ measurement?: PromptMeasurement }>) {
+  if (!measurement?.shopping) return NOT_MEASURED;
+  const { share } = measurement.shopping;
+  if (share === null)
+    return <Absence state="not_applicable" reason="No ChatGPT answer was read for this prompt." />;
+  return percentText(share);
+}
+
 function AveragePosition({ measurement }: Readonly<{ measurement?: PromptMeasurement }>) {
   if (!measurement) return NOT_MEASURED;
   if (measurement.position === null) return positionAbsence(measurement.visibilityRate);
   const position = formatMean(measurement.position);
   return <span title={`Average of ${position} across this prompt's answers`}>{position}</span>;
-}
-
-function ShelfMeasuredCells({ columns }: Readonly<{ columns: readonly DataTableColumn[] }>) {
-  return columns.map((column) => (
-    <TableCell key={column.key} numeric={column.kind === 'number'}>
-      <Absence state="not_applicable" label="Measured with Shopping" />
-    </TableCell>
-  ));
 }
 
 const NOT_COMPARED = {

@@ -23,25 +23,31 @@ import type {
   TransportProvider,
 } from '@citeladder/contracts';
 
-const TRANSPORT_LABELS: Record<TransportProvider, string> = {
+export const TRANSPORT_LABELS: Record<TransportProvider, string> = {
   openai: 'OpenAI',
   anthropic: 'Anthropic',
   google: 'Google',
+  xai: 'xAI',
   dataforseo: 'DataForSEO',
+  cloro: 'cloro',
 };
 
 export const TRANSPORT_DOMAINS: Record<TransportProvider, string> = {
   openai: 'openai.com',
   anthropic: 'anthropic.com',
   google: 'google.com',
+  xai: 'x.ai',
   dataforseo: 'dataforseo.com',
+  cloro: 'cloro.dev',
 };
 
-export const ENGINE_LOGOS: Record<string, string> = {
-  claude: '/brand/claude.webp',
-  copilot: '/brand/copilot.webp',
-  grok: '/brand/grok.webp',
-  perplexity: '/brand/perplexity.webp',
+export const TRANSPORT_LOGOS: Record<TransportProvider, string> = {
+  openai: '/brand/chatgpt.webp',
+  anthropic: '/brand/claude.webp',
+  google: '/brand/integrations/google.png',
+  xai: '/brand/grok.webp',
+  dataforseo: '/brand/integrations/dataforseo.png',
+  cloro: '/brand/integrations/cloro.png',
 };
 
 type EngineRouteOption = {

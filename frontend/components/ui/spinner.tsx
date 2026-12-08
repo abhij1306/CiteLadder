@@ -18,16 +18,16 @@ export function Spinner({
     <Root
       aria-label={label && !showLabel ? label : undefined}
       aria-hidden={label ? undefined : true}
-      data-live-rung=""
       className={cn(
         'inline-flex shrink-0 items-center gap-2 align-middle',
         SPINNER_TONE[tone],
         className,
       )}
     >
-      <span aria-hidden className="inline-grid size-3.5 shrink-0 place-items-center">
-        <span className="animate-live-rung block size-2 rounded-full bg-current" />
-      </span>
+      <span
+        aria-hidden
+        className="animate-busy-ring block size-3.5 shrink-0 rounded-full border-2 border-current border-t-transparent"
+      />
       {label && showLabel ? <span className="text-body text-ink-2">{label}</span> : null}
     </Root>
   );

@@ -170,6 +170,7 @@ const FACTORIES: Record<string, (owner: SiteSeed) => Promise<string>> = {
     return row.id;
   },
   '/api/v1/agent/chats/{chat_id}': chat,
+  '/api/v1/agent/connectors/workspaces/{workspace_id}': async (owner) => owner.workspaceId,
   '/api/v1/api-keys/{key_id}': apiKey,
   '/api/v1/audits/{audit_id}': (owner) => fixtures.audit(owner),
   '/api/v1/brand-discoveries/{discovery_id}': async (owner) =>
@@ -249,10 +250,12 @@ const BODIES: Record<string, unknown> = {
     status: 'archived',
   },
   'POST /api/v1/prompt-sets/{prompt_set_id}/import': { prompts: [promptBody] },
+  'POST /api/v1/projects/{project_id}/prompts/check': { prompts: [{ text: 'Acme shoes' }] },
   'POST /api/v1/prompt-sets/{prompt_set_id}/candidates/review': {
     accept_ids: [randomUUID()],
     reject_ids: [],
   },
+  'POST /api/v1/site-crawls/{crawl_id}/issues/{group_id}/meta-suggestions': { kind: 'all' },
   'POST /api/v1/integrations/{connection_id}/mappings': {
     provider: 'gsc',
     property_ref: 'https://example.test',
@@ -304,6 +307,11 @@ it('serves each family resource to its own workspace, so the stranger 404s are n
     answers.push([path, response.status]);
   }
   expect(answers).toEqual(reads.map(({ path }) => [path, 200]));
+  const enablement = await app.request(
+    `/api/v1/agent/connectors/workspaces/${owner.workspaceId}/notion/enablement`,
+    { method: 'PUT', headers: { cookie: session } },
+  );
+  expect(enablement.status).toBe(204);
 });
 
 it('hides every other-workspace resource from a stranger on every registered route, and changes nothing', async () => {
@@ -313,6 +321,7 @@ it('hides every other-workspace resource from a stranger on every registered rou
       .replace(family.slice(family.lastIndexOf('{')), resources.get(family) ?? 'missing-factory')
       .replace('{provider}', 'google')
       .replace('{index}', '0')
+      .replace('{connector_id}', 'notion')
       .replaceAll(/\{[a-z_]+\}/gu, () => randomUUID());
     const write = method !== 'GET' && method !== 'DELETE';
     const response = await app.request(concrete, {

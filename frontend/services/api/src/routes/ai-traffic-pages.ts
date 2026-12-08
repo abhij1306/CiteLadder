@@ -88,6 +88,8 @@ export const trafficPageRoutes = [
           'referral_state',
           'sessions',
           'key_events',
+          'purchase_revenue',
+          'currency_code',
           'citation_state',
           'tracked_citations',
           'findings_state',

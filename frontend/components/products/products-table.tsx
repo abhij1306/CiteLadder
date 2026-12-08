@@ -53,18 +53,31 @@ const SORTABLE: Partial<Record<ProductColumnKey, CommerceProductSort>> = {
 };
 
 const LOW_PRIORITY: ReadonlySet<ProductColumnKey> = new Set([
+  'gtin',
+  'catalog_brand',
+  'description_chars',
+  'category_depth',
+  'image_count',
   'mentioned_price',
   'catalog_price',
   'merchants',
+  'ai_revenue',
 ]);
 const COLUMN_WIDTHS: Record<ProductColumnKey, DataTableColumn['width']> = {
   visibility: 'shortMetric',
   appearances: 'shortMetric',
   win_rate: 'shortMetric',
   position: 'shortMetric',
+  gtin: 'shortMetric',
+  catalog_brand: 'shortMetric',
+  description_chars: 'figure',
+  category_depth: 'figure',
+  image_count: 'shortMetric',
   mentioned_price: 'figure',
   catalog_price: 'figure',
   merchants: 'category',
+  ai_revenue: 'metric',
+  merchant_issues: 'shortMetric',
 };
 
 function MetricValue({ cell, text }: Readonly<{ cell: ProductCell; text: boolean }>) {
@@ -75,9 +88,7 @@ function MetricValue({ cell, text }: Readonly<{ cell: ProductCell; text: boolean
   return (
     <Inline as="span" inline nowrap align="baseline">
       {value}
-      <Text variant="body" tone="ink-2">
-        {cell.note}
-      </Text>
+      <Text variant="description">{cell.note}</Text>
     </Inline>
   );
 }
@@ -89,7 +100,7 @@ function FirstOfList({ text }: Readonly<{ text: string }>) {
     <Inline as="span" inline nowrap align="baseline">
       {first}
       <Tooltip content={rest.join(', ')}>
-        <Pressable look="inline" tone="ink-2">
+        <Pressable text="description" look="inline">
           +{rest.length} more
         </Pressable>
       </Tooltip>
@@ -135,7 +146,7 @@ export function ProductName({
     </TextLink>
   );
   const caption = row.kind === 'owned' ? row.brand : holderCaption(row);
-  return <TableCellLines title primary={name} secondary={caption || undefined} />;
+  return <TableCellLines primary={name} secondary={caption || undefined} />;
 }
 
 export function ProductsTable({
@@ -251,7 +262,7 @@ export function ProductsTable({
             <ProductName row={row} scope={scope} />
           </TableCell>
           {shown.map((column) => {
-            const cell = productCell(row, column.key);
+            const cell = productCell(row, column.key, query.data?.revenue_currency ?? null);
             return (
               <TableCell key={column.key}>
                 <MetricValue cell={cell} text={column.key === 'merchants'} />

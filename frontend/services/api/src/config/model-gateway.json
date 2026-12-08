@@ -72,6 +72,8 @@
     "fact_verification": 8000,
     "probe_labelling": 8000,
     "commerce_shelf": 8000,
-    "content_angles": 8000
+    "content_angles": 8000,
+    "customer_voice_research": 8000,
+    "meta_suggestions": 1000
   }
 }

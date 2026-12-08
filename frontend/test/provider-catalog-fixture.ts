@@ -20,10 +20,23 @@ const scraped = (logical_engine: string, label: string, model: string) => ({
 });
 
 export const providerCatalogFixture = {
-  transports: ['openai', 'anthropic', 'google', 'dataforseo'],
+  transports: ['openai', 'anthropic', 'google', 'dataforseo', 'cloro'],
   engines: [
     scraped('chatgpt_search', 'ChatGPT Search', 'chat_gpt-llm-scraper'),
     scraped('gemini_consumer', 'Gemini', 'gemini-llm-scraper'),
+    {
+      logical_engine: 'meta_ai',
+      label: 'Meta AI',
+      routes: [
+        {
+          transport_provider: 'cloro',
+          transport_model: 'meta-ai',
+          retrieval_enabled: true,
+          reasoning_effort: null,
+          surface_kind: 'llm',
+        },
+      ],
+    },
     {
       logical_engine: 'chatgpt',
       label: 'ChatGPT API',

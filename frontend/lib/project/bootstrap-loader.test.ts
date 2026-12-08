@@ -1,9 +1,15 @@
+import { QueryObserver, type QueryKey } from '@tanstack/react-query';
 import { delay, http, HttpResponse, type DefaultBodyType } from 'msw';
 import { waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import { createAppQueryClient, setAppQueryClient } from '@/lib/api/query-client';
 import { queryKeys } from '@/lib/api/query-keys';
+import {
+  QUERY_CACHE_STORAGE_KEY,
+  restoreQueryCache,
+  saveQueryCache,
+} from '@/lib/query-persistence';
 import { mswServer } from '@/test/msw-server';
 import {
   ACTIVE_PROJECT_STORAGE_KEY,
@@ -92,7 +98,7 @@ async function run(pathname: string): Promise<string | null> {
 
 beforeAll(async () => {
   mswServer.listen({ onUnhandledFrame: 'bypass' });
-  await Promise.all([import('@/lib/api/projects'), import('@/lib/overview/widget-queries')]);
+  await Promise.all([import('@/lib/api/projects'), import('@/lib/overview/overview-queries')]);
 });
 afterAll(() => mswServer.close());
 let client: ReturnType<typeof createAppQueryClient>;
@@ -107,6 +113,33 @@ afterEach(async () => {
   mswServer.resetHandlers();
   setAppQueryClient(undefined);
 });
+
+function recordRequests() {
+  const paths: string[] = [];
+  const listener = ({ request }: { request: Request }) => {
+    const url = new URL(request.url);
+    paths.push(url.pathname + url.search);
+  };
+  mswServer.events.on('request:start', listener);
+  return { paths, stop: () => mswServer.events.removeListener('request:start', listener) };
+}
+
+function saveCacheFor(userId: string) {
+  const previous = createAppQueryClient();
+  previous.setQueryData(queryKeys.auth.me(), { ...USER, id: userId });
+  const seeded: [QueryKey, unknown][] = [
+    [queryKeys.workspaces.list(), [WORKSPACE_ROW]],
+    [queryKeys.projects.summaries(WORKSPACE), [PROJECT_SUMMARY]],
+    [queryKeys.projects.detail(PROJECT), PROJECT_ROW],
+  ];
+  const stops = seeded.map(([queryKey, data]) => {
+    previous.setQueryData(queryKey, data);
+    return new QueryObserver(previous, { queryKey, enabled: false }).subscribe(() => {});
+  });
+  saveQueryCache(previous, { release: 'release-1', activeWorkspaceId: () => WORKSPACE });
+  for (const stop of stops) stop();
+  previous.clear();
+}
 
 /**
  * The shell's opening decision, made before anything mounts.
@@ -206,15 +239,6 @@ describe('bootstrapPrivateRoutes', () => {
   });
 
   describe('a reload of a project address', () => {
-    function recordRequests() {
-      const paths: string[] = [];
-      const listener = ({ request }: { request: Request }) => {
-        const url = new URL(request.url);
-        paths.push(url.pathname + url.search);
-      };
-      mswServer.events.on('request:start', listener);
-      return { paths, stop: () => mswServer.events.removeListener('request:start', listener) };
-    }
     const projectReads = (paths: string[]) =>
       paths.filter((path) => path === '/api/v1/projects' || path === `/api/v1/projects/${PROJECT}`);
 
@@ -400,5 +424,48 @@ describe('bootstrapPrivateRoutes', () => {
     stub({ projects: [PROJECT_SUMMARY] });
     mswServer.use(http.get(`/api/v1/projects/${PROJECT}`, () => HttpResponse.json(PROJECT_ROW)));
     expect(await run('/projects')).toBe(`/projects?project=${PROJECT}`);
+  });
+  describe('a reload with a saved cache', () => {
+    it('opens from the saved shell before its reads answer and revalidates them', async () => {
+      saveCacheFor(USER.id);
+      restoreQueryCache(client, 'release-1');
+      window.localStorage.setItem(ACTIVE_WORKSPACE_STORAGE_KEY, WORKSPACE);
+      stub({ projects: [PROJECT_SUMMARY] });
+      const projects = deferred();
+      mswServer.use(http.get('/api/v1/projects', () => projects.response));
+      const requests = recordRequests();
+
+      expect(await run(`/site?project=${PROJECT}`)).toBeNull();
+
+      const started = () => requests.paths.map((path) => path.replace(/\?.*$/u, ''));
+      await waitFor(() => {
+        expect(started()).toContain('/api/v1/auth/me');
+        expect(started()).toContain('/api/v1/workspaces');
+        expect(started()).toContain('/api/v1/projects');
+      });
+      projects.answer(HttpResponse.json([PROJECT_SUMMARY]));
+      requests.stop();
+    });
+
+    it('drops a cache saved by another user and reruns the load', async () => {
+      saveCacheFor('00000000-0000-4000-8000-000000000099');
+      restoreQueryCache(client, 'release-1');
+      stub({ projects: [PROJECT_SUMMARY] });
+
+      expect(await run(`/site?project=${PROJECT}`)).toBe(`/site?project=${PROJECT}`);
+      expect(client.getQueryData(queryKeys.projects.summaries(WORKSPACE))).toBeUndefined();
+      expect(window.localStorage.getItem(QUERY_CACHE_STORAGE_KEY)).toBeNull();
+    });
+
+    it('drops a cache for a workspace the user has left and reruns the load', async () => {
+      saveCacheFor(USER.id);
+      restoreQueryCache(client, 'release-1');
+      stub({ projects: [PROJECT_SUMMARY] });
+      mswServer.use(http.get('/api/v1/workspaces', () => HttpResponse.json([])));
+
+      expect(await run(`/site?project=${PROJECT}`)).toBe(`/site?project=${PROJECT}`);
+      expect(client.getQueryData(queryKeys.projects.summaries(WORKSPACE))).toBeUndefined();
+      expect(window.localStorage.getItem(QUERY_CACHE_STORAGE_KEY)).toBeNull();
+    });
   });
 });

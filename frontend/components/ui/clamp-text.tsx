@@ -4,8 +4,8 @@ import { isTextCut, Tooltip } from '@/components/ui/tooltip';
 import {
   textRoleClass,
   TEXT_TONE_CLASS,
+  type StatusTextTone,
   type TextRole,
-  type TextTone,
 } from '@/components/ui/text-role';
 import { urlCut } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -76,7 +76,6 @@ export function ClampText({
   tooltip,
   tone,
   text,
-  emphasis = false,
   numeric = false,
   box,
   rowTitle = false,
@@ -87,9 +86,8 @@ export function ClampText({
   children: ReactNode;
   lines?: 1 | 2;
   tooltip?: ReactNode;
-  tone?: TextTone;
+  tone?: StatusTextTone;
   text?: TextRole;
-  emphasis?: boolean;
   numeric?: boolean;
   box?: keyof typeof BOX;
   rowTitle?: boolean;
@@ -117,7 +115,6 @@ export function ClampText({
           clampClasses({ lines, phoneWrap, grow }),
           cut && 'rounded-mark',
           text && textRoleClass(text),
-          emphasis && 'font-emphasis',
           numeric && 'tabular-nums',
           tone && TEXT_TONE_CLASS[tone],
           box && BOX[box],

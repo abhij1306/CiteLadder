@@ -1,6 +1,7 @@
 import type { TrendPoint } from '@/components/ui/series-data';
 import type { AiReferrals, AiSource } from '@/lib/api/ai-traffic';
 import { formatShortDate } from '@/lib/format';
+import { isoDayTimestamp } from '@/lib/iso-day';
 import { label } from './vocabulary';
 
 type SeriesPoint = { date: string; value: number | null };
@@ -51,6 +52,7 @@ function chartPoints(
       label,
       axisLabel: formatShortDate(bucketBounds(point.date, granularity).start),
       value: point.value === null ? null : scale(point.value),
+      timestamp: isoDayTimestamp(point.date),
       breakBefore: cutLast || (partialFirst && index === 1),
     };
   });

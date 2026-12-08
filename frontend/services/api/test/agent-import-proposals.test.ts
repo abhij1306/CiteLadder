@@ -147,7 +147,7 @@ it('previews a prompt import with its skips without writing, refuses another wor
   ).toEqual([{ name: 'Trail' }]);
 });
 
-it('refuses a prompt import with rows outside the project’s topic, naming the rows', async () => {
+it('flags an imported row outside the project’s topic instead of refusing it', async () => {
   const t = await tenant();
   const { proposals, results } = await proposed(t.scope, [
     {
@@ -165,11 +165,18 @@ it('refuses a prompt import with rows outside the project’s topic, naming the 
       },
     },
   ]);
-  expect(results[0]).toMatch(/^This change would be refused now: .*\(row 2: [^;]+\)\. Correct it/u);
   expect(results[1]).toBe(
     refusedNow('Every row is already there or invalid, so nothing would be imported'),
   );
-  expect(proposals).toEqual([]);
+  expect(proposals).toEqual([
+    expect.objectContaining({
+      title: 'Import 2 prompts',
+      rows: expect.arrayContaining([
+        { label: 'Prompt', value: 'What is a mortgage?', flagged: true },
+        { label: 'Example', value: 'Which running shoes suit wide feet?' },
+      ]),
+    }),
+  ]);
 });
 
 it('refuses facts without the fact-checking flag, then previews duplicates and invalid rows and imports drafts on confirm', async () => {

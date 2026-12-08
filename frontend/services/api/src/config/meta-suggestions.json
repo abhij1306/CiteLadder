@@ -1,0 +1,10 @@
+{
+  "task_kind": "meta_suggestions",
+  "task_max_attempts": 3,
+  "lease_ttl_seconds": 900,
+  "model_max_attempts": 2,
+  "draft_concurrency": 8,
+  "body_excerpt_chars": 1500,
+  "max_h1": 3,
+  "max_h2": 6
+}

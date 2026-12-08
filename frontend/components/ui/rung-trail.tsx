@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 
 import { Icon } from '@/components/ui/icon';
-import { SectionBleed } from '@/components/ui/section';
 import { Spinner } from '@/components/ui/spinner';
 import { textRoleClass } from '@/components/ui/text-role';
 import { Check, ChevronRight, CircleHelp, X } from '@/lib/icons';
@@ -57,46 +56,14 @@ function StepGlyph({ status }: Readonly<{ status: RungStatus }>) {
 export function RungTrail({
   steps,
   label,
-  orientation = 'vertical',
   size = 'md',
   className,
 }: Readonly<{
   steps: readonly TrailStep[];
   label: string;
-  orientation?: 'vertical' | 'horizontal';
   size?: RowSize;
   className?: string;
 }>) {
-  if (orientation === 'horizontal') {
-    return (
-      <ol
-        aria-label={label}
-        data-rung-trail="horizontal"
-        className={cn('m-0 flex min-w-0 list-none flex-wrap p-0', className)}
-      >
-        {steps.map((step) => (
-          <li
-            key={step.id ?? step.label}
-            aria-current={step.status === 'running' ? 'step' : undefined}
-            className="relative flex min-w-0 flex-col gap-2 pe-6"
-          >
-            <span aria-hidden className="flex h-4 items-center">
-              <span className={cn('block size-2 rounded-full', rungFace(step.status))} />
-            </span>
-            <span
-              className={cn(
-                textRoleClass(step.status === 'running' ? 'label' : 'body'),
-                step.status === 'pending' ? 'text-ink-2' : undefined,
-              )}
-            >
-              {step.label}
-              <span className="sr-only">, {STATUS_WORD[step.status]}</span>
-            </span>
-          </li>
-        ))}
-      </ol>
-    );
-  }
   return (
     <ol
       aria-label={label}
@@ -200,67 +167,6 @@ function RungRow({
         {step.time}
       </span>
     </li>
-  );
-}
-
-export type SetupStep = Readonly<{
-  id: string;
-  label: string;
-  state: 'done' | 'next' | 'running' | 'waiting';
-  action?: ReactNode;
-}>;
-
-const SETUP_WORD = {
-  done: 'Done',
-  next: 'Next',
-  running: 'Running',
-  waiting: 'Waiting',
-} as const satisfies Record<SetupStep['state'], string>;
-
-export function SetupSteps({
-  steps,
-  label,
-}: Readonly<{ steps: readonly SetupStep[]; label: string }>) {
-  return (
-    <SectionBleed as="ol" rows aria-label={label}>
-      {steps.map((step) => {
-        const current = step.state === 'next' || step.state === 'running';
-        return (
-          <li
-            key={step.id}
-            aria-current={current ? 'step' : undefined}
-            data-setup-step={step.state}
-            className="relative flex min-h-10 min-w-0 items-center gap-2"
-          >
-            {current ? (
-              <span
-                aria-hidden
-                className="bg-accent absolute inset-y-2 start-0 w-0.5 rounded-full"
-              />
-            ) : null}
-            <span aria-hidden className="flex w-4 shrink-0 justify-center">
-              {step.state === 'done' ? <Icon icon={Check} tone="ink-2" size="flush" /> : null}
-              {step.state === 'running' ? <Spinner /> : null}
-            </span>
-            <span
-              className={cn(
-                textRoleClass(current ? 'label' : 'body'),
-                cn('min-w-0 truncate', step.state === 'waiting' ? 'text-ink-2' : 'text-ink'),
-              )}
-            >
-              {step.label}
-            </span>
-            <span className="text-caption text-ink-2 shrink-0">
-              <span className="sr-only">, </span>
-              {SETUP_WORD[step.state]}
-            </span>
-            {current && step.action ? (
-              <span className="ms-auto shrink-0">{step.action}</span>
-            ) : null}
-          </li>
-        );
-      })}
-    </SectionBleed>
   );
 }
 

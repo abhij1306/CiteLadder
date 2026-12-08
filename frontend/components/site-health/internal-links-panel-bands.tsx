@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import type { InternalLink, InternalLinkAnalysis } from '@citeladder/contracts/site-health';
 
 import { RESERVED_CONTROLS } from '@/components/layout/page-shell';
+import { Joined } from '@/components/ui/joined';
 import { choiceFilter, type FilterDefinition } from '@/components/ui/all-filters';
 import { DisplayTime } from '@/components/ui/display-time';
 import type { FilterBarProps } from '@/components/ui/filter-bar';
@@ -152,7 +153,12 @@ function linksControls({
     ],
     status: (
       <ClampText>
-        {analysisSummary(analysis)} · <DisplayTime value={analysis.created_at} />
+        <Joined
+          parts={[
+            analysisSummary(analysis),
+            <DisplayTime key="time" value={analysis.created_at} />,
+          ]}
+        />
       </ClampText>
     ),
   };

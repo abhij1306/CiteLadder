@@ -1,9 +1,14 @@
 import { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 
 import { AppGrid } from '@/components/ui/app-grid';
 import { queryTableState } from '@/components/ui/state-block';
 import { SectionStack } from '@/components/ui/section';
-import { TopMoversCard, useSourceMovers } from '@/components/visibility/source-movers';
+import {
+  sourceMoversRead,
+  TopMoversCard,
+  useSourceMovers,
+} from '@/components/visibility/source-movers';
 import { NearMissTable, useSourceNearMisses } from '@/components/visibility/source-near-misses';
 import { sourceTableToolbar } from '@/components/visibility/source-toolbar';
 import { TypesCard, UsageCard } from '@/components/visibility/source-charts';
@@ -18,6 +23,7 @@ import {
 import { Globe } from '@/lib/icons';
 import { TABLE_DEFAULT_PAGE_SIZE, isTablePageSize, type TablePageSize } from '@/lib/config/tables';
 import type { SourceTab } from '@/lib/visibility/dashboard';
+import { warmQuery } from '@/lib/api/query-client';
 import { optionalStringUrlCodec, setUrlParams, useUrlState } from '@/lib/navigation/url-state';
 import {
   matchesSearch,
@@ -28,6 +34,7 @@ import {
 } from '@/lib/visibility/sources';
 import {
   useSourceAnalysis,
+  useSourceIntent,
   useSourceSeries,
   type SourceQueries,
 } from '@/lib/visibility/use-source-analysis';
@@ -101,18 +108,19 @@ function SourcesPanel({
   const [pickedDomain] = useUrlState('source_pick', optionalStringUrlCodec);
   const activeDomain = dimension === 'url' ? pickedDomain : null;
   const scope = { dimension, domain: activeDomain, cursor, asOf, sourceType, gapOnly, pageSize };
-  const { sourceQuery } = useSourceAnalysis(filters, queries, scope);
+  const { sourceQuery } = useSourceAnalysis(queries, scope);
   const seriesQuery = useSourceSeries(filters, queries, {
     dimension,
     domain: activeDomain,
     sourceType,
     enabled: !readNotCited,
   });
-  const nearMissQuery = useSourceNearMisses(filters, queries, {
+  const nearMissQuery = useSourceNearMisses(queries, {
     enabled: readNotCited,
     limit: pageSize,
   });
   const moversQuery = useSourceMovers(filters, queries, { dimension, enabled: true });
+  const intent = useRowIntent(filters, queries);
   const comparable = queries.visibilityQuery.data?.comparison?.status === 'comparable';
   const onPageSizeChange = (value: number) => {
     setPageSize(isTablePageSize(value) ? value : TABLE_DEFAULT_PAGE_SIZE);
@@ -167,6 +175,7 @@ function SourcesPanel({
           onSort={onSort}
           onOpenUrl={onOpenUrl}
           onOpenDomain={onOpenDomain}
+          intent={intent}
           frame={{
             toolbar,
             pageSize,
@@ -204,6 +213,19 @@ function SourcesPanel({
       ) : null}
     </SectionStack>
   );
+}
+
+function useRowIntent(filters: SourceFilters, queries: SourceQueries) {
+  const client = useQueryClient();
+  const warm = useSourceIntent(filters, queries);
+  const urlMovers = sourceMoversRead(filters, queries, 'url');
+  return {
+    domain: (domain: string) => {
+      warm.domain(domain);
+      if (urlMovers.ready) warmQuery(client, urlMovers.options);
+    },
+    url: warm.url,
+  };
 }
 
 function answered(query: Readonly<{ data: unknown; isError: boolean }>): boolean {
@@ -261,6 +283,7 @@ function SourceTable({
   onSort,
   onOpenUrl,
   onOpenDomain,
+  intent,
   frame,
 }: Readonly<{
   dimension: 'domain' | 'url';
@@ -270,6 +293,7 @@ function SourceTable({
   onSort: (column: string) => void;
   onOpenUrl: (url: string) => void;
   onOpenDomain?: (domain: string) => void;
+  intent: ReturnType<typeof useRowIntent>;
   frame: SourceTableFrame;
 }>) {
   const retrieval = query.data?.retrieval;
@@ -279,6 +303,7 @@ function SourceTable({
       sort={sort}
       onSort={onSort}
       onOpenUrl={onOpenUrl}
+      onIntent={intent.url}
       retrieval={retrieval}
       frame={frame}
     />
@@ -288,6 +313,7 @@ function SourceTable({
       sort={sort}
       onSort={onSort}
       onOpenDomain={onOpenDomain}
+      onIntent={intent.domain}
       retrieval={retrieval}
       frame={frame}
     />

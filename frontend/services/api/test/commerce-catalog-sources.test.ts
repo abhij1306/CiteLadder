@@ -1,13 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-import {
-  catalogItems,
-  keptCategories,
-  parsePrice,
-  treeProposal,
-  type CatalogItem,
-} from '../src/commerce/catalog-sources.ts';
+import { parsePrice, type CatalogItem } from '../src/commerce/catalog-rows.ts';
+import { catalogItems, keptCategories, treeProposal } from '../src/commerce/catalog-sources.ts';
+import { catalogPayload, storeProducts } from './bigcommerce-fixtures.ts';
 
 const fixture = (name: string) =>
   readFileSync(new URL(`./fixtures/catalog-sources/${name}`, import.meta.url), 'utf8');
@@ -29,6 +25,7 @@ describe('the CSV template', () => {
           currency: 'USD',
           canonical_url: 'https://shop.example/products/trail-runner',
           image_url: 'https://cdn.example/trail.png',
+          image_count: 1,
           sku: 'TR-1',
           gtin: '0012345678905',
         },
@@ -44,6 +41,7 @@ describe('the CSV template', () => {
           price: 89.5,
           currency: 'USD',
           canonical_url: 'https://shop.example/products/road-runner',
+          image_count: 0,
           sku: 'RR-1',
         },
         variants: [],
@@ -67,6 +65,78 @@ describe('the CSV template', () => {
   });
 });
 
+describe('a BigCommerce catalog', () => {
+  it('maps products with their brand, category paths, variant price range, identifiers and lead image', () => {
+    const [trail, road] = items(catalogItems('bigcommerce', catalogPayload()));
+    expect(trail).toEqual({
+      kind: 'item',
+      row_number: 1,
+      values: {
+        name: 'Trail Runner',
+        brand: 'Acme',
+        description: 'Grippy, light trail shoe',
+        price: 120,
+        price_max: 125,
+        currency: 'USD',
+        canonical_url: 'https://shop.acme.example/trail-runner/',
+        image_url: 'https://cdn.example/trail.jpg',
+        image_count: 2,
+        sku: 'TR-1',
+        gtin: '0012345678905',
+        mpn: 'MPN-TR',
+      },
+      variants: [
+        { title: '9', sku: 'TR-1-9', gtin: '111', price: 120, url: '' },
+        { title: '10', sku: 'TR-1-10', gtin: '222', price: 125, url: '' },
+      ],
+      paths: [['Footwear', 'Running'], ['Sale']],
+    });
+    expect(road).toMatchObject({
+      values: {
+        price: 89.5,
+        gtin: '0099999999999',
+        canonical_url: 'https://shop.acme.example/road-runner/',
+        image_count: 0,
+      },
+      variants: [],
+      paths: [['Footwear', 'Running']],
+    });
+    expect(road).not.toHaveProperty('values.image_url');
+  });
+
+  it('takes a single variant’s price and identifiers when the product lacks them', () => {
+    const [only] = items(
+      catalogItems(
+        'bigcommerce',
+        catalogPayload([
+          {
+            ...storeProducts()[1]!,
+            sku: '',
+            gtin: '',
+            variants: [
+              { sku: 'RR-9', gtin: '777', price: 95, calculated_price: 92, option_values: [] },
+            ],
+          },
+        ]),
+      ),
+    );
+    expect(only).toMatchObject({ values: { price: 92, sku: 'RR-9', gtin: '777' }, variants: [] });
+  });
+
+  it('rejects a malformed product row and refuses an unreadable payload', () => {
+    const list = catalogItems('bigcommerce', catalogPayload([{ id: 3 }, ...storeProducts()]));
+    expect(list[0]).toEqual({
+      kind: 'rejected',
+      row_number: 1,
+      detail: 'Not a BigCommerce product',
+    });
+    expect(items(list)).toHaveLength(2);
+    expect(() => catalogItems('bigcommerce', '{"products": 1}')).toThrow(
+      'The store returned an unreadable catalog',
+    );
+  });
+});
+
 describe('a Merchant Center feed', () => {
   it('groups an XML item group into one product with its variants and price range', () => {
     const [trail, sock] = items(catalogItems('merchant_center', fixture('merchant-center.xml')));
@@ -80,6 +150,7 @@ describe('a Merchant Center feed', () => {
         currency: 'EUR',
         sku: 'TR-1',
         image_url: 'https://cdn.example/trail.png',
+        image_count: 3,
       },
       paths: [['Footwear', 'Running', 'Trail']],
     });
@@ -142,6 +213,7 @@ describe('a Merchant Center feed', () => {
           currency: 'EUR',
           canonical_url: 'https://shop.example/products/sock',
           image_url: 'https://cdn.example/sock.png',
+          image_count: 1,
           sku: 'SK-1',
         },
         variants: [],
@@ -153,6 +225,30 @@ describe('a Merchant Center feed', () => {
         detail: 'Price "1,299.00 EUR" is not a number with an optional currency code',
       },
     ]);
+  });
+
+  it('counts the distinct image and additional image links a JSON or text feed lists', () => {
+    const json = JSON.stringify([
+      {
+        offerId: 'SK-1',
+        title: 'Wool Sock',
+        link: 'https://shop.example/products/sock',
+        imageLink: 'https://cdn.example/sock.png',
+        additionalImageLinks: ['https://cdn.example/sock-2.png', 'https://cdn.example/sock.png'],
+      },
+      { offerId: 'SK-2', title: 'Bare Sock', link: 'https://shop.example/products/bare' },
+    ]);
+    const tsv = [
+      'id\ttitle\tlink\timage_link\tadditional_image_link',
+      'SK-1\tWool Sock\thttps://shop.example/products/sock\thttps://cdn.example/a.png\thttps://cdn.example/b.png,https://cdn.example/c.png',
+      'SK-2\tBare Sock\thttps://shop.example/products/bare\t\t',
+    ].join('\n');
+    const counts = (content: string) =>
+      items(catalogItems('merchant_center', content)).map(
+        (item) => item.kind === 'item' && item.values.image_count,
+      );
+    expect(counts(json)).toEqual([2, undefined]);
+    expect(counts(tsv)).toEqual([3, 0]);
   });
 
   it('reads a tab-separated feed and rejects a group priced in two currencies', () => {
@@ -176,6 +272,7 @@ describe('a Shopify storefront', () => {
           price_max: 129,
           canonical_url: 'https://acme.myshopify.com/products/trail-runner',
           image_url: 'https://cdn.shopify.example/trail.png',
+          image_count: 1,
         },
         variants: [
           { title: '9', sku: 'TR-1-9', gtin: '0012345678905', price: 119, url: '' },
@@ -191,6 +288,7 @@ describe('a Shopify storefront', () => {
           brand: 'Acme',
           price: 12,
           canonical_url: 'https://acme.myshopify.com/products/wool-sock',
+          image_count: 0,
           sku: 'SK-1',
         },
         variants: [],
@@ -212,6 +310,7 @@ describe('a Shopify storefront', () => {
     });
     const [item] = catalogItems('shopify', JSON.stringify({ store: 'acme.com', pages: [page] }));
     expect(item).toMatchObject({ values: { description: "Café <mug> — it's 500 ml" } });
+    expect(item?.kind === 'item' && 'image_count' in item.values).toBe(false);
   });
 });
 

@@ -3,7 +3,7 @@ import type { AuditSchedules } from '../generated/db-schema.ts';
 
 type Cadence = Pick<
   Selectable<AuditSchedules>,
-  'cadence' | 'next_run_at' | 'timezone' | 'interval_minutes'
+  'cadence' | 'next_run_at' | 'timezone' | 'interval_minutes' | 'created_at'
 >;
 const formatters = new Map<string, Intl.DateTimeFormat>();
 function localTime(instant: number, zone: string) {
@@ -41,6 +41,31 @@ function inZone(local: number, zone: string) {
   const exact = candidates.filter((instant) => localTime(instant, zone) === local);
   return exact.length ? Math.min(...exact) : Math.max(...candidates);
 }
+const lastDay = (date: Date) =>
+  new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+function monthDay(anchorLocal: number, createdLocal: number) {
+  const anchor = new Date(anchorLocal);
+  const created = new Date(createdLocal).getUTCDate();
+  const day = anchor.getUTCDate();
+  return day === lastDay(anchor) && created > day ? created : day;
+}
+function addMonths(local: number, months: number, day: number) {
+  const date = new Date(local);
+  date.setUTCDate(1);
+  date.setUTCMonth(date.getUTCMonth() + months);
+  date.setUTCDate(Math.min(day, lastDay(date)));
+  return date.getTime();
+}
+function nextMonth(schedule: Cadence, anchor: number, now: number) {
+  if (anchor > now) return new Date(anchor);
+  const zone = schedule.timezone;
+  const local = localTime(anchor, zone);
+  const day = monthDay(local, localTime(schedule.created_at.getTime(), zone));
+  let months = 1;
+  let candidate = inZone(addMonths(local, months, day), zone);
+  while (candidate <= now) candidate = inZone(addMonths(local, ++months, day), zone);
+  return new Date(candidate);
+}
 export function nextRunAfter(schedule: Cadence, after: Date): Date | null {
   if (schedule.cadence === 'one_time') return null;
   const anchor = (schedule.next_run_at ?? after).getTime(),
@@ -51,6 +76,7 @@ export function nextRunAfter(schedule: Cadence, after: Date): Date | null {
     const delta = schedule.interval_minutes * 60000;
     return new Date(anchor + (Math.floor(Math.max(0, now - anchor) / delta) + 1) * delta);
   }
+  if (schedule.cadence === 'monthly') return nextMonth(schedule, anchor, now);
   const delta = { hourly: 3600000, daily: 86400000, weekly: 7 * 86400000 }[schedule.cadence];
   if (!delta) throw new Error('Unsupported audit schedule cadence');
   if (anchor > now) return new Date(anchor);

@@ -8,6 +8,7 @@ import {
 } from '@citeladder/contracts/visibility-evidence';
 
 import { policy } from '../config.ts';
+import type { Database } from '../db/database.ts';
 import { getVisibilityEvidence } from '../visibility/evidence.ts';
 import { getSourceMovers } from '../visibility/source-movers.ts';
 import { getSourceNearMisses } from '../visibility/source-retrieval.ts';
@@ -25,6 +26,8 @@ import {
   LIMIT,
   MAX_URL_LENGTH,
   PROJECT_PATH,
+  RESOLVED_SELECTION,
+  resolvedRunSelection,
   RUNS,
   runSelection,
   selectionErrors,
@@ -43,6 +46,15 @@ const AS_OF = {
     'Read runs finished by this time, with a timezone, so paging is stable. Omitted: now; later pages carry it in the cursor.',
 } as const;
 
+async function namedRuns(
+  db: Database,
+  scope: { workspaceId: string; projectId: string },
+  query: Parameters<typeof resolvedRunSelection>[2],
+) {
+  const { selection } = await resolvedRunSelection(db, { ...scope, compare: false }, query);
+  return selection;
+}
+
 export const visibilitySourceRoutes = [
   defineGetRoute({
     ...family,
@@ -52,6 +64,7 @@ export const visibilitySourceRoutes = [
       path: PROJECT_PATH,
       query: {
         ...RUNS,
+        ...RESOLVED_SELECTION,
         ...TOPIC,
         baseline_audit_ids: BASELINE_RUNS,
         engine: ENGINE,
@@ -76,8 +89,13 @@ export const visibilitySourceRoutes = [
     response: visibilitySourcesSchema,
     async handle({ c, db }, { path, query }) {
       const workspace = c.get('workspace');
-      return selectionErrors(() =>
-        getVisibilitySources(db, runSelection(workspace.workspaceId, path.project_id, query), {
+      return selectionErrors(async () => {
+        const { selection, baselineAuditIds } = await resolvedRunSelection(
+          db,
+          { workspaceId: workspace.workspaceId, projectId: path.project_id, compare: true },
+          query,
+        );
+        return getVisibilitySources(db, selection, {
           domain: query.domain,
           sourceClass: query.source_type,
           standing: query.standing,
@@ -85,9 +103,9 @@ export const visibilitySourceRoutes = [
           asOf: query.as_of,
           cursor: query.cursor,
           limit: query.limit,
-          baselineAuditIds: query.baseline_audit_ids,
-        }),
-      );
+          baselineAuditIds,
+        });
+      });
     },
   }),
   defineGetRoute({
@@ -139,6 +157,7 @@ export const visibilitySourceRoutes = [
           description: 'The length of each series point.',
         },
         ...RUNS,
+        ...RESOLVED_SELECTION,
         ...TOPIC,
         engine: ENGINE,
         cohort: COHORT,
@@ -155,15 +174,23 @@ export const visibilitySourceRoutes = [
     response: visibilitySourceSeriesSchema,
     async handle({ c, db }, { path, query }) {
       const workspace = c.get('workspace');
-      return selectionErrors(() =>
-        getSourceSeries(db, runSelection(workspace.workspaceId, path.project_id, query), {
-          dimension: query.dimension,
-          granularity: query.granularity,
-          domain: query.domain,
-          url: query.url,
-          sourceClass: query.source_type,
-          limit: query.limit,
-        }),
+      return selectionErrors(async () =>
+        getSourceSeries(
+          db,
+          await namedRuns(
+            db,
+            { workspaceId: workspace.workspaceId, projectId: path.project_id },
+            query,
+          ),
+          {
+            dimension: query.dimension,
+            granularity: query.granularity,
+            domain: query.domain,
+            url: query.url,
+            sourceClass: query.source_type,
+            limit: query.limit,
+          },
+        ),
       );
     },
   }),
@@ -174,6 +201,7 @@ export const visibilitySourceRoutes = [
       path: PROJECT_PATH,
       query: {
         ...RUNS,
+        ...RESOLVED_SELECTION,
         ...TOPIC,
         engine: ENGINE,
         cohort: COHORT,
@@ -184,11 +212,19 @@ export const visibilitySourceRoutes = [
     response: visibilitySourceNearMissesSchema,
     async handle({ c, db }, { path, query }) {
       const workspace = c.get('workspace');
-      return selectionErrors(() =>
-        getSourceNearMisses(db, runSelection(workspace.workspaceId, path.project_id, query), {
-          asOf: new Date().toISOString(),
-          limit: query.limit,
-        }),
+      return selectionErrors(async () =>
+        getSourceNearMisses(
+          db,
+          await namedRuns(
+            db,
+            { workspaceId: workspace.workspaceId, projectId: path.project_id },
+            query,
+          ),
+          {
+            asOf: new Date().toISOString(),
+            limit: query.limit,
+          },
+        ),
       );
     },
   }),
@@ -231,6 +267,7 @@ export const visibilitySourceRoutes = [
       query: {
         url: { scalar: { kind: 'str', minLength: 1, maxLength: MAX_URL_LENGTH }, required: true },
         ...RUNS,
+        ...RESOLVED_SELECTION,
         ...TOPIC,
         engine: ENGINE,
         cohort: COHORT,
@@ -240,10 +277,14 @@ export const visibilitySourceRoutes = [
     response: visibilitySourceUrlSchema,
     async handle({ c, db }, { path, query }) {
       const workspace = c.get('workspace');
-      return selectionErrors(() =>
+      return selectionErrors(async () =>
         getSourceUrlDetail(
           db,
-          runSelection(workspace.workspaceId, path.project_id, query),
+          await namedRuns(
+            db,
+            { workspaceId: workspace.workspaceId, projectId: path.project_id },
+            query,
+          ),
           query.url,
         ),
       );

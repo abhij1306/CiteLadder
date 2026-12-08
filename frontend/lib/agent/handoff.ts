@@ -91,6 +91,12 @@ export const objectionHandoffHref = (group: Readonly<{ id: string; name: string 
     prompt: `Help me answer the objection "${group.name}".`,
   });
 
+export const productReviewsHandoffHref = (product: Readonly<{ name: string; url: string }>) =>
+  agentHandoffHref({
+    targetUrl: product.url,
+    prompt: `Help me get more customer reviews for "${product.name}".`,
+  });
+
 const PAGE_WORKFLOW = 'optimize_page';
 
 type HandoffAction = Readonly<{

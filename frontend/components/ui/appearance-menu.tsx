@@ -76,11 +76,7 @@ export function AppearanceMenu() {
               }}
             >
               {MODES.map((entry) => (
-                <MenuRadioItem
-                  key={entry.value}
-                  value={entry.value}
-                  onSelect={(event) => event.preventDefault()}
-                >
+                <MenuRadioItem key={entry.value} value={entry.value}>
                   {entry.label}
                 </MenuRadioItem>
               ))}
@@ -101,12 +97,7 @@ export function AppearanceMenu() {
               onValueChange={(value) => setColorTheme(parseColorTheme(value))}
             >
               {COLOR_THEMES.map((theme) => (
-                <MenuRadioItem
-                  key={theme}
-                  value={theme}
-                  onFocus={() => previewColorTheme(theme)}
-                  onSelect={(event) => event.preventDefault()}
-                >
+                <MenuRadioItem key={theme} value={theme} onFocus={() => previewColorTheme(theme)}>
                   <span className="flex items-center gap-2">
                     <ThemeSwatch theme={theme} />
                     {COLOR_THEME_FACES[theme].label}

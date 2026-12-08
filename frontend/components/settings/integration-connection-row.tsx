@@ -10,6 +10,7 @@ import {
   useActiveMapping,
   usePropertyPicker,
 } from '@/components/settings/property-picker';
+import { Joined } from '@/components/ui/joined';
 import { StatusMark } from '@/components/ui/status-mark';
 import { Button, IconButton } from '@/components/ui/button';
 import {
@@ -17,7 +18,7 @@ import {
   integrationsMutations,
   integrationsQueries,
   refreshImportedReads,
-  type IntegrationConnection,
+  type AnalyticsConnection,
 } from '@/lib/api/integrations';
 import { humanizeApiError } from '@/lib/api/errors';
 import { useDisplayTimeZone } from '@/lib/display-timezone';
@@ -113,7 +114,7 @@ function ConnectionActions({
   onSync,
   onRemove,
 }: Readonly<{
-  connection: IntegrationConnection;
+  connection: AnalyticsConnection;
   label: string;
   busy: boolean;
   hasProperty: boolean;
@@ -207,9 +208,14 @@ function RunSummary({ run, runActive }: Readonly<{ run: SyncRun; runActive: bool
           run.status === 'running' ? (
             `${rows} · ${window}`
           ) : (
-            <>
-              Enqueued <DisplayTime value={run.created_at} /> · {waitingLabel(run.status)}
-            </>
+            <Joined
+              parts={[
+                <span key="enqueued">
+                  Enqueued <DisplayTime value={run.created_at} />
+                </span>,
+                waitingLabel(run.status),
+              ]}
+            />
           )
         }
       />
@@ -288,7 +294,7 @@ function ConnectionRowView({
   runInFlight,
   busy,
 }: Readonly<{
-  connection: IntegrationConnection;
+  connection: AnalyticsConnection;
   grant: GrantModel;
   hasProperty: boolean;
   testMutation: ConnectionMutation;
@@ -353,7 +359,7 @@ const CaptionDot = () => (
   </span>
 );
 
-function SyncLine({ connection }: Readonly<{ connection: IntegrationConnection }>) {
+function SyncLine({ connection }: Readonly<{ connection: AnalyticsConnection }>) {
   const timeZone = useDisplayTimeZone();
   const lastSynced = connection.last_synced_at;
   return (
@@ -379,7 +385,7 @@ function SyncLine({ connection }: Readonly<{ connection: IntegrationConnection }
 export function ConnectionRow({
   connection,
   grant,
-}: Readonly<{ connection: IntegrationConnection; grant: GrantModel }>) {
+}: Readonly<{ connection: AnalyticsConnection; grant: GrantModel }>) {
   const [testState, setTestState] = useState<{ ok: boolean; message: string } | null>(null);
   const { activeProject } = useProjectContext();
   const client = useQueryClient();

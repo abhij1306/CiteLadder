@@ -1,14 +1,5 @@
 import { http, HttpResponse } from 'msw';
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vite-plus/test';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -17,10 +8,6 @@ import { makeProject } from '@/test/fixtures/project';
 import { renderWithProviders } from '@/test/render';
 
 import { AddProductsDialog } from './add-products-dialog';
-
-const mocks = vi.hoisted(() => ({ saveBlob: vi.fn() }));
-vi.mock('@/lib/download', () => ({ saveBlob: mocks.saveBlob }));
-beforeEach(() => mocks.saveBlob.mockReset());
 
 const PROJECT_ID = '11111111-1111-4111-8111-111111111111';
 const IMPORT_ID = '22222222-2222-4222-8222-222222222222';
@@ -241,25 +228,70 @@ describe('AddProductsDialog', () => {
     ]);
   });
 
-  it.each([
-    [
-      'CSV',
-      'catalog-sample.csv',
-      'title,brand,description,price,currency,link,image_link,category,sku,gtin',
-    ],
-    [
-      'Merchant Center feed',
-      'merchant-feed-sample.csv',
-      'id,item_group_id,title,brand,description,price,link,image_link,product_type,gtin',
-    ],
-  ])('offers a sample CSV for the %s import', async (tab, filename, header) => {
-    const user = userEvent.setup();
+  it('stages a connected BigCommerce store and re-syncs the store this project syncs from', async () => {
+    const CONNECTION = '44444444-4444-4444-8444-444444444444';
+    const RUN = '55555555-5555-4555-8555-555555555555';
+    const staged = recordStages();
+    const synced: unknown[] = [];
+    mswServer.use(
+      http.get('/api/v1/integrations', () =>
+        HttpResponse.json([
+          {
+            id: CONNECTION,
+            workspace_id: '66666666-6666-4666-8666-666666666666',
+            grant_id: '77777777-7777-4777-8777-777777777777',
+            provider: 'bigcommerce',
+            label: 'Acme Store',
+            account_ref: 'abc123',
+            grant_status: 'connected',
+            granted_scopes: [],
+            last_synced_at: null,
+            created_at: '2026-12-01T00:00:00Z',
+            updated_at: '2026-12-01T00:00:00Z',
+          },
+        ]),
+      ),
+      http.get(`${base}/catalog/store-sync`, () =>
+        HttpResponse.json({
+          connection_id: CONNECTION,
+          store_hash: 'abc123',
+          sync: {
+            id: RUN,
+            status: 'succeeded',
+            error_code: '',
+            created_at: '2026-12-04T00:00:00Z',
+            completed_at: '2026-12-04T00:01:00Z',
+          },
+          last_import: {
+            ...RESULT,
+            created: 0,
+            updated: 2,
+            unchanged: 5,
+            rejected: 0,
+            applied_at: '2026-12-04T00:01:00Z',
+          },
+        }),
+      ),
+      http.post(`/api/v1/integrations/${CONNECTION}/sync`, async ({ request }) => {
+        synced.push(await request.json());
+        return HttpResponse.json(
+          { sync_run_id: RUN, connection_id: CONNECTION, status: 'queued' },
+          { status: 202 },
+        );
+      }),
+      http.post(`/api/v1/integrations/${CONNECTION}/run`, () => HttpResponse.json(null)),
+    );
     open();
-    await user.click(screen.getByRole('tab', { name: tab }));
-    await user.click(screen.getByRole('button', { name: 'Download sample CSV' }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: 'BigCommerce' }));
 
-    const [blob, name] = mocks.saveBlob.mock.calls[0] as [Blob, string];
-    expect(name).toBe(filename);
-    expect((await blob.text()).replace(/^﻿/u, '').split('\r\n')[0]).toBe(header);
+    expect(await screen.findByLabelText('Last sync results')).toHaveTextContent(
+      '0 added, 2 updated, 5 unchanged, 0 rejected',
+    );
+    await user.click(screen.getByRole('button', { name: 'Re-sync' }));
+    await waitFor(() => expect(synced).toEqual([{ project_id: PROJECT_ID }]));
+    await user.click(screen.getByRole('button', { name: 'Review categories' }));
+    await screen.findByRole('list', { name: 'Proposed categories' });
+    expect(staged).toEqual([{ source: 'bigcommerce', connection_id: CONNECTION }]);
   });
 });

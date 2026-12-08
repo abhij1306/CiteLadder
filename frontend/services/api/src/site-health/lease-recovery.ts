@@ -16,6 +16,7 @@ export async function recoverExpiredLeases(
     lane: SITE_HEALTH_LANE,
     batchSize,
     at: now,
+    retryNow: scope !== undefined,
     scope:
       scope && sql<boolean>`workspace_id = ${scope.workspaceId} and crawl_id = ${scope.crawlId}`,
   });

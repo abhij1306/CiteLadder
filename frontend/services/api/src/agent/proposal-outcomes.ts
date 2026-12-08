@@ -15,10 +15,14 @@ import {
   memberActor,
   storedProposals,
   type AgentChangeKind,
+  type ConnectorProposal,
 } from './change-proposals.ts';
+import { allowTool } from '../connectors/allows.ts';
+import { approvalMessage } from './connector-proposals.ts';
+import type { TurnInput } from './store.ts';
 import { workspaceChat } from './messages.ts';
 import { stepText } from './sources.ts';
-import { agentPolicy, type Scope } from './contracts.ts';
+import { agentPolicy, type Run, type Scope } from './contracts.ts';
 
 export type ProposalRef = Readonly<{ chatId: string; messageId: string; index: number }>;
 type Decision = 'confirm' | 'dismiss';
@@ -44,7 +48,7 @@ class ChangeRefused extends Error {
   }
 }
 
-async function proposalAt(trx: Database, scope: Pick<Scope, 'workspaceId'>, ref: ProposalRef) {
+async function storedAt(trx: Database, scope: Pick<Scope, 'workspaceId'>, ref: ProposalRef) {
   const chat = await workspaceChat(trx, scope.workspaceId, ref.chatId);
   const message = await trx
     .selectFrom('agent_messages')
@@ -55,6 +59,11 @@ async function proposalAt(trx: Database, scope: Pick<Scope, 'workspaceId'>, ref:
     .where('role', '=', 'agent')
     .executeTakeFirst();
   const proposal = message ? storedProposals.parse(message.proposals)[ref.index] : undefined;
+  return { chat, proposal };
+}
+
+async function proposalAt(trx: Database, scope: Pick<Scope, 'workspaceId'>, ref: ProposalRef) {
+  const { chat, proposal } = await storedAt(trx, scope, ref);
   if (proposal?.kind !== 'change' || !isAgentChangeKind(proposal.change))
     throw notFound('Proposal');
   return { chat, kind: proposal.change, payload: proposal.payload };
@@ -251,6 +260,73 @@ async function refused(trx: Database, error: ChangeRefused, append: boolean) {
     );
 }
 
+export type ContinuationQueue = (trx: Database, scope: Scope, input: TurnInput) => Promise<Run>;
+
+const notTheirs = () =>
+  new ApiError(
+    403,
+    'Only the member whose connected account this runs on can approve or dismiss it.',
+  );
+
+async function decideConnector(
+  db: Database,
+  input: DecisionInput & {
+    proposal: ConnectorProposal;
+    alwaysAllow: boolean;
+    queue: ContinuationQueue;
+  },
+) {
+  const { scope, ref, proposal } = input;
+  if (proposal.user_id !== scope.userId) throw notTheirs();
+  await db.transaction().execute(async (trx) => {
+    await memberActor(trx, scope, 'share');
+    const { chat } = await storedAt(trx, scope, ref);
+    const row = outcomeRow(chat, input);
+    if (input.decision === 'confirm') {
+      const member = { ...scope, projectId: chat.project_id };
+      await input.queue(trx, member, {
+        chatId: chat.id,
+        message: approvalMessage(proposal),
+        key: `agent-proposal:${ref.messageId}:${ref.index}`,
+        approved: { message_id: ref.messageId, index: ref.index },
+      });
+      if (input.alwaysAllow)
+        await allowTool(trx, {
+          workspaceId: scope.workspaceId,
+          userId: scope.userId,
+          connectorId: proposal.connector,
+          tool: proposal.tool,
+        });
+    }
+    await record(trx, row, input.decision, randomUUID());
+    if (input.decision === 'confirm')
+      await recordSecurityEvent(
+        trx,
+        input.alwaysAllow ? 'agent.connector.allow' : 'agent.connector.approve',
+        row.user_id,
+        row.workspace_id,
+        row.project_id,
+      );
+  });
+}
+
+export async function decideCard(
+  db: Database,
+  config: ServiceConfig,
+  input: DecisionInput & Readonly<{ alwaysAllow: boolean; queue: ContinuationQueue }>,
+) {
+  const stored = await storedAt(db, input.scope, input.ref);
+  if (stored.proposal?.kind === 'connector') {
+    await decideConnector(db, { ...input, proposal: stored.proposal });
+    return;
+  }
+  if (input.alwaysAllow)
+    throw new ApiError(422, 'Only a connector write can be always allowed.', {
+      code: asApiErrorCode('validation_error'),
+    });
+  await decideProposal(db, config, input);
+}
+
 export async function decideProposal(
   db: Database,
   config: ServiceConfig,
@@ -284,6 +360,13 @@ function outcomeText(events: readonly Event[]) {
   const refused = events.at(-1);
   if (refused?.reason) return `still open; the person's confirm was refused: ${refused.reason}`;
   return 'still open; not confirmed yet';
+}
+
+function connectorText(events: readonly Event[]) {
+  const decided = events.find((event) => event.state !== 'refused')?.state;
+  if (decided === 'executed') return 'approved; the turn the approval started says whether it ran';
+  if (decided) return 'dismissed; it did not run';
+  return 'still open; not approved yet';
 }
 
 export async function proposalNews(
@@ -327,15 +410,16 @@ export async function proposalNews(
     .execute();
   const lines = messages.flatMap((message) =>
     storedProposals.parse(message.proposals).flatMap((proposal, index) => {
-      if (proposal.kind !== 'change') return [];
+      if (proposal.kind === 'declaration') return [];
       const events = outcomes.filter(
         (row) => row.message_id === message.id && row.proposal_index === index,
       );
       const changed =
         message.created_at > since || events.some((event) => event.created_at > since);
-      return changed
-        ? [`- ${JSON.stringify(cardName(proposal.preview))}: ${outcomeText(events)}`]
-        : [];
+      if (!changed) return [];
+      if (proposal.kind === 'connector')
+        return [`- ${JSON.stringify(stepText(proposal.title))}: ${connectorText(events)}`];
+      return [`- ${JSON.stringify(cardName(proposal.preview))}: ${outcomeText(events)}`];
     }),
   );
   if (!lines.length) return null;

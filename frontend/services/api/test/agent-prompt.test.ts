@@ -202,7 +202,7 @@ describe('structurally bounded Agent context and tool results', () => {
     );
   });
   it('keeps generic tool envelopes valid and labels whole omitted fields', () => {
-    const bounded = boundToolData({ count: 119, details: '😀\\\"'.repeat(10000) }, 500);
+    const bounded = boundToolData({ count: 119, details: '😀\\"'.repeat(10000) }, 500);
     expect(JSON.parse(bounded.text)).toEqual({
       data: { count: 119 },
       complete: false,

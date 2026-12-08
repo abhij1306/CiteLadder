@@ -1,7 +1,5 @@
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 
-import { POP_FACE } from '@/components/ui/slip';
-
 import { cn } from '@/lib/utils';
 
 export function SelectionDock({
@@ -58,10 +56,11 @@ function DockBar({
   );
 }
 
+const DOCK_FACE = 'bg-panel text-ink rounded-card shadow-dock';
+
 const BAR_PLACE = {
   overlay: 'max-w-viewport-fit pointer-events-auto absolute bottom-0 left-1/2 -translate-x-1/2',
   sticky: 'mt-workspace mx-auto max-w-full z-sticky bottom-gutter sticky',
-  flow: 'mt-workspace mx-auto max-w-full shrink-0 flex-wrap justify-center',
 } as const;
 
 export function FloatingBar({
@@ -78,15 +77,9 @@ export function FloatingBar({
   return (
     <div
       {...props}
-      className={cn(POP_FACE, 'flex w-fit min-w-0 items-center gap-1 p-2', BAR_PLACE[place])}
+      className={cn(DOCK_FACE, 'flex w-fit min-w-0 items-center gap-1 p-2', BAR_PLACE[place])}
     >
       {children}
     </div>
-  );
-}
-
-export function FloatingToolbar({ children }: Readonly<{ children: ReactNode }>) {
-  return (
-    <div className={cn(POP_FACE, 'absolute end-3 top-3 z-raised flex gap-1 p-1')}>{children}</div>
   );
 }

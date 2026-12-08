@@ -1,19 +1,27 @@
+import type { ReactNode } from 'react';
+
 import { TableHead } from '@/components/ui/table';
 import { Tooltip } from '@/components/ui/tooltip';
 
 import { ArrowDown } from '@/lib/icons';
+import { textRoleClass } from '@/components/ui/text-role';
 import { cn } from '@/lib/utils';
 
-type HeadOptions = { numeric?: boolean; desktopOnly?: boolean };
+export function HeadSublabel({ children }: Readonly<{ children: ReactNode }>) {
+  return <span className={cn(textRoleClass('table-head'), 'block')}>{children}</span>;
+}
+
+type HeadOptions = { numeric?: boolean; desktopOnly?: boolean; resizer?: ReactNode };
 
 export function HintedTableHead({
   label,
   hint,
   numeric,
   desktopOnly,
+  resizer,
 }: Readonly<{ label: string; hint: string } & HeadOptions>) {
   return (
-    <TableHead numeric={numeric} desktopOnly={desktopOnly}>
+    <TableHead numeric={numeric} desktopOnly={desktopOnly} resizer={resizer}>
       <Tooltip content={hint} reach="tap">
         <button
           type="button"
@@ -41,8 +49,10 @@ export function SortableTableHead({
   hint,
   desktopOnly,
   className,
+  resizer,
 }: Readonly<{
   desktopOnly?: boolean;
+  resizer?: ReactNode;
   label: string;
   active: boolean;
   descending: boolean;
@@ -80,7 +90,7 @@ export function SortableTableHead({
           aria-hidden
         />
       </span>
-      {sublabel ? <span className="text-caption text-ink-2">{sublabel}</span> : null}
+      {sublabel ? <HeadSublabel>{sublabel}</HeadSublabel> : null}
     </button>
   );
   return (
@@ -89,6 +99,7 @@ export function SortableTableHead({
       desktopOnly={desktopOnly}
       aria-sort={ariaSort}
       className={cn('group', className)}
+      resizer={resizer}
     >
       {hint ? (
         <Tooltip content={hint} reach="tap">

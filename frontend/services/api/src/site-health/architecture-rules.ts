@@ -9,9 +9,9 @@ import { onlyOf } from '../lists.ts';
 import { compareText } from '../text-order.ts';
 import { canonicalDeclarations } from './analysis/finalize.ts';
 import {
+  buildArchitecture,
   exactDuplicateSets,
   type ArchitecturePage,
-  type buildArchitecture,
 } from './architecture-model.ts';
 import { canonicalUrl } from './url-identity.ts';
 
@@ -258,4 +258,16 @@ export function architectureRules(
       (kind) => kind.page_count,
     ),
   ];
+}
+
+export type ArchitectureBuild = Readonly<{
+  pages: ArchitecturePage[];
+  coverage: string;
+  context: unknown;
+}>;
+export type BuiltArchitecture = ReturnType<typeof architectureOf>;
+
+export function architectureOf({ pages, coverage, context }: ArchitectureBuild) {
+  const model = buildArchitecture(pages, coverage, context);
+  return { model, evaluations: architectureRules(model, pages, coverage) };
 }

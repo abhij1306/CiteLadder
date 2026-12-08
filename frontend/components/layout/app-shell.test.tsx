@@ -189,7 +189,9 @@ describe('AppShell resizable sidebar', () => {
 
     await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
     focusByKeyboard(account());
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('test.user@example.test');
+    const tooltip = await screen.findByRole('tooltip');
+    expect(within(tooltip).getByText('Test')).toBeInTheDocument();
+    expect(within(tooltip).getByText('Test Workspace')).toBeInTheDocument();
   });
 });
 

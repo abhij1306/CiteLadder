@@ -296,9 +296,7 @@
         "service_areas",
         "buyer_roles"
       ],
-      "accepted": "accepted",
-      "off_topic": "prompt_off_topic",
-      "vocabulary_empty": "binding_vocabulary_empty"
+      "accepted": "accepted"
     },
     "trailing_punctuation": " \t\n\r\u000b\f?.!,;:",
     "status_active": "active",
@@ -306,14 +304,14 @@
   },
   "cohorts": {
     "core_cohort": "core",
-    "organic_cohorts": ["core"],
+    "organic_cohorts": ["commerce", "core"],
     "all_cohort": "all",
-    "all_cohorts": ["comparison", "core"],
+    "all_cohorts": ["commerce", "comparison", "core"],
     "requestable_cohorts": ["all", "commerce", "comparison", "core"],
     "brand_named_cohorts": ["brand_diagnostic"],
     "perception_cohorts": {
       "comparison": ["brand_diagnostic", "comparison"],
-      "all": ["brand_diagnostic", "comparison", "core"]
+      "all": ["brand_diagnostic", "commerce", "comparison", "core"]
     }
   },
   "prompt_set_name": "AI Visibility"

@@ -88,6 +88,7 @@ export function BreakdownTable({
   const maxVisits = Math.max(0, ...breakdown.rows.map((row) => row.visits));
   return (
     <DataTable
+      paging={{ noun: 'rows' }}
       title={title}
       label={label}
       actions={actions}
@@ -125,12 +126,12 @@ function breakdownColumns(label: string, compact: boolean): DataTableColumn[] {
   };
   if (compact)
     return [
-      { key: 'label', label },
+      { key: 'label', kind: 'identity', label },
       { key: 'visitors', label: 'Visitors', kind: 'number', width: 'figure' },
       visits,
     ];
   return [
-    { key: 'label', label },
+    { key: 'label', kind: 'identity', label },
     { key: 'visitors', label: 'Visitors', kind: 'number', width: 'figure' },
     visits,
     { key: 'views', label: 'Page views', kind: 'number', width: 'figure', priority: 'low' },

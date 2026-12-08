@@ -14,6 +14,7 @@ const product = z.looseObject({
   category: texts,
   availability: texts,
   variants: texts,
+  image_count: z.number().int().nonnegative().nullable().default(null),
 });
 const commerce = z.looseObject({
   breadcrumbs: texts,

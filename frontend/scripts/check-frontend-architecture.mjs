@@ -8,9 +8,29 @@ import {
   loweredBaseline,
   typeDisciplineFindings,
 } from './type-discipline-checks.mjs';
+import {
+  TEST_RATCHETS,
+  queryKeyClockFindings,
+  testDisciplineFindings,
+} from './test-discipline-checks.mjs';
 
 const root = process.cwd();
 const failures = [];
+const ignored = new Set(
+  execFileSync(
+    '/usr/bin/git',
+    ['-C', root, 'ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory'],
+    {
+      encoding: 'utf8',
+    },
+  )
+    .split('\0')
+    .filter(Boolean),
+);
+const isIgnored = (relative) =>
+  [...ignored].some(
+    (entry) => relative === entry || relative.startsWith(entry.endsWith('/') ? entry : `${entry}/`),
+  );
 
 for (const owner of [
   'ai-traffic.ts',
@@ -38,6 +58,7 @@ function sourceFiles(directory) {
   return fs.readdirSync(absolute, { withFileTypes: true }).flatMap((entry) => {
     if (['node_modules', 'dist', 'build'].includes(entry.name)) return [];
     const relative = `${directory}/${entry.name}`;
+    if (isIgnored(entry.isDirectory() ? `${relative}/` : relative)) return [];
     if (entry.isDirectory()) return sourceFiles(relative);
     return /\.(?:ts|tsx)$/.test(entry.name) ? [relative] : [];
   });
@@ -72,7 +93,10 @@ const ratchetCounts = RATCHETS.map(() => ({}));
 for (const file of ['apps', 'components', 'lib', 'packages', 'services'].flatMap(sourceFiles)) {
   if (/\.(?:test|spec)\.tsx?$|\.d\.ts$|\/(?:test|e2e|generated)\//.test(file)) continue;
   const source = fs.readFileSync(path.join(root, file), 'utf8');
-  for (const { line, message } of typeDisciplineFindings(source, file))
+  for (const { line, message } of [
+    ...typeDisciplineFindings(source, file),
+    ...queryKeyClockFindings(source, file),
+  ])
     failures.push(`${file}:${line}: ${message}`);
   RATCHETS.forEach((ratchet, index) => {
     const count = ratchet.count(source, file);
@@ -83,19 +107,39 @@ RATCHETS.forEach((ratchet, index) =>
   failures.push(...ratchetFailures(ratchet, ratchetCounts[index])),
 );
 
+const testCounts = TEST_RATCHETS.map(() => ({}));
+for (const file of ['apps', 'components', 'e2e', 'lib', 'packages', 'services', 'test'].flatMap(
+  sourceFiles,
+)) {
+  if (!/\.(?:test|spec|scale)\.tsx?$/.test(file)) continue;
+  const source = fs.readFileSync(path.join(root, file), 'utf8');
+  for (const { line, message } of testDisciplineFindings(source, file))
+    failures.push(`${file}:${line}: ${message}`);
+  TEST_RATCHETS.forEach((ratchet, index) => {
+    const count = ratchet.count(source, file);
+    if (count) testCounts[index][file] = count;
+  });
+}
+TEST_RATCHETS.forEach((ratchet, index) =>
+  failures.push(...ratchetFailures(ratchet, testCounts[index])),
+);
+
 function baselineAtBase(ratchet) {
   const base = process.env.COMPLEXITY_BASE_SHA;
   if (!base || /^0+$/.test(base)) return null;
   if (!/^[0-9a-f]{40}$/i.test(base)) throw new Error(`invalid COMPLEXITY_BASE_SHA: ${base}`);
   try {
-    return JSON.parse(
-      execFileSync(
-        '/usr/bin/git',
-        ['-C', root, 'show', `${base}:frontend/scripts/${ratchet.file}`],
-        {
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'pipe'],
-        },
+    return sectionOf(
+      ratchet,
+      JSON.parse(
+        execFileSync(
+          '/usr/bin/git',
+          ['-C', root, 'show', `${base}:frontend/scripts/${ratchet.file}`],
+          {
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'pipe'],
+          },
+        ),
       ),
     );
   } catch (error) {
@@ -104,18 +148,38 @@ function baselineAtBase(ratchet) {
   }
 }
 
+function sectionOf(ratchet, stored) {
+  return ratchet.section ? (stored[ratchet.section] ?? {}) : stored;
+}
+
 function ratchetFailures(ratchet, counts) {
   const target = path.join(root, 'scripts', ratchet.file);
-  let baseline = JSON.parse(fs.readFileSync(target, 'utf8'));
+  const stored = JSON.parse(fs.readFileSync(target, 'utf8'));
+  let baseline = sectionOf(ratchet, stored);
   if (process.argv.includes(ratchet.flag)) {
     baseline = loweredBaseline(counts, baseline);
-    fs.writeFileSync(target, `${JSON.stringify(baseline, null, 2)}\n`);
+    const next = ratchet.section ? { ...stored, [ratchet.section]: baseline } : baseline;
+    fs.writeFileSync(target, `${JSON.stringify(next, null, 2)}\n`);
   }
   const base = baselineAtBase(ratchet);
   return [
     ...baselineRatchetFailures({ counts, baseline, ratchet }),
     ...(base ? baselineDiffFailures({ base, baseline, ratchet }) : []),
   ];
+}
+
+const tracked = execFileSync(
+  '/usr/bin/git',
+  ['-C', root, 'ls-files', '--full-name', '--', ':(top)'],
+  { encoding: 'utf8' },
+).split('\n');
+for (const file of tracked.filter((name) => /\.(?:sh|bash)$/.test(name))) {
+  failures.push(`${file}: workflow scripts are Node run through pnpm, not shell`);
+}
+for (const file of tracked.filter((name) =>
+  ['pnpm-lock.yaml', 'package-lock.json', 'yarn.lock'].includes(name),
+)) {
+  failures.push(`${file}: the pnpm workspace root is frontend/; no root lockfile`);
 }
 
 if (failures.length) {

@@ -1,6 +1,8 @@
 import {
+  bigCommerceConnectRequestSchema,
   integrationBackfillProgressSchema,
   integrationConnectionListSchema,
+  integrationConnectionSchema,
   performanceSyncEnqueueResponseSchema,
   integrationPropertyListSchema,
   integrationPropertyDiscoveryRequestSchema,
@@ -20,7 +22,14 @@ import { readBody, readOptionalBody } from '../http/body.ts';
 import { executeInteractiveSyncs } from '../integrations/interactive.ts';
 import { IntegrationClient, IntegrationError } from '../integrations/client.ts';
 import { integrationPolicy } from '../integrations/config.ts';
-import { recordIntegrationEvents, recordRetiredMappings } from '../integrations/events.ts';
+import { recordRetiredMappings } from '../integrations/events.ts';
+import { connectBigCommerce } from '../integrations/catalog-connections.ts';
+import {
+  isOAuthProvider,
+  listConnections,
+  readConnection,
+  testConnection,
+} from '../integrations/connections.ts';
 import { disconnectConnection } from '../integrations/grants.ts';
 import {
   completeOAuth,
@@ -214,47 +223,26 @@ export const integrationRoutes = [
     params: { path: {}, query: {} },
     response: integrationConnectionListSchema,
     async handle({ c, db }) {
-      const rows = await db
-        .selectFrom('integration_connections as connection')
-        .innerJoin('integration_oauth_grants as grant', (join) =>
-          join
-            .onRef('grant.id', '=', 'connection.grant_id')
-            .onRef('grant.workspace_id', '=', 'connection.workspace_id'),
-        )
-        .select([
-          'connection.id',
-          'connection.workspace_id',
-          'connection.grant_id',
-          'connection.provider',
-          'connection.label',
-          'connection.account_ref',
-          'grant.status as grant_status',
-          'grant.granted_scopes',
-          'connection.last_synced_at',
-          'connection.created_at',
-          'connection.updated_at',
-        ])
-        .where('connection.workspace_id', '=', c.get('workspace').workspaceId)
-        .orderBy('connection.created_at', 'asc')
-        .orderBy('connection.id', 'asc')
-        .execute();
-      return integrationConnectionListSchema.parse(
-        rows.map((row) => ({
-          id: row.id,
-          workspace_id: row.workspace_id,
-          grant_id: row.grant_id,
-          provider: row.provider,
-          label: row.label,
-          account_ref: row.account_ref,
-          grant_status: row.grant_status,
-          granted_scopes: Array.isArray(row.granted_scopes)
-            ? row.granted_scopes.filter((scope): scope is string => typeof scope === 'string')
-            : [],
-          last_synced_at: row.last_synced_at?.toISOString() ?? null,
-          created_at: row.created_at.toISOString(),
-          updated_at: row.updated_at.toISOString(),
-        })),
-      );
+      return listConnections(db, c.get('workspace').workspaceId);
+    },
+  }),
+  definePostRoute({
+    family,
+    path: '/api/v1/integrations/bigcommerce',
+    status: 201,
+    capability: 'manage_credentials',
+    params: { path: {}, query: {} },
+    body: bigCommerceConnectRequestSchema,
+    response: integrationConnectionSchema,
+    async handle({ c, db }) {
+      const workspaceId = c.get('workspace').workspaceId;
+      const body = await readBody(c, bigCommerceConnectRequestSchema);
+      const connectionId = await connectBigCommerce(db, {
+        workspaceId,
+        actorId: c.get('user').id,
+        credential: { storeHash: body.store_hash, token: body.access_token },
+      });
+      return readConnection(db, workspaceId, connectionId);
     },
   }),
   defineGetRoute({
@@ -325,18 +313,20 @@ export const integrationRoutes = [
       }
       let properties;
       try {
+        if (!isOAuthProvider(row.provider))
+          throw new IntegrationError(
+            'property_discovery_unsupported',
+            'This source has no properties',
+          );
         const token = await freshAccessToken(db, row.grant_id, workspaceId);
-        properties = await new IntegrationClient().properties(
-          row.provider as 'gsc' | 'ga4' | 'bing',
-          token,
-        );
+        properties = await new IntegrationClient().properties(row.provider, token);
       } catch (error) {
         return integrationFailure(error);
       }
       return properties.map((property) => ({
         ...property,
         matches_project:
-          sites === null || row.provider === 'ga4'
+          sites === null || row.provider === 'ga4' || row.provider === 'merchant_center'
             ? null
             : propertyMatchesSite(property.property_ref, sites),
       }));
@@ -454,8 +444,8 @@ export const integrationRoutes = [
           .executeTakeFirst();
         if (!project) throw notFound('Project');
         let ref = input.property_ref.trim();
-        if (input.provider === 'ga4') {
-          ref = ref.replace(/^properties\//u, '');
+        if (input.provider === 'ga4' || input.provider === 'merchant_center') {
+          ref = ref.replace(/^(?:properties|accounts)\//u, '');
           if (!/^\d+$/u.test(ref))
             throw new ApiError(422, 'The property does not belong to the selected project', {
               code: 'mapping_property_not_owned',
@@ -539,6 +529,7 @@ export const integrationRoutes = [
       });
       try {
         await enqueueHistoryBackfill(db, {
+          provider: mapping.provider,
           workspaceId,
           connectionId: path.connection_id,
           mappingId: mapping.id,
@@ -567,67 +558,10 @@ export const integrationRoutes = [
     params: { path: connectionPath, query: {} },
     response: integrationTestResultSchema,
     async handle({ c, db }, { path }) {
-      const workspaceId = c.get('workspace').workspaceId;
-      const row = await db
-        .selectFrom('integration_connections as connection')
-        .innerJoin('integration_oauth_grants as grant', (join) =>
-          join
-            .onRef('grant.id', '=', 'connection.grant_id')
-            .onRef('grant.workspace_id', '=', 'connection.workspace_id'),
-        )
-        .select(['connection.provider', 'connection.grant_id', 'connection.account_ref'])
-        .where('connection.id', '=', path.connection_id)
-        .where('connection.workspace_id', '=', workspaceId)
-        .executeTakeFirst();
-      if (!row) throw notFound('Integration connection');
-      const testedAt = new Date();
-      let status = 'ok';
-      let errorCode = '';
-      let detail = '';
-      try {
-        const token = await freshAccessToken(db, row.grant_id, workspaceId);
-        const properties = await new IntegrationClient().properties(
-          row.provider as 'gsc' | 'ga4' | 'bing',
-          token,
-        );
-        if (
-          row.account_ref &&
-          !properties.some((property) => property.property_ref === row.account_ref)
-        ) {
-          throw new IntegrationError(
-            integrationPolicy.contracts.ERROR_PROPERTY_NOT_ACCESSIBLE,
-            'The authorized account cannot access the selected property',
-          );
-        }
-      } catch (error) {
-        status = 'failed';
-        errorCode =
-          error instanceof IntegrationError
-            ? error.code
-            : integrationPolicy.contracts.ERROR_PROVIDER_API;
-        detail =
-          error instanceof IntegrationError
-            ? error.message.slice(0, 512)
-            : 'Integration provider request failed';
-      }
-      await recordIntegrationEvents(db, [
-        {
-          workspaceId,
-          connectionId: path.connection_id,
-          grantId: row.grant_id,
-          type: 'integration.tested',
-          message: 'Integration connection tested',
-          payload: { status, error_code: errorCode },
-          at: testedAt,
-        },
-      ]);
-      return {
-        connection_id: path.connection_id,
-        status,
-        error_code: errorCode,
-        detail,
-        tested_at: testedAt.toISOString(),
-      };
+      return testConnection(db, {
+        workspaceId: c.get('workspace').workspaceId,
+        connectionId: path.connection_id,
+      });
     },
   }),
 ];

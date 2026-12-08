@@ -53,12 +53,12 @@ export function StepsLayout<T extends string>({
         </StepsNav>
         <StepsBody label={steps[index]?.label} narrow={narrow}>
           {children}
+          <FloatingBar place="sticky" data-page-band="action-bar">
+            {footerStart}
+            {footerEnd}
+          </FloatingBar>
         </StepsBody>
       </StepsScroller>
-      <FloatingBar place="flow" data-page-band="action-bar">
-        {footerStart}
-        {footerEnd}
-      </FloatingBar>
     </RouteFill>
   );
 }

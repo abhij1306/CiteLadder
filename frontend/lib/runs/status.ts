@@ -89,6 +89,7 @@ const FAILURE_REASONS: Record<string, string> = {
   poll_ceiling_exceeded: 'Google did not return a result within the polling limit.',
   submission_unreconciled: 'The provider result could not be matched to this answer.',
   keyword_too_long: 'The prompt is too long for this search surface. Shorten it.',
+  no_ai_overview: 'Google showed no AI Overview for this prompt.',
   cancelled: 'The run was cancelled.',
 };
 const GENERIC_FAILURE = 'The answer could not be collected. Try running it again.';
@@ -126,11 +127,19 @@ const RUN_SCOPES: Record<Audit['audit_scope'], string> = {
   brand: 'Brand',
   commerce: 'Commerce',
   probe: 'Market',
+  rank: 'Rank',
+};
+
+const RUN_NOUNS: Record<Audit['audit_scope'], string> = {
+  brand: 'audit',
+  commerce: 'audit',
+  probe: 'probe',
+  rank: 'check',
 };
 
 export function runKind(audit: Pick<Audit, 'audit_scope' | 'parent_audit_id'>): string {
   const scope = RUN_SCOPES[audit.audit_scope];
-  const noun = audit.audit_scope === 'probe' ? 'probe' : 'audit';
+  const noun = RUN_NOUNS[audit.audit_scope];
   return audit.parent_audit_id ? `${scope} repair run` : `${scope} ${noun}`;
 }
 

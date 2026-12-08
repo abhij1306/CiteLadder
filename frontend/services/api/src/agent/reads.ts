@@ -20,7 +20,7 @@ import { containsPattern } from '../db/like.ts';
 import { agentPolicy, type Chat, type Run, type Scope } from './contracts.ts';
 import { chatDocuments, latestDocument, revisionRefs, revisionWebSources } from './outputs.ts';
 import { active } from './queue.ts';
-import { workspaceChat } from './messages.ts';
+import { chatConnectorsOff, workspaceChat } from './messages.ts';
 import { manifestSchema } from './context.ts';
 import { pageFetchView } from '../page-documents/reads.ts';
 import { statusView } from '../opportunities/action-status.ts';
@@ -308,6 +308,7 @@ export async function readChat(
     actions: await referencedActions(db, scope, thread),
     latest_run: run ? runView(run, await progress(db, run)) : null,
     page_fetch: await pageFetchView(db, chat),
+    connectors_off: chatConnectorsOff(chat),
     outputs: documents.map(({ output, revision }) =>
       agentOutputSchema.parse({
         ...output,

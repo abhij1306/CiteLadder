@@ -10,6 +10,7 @@ import {
   CRAWL_INGEST_ORIGIN,
   FIREHOSE_BUFFER_INTERVAL,
 } from '@/lib/config/crawl-logs';
+import { Joined } from '@/components/ui/joined';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
@@ -269,8 +270,13 @@ function UploadForm({ model }: Readonly<{ model: ReturnType<typeof useCrawlConne
         Upload recognized requests
       </Button>
       {progress ? (
-        <Text as="output" variant="body" tone="ink-2">
-          {progress.scanned} lines scanned · {progress.matched} recognized crawler requests sent.
+        <Text as="output" variant="description">
+          <Joined
+            parts={[
+              `${progress.scanned} lines scanned`,
+              `${progress.matched} recognized crawler requests sent.`,
+            ]}
+          />
         </Text>
       ) : null}
       {upload.isSuccess ? (

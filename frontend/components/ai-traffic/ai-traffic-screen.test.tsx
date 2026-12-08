@@ -85,6 +85,10 @@ afterEach(() => {
   window.history.replaceState(null, '', '/ai-traffic');
 });
 afterAll(() => mswServer.close());
+const joinedLine = (pattern: RegExp) => (_: string, element: Element | null) =>
+  pattern.test(element?.textContent ?? '') &&
+  ![...(element?.children ?? [])].some((child) => pattern.test(child.textContent ?? ''));
+
 describe('AI Traffic state and navigation', () => {
   it('says collection is paused when CiteLadder switched it off', async () => {
     mswServer.use(
@@ -101,7 +105,9 @@ describe('AI Traffic state and navigation', () => {
       ),
     );
     renderWithProviders(<CrawlLogConnections />, { projectSelection: projectScope(project) });
-    expect(await screen.findByText(/Custom webhook · Connected · Stalled/)).toBeVisible();
+    expect(
+      await screen.findByText(joinedLine(/Custom webhook · Connected · Stalled/)),
+    ).toBeVisible();
     expect(
       screen.getByText('A batch over 5 MiB was dropped. Lower the stream buffer size.'),
     ).toBeVisible();
@@ -314,7 +320,9 @@ describe('AI Traffic state and navigation', () => {
     });
     await user.click(within(dialog).getByRole('button', { name: 'Verify subscription' }));
     expect(await within(dialog).findByText(/^Verified\./)).toBeVisible();
-    expect(await screen.findByText(/Google Cloud · Awaiting data · Active/)).toBeVisible();
+    expect(
+      await screen.findByText(joinedLine(/Google Cloud · Awaiting data · Active/)),
+    ).toBeVisible();
   });
   it('hides the Google Cloud option where no reader service account is configured', async () => {
     mswServer.use(

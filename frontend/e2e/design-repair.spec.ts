@@ -126,7 +126,6 @@ test('first creation opens the project and keeps new projects available', async 
   await page.getByLabel(/^Website/).fill('acme-academy.example');
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Review', exact: true }).click();
-  await page.getByRole('radio', { name: 'Other', exact: true }).click();
   await page.getByLabel(/describe what you sell/i).fill('boarding school');
   await page.getByRole('button', { name: 'Create project' }).click();
   await expect(page).toHaveURL(`/projects?project=${FIXTURE_PROJECT.id}`);

@@ -325,9 +325,9 @@ afterAll(async () => {
   await db.destroy();
 });
 type Seed = Awaited<ReturnType<SiteFixtures['crawl']>>;
-async function derive(seed: Seed) {
+async function derive(seed: Seed, using = settings) {
   await fixtures.task(seed, 'link_metrics');
-  const worker = fixtures.worker(seed, { settings });
+  const worker = fixtures.worker(seed, { settings: using });
   expect(await worker.runOnce()).toBe(1);
   expect(await worker.runOnce()).toBe(1);
 }
@@ -359,76 +359,90 @@ it('downgrades complete coverage when architecture evidence reaches its source c
     policy.site_health.architecture.max_pages = previous;
   }
 });
-it('persists exact source IDs, nine root evaluations and replay-safe architecture from current metrics', async () => {
-  const seed = await fixtures.crawl();
-  const snapshot = await fixtures.snapshot(seed);
-  const profile = await fixtures.businessProfile(seed, context);
-  const home = await fixtures.page(seed, '/', {
-    title: 'Home',
-    links: { anchors: [{ url: '/product', is_internal: true, region: 'main' }] },
-  });
-  const product = await fixtures.page(seed, '/product', {
-    title: 'Product',
-    commerce: { breadcrumb_links: [{ url: '/' }] },
-  });
-  const homeEvaluation = await fixtures.evaluation(seed, home, 'technical.indexable', 'satisfied');
-  const productEvaluation = await fixtures.evaluation(
-    seed,
-    product,
-    'technical.indexable',
-    'unknown',
-  );
-  await fixtures.page(seed, '/stale', {}, { current: false });
-  await derive(seed);
-  const rows = await db
-    .selectFrom('site_observed_architectures')
-    .selectAll()
-    .where('crawl_id', '=', seed.crawlId)
-    .execute();
-  expect(rows).toHaveLength(1);
-  const architecture = rows[0]!;
-  expect(architecture.page_count).toBe(2);
-  expect(architecture.source_snapshot_id).toBe(snapshot);
-  expect(architecture.source_brand_profile_id).toBe(profile);
-  expect(new Set(architecture.source_artifact_ids)).toEqual(
-    new Set([home.artifactId, product.artifactId]),
-  );
-  expect(new Set(architecture.source_analysis_ids)).toEqual(
-    new Set([home.analysisId, product.analysisId]),
-  );
-  expect(architecture.source_link_metric_ids).toHaveLength(2);
-  expect(new Set(architecture.source_evaluation_ids)).toEqual(
-    new Set([homeEvaluation, productEvaluation]),
-  );
-  const kinds = architecture.page_kinds as { page_kind: string; indexable_count: number }[];
-  expect(kinds.find((row) => row.page_kind === 'homepage')!.indexable_count).toBe(1);
-  expect(kinds.find((row) => row.page_kind === 'product')!.indexable_count).toBe(0);
-  const evaluations = await db
-    .selectFrom('site_rule_evaluations')
-    .selectAll()
-    .where('source_architecture_id', '=', architecture.id)
-    .execute();
-  expect(evaluations).toHaveLength(9);
-  expect(evaluations.every((row) => row.analysis_id === home.analysisId)).toBe(true);
-  expect(evaluations.filter((row) => row.outcome === 'unknown')).toHaveLength(5);
-  expect(record(architecture.archetype).archetype).toBe('commerce');
-  await fixtures.task(seed, 'architecture');
-  expect(await fixtures.worker(seed, { settings }).runOnce()).toBe(1);
-  expect(
-    await db
+it.each([
+  ['inline', settings],
+  [
+    'in the capped thread',
+    { ...settings, architecture: { ...settings.architecture, offThreadPages: 0 } },
+  ],
+])(
+  'persists exact source IDs, nine root evaluations and replay-safe architecture built %s',
+  async (_, using) => {
+    const seed = await fixtures.crawl();
+    const snapshot = await fixtures.snapshot(seed);
+    const profile = await fixtures.businessProfile(seed, context);
+    const home = await fixtures.page(seed, '/', {
+      title: 'Home',
+      links: { anchors: [{ url: '/product', is_internal: true, region: 'main' }] },
+    });
+    const product = await fixtures.page(seed, '/product', {
+      title: 'Product',
+      commerce: { breadcrumb_links: [{ url: '/' }] },
+    });
+    const homeEvaluation = await fixtures.evaluation(
+      seed,
+      home,
+      'technical.indexable',
+      'satisfied',
+    );
+    const productEvaluation = await fixtures.evaluation(
+      seed,
+      product,
+      'technical.indexable',
+      'unknown',
+    );
+    await fixtures.page(seed, '/stale', {}, { current: false });
+    await derive(seed, using);
+    const rows = await db
       .selectFrom('site_observed_architectures')
-      .select('id')
+      .selectAll()
       .where('crawl_id', '=', seed.crawlId)
-      .execute(),
-  ).toHaveLength(1);
-  expect(
-    await db
+      .execute();
+    expect(rows).toHaveLength(1);
+    const architecture = rows[0]!;
+    expect(architecture.page_count).toBe(2);
+    expect(architecture.source_snapshot_id).toBe(snapshot);
+    expect(architecture.source_brand_profile_id).toBe(profile);
+    expect(new Set(architecture.source_artifact_ids)).toEqual(
+      new Set([home.artifactId, product.artifactId]),
+    );
+    expect(new Set(architecture.source_analysis_ids)).toEqual(
+      new Set([home.analysisId, product.analysisId]),
+    );
+    expect(architecture.source_link_metric_ids).toHaveLength(2);
+    expect(new Set(architecture.source_evaluation_ids)).toEqual(
+      new Set([homeEvaluation, productEvaluation]),
+    );
+    const kinds = architecture.page_kinds as { page_kind: string; indexable_count: number }[];
+    expect(kinds.find((row) => row.page_kind === 'homepage')!.indexable_count).toBe(1);
+    expect(kinds.find((row) => row.page_kind === 'product')!.indexable_count).toBe(0);
+    const evaluations = await db
       .selectFrom('site_rule_evaluations')
-      .select('id')
+      .selectAll()
       .where('source_architecture_id', '=', architecture.id)
-      .execute(),
-  ).toHaveLength(9);
-});
+      .execute();
+    expect(evaluations).toHaveLength(9);
+    expect(evaluations.every((row) => row.analysis_id === home.analysisId)).toBe(true);
+    expect(evaluations.filter((row) => row.outcome === 'unknown')).toHaveLength(5);
+    expect(record(architecture.archetype).archetype).toBe('commerce');
+    await fixtures.task(seed, 'architecture');
+    expect(await fixtures.worker(seed, { settings: using }).runOnce()).toBe(1);
+    expect(
+      await db
+        .selectFrom('site_observed_architectures')
+        .select('id')
+        .where('crawl_id', '=', seed.crawlId)
+        .execute(),
+    ).toHaveLength(1);
+    expect(
+      await db
+        .selectFrom('site_rule_evaluations')
+        .select('id')
+        .where('source_architecture_id', '=', architecture.id)
+        .execute(),
+    ).toHaveLength(9);
+  },
+);
 it('complete coverage creates actionable root findings without borrowing foreign evidence', async () => {
   const seed = await fixtures.crawl();
   const other = await fixtures.crawl();

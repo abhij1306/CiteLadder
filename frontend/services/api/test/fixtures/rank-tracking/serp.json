@@ -1,0 +1,109 @@
+{
+  "id": "rank-serp",
+  "status_code": 20000,
+  "status_message": "Ok.",
+  "cost": 0.002,
+  "result": [
+    {
+      "keyword": "trail running shoes",
+      "location_code": 2840,
+      "language_code": "en",
+      "datetime": "2026-12-01 08:00:00 +00:00",
+      "items": [
+        {
+          "type": "ai_overview",
+          "rank_group": 1,
+          "rank_absolute": 1,
+          "markdown": "Rival and Acme make grippy trail shoes.",
+          "items": [
+            {
+              "type": "ai_overview_element",
+              "title": null,
+              "text": "Rival makes grippy trail shoes.",
+              "markdown": "Rival makes grippy trail shoes.",
+              "links": [],
+              "references": [
+                {
+                  "type": "ai_overview_reference",
+                  "source": "Runner Review",
+                  "domain": "runner.example",
+                  "url": "https://runner.example/trail",
+                  "title": "Trail picks"
+                }
+              ]
+            },
+            {
+              "type": "ai_overview_element",
+              "title": null,
+              "text": "Acme lugs grip wet rock.",
+              "markdown": "Acme lugs grip wet rock.",
+              "links": [],
+              "references": [
+                {
+                  "type": "ai_overview_reference",
+                  "source": "Acme",
+                  "domain": "acme.example",
+                  "url": "https://acme.example/trail",
+                  "title": "Acme Trail"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paid",
+          "rank_group": 1,
+          "rank_absolute": 2,
+          "url": "https://ads.example/trail",
+          "domain": "ads.example"
+        },
+        {
+          "type": "organic",
+          "rank_group": 1,
+          "rank_absolute": 3,
+          "url": "https://www.rival.example/trail",
+          "domain": "www.rival.example",
+          "title": "Rival Trail"
+        },
+        {
+          "type": "organic",
+          "rank_group": 2,
+          "rank_absolute": 4,
+          "url": "https://runner.example/trail",
+          "domain": "runner.example",
+          "title": "Trail picks"
+        },
+        {
+          "type": "people_also_ask",
+          "rank_group": 1,
+          "rank_absolute": 5,
+          "items": []
+        },
+        {
+          "type": "organic",
+          "rank_group": 3,
+          "rank_absolute": 6,
+          "url": "https://acme.example/trail",
+          "domain": "acme.example",
+          "title": "Acme Trail"
+        },
+        {
+          "type": "organic",
+          "rank_group": 8,
+          "rank_absolute": 11,
+          "url": "https://blog.acme.example/trail-guide",
+          "domain": "blog.acme.example",
+          "title": "Trail guide"
+        },
+        {
+          "type": "organic",
+          "rank_group": 9,
+          "rank_absolute": 12,
+          "url": "https://rival.example/blog",
+          "domain": "rival.example",
+          "title": "Rival blog"
+        }
+      ]
+    }
+  ]
+}

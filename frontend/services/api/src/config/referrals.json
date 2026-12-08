@@ -139,6 +139,13 @@
       "utm_source": "google_ai_overview",
       "utm_medium": null,
       "confidence": "exact"
+    },
+    {
+      "rule_id": "utm-medium-ga4-ai-assistant",
+      "ai_source": "other",
+      "utm_source": null,
+      "utm_medium": "ai-assistant",
+      "confidence": "exact"
     }
   ],
   "ua_rules": [
@@ -178,9 +185,10 @@
   "url_param_allowlist_prefixes": ["utm_"],
   "datasets": {
     "referrer_daily": "ga4_referrer_daily",
-    "source_medium_daily": "ga4_source_medium_daily"
+    "source_medium_daily": "ga4_source_medium_daily",
+    "attributed_source_medium_daily": "ga4_attributed_source_medium_daily"
   },
-  "rule_version": "ai-referral-rules-1",
+  "rule_version": "ai-referral-rules-2",
   "analyzer_version": "grounded-analysis-v1",
   "sanitize_version": "referral-sanitize-1",
   "other_source": "other"

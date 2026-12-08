@@ -1,5 +1,6 @@
 import type { NetSentiment } from '@citeladder/contracts';
 
+import { JoinMark } from '@/components/ui/joined';
 import { Absence } from '@/components/ui/absence';
 import { Text } from '@/components/ui/typography';
 import { availabilityLabel } from '@/lib/format';
@@ -28,7 +29,12 @@ export function SentimentValue({
       return (
         <span className="whitespace-nowrap">
           {reading.net}
-          {showCount ? <Text variant="caption"> · {reading.classified} classified</Text> : null}
+          {showCount ? (
+            <Text variant="caption">
+              <JoinMark />
+              {reading.classified} classified
+            </Text>
+          ) : null}
         </span>
       );
     default: {

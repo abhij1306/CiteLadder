@@ -16,7 +16,7 @@ import { addDays, inclusiveDays } from '../calendar-days.ts';
 import { numberOrNull } from './accumulators.ts';
 import { hash } from '../crypto-text.ts';
 import { record } from '../db/json.ts';
-import { compareText } from '../text-order.ts';
+import { generationStart, lastSynced, persistedExtent } from './last-synced.ts';
 
 const p = policy.traffic;
 const integer = (value: unknown) => {
@@ -41,13 +41,7 @@ export async function clampedCustomWindow(
 ): Promise<{ window: Window | null; latest: string | null }> {
   const window = customWindow(start, end);
   if (!window) return { window, latest: null };
-  const row = await new WorkspaceScope(scope.workspaceId)
-    .selectFrom(db, 'integration_metric_rows')
-    .select(isoDateText(sql`max(date)`).as('end'))
-    .where('project_id', '=', scope.projectId)
-    .where('dataset', 'in', p.TRAFFIC_CONSUMED_DATASETS)
-    .executeTakeFirst();
-  const latest = row?.end ?? null;
+  const latest = (await persistedExtent(db, scope)).end;
   if (latest === null || window[1] <= latest || window[0] > latest) return { window, latest };
   return { window: [window[0], latest], latest };
 }
@@ -73,11 +67,30 @@ function snapshots(db: Database, scope: Scope) {
     .where('project_id', '=', scope.projectId);
 }
 type Snapshot = NonNullable<Awaited<ReturnType<ReturnType<typeof snapshots>['executeTakeFirst']>>>;
-function exactSnapshot(db: Database, scope: Scope, window: Window, granularity: string) {
+async function statsSnapshotId(db: Database, scope: Scope, snapshotId: string) {
+  const row = await db
+    .selectFrom('traffic_snapshots as day')
+    .innerJoin('traffic_snapshots as shown', (join) =>
+      join
+        .onRef('shown.workspace_id', '=', 'day.workspace_id')
+        .onRef('shown.project_id', '=', 'day.project_id')
+        .onRef('shown.window_start', '=', 'day.window_start')
+        .onRef('shown.window_end', '=', 'day.window_end'),
+    )
+    .select('day.id')
+    .where('day.workspace_id', '=', scope.workspaceId)
+    .where('day.project_id', '=', scope.projectId)
+    .where('day.granularity', '=', p.TRAFFIC_DEFAULT_GRANULARITY)
+    .where('shown.id', '=', snapshotId)
+    .executeTakeFirst();
+  return row?.id ?? snapshotId;
+}
+export function exactSnapshot(db: Database, scope: Scope, window: Window, granularity: string) {
   return snapshots(db, scope)
     .where('window_start', '=', sql<Date>`${window[0]}::date`)
     .where('window_end', '=', sql<Date>`${window[1]}::date`)
     .where('granularity', '=', granularity)
+    .where('stale_since', 'is', null)
     .executeTakeFirst();
 }
 async function selectedDates(
@@ -100,15 +113,13 @@ async function selectedDates(
     return row ? [row.start, row.end] : null;
   }
   if (range === p.PERFORMANCE_RANGE_LAST_SYNCED) {
-    const row = await new WorkspaceScope(scope.workspaceId)
-      .selectFrom(db, 'integration_metric_rows')
-      .select([isoDateText(sql`min(date)`).as('start'), isoDateText(sql`max(date)`).as('end')])
-      .where('project_id', '=', scope.projectId)
-      .where('dataset', 'in', p.TRAFFIC_CONSUMED_DATASETS)
+    const wanted = await lastSynced(db, scope);
+    if (!wanted) return null;
+    const built = await query
+      .where('window_start', '=', generationStart(wanted.earliest))
+      .where('window_end', '<=', sql<Date>`${wanted.window[1]}::date`)
       .executeTakeFirst();
-    if (!row?.start || !row.end) return null;
-    const floor = addDays(row.end, -(p.TRAFFIC_MAX_WINDOW_DAYS - 1));
-    return [compareText(row.start, floor) > 0 ? row.start : floor, row.end];
+    return built ? [built.start, built.end] : wanted.window;
   }
   if (range in extended) {
     const anchor = await query
@@ -290,6 +301,33 @@ function afterKeyset(
   return sql<boolean>`(${expression} ${sql.raw(descending ? '<' : '>')} ${typed} or (${expression} = ${typed} and id > ${id}::uuid) or ${expression} is null)`;
 }
 
+function dimensionStats(
+  db: Database,
+  scope: Scope,
+  { snapshotId, dimension }: Readonly<{ snapshotId: string; dimension: string }>,
+) {
+  return new WorkspaceScope(scope.workspaceId)
+    .selectFrom(db, 'performance_dimension_stats')
+    .selectAll()
+    .where('project_id', '=', scope.projectId)
+    .where('snapshot_id', '=', snapshotId)
+    .where('dimension', '=', dimension);
+}
+
+async function peerMetrics(
+  db: Database,
+  scope: Scope,
+  input: Readonly<{ compareId?: string | null; dimension: string; keys: string[] }>,
+) {
+  if (!input.compareId || input.keys.length === 0)
+    return new Map<string, ReturnType<typeof tableMetrics>>();
+  const snapshotId = await statsSnapshotId(db, scope, input.compareId);
+  const rows = await dimensionStats(db, scope, { snapshotId, dimension: input.dimension })
+    .where('dimension_key', 'in', input.keys)
+    .execute();
+  return new Map(rows.map((r) => [r.dimension_key, tableMetrics(r.metrics)]));
+}
+
 export async function getPerformanceTable(
   db: Database,
   options: Scope & {
@@ -323,18 +361,12 @@ export async function getPerformanceTable(
     .executeTakeFirst();
   const empty = { dimension, items: [], next_cursor: null, total_count: 0, page_size: pageSize };
   if (!snapshot) return empty;
+  const statsId = await statsSnapshotId(db, options, snapshot.id);
   const byDimensionKey = order.key === p.PERFORMANCE_SORT_KEY_DIMENSION;
   const expression = byDimensionKey
     ? sql<string>`dimension_key`
     : sql<number>`(metrics ->> ${order.key})::double precision`;
-  const stats = (snapshotId: string) =>
-    new WorkspaceScope(options.workspaceId)
-      .selectFrom(db, 'performance_dimension_stats')
-      .selectAll()
-      .where('project_id', '=', options.projectId)
-      .where('snapshot_id', '=', snapshotId)
-      .where('dimension', '=', dimension);
-  let query = stats(options.snapshot_id);
+  let query = dimensionStats(db, options, { snapshotId: statsId, dimension });
   if (after) query = query.where(afterKeyset(expression, after, order));
   const fetched = await query
     .orderBy(sql`${expression} ${sql.raw(order.descending ? 'desc' : 'asc')} nulls last`)
@@ -342,17 +374,11 @@ export async function getPerformanceTable(
     .limit(pageSize + 1)
     .execute();
   const rows = fetched.slice(0, pageSize);
-  const comparisons =
-    options.compare_snapshot_id && rows.length
-      ? await stats(options.compare_snapshot_id)
-          .where(
-            'dimension_key',
-            'in',
-            rows.map((r) => r.dimension_key),
-          )
-          .execute()
-      : [];
-  const peers = new Map(comparisons.map((r) => [r.dimension_key, tableMetrics(r.metrics)]));
+  const peers = await peerMetrics(db, options, {
+    compareId: options.compare_snapshot_id,
+    dimension,
+    keys: rows.map((r) => r.dimension_key),
+  });
   const sortValue = (row: (typeof rows)[number]) =>
     byDimensionKey ? row.dimension_key : numberOrNull(record(row.metrics)[order.key]);
   const last = rows.at(-1);
@@ -369,7 +395,10 @@ export async function getPerformanceTable(
       comparison_metrics: peers.get(r.dimension_key) ?? null,
     })),
     next_cursor: nextCursor,
-    total_count: integer(record(snapshot.dimension_counts)[dimension]) ?? 0,
+    total_count: Math.min(
+      integer(record(snapshot.dimension_counts)[dimension]) ?? 0,
+      p.PERFORMANCE_TABLE_MAX_ROWS,
+    ),
     page_size: pageSize,
   };
 }

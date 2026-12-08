@@ -46,6 +46,7 @@ function selectionOf(
     logicalEngine: query.logicalEngine,
     cohort: query.cohort,
     topicId: scope.topicId ?? null,
+    persona: scope.persona ?? null,
     fromAt: null,
     toAt: null,
   };

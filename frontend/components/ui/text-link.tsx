@@ -35,36 +35,22 @@ import { cn } from '@/lib/utils';
  */
 type TextLinkVariant = 'internal' | 'external';
 export type TextLinkText = TextRole | 'inherit';
-export type TextLinkTone = 'ink' | 'prose' | 'muted' | 'quiet';
-
-const TONE: Record<TextLinkTone, string> = {
-  ink: 'text-ink',
-  prose: 'text-accent-text',
-  muted: 'text-ink-2 hover:text-ink',
-  quiet: 'text-ink-2',
-};
 
 const UNDERLINE = {
-  prose: 'decoration-current hover:decoration-2',
-  ink: 'decoration-control-line hover:decoration-link focus-visible:decoration-link',
-  hover: 'text-ink decoration-transparent hover:decoration-link focus-visible:decoration-link',
+  always:
+    'decoration-control-line hover:decoration-link focus-visible:decoration-link app:text-accent-text app:decoration-transparent app:hover:text-accent-hover',
+  hover: 'decoration-transparent hover:decoration-link focus-visible:decoration-link',
 } as const;
 
-export type TextLinkUnderline = 'always' | 'hover';
-
-function lineClasses(tone: TextLinkTone, underline: TextLinkUnderline) {
-  if (underline === 'hover') return cn(UNDERLINE.hover, tone === 'quiet' && TONE.quiet);
-  return cn(TONE[tone], tone === 'prose' ? UNDERLINE.prose : UNDERLINE.ink);
-}
+export type TextLinkUnderline = keyof typeof UNDERLINE;
 
 function textLinkClasses({
-  tone,
   text,
   underline,
-}: Readonly<{ tone: TextLinkTone; text: TextLinkText; underline: TextLinkUnderline }>) {
+}: Readonly<{ text: TextLinkText; underline: TextLinkUnderline }>) {
   const recipe = cn(
     'focus-ring rounded-mark underline decoration-1 underline-offset-3 app:link-rule app:underline-offset-4 transition-[color,text-decoration-color]',
-    lineClasses(tone, underline),
+    UNDERLINE[underline],
   );
   return text === 'inherit' ? recipe : cn(textRoleClass(text), recipe);
 }
@@ -110,9 +96,7 @@ const BOX = {
 type TextLinkProps = Readonly<
   Omit<ComponentPropsWithRef<'a'>, 'href' | 'className' | 'style'> &
     TextLinkTarget & {
-      tone?: TextLinkTone;
       text?: TextLinkText;
-      emphasis?: boolean;
       underline?: TextLinkUnderline;
       truncate?: boolean;
       box?: keyof typeof BOX;
@@ -152,10 +136,8 @@ function withGlyphs(variant: TextLinkVariant, children: ReactNode): ReactNode[] 
 
 export function TextLink({
   variant = 'internal',
-  tone = 'ink',
-  text = 'body',
-  emphasis = false,
   underline = 'always',
+  text = underline === 'hover' ? 'inherit' : 'link',
   truncate = false,
   href,
   projectId,
@@ -164,7 +146,7 @@ export function TextLink({
   children,
   ...props
 }: TextLinkProps) {
-  const className = cn(emphasis && 'font-emphasis', box && BOX[box]);
+  const className = box && BOX[box];
   if (variant === 'external' && !asChild && !parseAbsoluteHttpUrl(href)) {
     return (
       <span
@@ -178,7 +160,7 @@ export function TextLink({
       </span>
     );
   }
-  const classes = cn(textLinkClasses({ tone, text, underline }), truncate && 'truncate', className);
+  const classes = cn(textLinkClasses({ text, underline }), truncate && 'truncate', className);
   const content = withGlyphs(variant, children);
   if (asChild) {
     return (

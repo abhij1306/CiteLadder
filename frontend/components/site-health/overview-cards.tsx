@@ -40,7 +40,7 @@ export function IssueTable({
       title={title}
       toolbar={{
         actions: (
-          <TextLink underline="hover" box="go" href="/issues">
+          <TextLink text="link" underline="hover" box="go" href="/issues">
             View all issues
           </TextLink>
         ),

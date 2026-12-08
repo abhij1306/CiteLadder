@@ -40,6 +40,7 @@ export function RankingRowsTable({
   const anySentiment = ordered.some((row) => row.sentiment != null);
   return (
     <DataTable
+      paging={{ noun: 'brands' }}
       title={TITLE}
       description={description}
       columns={rankingColumns({ anyPosition, anySentiment })}

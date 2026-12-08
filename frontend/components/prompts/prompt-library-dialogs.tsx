@@ -1,6 +1,9 @@
 import type { Dispatch, SetStateAction } from 'react';
 
-import type { PromptImportRowRequest } from '@citeladder/contracts/prompt-requests';
+import type {
+  PromptCheckRequest,
+  PromptImportRowRequest,
+} from '@citeladder/contracts/prompt-requests';
 import type { Prompt, PromptFormLimits, Topic } from '@citeladder/contracts';
 import type { MutationNotice } from '@/lib/api/mutation-notice';
 import type { PromptFormValues } from '@/lib/prompts/forms';
@@ -21,6 +24,7 @@ type PromptLibraryDialogsProps = {
   importOpen: boolean;
   setImportOpen: Dispatch<SetStateAction<boolean>>;
   importPrompts: (rows: PromptImportRowRequest[]) => Promise<void>;
+  checkPrompts: (rows: PromptCheckRequest['prompts']) => Promise<number[]>;
   isImporting: boolean;
   importError?: MutationNotice;
   topics: Topic[];
@@ -42,6 +46,7 @@ export function PromptLibraryDialogs({
   importOpen,
   setImportOpen,
   importPrompts,
+  checkPrompts,
   isImporting,
   importError,
   topics,
@@ -83,6 +88,7 @@ export function PromptLibraryDialogs({
         open={importOpen}
         onOpenChange={setImportOpen}
         onImport={importPrompts}
+        onCheck={checkPrompts}
         isImporting={isImporting}
         error={importError}
       />

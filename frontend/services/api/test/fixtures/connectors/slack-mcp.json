@@ -1,0 +1,82 @@
+{
+  "protected_resource": {
+    "resource": "https://mcp.slack.com",
+    "authorization_servers": ["https://mcp.slack.com"],
+    "bearer_methods_supported": ["header", "form"]
+  },
+  "authorization_server": {
+    "issuer": "https://mcp.slack.com",
+    "authorization_endpoint": "https://slack.com/oauth/v2_user/authorize",
+    "token_endpoint": "https://slack.com/api/oauth.v2.user.access",
+    "response_types_supported": ["code"],
+    "grant_types_supported": ["authorization_code", "refresh_token"],
+    "token_endpoint_auth_methods_supported": ["client_secret_post"],
+    "code_challenge_methods_supported": ["S256"]
+  },
+  "registration": {
+    "client_id": "slack-app-client",
+    "client_secret": "slack-app-secret"
+  },
+  "token_type": "user",
+  "mcp_url": "https://mcp.slack.com/mcp",
+  "initialize": {
+    "protocolVersion": "2025-06-18",
+    "capabilities": {
+      "tools": {
+        "listChanged": false
+      }
+    },
+    "serverInfo": {
+      "name": "Slack MCP",
+      "version": "1.0.0"
+    }
+  },
+  "tools": [
+    {
+      "name": "slack_search_public",
+      "title": "Search messages",
+      "description": "Search public channel messages.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "slack_send_message",
+      "title": "Send message",
+      "description": "Send a message to a conversation.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    }
+  ],
+  "results": {
+    "slack_search_public": {
+      "content": [
+        {
+          "type": "text",
+          "text": "#seo: Pricing page FAQ ships Friday"
+        }
+      ],
+      "isError": false
+    }
+  }
+}

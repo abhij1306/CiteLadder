@@ -12,6 +12,7 @@ export type TargetRef =
   | { kind: 'category'; category_id: string }
   | { kind: 'earned_page'; url_hash: string; url: string; theme: string | null }
   | { kind: 'search_gap'; terms: string; keyword: string; url: string | null }
+  | { kind: 'rank_keyword'; keyword_id: string; keyword: string; url: string | null }
   | { kind: 'planned_page'; key: string; label: string };
 
 type TargetColumns = {
@@ -35,17 +36,20 @@ const columns = (
   ...values,
 });
 
-export function targetColumns(target: TargetRef): TargetColumns {
+type SiteTarget = Extract<
+  TargetRef,
+  { kind: 'site_page' | 'issue_family' | 'site_change' | 'link_source' }
+>;
+const SITE_KINDS = new Set<TargetRef['kind']>([
+  'site_page',
+  'issue_family',
+  'site_change',
+  'link_source',
+]);
+const isSiteTarget = (target: TargetRef): target is SiteTarget => SITE_KINDS.has(target.kind);
+
+function siteColumns(target: SiteTarget): TargetColumns {
   switch (target.kind) {
-    case 'prompt':
-      return columns(`prompt:${target.prompt_id}`, {
-        target_prompt_id: target.prompt_id,
-        target_theme: target.theme,
-      });
-    case 'prompt_index':
-      return columns(`prompt-index:${target.audit_id}:${target.prompt_index}`, {
-        target_theme: target.theme,
-      });
     case 'site_page':
       return columns(`url:${target.url}`, { target_url: target.url });
     case 'issue_family':
@@ -56,6 +60,25 @@ export function targetColumns(target: TargetRef): TargetColumns {
       });
     case 'link_source':
       return columns(`internal-links:${target.site_url_id}`, { target_url: target.url });
+    default: {
+      const unknownTarget: never = target;
+      throw new Error(`Unknown site target: ${JSON.stringify(unknownTarget)}`);
+    }
+  }
+}
+
+export function targetColumns(target: TargetRef): TargetColumns {
+  if (isSiteTarget(target)) return siteColumns(target);
+  switch (target.kind) {
+    case 'prompt':
+      return columns(`prompt:${target.prompt_id}`, {
+        target_prompt_id: target.prompt_id,
+        target_theme: target.theme,
+      });
+    case 'prompt_index':
+      return columns(`prompt-index:${target.audit_id}:${target.prompt_index}`, {
+        target_theme: target.theme,
+      });
     case 'demand':
       return columns(`demand:${target.identity_hash}`, {
         target_url: target.url,
@@ -72,6 +95,11 @@ export function targetColumns(target: TargetRef): TargetColumns {
       });
     case 'search_gap':
       return columns(`search-gap:${target.terms}`, {
+        target_url: target.url,
+        target_theme: target.keyword,
+      });
+    case 'rank_keyword':
+      return columns(`rank-keyword:${target.keyword_id}`, {
         target_url: target.url,
         target_theme: target.keyword,
       });

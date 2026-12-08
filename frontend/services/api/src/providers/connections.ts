@@ -9,6 +9,7 @@ import { recordSecurityEvent } from '../auth/security-events.ts';
 import { stripTrailing } from '../text-order.ts';
 import { providerPolicy, type Engine, type ProviderSettings } from './config.ts';
 import type { ConnectionCreate, ConnectionUpdate } from './inputs.ts';
+import type { TransportProvider } from '@citeladder/contracts/providers';
 
 export type Connection = Selectable<ProviderConnections>;
 const invalid = (message: string) => new ApiError(400, message);
@@ -82,7 +83,7 @@ export async function connectionResponse(db: Database, row: Connection) {
     id: row.id,
     workspace_id: row.workspace_id,
     label: row.label,
-    transport_provider: row.transport_provider as 'openai' | 'anthropic' | 'google' | 'dataforseo',
+    transport_provider: row.transport_provider as TransportProvider,
     base_url: row.base_url,
     active: row.active,
     api_key_set: Boolean(row.api_key_encrypted),
@@ -93,11 +94,7 @@ export async function connectionResponse(db: Database, row: Connection) {
     routes: routes.map((route) => ({
       ...route,
       logical_engine: route.logical_engine as Engine,
-      transport_provider: route.transport_provider as
-        | 'openai'
-        | 'anthropic'
-        | 'google'
-        | 'dataforseo',
+      transport_provider: route.transport_provider as TransportProvider,
     })),
   };
 }

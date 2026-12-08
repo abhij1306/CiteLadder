@@ -10,7 +10,7 @@ import { formatCount } from '@/lib/format';
 import { formatRate, visibleEngines, type VisibilityFilters } from '@/lib/visibility/dashboard';
 
 const COLUMNS: readonly DataTableColumn[] = [
-  { key: 'engine', label: 'Engine' },
+  { key: 'engine', kind: 'identity', label: 'Engine' },
   { key: 'visibility', label: 'Visibility', width: 'figure', kind: 'number' },
   { key: 'owned', label: 'Owned citation rate', width: 'status', kind: 'number' },
   { key: 'answers', label: 'Prompt runs', width: 'figure', kind: 'number' },
@@ -41,7 +41,6 @@ export function EngineComparison({
         <TableRow key={engine.logical_engine}>
           <TableCell>
             <TableCellLines
-              title
               primary={
                 onSelect ? (
                   <TextLink asChild text="inherit" underline="hover">

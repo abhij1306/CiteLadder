@@ -11,14 +11,20 @@ import type {
 } from '@citeladder/contracts';
 import { useUrlState } from '@/lib/navigation/url-state';
 import { personaChoices } from '@/lib/prompts/builder-business';
-import { defaultRunSettings, runRequest, type RunSettings } from '@/lib/prompts/builder-run';
+import {
+  defaultRunSettings,
+  runRequest,
+  moreForTopic,
+  topicShortfall,
+  type RunSettings,
+} from '@/lib/prompts/builder-run';
 import { BUILDER_MODE_PARAM, BUILDER_STEP_PARAM } from '@/lib/prompts/routes';
 import type { usePromptCandidates } from '@/lib/prompts/use-prompt-candidates';
 
 import { BuilderBusinessStep } from './builder-business-step';
 import { BuilderDistributionStep } from './builder-distribution-step';
 import { BuilderCancel, BuilderStepActions } from './builder-footer';
-import { BuilderReviewStep, RunCoverage } from './builder-review-step';
+import { BuilderReviewStep } from './builder-review-step';
 import {
   BUILDER_STEPS,
   builderModeCodec,
@@ -135,23 +141,8 @@ export function PromptBuilder(props: Readonly<PromptBuilderProps>) {
       case 'review':
         return (
           <BuilderReviewStep
-            notices={
-              <>
-                {runNotices}
-                {last && !generateError ? <GenerateResultAlert result={last} /> : null}
-              </>
-            }
-            coverage={
-              run ? (
-                <RunCoverage
-                  request={run.request}
-                  topics={topics}
-                  drafted={run.results.flatMap((result) => result.candidates)}
-                  disabled={isGenerating}
-                  onGenerate={(request) => void generate(request, true)}
-                />
-              ) : null
-            }
+            notices={runNotices}
+            summary={last && !generateError ? <GenerateResultAlert result={last} /> : null}
             review={
               <CandidateReviewPanel
                 review={props.review}
@@ -160,6 +151,19 @@ export function PromptBuilder(props: Readonly<PromptBuilderProps>) {
                 setsLoading={props.sets.loading}
                 setsError={props.sets.error}
                 retrySets={props.sets.retry}
+                shortfall={
+                  run
+                    ? {
+                        rows: topicShortfall(
+                          run.request,
+                          topics,
+                          run.results.flatMap((result) => result.candidates),
+                        ),
+                        disabled: isGenerating,
+                        onMore: (row) => void generate(moreForTopic(run.request, row), true),
+                      }
+                    : undefined
+                }
               />
             }
           />

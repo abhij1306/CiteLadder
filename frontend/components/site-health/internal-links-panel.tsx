@@ -139,7 +139,7 @@ function LinksResult({
   if (isRunning(analysis.state) && !analysis.recommendations.length)
     return (
       <Section>
-        <Text as="output" variant="body" tone="ink-2">
+        <Text as="output" variant="description">
           {summary
             ? `Checking related pages… ${formatCount(summary.candidates - summary.pending)} of ${formatCount(summary.candidates)} page pairs done.`
             : 'Checking related pages…'}

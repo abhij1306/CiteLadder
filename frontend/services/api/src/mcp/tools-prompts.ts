@@ -106,7 +106,7 @@ export const promptTools = {
   read_query_fanouts: projectTool({
     title: 'Read query fanouts',
     description:
-      "Read the web searches engines ran while answering one run's prompts: each query with how often it ran, its share of every search, its change against the previous comparable run (null when not compared), the engines and prompts behind it, how many of its answers named the brand, and the tracked brands the query itself names (null when the run counted no queries). event_count, distinct_queries and coverage describe the whole run, unaffected by paging. order top ranks by share; rising and falling by change. Pass search to match query text, prompt_id or topic_id to narrow. It defaults to the latest completed run; unavailable no_completed_run means none has finished. Use read_prompt_metrics for the prompts themselves.",
+      "Read the web and X searches engines ran while answering one run's prompts: each query with how often it ran, its share of every search, its change against the previous comparable run (null when not compared), the engines and prompts behind it, how many of its answers named the brand, and the tracked brands the query itself names (null when the run counted no queries). event_count, distinct_queries and coverage describe the whole run, unaffected by paging. order top ranks by share; rising and falling by change. Pass search to match query text, prompt_id or topic_id to narrow. It defaults to the latest completed run; unavailable no_completed_run means none has finished. Use read_prompt_metrics for the prompts themselves.",
     schema: z.strictObject({
       ...project,
       market_id,

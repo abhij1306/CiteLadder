@@ -160,7 +160,7 @@ function RobotsDiff({
       {lines ? (
         <LineDiff lines={lines} label="robots.txt line diff" />
       ) : (
-        <Text as="p" variant="body" tone="ink-2">
+        <Text as="p" variant="description">
           These robots.txt files are too long to compare line by line.
         </Text>
       )}

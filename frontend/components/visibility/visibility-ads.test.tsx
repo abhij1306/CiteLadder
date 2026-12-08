@@ -67,6 +67,10 @@ function response(overrides: Partial<VisibilityAdsResponse> = {}): VisibilityAds
   };
 }
 
+const joinedLine = (pattern: RegExp) => (_: string, element: Element | null) =>
+  pattern.test(element?.textContent ?? '') &&
+  ![...(element?.children ?? [])].some((child) => pattern.test(child.textContent ?? ''));
+
 describe('Ads view', () => {
   it('shows ad presence over ChatGPT Search answers and names engines without ads', () => {
     render(<AdsView data={response()} />);
@@ -79,7 +83,9 @@ describe('Ads view', () => {
     expect(screen.getByText('1 of 3 answers')).toBeVisible();
     expect(screen.getByRole('columnheader', { name: 'Mentioned you' })).toBeVisible();
     expect(screen.getByText('Rival Runner 3')).toBeVisible();
-    expect(screen.getByText('Rival · shop.rival.example/runner-3 · 3 appearances')).toBeVisible();
+    expect(
+      screen.getByText(joinedLine(/^Rival · shop\.rival\.example\/runner-3 · 3 appearances$/)),
+    ).toBeVisible();
     expect(screen.queryByRole('img')).toBeNull();
   });
 

@@ -15,14 +15,15 @@ type Dependencies = {
   gateway: () => ModelGateway;
   meter?: (db: Database, workspaceId: string) => Meter;
   deadline?: () => AbortSignal;
+  unlimited?: boolean;
 };
-const defaults: Dependencies = { gateway: createModelGateway };
+export const topicPreviewDefaults: Dependencies = { gateway: createModelGateway };
 
 export async function previewTopics(
   db: Database,
   workspaceId: string,
   projectId: string,
-  dependencies: Dependencies = defaults,
+  dependencies: Dependencies = topicPreviewDefaults,
 ): Promise<z.infer<typeof topicPreviewResponseSchema>> {
   const input = await db.transaction().execute(async (trx) => {
     const project = await trx
@@ -38,9 +39,10 @@ export async function previewTopics(
     throw generationInvalid('Add at least one offering before proposing topics');
   const meter = (dependencies.meter ?? meterFor)(db, workspaceId);
   const gateway = meter.gateway(dependencies.gateway(), 'prompt_generation');
-  await spendBudget(db, budget('agent_provider_call', process.env), workspaceId, {
-    amount: policy.prompts.generation.topic_calls,
-  });
+  if (!dependencies.unlimited)
+    await spendBudget(db, budget('agent_provider_call', process.env), workspaceId, {
+      amount: policy.prompts.generation.topic_calls,
+    });
   const deadline =
     dependencies.deadline?.() ??
     AbortSignal.timeout(generationSetting('generation_deadline_seconds') * 1000);

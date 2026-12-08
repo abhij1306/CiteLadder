@@ -18,7 +18,12 @@ import { isNotFound } from '@/lib/api/errors';
 import { promptsQueries } from '@/lib/api/prompts';
 import { formatCount } from '@/lib/format';
 import { useCompetitorDiscovery } from '@/lib/products/competitor-discovery';
-import { holderCaption, PRODUCT_COLUMNS, productCell } from '@/lib/products/product-columns';
+import {
+  holderCaption,
+  PRODUCT_COLUMNS,
+  productCell,
+  type ProductColumnKey,
+} from '@/lib/products/product-columns';
 import { productPromptOutcomes } from '@/lib/products/prompt-outcomes';
 import {
   productScopeSearch,
@@ -35,6 +40,7 @@ import { productScopeFilters } from './product-scope-filters';
 import { AddToTracking, ProductCatalogControls } from './product-catalog-controls';
 import { EngineOutcomes, ProductPrompts } from './product-prompts';
 import { CompetingProducts, FanOutQueries, Merchants, SeenIn, Sources } from './product-sections';
+import { MerchantCenterPanel } from './merchant-center-panel';
 import { MissingValue } from './products-table';
 import { SetupCompetitors } from './setup-competitors';
 import { SetupPrompts } from './setup-prompts';
@@ -54,6 +60,15 @@ const KPIS = [
   'appearances',
   'mentioned_price',
   'catalog_price',
+  'ai_revenue',
+] as const;
+
+const FEED_SIGNALS = [
+  'gtin',
+  'catalog_brand',
+  'description_chars',
+  'category_depth',
+  'image_count',
 ] as const;
 
 const trailFrom = (filters: ProductScopeFilters) => [
@@ -189,7 +204,11 @@ function HolderDetail({
       filters={{ filters: filters }}
       identity={<ProductIdentity detail={data} notices={notices} />}
     >
-      <ProductKpis detail={data} />
+      <ProductKpis detail={data} keys={KPIS} label="Product metrics" />
+      {data.product.feed ? (
+        <ProductKpis detail={data} keys={FEED_SIGNALS} label="Feed quality" />
+      ) : null}
+      <MerchantCenterPanel detail={data} />
       {named ? (
         <>
           <AppGrid layout="pair">
@@ -269,14 +288,18 @@ function ProductIdentity({
   );
 }
 
-function ProductKpis({ detail }: Readonly<{ detail: CommerceProductDetail }>) {
+function ProductKpis({
+  detail,
+  keys,
+  label,
+}: Readonly<{ detail: CommerceProductDetail; keys: readonly ProductColumnKey[]; label: string }>) {
   return (
     <FigureStrip
-      label="Product metrics"
-      segments={KPIS.map((key) => {
+      label={label}
+      segments={keys.map((key) => {
         const column = PRODUCT_COLUMNS.find((row) => row.key === key);
         const label = column?.label ?? key;
-        const cell = productCell(detail.product, key);
+        const cell = productCell(detail.product, key, detail.revenue_currency);
         return {
           key,
           label,

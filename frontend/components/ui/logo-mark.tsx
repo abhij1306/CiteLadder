@@ -11,7 +11,7 @@ import {
 
 import { cn } from '@/lib/utils';
 
-export const BRAND_LOGO_SIZES = {
+const BRAND_LOGO_SIZES = {
   brand: 18,
   compact: 16,
 } as const;

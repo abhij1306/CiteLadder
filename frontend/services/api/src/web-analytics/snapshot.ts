@@ -258,7 +258,7 @@ export const refreshWebAnalyticsSnapshot: Executor = async (task, { db }) => {
       end: anchor,
       presetDays,
     };
-    const loaded = await loadPreset(db, scope);
+    const loaded = await loadPreset(db, scope); // NOSONAR
     const options = channelOptions(loaded);
     const reports = [
       { channel: '', report: siteReport(loaded, options) },
@@ -267,8 +267,8 @@ export const refreshWebAnalyticsSnapshot: Executor = async (task, { db }) => {
         report: channelReport(loaded, { channel, options }),
       })),
     ];
-    await saveReports(db, { scope, reports, taskId: task.id });
-    await db
+    await saveReports(db, { scope, reports, taskId: task.id }); // NOSONAR
+    await db // NOSONAR
       .deleteFrom('web_analytics_snapshots')
       .where('workspace_id', '=', workspaceId)
       .where('project_id', '=', projectId)

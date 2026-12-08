@@ -21,8 +21,8 @@ afterAll(async () => {
   await db.destroy();
 });
 
-async function request(tenant: Tenant, path: string, method = 'GET', body?: unknown) {
-  return app.request(`/api/v1${path}`, {
+async function request(tenant: Tenant, path: string, method = 'GET', body?: unknown, on = app) {
+  return on.request(`/api/v1${path}`, {
     method,
     headers: {
       cookie: `${TEST_SESSION_COOKIE}=${await sessionToken({ sub: tenant.userId, ver: 0 })}`,

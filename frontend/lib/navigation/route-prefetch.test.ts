@@ -32,7 +32,7 @@ import { siteHealthQueries } from '@/lib/api/site-health-queries';
 import { INITIAL_VISIBILITY_PARAMS } from '@/lib/api/visibility';
 import { visibilityQueries } from '@/lib/api/visibility-queries';
 import { DEFAULT_PRODUCT_FILTERS, productSearch } from '@/lib/products/product-filters';
-import { pendingOverviewHandlers, recordedProjectRead } from '@/test/fixtures/overview';
+import { pendingOverviewHandlers } from '@/test/fixtures/overview';
 import { makeSiteCrawl } from '@/test/fixtures/site-health';
 import { mswServer } from '@/test/msw-server';
 import { prefetchRoute } from './route-prefetch';
@@ -195,6 +195,7 @@ describe('prefetchRoute', () => {
     projectQueries.markets(PROJECT).queryKey,
     visibilityQueries.project(PROJECT, INITIAL_VISIBILITY_PARAMS).queryKey,
   ];
+  const latest = { cohort: 'core', selection_mode: 'latest' };
   const perceptionWindow = {
     cohort: 'core' as const,
     from: rangeToFrom(DEFAULT_TREND_RANGE),
@@ -212,7 +213,49 @@ describe('prefetchRoute', () => {
         visibilityQueries.perception(PROJECT, perceptionWindow).queryKey,
       ],
     ],
-    ['/insights', visibilitySelectionKeys],
+    [
+      '/insights',
+      [
+        ...visibilitySelectionKeys,
+        visibilityQueries.topics(PROJECT, INITIAL_VISIBILITY_PARAMS).queryKey,
+        visibilityQueries.matrix(PROJECT, INITIAL_VISIBILITY_PARAMS).queryKey,
+        visibilityQueries.trends(PROJECT, {
+          from: perceptionWindow.from,
+          to: perceptionWindow.to,
+          granularity: 'run',
+          cohort: 'core',
+        }).queryKey,
+      ],
+    ],
+    [
+      '/visibility',
+      [
+        ...visibilitySelectionKeys,
+        visibilityQueries.sources(PROJECT, { ...latest, dimension: 'domain', limit: 10 }).queryKey,
+        visibilityQueries.sourceSeries(PROJECT, {
+          ...latest,
+          dimension: 'domain',
+          granularity: 'day',
+        }).queryKey,
+      ],
+    ],
+    [
+      '/visibility?tab=urls',
+      [
+        ...visibilitySelectionKeys,
+        visibilityQueries.sources(PROJECT, { ...latest, dimension: 'url', limit: 10 }).queryKey,
+        visibilityQueries.sources(PROJECT, { ...latest, dimension: 'domain', limit: 50 }).queryKey,
+        visibilityQueries.sourceSeries(PROJECT, { ...latest, dimension: 'url', granularity: 'day' })
+          .queryKey,
+      ],
+    ],
+    [
+      '/visibility?tab=read-not-cited',
+      [
+        ...visibilitySelectionKeys,
+        visibilityQueries.sourceNearMisses(PROJECT, { ...latest, limit: 10 }).queryKey,
+      ],
+    ],
     ['/competitors', visibilitySelectionKeys],
     ['/agent', [actionsQueries.list(PROJECT).queryKey]],
     ['/actions', [actionsQueries.tree(PROJECT, DEFAULT_ACTION_TREE).queryKey]],
@@ -255,7 +298,7 @@ describe('prefetchRoute', () => {
     expect(warmed).toEqual(keys.map((key) => JSON.stringify(key)).sort());
   });
 
-  it('files a cold issue catalog under the crawl the project read names, then asks that crawl for its summary, before the dashboard lands', async () => {
+  it('files a cold issue catalog under the crawl the project read names, with no second crawl read, before the dashboard lands', async () => {
     const summary = {
       issue_count: 0,
       occurrence_count: 0,
@@ -266,7 +309,6 @@ describe('prefetchRoute', () => {
       section_counts: { technical: 0, content: 0, aeo: 0 },
     };
     const page = { items: [], next_cursor: null, summary };
-    const worst = { items: [], next_cursor: null, summary: { ...summary, issue_count: 3 } };
     const asked: string[] = [];
     const dashboard = heldAnswer();
     mswServer.use(
@@ -279,7 +321,7 @@ describe('prefetchRoute', () => {
       ),
       http.get(`/api/v1/site-crawls/${CRAWL_ID}/issues`, ({ request }) => {
         asked.push(new URL(request.url).search);
-        return HttpResponse.json(worst);
+        return HttpResponse.json(page);
       }),
     );
     prefetchRoute(client, '/issues', PROJECT);
@@ -289,68 +331,29 @@ describe('prefetchRoute', () => {
         .getQueryCache()
         .findAll({ queryKey: queryKeys.siteHealth.crawlIssues(CRAWL_ID) })
         .map((query) => query.state.data);
-      expect(filed).toHaveLength(2);
-      expect(filed).toEqual(expect.arrayContaining([page, worst]));
+      expect(filed).toEqual([page]);
     });
-    expect(asked).toEqual(['?limit=3']);
+    expect(asked).toEqual([]);
     dashboard.release();
   });
 
-  it('warms the Overview layout beside the command center, then the reads its widgets make', async () => {
+  it('warms the command center beside every channel read the Overview makes', async () => {
     const asked: string[] = [];
-    const widgets = [
-      'project_state',
-      'missing_prompts',
-      'visibility_trend',
-      'ai_traffic',
-      'search_console',
-    ] as const;
-    mswServer.use(
-      ...pendingOverviewHandlers(PROJECT_ID, widgets, asked),
-      recordedProjectRead(PROJECT_ID, 'visibility/prompts', 'prompts', asked, []),
-      recordedProjectRead(PROJECT_ID, 'visibility/trends', 'trends', asked, []),
-      recordedProjectRead(PROJECT_ID, 'ai-traffic/overview', 'traffic', asked, {}),
-      recordedProjectRead(PROJECT_ID, 'performance', 'performance', asked, {}),
-    );
+    mswServer.use(...pendingOverviewHandlers(asked));
 
     prefetchRoute(client, '/projects', PROJECT);
 
     await vi.waitFor(() =>
       expect([...asked].sort()).toEqual([
+        'ai-traffic/overview',
         'command-center',
-        'layout',
-        'performance?range=last_synced&granularity=day&compare=none',
-        'prompts',
-        'traffic?range=30d',
-        'trends?cohort=core',
+        'commerce/overview',
+        'performance',
+        'site-health',
+        'visibility',
+        'visibility/topics',
       ]),
     );
-  });
-
-  it('does not ask for a widget read that needs a measured run when there is none', async () => {
-    const asked: string[] = [];
-    mswServer.use(
-      ...pendingOverviewHandlers(PROJECT_ID, ['perception'], asked),
-      http.get(`/api/v1/projects/${PROJECT_ID}/visibility`, () => {
-        asked.push('visibility');
-        return HttpResponse.json(
-          {
-            error: { code: 'visibility_not_measured', message: 'No completed audit for project' },
-          },
-          { status: 404 },
-        );
-      }),
-      recordedProjectRead(PROJECT_ID, 'visibility/perception', 'perception', asked, {}),
-    );
-
-    prefetchRoute(client, '/projects', PROJECT);
-
-    const latest = visibilityQueries.project(PROJECT, INITIAL_VISIBILITY_PARAMS).queryKey;
-    await vi.waitFor(() => expect(client.getQueryData(latest)).toBeNull());
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-    expect([...asked].sort()).toEqual(['command-center', 'layout', 'visibility']);
   });
 
   it('leaves an already-failed query untouched so a settled error cannot flicker', async () => {

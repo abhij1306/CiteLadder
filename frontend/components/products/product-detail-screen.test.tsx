@@ -26,6 +26,7 @@ const base = `/api/v1/projects/${PROJECT_ID}/commerce`;
 const ROAD_DETAIL: CommerceProductDetail = {
   window_days: 90,
   executions: 4,
+  revenue_currency: 'USD',
   product: {
     holder_id: ROAD,
     kind: 'owned',
@@ -41,6 +42,15 @@ const ROAD_DETAIL: CommerceProductDetail = {
     mentioned_price: { median: null, currency: 'USD', quoted: 0, other_currency: 0 },
     catalog_price: { min: 120, max: 120, currency: 'USD' },
     merchants: [],
+    feed: {
+      gtin: false,
+      brand: true,
+      description_chars: 31,
+      category_depth: 1,
+      image_count: null,
+    },
+    ai_revenue: 40,
+    merchant_issues: null,
     description: 'A daily trainer for road miles.',
     image_url: null,
     catalog: {
@@ -54,6 +64,7 @@ const ROAD_DETAIL: CommerceProductDetail = {
       categories: ['Road'],
     },
   },
+  merchant_center: null,
   competing: [
     {
       holder_id: RIVAL,
@@ -177,6 +188,14 @@ describe('ProductDetailScreen', () => {
     expect(kpis.getByText('$120.00')).toBeInTheDocument();
     expect(kpis.getAllByText('Not measured')).toHaveLength(1);
     expect(kpis.getByText('Not mentioned')).toBeInTheDocument();
+    const feed = within(screen.getByRole('group', { name: 'Feed quality' }));
+    expect(feed.getAllByRole('definition').map((value) => value.textContent)).toEqual([
+      'No',
+      'Yes',
+      '31',
+      '1',
+      '—Unknown',
+    ]);
 
     const rival = screen.getByRole('link', { name: 'Rival Pacer' });
     expect(new URL(rival.getAttribute('href')!, 'https://app.test').pathname).toBe(
@@ -279,6 +298,7 @@ describe('ProductDetailScreen', () => {
           kind: 'approved_competitor',
           name: 'Rival Pacer',
           catalog: null,
+          feed: null,
         },
         actions: [],
       },
@@ -286,6 +306,8 @@ describe('ProductDetailScreen', () => {
     renderAt(`/products/${RIVAL}`);
 
     expect(await screen.findByRole('heading', { name: 'Rival Pacer' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Product metrics' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Feed quality' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Competing products' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Setup' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit product' })).not.toBeInTheDocument();

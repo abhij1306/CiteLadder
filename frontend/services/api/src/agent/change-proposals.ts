@@ -12,6 +12,7 @@ import {
   type ChangeKind,
 } from '../changes/kinds.ts';
 import { policy, type ServiceConfig } from '../config.ts';
+import { connectorById } from '../config/agent-connectors.ts';
 import type { Database } from '../db/database.ts';
 import { ApiError, notFound } from '../errors.ts';
 import { argumentProblem } from '../mcp/tools.ts';
@@ -31,8 +32,21 @@ export const AGENT_CHANGE_KINDS = CHANGE_KINDS.filter(
 );
 export const isAgentChangeKind = memberOf(AGENT_CHANGE_KINDS);
 
+const previewRows = changePreviewSchema.shape.rows;
+const connectorProposalSchema = z.strictObject({
+  kind: z.literal('connector'),
+  connector: z.string(),
+  tool: z.string(),
+  title: z.string(),
+  user_id: z.uuid(),
+  arguments: z.record(z.string(), z.json()),
+  rows: previewRows,
+});
+export type ConnectorProposal = z.infer<typeof connectorProposalSchema>;
+
 const storedProposalSchema = z.discriminatedUnion('kind', [
   agentDeclarationProposalSchema,
+  connectorProposalSchema,
   z.strictObject({
     kind: z.literal('change'),
     change: z.string(),
@@ -83,11 +97,11 @@ export function proposalLimit(state: Pick<TurnState, 'proposals'>): BuiltinOutco
   };
 }
 
-function bounded(preview: ChangePreview): ChangePreview {
+export function bounded(preview: ChangePreview): ChangePreview {
   const rowsMax = agentPolicy.proposal_preview_rows_max;
   const chars = agentPolicy.proposal_preview_value_max_chars;
   const clip = (text: string) => (text.length > chars ? `${text.slice(0, chars - 1)}…` : text);
-  const rows = preview.rows.map((row) => ({ label: row.label, value: clip(row.value) }));
+  const rows = preview.rows.map((row) => ({ ...row, value: clip(row.value) }));
   if (rows.length <= rowsMax) return { ...preview, rows };
   const hidden = rows.length - rowsMax + 1;
   const run = longestRun(rows);
@@ -188,6 +202,19 @@ export function proposalViews(stored: unknown, outcomes: readonly Outcome[]): Ag
     else refused.delete(row.proposal_index);
   return storedProposals.parse(stored).map((proposal, index): AgentProposal => {
     if (proposal.kind === 'declaration') return proposal;
+    if (proposal.kind === 'connector') {
+      const connector = connectorById(proposal.connector);
+      return {
+        kind: 'connector',
+        index,
+        connector: connector?.name ?? proposal.connector,
+        tool: proposal.tool,
+        title: proposal.title,
+        rows: proposal.rows,
+        requested_by: proposal.user_id,
+        outcome: connector ? (decided.get(index) ?? 'open') : 'unavailable',
+      };
+    }
     const { title, rows, spend, opens } = proposal.preview;
     const outcome = isAgentChangeKind(proposal.change)
       ? (decided.get(index) ?? 'open')

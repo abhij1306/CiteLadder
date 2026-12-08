@@ -1,0 +1,24 @@
+:root:not([data-public-surface]) :is([data-notice-tone='info'], [data-toast-tone='neutral']) {
+  --notice-edge: var(--color-notice-info);
+}
+:root:not([data-public-surface]) :is([data-notice-tone='positive'], [data-toast-tone='positive']) {
+  --notice-edge: var(--color-notice-positive);
+}
+:root:not([data-public-surface]) :is([data-notice-tone='negative'], [data-toast-tone='negative']) {
+  --notice-edge: var(--color-notice-negative);
+}
+:root:not([data-public-surface]) [data-notice-tone='warning'] {
+  --notice-edge: var(--color-notice-warning);
+}
+:root:not([data-public-surface]) [data-notice-tone] {
+  padding: calc(var(--spacing) * 2);
+  border: var(--rule-width) solid var(--color-rule);
+  border-radius: var(--radius-card);
+  background-color: var(--color-panel);
+}
+:root:not([data-public-surface]) :is([data-notice-tone], [data-toast-tone]) {
+  border-inline-start: calc(var(--spacing) * 1) solid var(--notice-edge);
+}
+:root:not([data-public-surface]) :is([data-notice-tone], [data-toast-tone]) [data-notice-glyph] {
+  color: var(--notice-edge);
+}

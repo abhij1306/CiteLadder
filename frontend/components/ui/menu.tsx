@@ -17,6 +17,8 @@ import { cn } from '@/lib/utils';
 import { POP_FACE } from '@/components/ui/slip';
 import { Icon } from '@/components/ui/icon';
 
+import './menu.css';
+
 export const MENU_PANEL = cn(
   POP_FACE,
   'menu-panel z-modal focus-ring overflow-hidden overscroll-contain p-popup-inset',
@@ -27,10 +29,10 @@ export function menuItemClasses({
   className,
 }: Readonly<{ danger?: boolean; className?: string }> = {}) {
   return cn(
-    'press press-soft focus-ring text-body text-ink relative flex min-h-control-md w-full shrink-0 cursor-pointer items-center gap-2 rounded-popup-item px-2 app:px-2.5 py-1 text-left select-none',
+    'press press-soft focus-ring text-body text-ink relative flex min-h-control-md w-full shrink-0 cursor-pointer items-center gap-2 rounded-popup-item px-2 app:px-(--spacing-list-item-x) py-1 text-left select-none',
     'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-disabled',
     danger
-      ? 'text-negative data-[highlighted]:bg-negative-wash hover:bg-negative-wash data-[disabled]:hover:bg-transparent app:data-[highlighted]:bg-transparent app:hover:bg-transparent app:data-[highlighted]:overlay-hover app:hover:overlay-hover [&_svg]:text-negative'
+      ? 'text-negative data-[highlighted]:bg-negative-wash hover:bg-negative-wash data-[disabled]:hover:bg-transparent [&_svg]:text-negative'
       : 'text-ink aria-selected:overlay-selected not-aria-selected:data-[highlighted]:overlay-hover not-aria-selected:not-data-[disabled]:hover:overlay-hover',
     className,
   );
@@ -78,7 +80,7 @@ export function MenuIconTrigger(
 
 export function MenuAlert({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <p role="alert" className="text-caption text-negative px-2 py-2">
+    <p role="alert" className="text-caption text-negative app:px-(--spacing-list-item-x) px-2 py-2">
       {children}
     </p>
   );
@@ -225,6 +227,7 @@ export function MenuItem({
 >) {
   return (
     <MenuPrimitive.Item
+      data-menu-danger={danger || undefined}
       className={menuItemClasses({
         danger,
         className: cn(quietWhenDisabled && 'data-[disabled]:text-ink-2', className),
@@ -306,7 +309,7 @@ export function MenuSeparator(
 
 export function MenuLabel({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <MenuPrimitive.Label className="text-ink-2 text-caption px-2 pt-2 pb-1">
+    <MenuPrimitive.Label data-menu-label="" className="text-ink-2 text-caption px-2 pt-2 pb-1">
       {children}
     </MenuPrimitive.Label>
   );

@@ -45,7 +45,10 @@ import type { VerdictOverrideRequest } from '@citeladder/contracts/project-reque
 import { visibilityAdsResponseSchema } from '@citeladder/contracts/visibility-ads';
 import { visibilityTrendListSchema } from '@citeladder/contracts/visibility-trends';
 import { visibilityMatrixSchema } from '@citeladder/contracts/visibility-matrix';
-import { visibilityTopicsSchema } from '@citeladder/contracts/visibility-topics';
+import {
+  visibilityPersonasSchema,
+  visibilityTopicsSchema,
+} from '@citeladder/contracts/visibility-topics';
 import { definedQuery, withQuery } from './shared';
 import type {
   ObservedCompetitor,
@@ -67,6 +70,7 @@ type VisibilityTrendParams = {
   cohort?: VisibilityCohortParam;
   engine?: string;
   topic?: string;
+  persona?: string;
   from?: string;
   to?: string;
   granularity?: string;
@@ -96,11 +100,17 @@ export type ProjectVisibilityParams = {
   cohort?: VisibilityCohortParam;
   engine?: string;
   topic?: string;
+  persona?: string;
   baseline_id?: string;
   selection_mode?: string;
   from?: string;
   to?: string;
   configuration_key?: string;
+};
+
+export type SourceSelectionParams = Omit<ProjectVisibilityParams, 'persona' | 'cohort'> & {
+  audit_ids?: string[];
+  cohort?: string;
 };
 
 export const INITIAL_VISIBILITY_PARAMS: ProjectVisibilityParams = {
@@ -266,13 +276,8 @@ export const visibilityApi = {
   },
   getSources: async (
     projectId: string,
-    params: {
-      audit_id?: string;
-      audit_ids?: string[];
+    params: SourceSelectionParams & {
       baseline_audit_ids?: string[];
-      engine?: string;
-      topic?: string;
-      cohort?: string;
       domain?: string;
       source_type?: string;
       standing?: 'gap';
@@ -307,14 +312,9 @@ export const visibilityApi = {
   },
   getSourceSeries: async (
     projectId: string,
-    params: {
+    params: SourceSelectionParams & {
       dimension?: 'domain' | 'url';
       granularity?: string;
-      audit_id?: string;
-      audit_ids?: string[];
-      engine?: string;
-      topic?: string;
-      cohort?: string;
       domain?: string;
       url?: string;
       source_type?: string;
@@ -330,14 +330,7 @@ export const visibilityApi = {
   },
   getSourceNearMisses: async (
     projectId: string,
-    params: {
-      audit_id?: string;
-      audit_ids?: string[];
-      engine?: string;
-      topic?: string;
-      cohort?: string;
-      limit?: number;
-    },
+    params: SourceSelectionParams & { limit?: number },
     options?: ApiRequestOptions,
   ) => {
     const result = await apiClient.get(
@@ -372,14 +365,7 @@ export const visibilityApi = {
   },
   getSourceUrl: async (
     projectId: string,
-    params: {
-      url: string;
-      audit_id?: string;
-      audit_ids?: string[];
-      engine?: string;
-      topic?: string;
-      cohort?: string;
-    },
+    params: SourceSelectionParams & { url: string },
     options?: ApiRequestOptions,
   ) => {
     const result = await apiClient.get(
@@ -390,7 +376,7 @@ export const visibilityApi = {
   },
   getMarketVisibility: async (
     projectId: string,
-    params: { cohort?: string; topic?: string },
+    params: { cohort?: string; topic?: string; persona?: string },
     options?: ApiRequestOptions,
   ) => {
     const result = await apiClient.get(
@@ -407,6 +393,10 @@ export const visibilityApi = {
     const path = withQuery(`/projects/${projectId}/visibility/topics`, definedQuery(params));
     const res = await apiClient.get(path, options);
     return strictValidate(visibilityTopicsSchema, res, 'visibility.getVisibilityTopics');
+  },
+  getVisibilityPersonas: async (projectId: string, options?: ApiRequestOptions) => {
+    const res = await apiClient.get(`/projects/${projectId}/visibility/personas`, options);
+    return strictValidate(visibilityPersonasSchema, res, 'visibility.getVisibilityPersonas');
   },
   getVisibilityMatrix: async (
     projectId: string,

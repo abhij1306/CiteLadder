@@ -6,6 +6,7 @@ import * as bindingsOwner from '../src/agent/bindings.ts';
 import { budgetSchema } from '../src/agent/contracts.ts';
 import { ModelCalls, type AgentModel } from '../src/agent/model-calls.ts';
 import { auditRuntime } from '../src/audits/config.ts';
+import { interactiveCapacity } from '../src/config/execution.ts';
 import { createAudits } from '../src/audits/creation.ts';
 import { auditInput } from '../src/audits/inputs.ts';
 import { interactiveSlots, type InteractiveSlot } from '../src/http/interactive-slots.ts';
@@ -77,7 +78,7 @@ describe('in-request work slots on one API instance', () => {
   it('refuses a turn with 429 and Retry-After while the instance is full, then admits it', async () => {
     const turn = await agent(scripted([reply('Admitted answer')]));
     const held = fill();
-    expect(held).toHaveLength(6);
+    expect(held).toHaveLength(interactiveCapacity.slots);
     const refused = await turn.run();
     expect(refused.status).toBe(429);
     expect(refused.headers.get('retry-after')).toBe('15');

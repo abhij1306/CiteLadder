@@ -4,11 +4,10 @@ import type { PromptCandidate, SeedQueries, Topic } from '@citeladder/contracts'
 
 import {
   defaultRunSettings,
-  moreForSegment,
   moreForTopic,
   runRequest,
-  segmentCoverage,
   topicCoverage,
+  topicShortfall,
 } from './builder-run';
 
 const Q1 = '11111111-1111-4111-8111-111111111111';
@@ -31,7 +30,12 @@ const context = {
   seeds,
   hasCompetitors: false,
   personaChoices: ['Parent', 'Club coach'],
-  limits: { generation_count_max: 50, brand_prompts_max: 10, seed_query_ids_max: 200 },
+  limits: {
+    generation_count_max: 50,
+    brand_prompts_max: 10,
+    seed_query_ids_max: 200,
+    distribution_personas_max: 6,
+  },
 };
 
 const topic = (id: string, name: string): Topic => ({
@@ -63,7 +67,7 @@ const candidate = (topicId: string, cohort: PromptCandidate['cohort']): PromptCa
 });
 
 describe('runRequest', () => {
-  it('makes the default run: 10 prompts, 80/20 unbranded, intents 25/50/25, every connected search', () => {
+  it('makes the default run: 10 prompts, 80/20 unbranded, intents 25/50/25, every persona and connected search', () => {
     expect(runRequest(defaultRunSettings(), context)).toEqual({
       ok: true,
       request: {
@@ -73,7 +77,7 @@ describe('runRequest', () => {
           branded_share: 0.2,
           comparison_share: 0,
           intent_mix: { informational: 25, commercial: 50, transactional: 25 },
-          personas: [],
+          personas: ['Parent', 'Club coach'],
         },
         seed_source: 'search_console',
       },
@@ -116,7 +120,7 @@ describe('runRequest', () => {
   });
 
   it('holds the count and ticked searches to the bounds the server listed', () => {
-    const limits = { generation_count_max: 12, brand_prompts_max: 10, seed_query_ids_max: 0 };
+    const limits = { ...context.limits, generation_count_max: 12, seed_query_ids_max: 0 };
     expect(runRequest({ ...defaultRunSettings(), count: '13' }, { ...context, limits })).toEqual({
       ok: false,
       problem: 'Choose between 1 and 12 prompts.',
@@ -152,12 +156,24 @@ describe('runRequest', () => {
     });
   });
 
-  it('sends only personas step 1 still offers', () => {
+  it('sends only personas step 1 still offers, and pre-selects choices up to the limit until edited', () => {
     const built = runRequest(
       { ...defaultRunSettings(), personas: ['Parent', 'Removed role'] },
       context,
     );
     expect(built.ok && built.request.distribution?.personas).toEqual(['Parent']);
+    const capped = runRequest(defaultRunSettings(), {
+      ...context,
+      limits: { ...context.limits, distribution_personas_max: 1 },
+    });
+    expect(capped.ok && capped.request.distribution?.personas).toEqual(['Parent']);
+    const overLimit = runRequest(
+      { ...defaultRunSettings(), personas: ['Club coach', 'Parent'] },
+      { ...context, limits: { ...context.limits, distribution_personas_max: 1 } },
+    );
+    expect(overLimit.ok && overLimit.request.distribution?.personas).toEqual(['Club coach']);
+    const cleared = runRequest({ ...defaultRunSettings(), personas: [] }, context);
+    expect(cleared.ok && cleared.request.distribution?.personas).toEqual([]);
   });
 
   it('seeds from the first connected source until the person picks one', () => {
@@ -182,34 +198,15 @@ describe('coverage', () => {
       { key: NETS, label: 'Golf nets', target: 3, actual: 3, state: 'on_target' },
       { key: MATS, label: 'Hitting mats', target: 2, actual: 0, state: 'empty' },
     ]);
+    expect(topicShortfall(request, topics, drafted).map((row) => row.key)).toEqual([MATS]);
   });
 
-  it('marks each planned segment against its share', () => {
-    expect(segmentCoverage(request, [...drafted, candidate(MATS, 'brand_diagnostic')])).toEqual([
-      { key: 'core', segment: 'core', label: 'Unbranded', target: 4, actual: 3, state: 'short' },
-      {
-        key: 'brand_diagnostic',
-        segment: 'brand_diagnostic',
-        label: 'Branded',
-        target: 1,
-        actual: 1,
-        state: 'on_target',
-      },
-    ]);
-  });
-
-  it('asks for what one topic or segment is missing, keeping the rest of the request', () => {
+  it('asks for what one topic is missing, keeping the rest of the request', () => {
     const [, mats] = topicCoverage(request, topics, drafted);
     expect(mats && moreForTopic(request, mats)).toEqual({
       ...request,
       topic_ids: [MATS],
       count: 2,
-    });
-    const [core] = segmentCoverage(request, drafted);
-    expect(core && moreForSegment(request, core)).toEqual({
-      ...request,
-      count: 1,
-      distribution: { branded_share: 0, comparison_share: 0 },
     });
   });
 });

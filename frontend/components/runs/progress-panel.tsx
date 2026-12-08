@@ -99,7 +99,7 @@ function RunLine({ audit }: Readonly<{ audit: Audit }>) {
       <StatusMark variant="run-status" value={AUDIT_STATES[audit.status].badge}>
         {AUDIT_STATES[audit.status].label}
       </StatusMark>
-      <Text variant="body" tone="ink-2" numeric>
+      <Text variant="description" numeric>
         {RUN_COUNTS.map(({ label, count }) => `${formatCount(count(audit))} ${label}`).join(' · ')}
       </Text>
       {audit.not_applicable_engines.length ? (
@@ -113,7 +113,7 @@ function RunLine({ audit }: Readonly<{ audit: Audit }>) {
         </Inline>
       ) : null}
       <Inline box="end">
-        <Text variant="body" tone="ink-2" numeric>
+        <Text variant="description" numeric>
           Started {formatDisplayTimestamp(audit.created_at, timeZone)}
         </Text>
       </Inline>

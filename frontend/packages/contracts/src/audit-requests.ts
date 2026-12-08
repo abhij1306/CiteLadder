@@ -4,7 +4,7 @@ import { auditScheduleCadenceSchema, auditScopeSchema } from './audits.ts';
 import { benchmarkModeSchema } from './project.ts';
 import { logicalEngineSchema } from './providers.ts';
 
-const requestScopeSchema = auditScopeSchema.exclude(['probe']);
+const requestScopeSchema = auditScopeSchema.exclude(['probe', 'rank']);
 
 const uuid = () => z.uuid();
 

@@ -1,5 +1,6 @@
 import {
   promptBulkResultSchema,
+  promptCheckResultSchema,
   promptCandidateReviewResponseSchema,
   promptGenerateResponseSchema,
   promptCandidateSchema,
@@ -31,8 +32,10 @@ import {
   updatePromptSet,
 } from '../prompts/prompt-sets.ts';
 import {
+  checkPrompts,
   listPrompts,
   promptBulkStatus,
+  promptCheck,
   promptImport,
   promptInput,
   promptUpdate,
@@ -280,6 +283,23 @@ export const promptRoutes = [
         db,
         routeActor(c, commands.PROMPTS_WRITE),
         path.project_id,
+        input,
+      );
+    },
+  }),
+  definePostRoute({
+    family,
+    ...inProject,
+    path: `${api}/projects/{project_id}/prompts/check`,
+    capability: 'write',
+    params: { path: { project_id: uuid }, query: noQuery },
+    body: promptCheck,
+    response: promptCheckResultSchema,
+    async handle({ c, db }, { path }) {
+      const input = await readBody(c, promptCheck);
+      return checkPrompts(
+        db,
+        { workspaceId: c.get('workspace').workspaceId, projectId: path.project_id },
         input,
       );
     },

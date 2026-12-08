@@ -5,7 +5,7 @@ import { DataTable, type DataTableColumn, type DataTableState } from '@/componen
 import type { TableToolbarProps } from '@/components/ui/filter-bar';
 import { Inline, Stack } from '@/components/ui/layout';
 import { ClampText } from '@/components/ui/clamp-text';
-import { mutedWhenMissing, TableCell, TableRow, TableTime, UrlText } from '@/components/ui/table';
+import { TableCell, TableRow, TableTime, UrlText } from '@/components/ui/table';
 import { sharedOrigin } from '@/lib/format';
 import { Absence } from '@/components/ui/absence';
 import type { RefreshError } from '@/components/ui/state-block';
@@ -128,7 +128,7 @@ export function PagesTable({
                   </ClampText>
                   {page.robots_excluded ? <RobotsExcludedBadge /> : null}
                 </Inline>
-                <Text variant="body" tone="ink-2" box="clip">
+                <Text variant="caption" box="clip">
                   <UrlText url={page.display_url} origin={origin} />
                 </Text>
                 <LinkedFromLine page={page} />
@@ -142,29 +142,27 @@ export function PagesTable({
             <TableCell wrap="nowrap">
               <PageKindBadge pageKind={page.page_kind} />
             </TableCell>
-            <TableCell numeric tone={page.issue_count === 0 ? 'ink-2' : undefined}>
+            <TableCell numeric meta={page.issue_count === 0}>
               {formatIssueCount(page.issue_count)}
             </TableCell>
-            <TableCell numeric tone={mutedWhenMissing(page.web_fundamentals_score)}>
+            <TableCell numeric>
               <MeasurementValue
                 score={page.web_fundamentals_score}
                 checks={page.web_fundamentals_checks}
                 state={page.web_fundamentals_state}
               />
             </TableCell>
-            <TableCell numeric tone={mutedWhenMissing(page.aeo_readiness_score)}>
+            <TableCell numeric>
               <MeasurementValue
                 score={page.aeo_readiness_score}
                 checks={page.aeo_readiness_checks}
                 state={page.aeo_measurement_state}
               />
             </TableCell>
-            <TableCell numeric tone={mutedWhenMissing(page.depth_from_home)}>
+            <TableCell numeric>
               <DepthValue page={page} />
             </TableCell>
-            <TableCell numeric tone={mutedWhenMissing(page.inbound_count)}>
-              {page.inbound_count ?? <Absence state="not_measured" />}
-            </TableCell>
+            <TableCell numeric>{page.inbound_count ?? <Absence state="not_measured" />}</TableCell>
             <TableCell>
               <TableTime value={page.last_audited} fallback={<Absence state="not_measured" />} />
             </TableCell>

@@ -68,9 +68,7 @@ function DateRangeFields({
         <Field label="Start date">
           {(props) => <DateField {...props} value={from} min={min} max={max} onChange={onFrom} />}
         </Field>
-        <Text variant="body" tone="ink-2">
-          –
-        </Text>
+        <Text variant="description">–</Text>
         <Field label="End date">
           {(props) => <DateField {...props} value={to} min={min} max={max} onChange={onTo} />}
         </Field>

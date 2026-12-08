@@ -17,6 +17,7 @@ import type { ProjectScope } from './query-keys/scope';
 import {
   promptBulkResultSchema,
   promptCandidateReviewResponseSchema,
+  promptCheckResultSchema,
   promptCandidateSchema,
   promptGenerateResponseSchema,
   promptSchema,
@@ -28,6 +29,7 @@ import type {
   PromptBulkStatusRequest,
   PromptBulkTopicRequest,
   PromptCandidateReviewRequest,
+  PromptCheckRequest,
   PromptCreateRequest,
   PromptGenerateRequest,
   PromptImportRowRequest,
@@ -124,6 +126,18 @@ export const promptsApi = {
       options,
     );
     return strictValidate(promptSetSchema, res, 'prompts.importRows');
+  },
+  checkRows: async (
+    projectId: string,
+    rows: PromptCheckRequest['prompts'],
+    options?: ApiRequestOptions,
+  ) => {
+    const res = await apiClient.post<unknown>(
+      `/projects/${projectId}/prompts/check`,
+      { prompts: rows },
+      options,
+    );
+    return strictValidate(promptCheckResultSchema, res, 'prompts.checkRows').unmatched;
   },
   generate: async (
     promptSetId: string,
@@ -326,6 +340,11 @@ export const promptsMutations = {
       // oxlint-disable-next-line max-params
       onSettled: (_data, _error, _vars, _result, { client }) =>
         refreshPromptLibrary(client, scope.projectId),
+    }),
+  check: (scope: ProjectScope) =>
+    mutationOptions({
+      mutationFn: (rows: PromptCheckRequest['prompts']) =>
+        promptsApi.checkRows(scope.projectId, rows, scoped(scope)),
     }),
   import: (scope: ProjectScope, resolveSet: SetResolver) =>
     mutationOptions({

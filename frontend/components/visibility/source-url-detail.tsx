@@ -25,7 +25,7 @@ export function SourceUrlDetail({
   filters,
   queries,
 }: Readonly<{ url: string; filters: SourceFilters; queries: SourceQueries }>) {
-  const query = useSourceUrl(filters, queries, url);
+  const query = useSourceUrl(queries, url);
   const usage = useSourceSeries(filters, queries, {
     dimension: 'url',
     domain: null,

@@ -16,8 +16,22 @@ function palette({ ink, paper }) {
   };
 }
 
-const LIGHT = palette({ ink: '#000000', paper: '#ffffff' });
-const DARK = palette({ ink: '#ffffff', paper: '#000000' });
+const ladder = (values) =>
+  Object.fromEntries(
+    ['ink', 'ink-soft', 'ink-2', 'faint'].map((role, index) => [
+      `--text-color-${role}`,
+      values[index],
+    ]),
+  );
+
+const LIGHT = {
+  ...palette({ ink: '#000000', paper: '#ffffff' }),
+  ...ladder(['#000000', '#333333', '#555555', '#777777']),
+};
+const DARK = {
+  ...palette({ ink: '#ffffff', paper: '#000000' }),
+  ...ladder(['#ffffff', '#cccccc', '#aaaaaa', '#888888']),
+};
 
 const block = (selector, values) =>
   `${selector} { ${Object.entries(values)
@@ -70,7 +84,7 @@ test('an app rebinding fails the app scope it reaches and spares the website', (
 test("the app's light rebinding reaches the app's dark unless the app's dark rebinds it", () => {
   const appLight = ':root:not([data-public-surface]) { --text-color-ink-2: #555555; }';
   const appDark =
-    ":root[data-theme='dark']:not([data-public-surface]) { --text-color-ink-2: #ffffff; }";
+    ":root[data-theme='dark']:not([data-public-surface]) { --text-color-ink-2: #aaaaaa; }";
   const unbound = paletteViolations(css({ extra: appLight }));
   assert.ok(
     unbound.some((violation) =>
@@ -113,6 +127,17 @@ test('a text role nobody listed is measured on every ground of its palette', () 
   assert.ok(
     violations.includes(
       'apps/app/src/globals.css: :root:not([data-public-surface]) --text-color-quiet on --color-raised-2 is 1.16:1; needs 4.5:1',
+    ),
+  );
+});
+
+test('the faint absence ink holds 3:1, not the 4.5:1 every other text role holds', () => {
+  const passing = paletteViolations(css({ light: { '--text-color-faint': '#8a8a8a' } }));
+  assert.ok(!passing.some((violation) => violation.includes('--text-color-faint')));
+  const failing = paletteViolations(css({ light: { '--text-color-faint': '#aaaaaa' } }));
+  assert.ok(
+    failing.includes(
+      'apps/app/src/globals.css: :root:not([data-public-surface]) --text-color-faint on --color-panel is 2.32:1; needs 3:1',
     ),
   );
 });
@@ -164,6 +189,23 @@ test('oklch literals and relative colours resolve to the sRGB they render', () =
   assert.equal(
     resolvePalette(source, ":root[data-theme='dark']").get('--color-hover'),
     'rgb(244 244 244 / 6%)',
+  );
+});
+
+test('app inks must step lighter from ink to faint, and a collapsed level fails', () => {
+  const collapsed = paletteViolations(css({ light: { '--text-color-ink-soft': '#505050' } }));
+  assert.deepEqual(
+    collapsed.filter((violation) => violation.includes('lightness')),
+    [
+      'apps/app/src/globals.css: :root:not([data-public-surface]) --text-color-ink-2 steps 0.018 lightness from --text-color-ink-soft; needs 0.06',
+    ],
+  );
+  const reversed = paletteViolations(css({ dark: { '--text-color-faint': '#bbbbbb' } }));
+  assert.deepEqual(
+    reversed.filter((violation) => violation.includes('lightness')),
+    [
+      "apps/app/src/globals.css: :root[data-theme='dark']:not([data-public-surface]) --text-color-faint steps -0.054 lightness from --text-color-ink-2; needs 0.06",
+    ],
   );
 });
 

@@ -19,9 +19,10 @@ import {
 } from '../integrations/config.ts';
 import { freshAccessToken } from '../integrations/tokens.ts';
 import { normalizedRows } from '../integrations/normalize.ts';
+import { syncMerchantCenter } from '../integrations/merchant-center-sync.ts';
+import { insertImportArtifact } from '../integrations/import-artifacts.ts';
 import { extractMetadata } from '../integrations/partitions.ts';
 import { projectHosts } from '../integrations/host-scope.ts';
-import { adoptReportingTimezone } from '../crawl-logs/state.ts';
 import { recordIntegrationEvents } from '../integrations/events.ts';
 import { markGrantNeedsReauth } from '../integrations/grants.ts';
 import {
@@ -40,16 +41,22 @@ import {
   startedEvents,
   templateRange,
 } from './integration-worker-support.ts';
+import {
+  adoptGa4Metadata,
+  insertMetricRows,
+  pruneSupersededMetricRows,
+} from './integration-metric-rows.ts';
+import { syncBigCommerceCatalog } from '../commerce/bigcommerce-sync.ts';
 
 const logger = getLogger('workers.integrations');
 const statuses = policy.task_queue.statuses;
 const templates = Object.values(integrationPolicy.datasets);
 const excluded = new Set(integrationPolicy.excluded_datasets);
-const METRIC_INSERT_BATCH = 2_000;
 const DEADLINE = Symbol('deadline');
 
 type Run = {
   id: string;
+  provider: string;
   workspace_id: string;
   connection_id: string;
   mapping_id: string;
@@ -65,9 +72,13 @@ type Run = {
 
 type Artifact = { dataset: string; query_snapshot: unknown; row_count: number };
 
+async function enqueueFailedProjections(trx: Database, run: Run) {
+  if (run.provider !== 'bigcommerce') await enqueuePostSyncProjections(trx, run, true);
+}
+
 export class IntegrationWorker {
   readonly #db: Database;
-  readonly #owner = `integration-worker-ts-${randomUUID()}`;
+  readonly owner = `integration-worker-ts-${randomUUID()}`;
   readonly #client: Pick<IntegrationClient, 'page'>;
   readonly #settings: ReturnType<typeof integrationSettings>;
   readonly #tokenResolver: typeof freshAccessToken;
@@ -101,7 +112,7 @@ export class IntegrationWorker {
     const run = await this.#claim();
     if (!run) return false;
     const heartbeat = maintainLease(
-      () => this.#queue.heartbeat(run.id, this.#owner, run.workspace_id, run.attempt_count),
+      () => this.#queue.heartbeat(run.id, this.owner, run.workspace_id, run.attempt_count),
       this.#settings.heartbeat_interval_seconds * 1000,
       (error) => logger.exception('integration_heartbeat_failed', error, { sync_run_id: run.id }),
     );
@@ -116,14 +127,18 @@ export class IntegrationWorker {
     } finally {
       await heartbeat.stop();
     }
+    if (!signal?.aborted)
+      await pruneSupersededMetricRows(this.#db, run, signal).catch((error: unknown) =>
+        logger.exception('integration_prune_failed', error, { sync_run_id: run.id }),
+      );
     return true;
   }
 
   async #claim(): Promise<Run | null> {
     const scope = this.#scope;
-    let window: Pick<Run, 'window_start' | 'window_end'> | undefined;
+    let window: Pick<Run, 'window_start' | 'window_end' | 'provider'> | undefined;
     const [row] = await this.#queue.claim({
-      owner: this.#owner,
+      owner: this.owner,
       where:
         scope &&
         ((column) =>
@@ -133,13 +148,19 @@ export class IntegrationWorker {
         const [run] = claimed;
         if (!run) return;
         window = await trx
-          .selectFrom('integration_sync_runs')
+          .selectFrom('integration_sync_runs as run')
+          .innerJoin('integration_property_mappings as mapping', (join) =>
+            join
+              .onRef('mapping.id', '=', 'run.mapping_id')
+              .onRef('mapping.workspace_id', '=', 'run.workspace_id'),
+          )
           .select([
-            sql<string>`window_start::text`.as('window_start'),
-            sql<string>`window_end::text`.as('window_end'),
+            'mapping.provider',
+            sql<string>`run.window_start::text`.as('window_start'),
+            sql<string>`run.window_end::text`.as('window_end'),
           ])
-          .where('id', '=', run.id)
-          .where('workspace_id', '=', run.workspace_id)
+          .where('run.id', '=', run.id)
+          .where('run.workspace_id', '=', run.workspace_id)
           .executeTakeFirstOrThrow();
       },
     });
@@ -151,7 +172,7 @@ export class IntegrationWorker {
   }
 
   #held(db: Database, run: Run, strength: FenceStrength = 'update') {
-    return this.#queue.fence(db, run, this.#owner, [statuses.running], strength);
+    return this.#queue.fence(db, run, this.owner, [statuses.running], strength);
   }
 
   async #execute(run: Run, signal: AbortSignal): Promise<void> {
@@ -176,6 +197,17 @@ export class IntegrationWorker {
       throw new IntegrationError('unmapped_property', 'Integration connection no longer exists');
     if (connection.grant_status !== 'connected')
       throw new IntegrationError('grant_auth_failed', 'Integration grant needs reconnection');
+    if (run.provider === 'bigcommerce') {
+      await syncBigCommerceCatalog(this.#db, run, {
+        signal,
+        held: (trx) => this.#held(trx, run),
+      });
+      return;
+    }
+    if (connection.provider === 'merchant_center') {
+      await this.#merchantCenter(run, connection.grant_id, signal);
+      return;
+    }
     const provider = connection.provider as 'gsc' | 'ga4' | 'bing';
     const artifacts = await this.#db
       .selectFrom('integration_import_artifacts')
@@ -208,6 +240,25 @@ export class IntegrationWorker {
     signal.throwIfAborted();
     await this.#importDataset(run, provider, grantId, template, artifacts, signal);
     await this.#importTemplates(run, provider, grantId, remaining, artifacts, signal);
+  }
+
+  async #merchantCenter(run: Run, grantId: string, signal: AbortSignal) {
+    const client = this.#client;
+    if (!(client instanceof IntegrationClient))
+      throw new IntegrationError('provider_api_error', 'Merchant Center needs the provider client');
+    await syncMerchantCenter({
+      db: this.#db,
+      run,
+      client,
+      settings: this.#settings,
+      signal,
+      fence: (db) => this.#ownedTarget(db, run, 'keyShare'),
+      token: (rejected) => {
+        this.#firstRequestAt ??= performance.now();
+        return this.#tokenResolver(this.#db, grantId, run.workspace_id, undefined, rejected);
+      },
+      committed: () => (this.#committedPages += 1),
+    });
   }
 
   #selectedTemplates(provider: IntegrationProvider, capabilities: unknown) {
@@ -400,91 +451,36 @@ export class IntegrationWorker {
       const excludedByDate: Record<string, number> = {};
       for (const row of excludedRows)
         excludedByDate[row.date] = (excludedByDate[row.date] ?? 0) + 1;
-      await trx
-        .insertInto('integration_import_artifacts')
-        .values({
-          id,
-          sync_run_id: run.id,
-          connection_id: run.connection_id,
-          workspace_id: run.workspace_id,
-          provider,
-          dataset: template.dataset,
-          query_snapshot: JSON.stringify(snapshot),
-          payload_hash: payloadHash,
-          fetched_at: new Date(),
-          row_count: page.rawRowCount,
-          payload: encoded,
-          extract_metadata: JSON.stringify({
-            ...metadata,
-            capped:
-              page.rawRowCount >= pageRows(this.#settings, template) &&
-              offset + pageRows(this.#settings, template) >= rowCap(this.#settings, template),
-            excluded_host_rows: excludedRows.length,
-            excluded_host_rows_by_date: excludedByDate,
-          }),
-          created_at: new Date(),
-        })
-        .execute();
-      const createdAt = new Date();
-      for (let index = 0; index < rows.length; index += METRIC_INSERT_BATCH) {
-        await trx
-          .insertInto('integration_metric_rows')
-          .values(
-            rows.slice(index, index + METRIC_INSERT_BATCH).map((row) => ({
-              id: randomUUID(),
-              workspace_id: run.workspace_id,
-              project_id: run.project_id,
-              property_ref: run.property_ref,
-              provider,
-              dataset: template.dataset,
-              date: new Date(`${row.date}T00:00:00Z`),
-              dimension_key: row.dimension_key,
-              metrics: JSON.stringify(row.metrics),
-              source_artifact_id: id,
-              resync_seq: run.resync_seq,
-              importer_version: integrationPolicy.importer_version,
-              created_at: createdAt,
-            })),
-          )
-          .onConflict((conflict) =>
-            conflict
-              .columns([
-                'project_id',
-                'property_ref',
-                'provider',
-                'dataset',
-                'date',
-                'dimension_key',
-                'resync_seq',
-              ])
-              .doNothing(),
-          )
-          .execute();
-      }
-      if (provider === 'ga4') {
-        const updated = await trx
-          .updateTable('integration_property_mappings')
-          .set({
-            reporting_timezone: metadata.timeZone,
-            currency_code: metadata.currencyCode,
-          })
-          .where('workspace_id', '=', run.workspace_id)
-          .where('id', '=', run.mapping_id)
-          .where(sql<boolean>`not exists (
-            select 1 from integration_sync_runs newer
-            join integration_import_artifacts artifact on artifact.workspace_id=newer.workspace_id and artifact.sync_run_id=newer.id
-            where newer.workspace_id=${run.workspace_id}::uuid and newer.mapping_id=${run.mapping_id}::uuid
-              and newer.resync_seq>${run.resync_seq} and artifact.provider='ga4')`)
-          .returning('id')
-          .executeTakeFirst();
-        if (updated && metadata.timeZone) {
-          await adoptReportingTimezone(
-            trx,
-            { workspaceId: run.workspace_id, projectId: run.project_id },
-            metadata.timeZone,
-          );
-        }
-      }
+      await insertImportArtifact(trx, {
+        id,
+        sync_run_id: run.id,
+        connection_id: run.connection_id,
+        workspace_id: run.workspace_id,
+        provider,
+        dataset: template.dataset,
+        query_snapshot: JSON.stringify(snapshot),
+        payload_hash: payloadHash,
+        fetched_at: new Date(),
+        row_count: page.rawRowCount,
+        payload: encoded,
+        extract_metadata: JSON.stringify({
+          ...metadata,
+          capped:
+            page.rawRowCount >= pageRows(this.#settings, template) &&
+            offset + pageRows(this.#settings, template) >= rowCap(this.#settings, template),
+          excluded_host_rows: excludedRows.length,
+          excluded_host_rows_by_date: excludedByDate,
+        }),
+        created_at: new Date(),
+      });
+      await insertMetricRows(trx, {
+        run,
+        provider,
+        dataset: template.dataset,
+        artifactId: id,
+        rows,
+      });
+      if (provider === 'ga4') await adoptGa4Metadata(trx, run, metadata);
     });
   }
 
@@ -566,6 +562,8 @@ export class IntegrationWorker {
         attempt_count: run.attempt_count - refund,
         lease_owner: null,
         lease_expires_at: null,
+        error_code: '',
+        error_detail: '',
         updated_at: now,
       })
       .where('id', '=', run.id)
@@ -653,7 +651,7 @@ export class IntegrationWorker {
       error: failure,
       code: 'provider_api_error',
     });
-    if (!retry) await enqueuePostSyncProjections(trx, run, true);
+    if (!retry) await enqueueFailedProjections(trx, run);
   }
 
   #retryDelay(run: Run, failure: unknown): number {

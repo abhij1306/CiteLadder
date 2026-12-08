@@ -154,7 +154,7 @@ function BreakdownView({
 
 function segmentColumns(segment: Segment): readonly DataTableColumn[] {
   return [
-    { key: 'segment', label: segment === 'engine' ? 'Engine' : 'Topic' },
+    { key: 'segment', kind: 'identity', label: segment === 'engine' ? 'Engine' : 'Topic' },
     { key: 'classified', label: 'Classified', width: 'metric', kind: 'number' },
     { key: 'positive', label: 'Positive', width: 'metric', kind: 'number' },
     { key: 'neutral', label: 'Neutral', width: 'metric', kind: 'number', priority: 'low' },

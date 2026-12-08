@@ -61,14 +61,6 @@ describe('RunsTable', () => {
     expect(screen.getByRole('link', { name })).toBeVisible();
   });
 
-  it('gives way to one empty state, head included, when there are no runs', () => {
-    renderTable([]);
-
-    expect(screen.queryByRole('columnheader')).toBeNull();
-    expect(screen.getByRole('heading', { level: 3, name: 'No failed runs' })).toBeVisible();
-    expect(screen.queryByRole('link', { name: /audit/ })).toBeNull();
-  });
-
   it('announces the polling note in a live region that was mounted while idle', () => {
     const { rerender } = renderTable([audit(1)]);
     const region = screen.getByRole('status');

@@ -3,6 +3,7 @@ import {
   Fragment,
   isValidElement,
   useContext,
+  useId,
   useLayoutEffect,
   type ReactNode,
 } from 'react';
@@ -17,6 +18,8 @@ import { StateHeadingLevelContext, type HeadingLevel } from '@/components/ui/sta
 import { CircleDashed, Inbox, type IconGlyph } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 import { Icon } from '@/components/ui/icon';
+
+import './state-block.css';
 
 const HEADING_TAG = { 1: 'h1', 2: 'h2', 3: 'h3' } as const satisfies Record<HeadingLevel, string>;
 
@@ -330,14 +333,12 @@ function EmptyBody({
   const [lead, ...rest] = Children.toArray(group ? action.props.children : action);
   return (
     <div className="flex flex-col items-center text-center">
-      <span aria-hidden data-icon-tile="" className="text-ink-2">
-        <Glyph className="size-4" />
-      </span>
-      <Heading className="text-label text-ink mt-[var(--state-title-gap,var(--spacing-loose))] text-balance">
+      <StatusArt glyph={Glyph} />
+      <Heading className="text-subheading text-ink mt-[var(--state-title-gap,var(--spacing-loose))] text-balance">
         {heading}
       </Heading>
       {description ? (
-        <p className="text-body text-ink-2 mt-1 max-w-125 text-balance">{description}</p>
+        <p className="text-body text-ink mt-3 max-w-125 text-balance">{description}</p>
       ) : null}
       {action ? (
         <div className="mt-[var(--state-action-gap,var(--spacing-loose))] flex flex-wrap items-center justify-center gap-2">
@@ -351,5 +352,42 @@ function EmptyBody({
         </p>
       ) : null}
     </div>
+  );
+}
+
+function StatusArt({ glyph: Glyph }: Readonly<{ glyph: IconGlyph }>) {
+  const id = useId().replaceAll(/[^\w-]/gu, '');
+  return (
+    <span aria-hidden data-status-art="">
+      <svg data-status-pattern="" width="122" height="129" fill="none">
+        <path stroke={`url(#${id}-rise)`} d="M1 90.868 61 1l60 89.868" opacity=".5" />
+        <path stroke={`url(#${id}-fall)`} d="M121 38.132 61 128 1 38.132" opacity=".5" />
+        <defs>
+          <radialGradient
+            id={`${id}-rise`}
+            cx="0"
+            cy="0"
+            r="1"
+            gradientTransform="matrix(0 292.218 -240.194 0 61 -19.095)"
+            gradientUnits="userSpaceOnUse"
+          >
+            <stop stopColor="currentColor" />
+            <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient
+            id={`${id}-fall`}
+            cx="0"
+            cy="0"
+            r="1"
+            gradientTransform="matrix(0 -292.218 240.194 0 61 148.095)"
+            gradientUnits="userSpaceOnUse"
+          >
+            <stop stopColor="currentColor" />
+            <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+      </svg>
+      <Glyph className="relative size-10" stroke={1.25} />
+    </span>
   );
 }

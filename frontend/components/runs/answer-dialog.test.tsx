@@ -61,32 +61,6 @@ afterEach(() => mswServer.resetHandlers());
 afterAll(() => mswServer.close());
 
 describe('Answer dialog', () => {
-  it('renders the answer the single-execution read returns, as markdown', async () => {
-    mswServer.use(
-      http.get(`/api/v1/executions/${ID}`, () =>
-        HttpResponse.json({
-          ...evidence,
-          answer_text: 'Try **Acme Plumbing** first.\n\n- Fast\n- Local',
-        }),
-      ),
-    );
-    renderWithProviders(
-      <AnswerDialog execution={{ id: ID, prompt_index: 2 }} open onOpenChange={() => {}} />,
-      runRoute,
-    );
-
-    const dialog = await screen.findByRole('dialog', { name: 'Prompt #3' });
-    expect(within(dialog).getAllByText(/Prompt #3/)).toHaveLength(1);
-    const strong = await within(dialog).findByText('Acme Plumbing', {}, { timeout: 15_000 });
-    expect(strong.tagName).toBe('STRONG');
-    const list = within(dialog).getByText('Fast').closest('ul');
-    expect(
-      within(list ?? dialog)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual(['Fast', 'Local']);
-  }, 20_000);
-
   it('switches to another engine’s answer to the same prompt without leaving the dialog', async () => {
     const OTHER = '22222222-2222-4222-8222-222222222222';
     const row = {

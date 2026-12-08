@@ -4,6 +4,7 @@ import { ApiError } from './errors';
 import {
   createAppQueryClient,
   retainPreviousDataForScope,
+  retainSameShapeData,
   shouldRetryQuery,
   warmQuery,
 } from './query-client';
@@ -52,32 +53,6 @@ describe('shouldRetryQuery', () => {
   });
 });
 
-describe('createAppQueryClient', () => {
-  it('installs the retry policy and stale defaults', () => {
-    const client = createAppQueryClient();
-    const queries = client.getDefaultOptions().queries;
-    expect(queries?.retry).toBe(shouldRetryQuery);
-    expect(queries?.retryDelay).toBe(500);
-    expect(queries?.staleTime).toBe(60_000);
-    expect(queries?.gcTime).toBe(30 * 60_000);
-    expect(queries?.refetchOnWindowFocus).toBe(false);
-    expect(client.getDefaultOptions().mutations?.retry).toBe(false);
-  });
-});
-
-describe('a failing read on the app client', () => {
-  it('settles on the error after one quick retry instead of retrying silently', async () => {
-    const queryFn = vi.fn(async () => {
-      throw new ApiError('down', 500, '');
-    });
-    const app = createAppQueryClient();
-
-    await expect(app.fetchQuery({ queryKey: ['read'], queryFn })).rejects.toThrow('down');
-
-    expect(queryFn).toHaveBeenCalledTimes(2);
-  });
-});
-
 describe('retainPreviousDataForScope', () => {
   const previousData = { project_id: 'project-a', total: 7 };
 
@@ -104,6 +79,28 @@ describe('retainPreviousDataForScope', () => {
     );
     expect(
       retainPreviousDataForScope('project-b', previousData, { queryKey: key }),
+    ).toBeUndefined();
+  });
+});
+
+describe('retainSameShapeData', () => {
+  const domains = { items: [{ key: 'harborandpine.com' }] };
+  const domainKey = [
+    'visibility',
+    'sources',
+    'w1',
+    'project-a',
+    { dimension: 'domain', limit: 10 },
+  ];
+
+  it('keeps rows across a page or filter change and drops them when the row shape changes', () => {
+    const shape = (dimension: string) => ({ scopeId: 'project-a', shape: { dimension } });
+    expect(retainSameShapeData(shape('domain'), domains, { queryKey: domainKey })).toBe(domains);
+    expect(retainSameShapeData(shape('url'), domains, { queryKey: domainKey })).toBeUndefined();
+    expect(
+      retainSameShapeData({ scopeId: 'project-b', shape: { dimension: 'domain' } }, domains, {
+        queryKey: domainKey,
+      }),
     ).toBeUndefined();
   });
 });

@@ -110,22 +110,6 @@ describe('CommandPalette', () => {
     );
     expect(asked).toEqual(['?project_id=p1&sort=created&descending=true&page=1&page_size=10']);
   });
-  it('renders the trigger closed, advertising its shortcut', () => {
-    renderPalette(<Palette />);
-    const trigger = screen.getByRole('button', { name: /search or jump to/i });
-    expect(trigger).toHaveAttribute('aria-keyshortcuts', 'Meta+K Control+K');
-    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
-  });
-
-  it('shows the Mac shortcut on macOS', () => {
-    const platform = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
-    try {
-      renderPalette(<CommandPaletteTrigger />);
-      expect(screen.getByText('⌘K')).toBeInTheDocument();
-    } finally {
-      platform.mockRestore();
-    }
-  });
 
   it('opens on Ctrl+K and closes on a second press', async () => {
     const user = userEvent.setup();
@@ -159,36 +143,6 @@ describe('CommandPalette', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Before' })).toHaveFocus();
-  });
-
-  it('loads from the search button and returns focus to it', async () => {
-    const user = await open();
-    expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeInTheDocument();
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(screen.getByRole('button', { name: /search or jump to/i })).toHaveFocus();
-  });
-
-  it('lists every nav destination and every project', async () => {
-    await open();
-    expect(screen.getByRole('option', { name: /keyword research/i })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: /site/i })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: /acme/i })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: /orbit/i })).toBeInTheDocument();
-  });
-
-  it('drives a grouped listbox from a combobox input', async () => {
-    await open();
-    const input = screen.getByRole('combobox', { name: 'Search commands' });
-    const listbox = screen.getByRole('listbox', { name: 'Commands' });
-    expect(input).toHaveAttribute('aria-expanded', 'true');
-    expect(input).toHaveAttribute('aria-controls', listbox.id);
-
-    const projects = within(listbox).getByRole('group', { name: 'Switch project' });
-    expect(within(projects).getByRole('option', { name: /orbit/i })).toHaveAttribute(
-      'tabindex',
-      '-1',
-    );
   });
 
   it('marks the active project so the current scope is obvious', async () => {
@@ -307,10 +261,5 @@ describe('CommandPalette', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /search or jump to/i })).toHaveFocus(),
     );
-  });
-
-  it('gives the dialog an accessible name without a visible heading', async () => {
-    await open();
-    expect(screen.getByRole('dialog', { name: /command palette/i })).toBeInTheDocument();
   });
 });

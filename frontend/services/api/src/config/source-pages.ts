@@ -50,6 +50,14 @@ export const sourcePages = {
   schema_max_depth: 12,
   min_alias_chars: 3,
   redirect_hosts: ['vertexaisearch.cloud.google.com', 'grounding-api-redirect'],
+  search_result_pages: [
+    [String.raw`^(www\.)?google(\.[a-z]{2,3}){1,2}$`, '^/search/?$', 'q'],
+    [String.raw`^(www\.|cn\.)?bing\.com$`, '^/search/?$', 'q'],
+    [String.raw`^(html\.|lite\.)?duckduckgo\.com$`, '^/((html|lite)/?)?$', 'q'],
+    [String.raw`^([a-z]{2}\.)?search\.yahoo\.(com|co\.jp)$`, '^/search/?$', 'p'],
+    [String.raw`^(www\.)?yandex(\.[a-z]{2,3}){1,2}$`, '^/search/?$', 'text'],
+    [String.raw`^(www\.)?baidu\.com$`, '^/s$', 'wd'],
+  ] satisfies [string, string, string][],
   kind_formats: {
     homepage: 'homepage',
     comparison: 'comparison',

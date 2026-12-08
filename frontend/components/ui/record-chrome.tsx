@@ -38,7 +38,7 @@ export function StepsScroller({
       tabIndex={-1}
       data-quiet-focus=""
       data-page-scroller=""
-      className="desktop:flex-row gap-page-top relative -mx-1 -mt-1 flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-1 pt-1 outline-none"
+      className="desktop:flex-row gap-page-top relative -ms-1 -me-(--steps-edge) -mt-1 flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto ps-1 pe-(--steps-edge) pt-1 outline-none [--steps-edge:calc(100cqw-100%-var(--page-start,0px)+var(--spacing-page-inline))]"
     >
       {children}
     </div>

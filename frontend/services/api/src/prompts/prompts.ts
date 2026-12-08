@@ -14,6 +14,7 @@ import {
   promptCreateRequestSchema,
   promptImportRequestSchema,
   promptImportRowRequestSchema,
+  promptCheckRequestSchema,
   promptUpdateRequestSchema,
 } from '@citeladder/contracts/prompt-requests';
 import type { Kysely } from 'kysely';
@@ -26,13 +27,7 @@ import type { ProjectScope } from '../projects/brand-profile.ts';
 import { isUniqueViolation } from '../db/errors.ts';
 import { ApiError, notFound } from '../errors.ts';
 import type { DB } from '../generated/db-schema.ts';
-import {
-  BINDING_FAILURES,
-  bindingError,
-  bindingFailure,
-  loadVocabulary,
-  type BindingFailure,
-} from './binding.ts';
+import { unmatchedPrompts } from './binding.ts';
 import { brandFiling } from './brand-filing.ts';
 import { brandedCohort, DUPLICATE_PROMPT, insertPrompts } from './insert.ts';
 import { acquireProjectLock, acquirePromptSetLock } from './locks.ts';
@@ -79,6 +74,9 @@ const importRow = promptImportRowRequestSchema.extend({
 });
 export const promptImport = promptImportRequestSchema.extend({
   prompts: z.array(importRow).max(P.import_max_rows),
+});
+export const promptCheck = promptCheckRequestSchema.extend({
+  prompts: promptCheckRequestSchema.shape.prompts.max(P.import_max_rows),
 });
 
 function normalizeIntent(value: string): string {
@@ -175,17 +173,6 @@ function setScope(set: { workspace_id: string; project_id: string }): ProjectSco
   return { workspaceId: set.workspace_id, projectId: set.project_id };
 }
 
-async function requireBinding(
-  db: Kysely<DB>,
-  scope: ProjectScope,
-  value: string,
-  topicId: string | null,
-): Promise<void> {
-  const context = topicId === null ? '' : await topicText(db, scope, topicId);
-  const failure = bindingFailure(value, await loadVocabulary(db, scope), context);
-  if (failure !== null) throw bindingError(failure);
-}
-
 export async function listPrompts(
   db: Database,
   workspaceId: string,
@@ -203,52 +190,6 @@ export async function createPrompt(
   return firstOf(await createPrompts(db, scope, promptSetId, [input]), 'created prompt');
 }
 
-type Screened<T> = {
-  input: T;
-  hash: string;
-  problem: { kind: 'binding'; failure: BindingFailure } | { kind: 'duplicate' } | null;
-};
-
-async function screen<T extends { text: string; topic_id?: string | null }>(
-  db: Kysely<DB>,
-  set: { id: string; workspace_id: string; project_id: string },
-  inputs: readonly T[],
-): Promise<Screened<T>[]> {
-  const vocabulary = await loadVocabulary(db, setScope(set));
-  const topicIds = [...new Set(inputs.flatMap((input) => input.topic_id ?? []))];
-  const topics = new Map(
-    await Promise.all(
-      topicIds.map(
-        async (topicId) => [topicId, await topicText(db, setScope(set), topicId)] as const,
-      ),
-    ),
-  );
-  const hashes = inputs.map((input) => promptTextHash(input.text));
-  const existing = isNonEmpty(hashes)
-    ? await db
-        .selectFrom('prompts')
-        .select('normalized_text_hash')
-        .where('prompt_set_id', '=', set.id)
-        .where('normalized_text_hash', 'in', hashes)
-        .execute()
-    : [];
-  const taken = new Set(existing.map((row) => row.normalized_text_hash));
-  return inputs.map((input) => {
-    const hash = promptTextHash(input.text);
-    const failure = bindingFailure(
-      input.text,
-      vocabulary,
-      input.topic_id ? (topics.get(input.topic_id) ?? '') : '',
-    );
-    const duplicate = failure === null && taken.has(hash);
-    if (failure === null) taken.add(hash);
-    let problem: Screened<unknown>['problem'] = null;
-    if (failure !== null) problem = { kind: 'binding', failure };
-    else if (duplicate) problem = { kind: 'duplicate' };
-    return { input, hash, problem };
-  });
-}
-
 export async function createPrompts(
   db: Database,
   scope: RecordScope,
@@ -259,9 +200,8 @@ export async function createPrompts(
     const set = await scopedPromptSet(trx, scope.workspaceId, promptSetId, scope.projectId);
     await acquireProjectLock(trx, set.project_id);
     await acquirePromptSetLock(trx, set.id);
-    const screened = await screen(trx, set, inputs);
-    for (const { problem } of screened)
-      if (problem?.kind === 'binding') throw bindingError(problem.failure);
+    for (const topicId of new Set(inputs.flatMap((input) => input.topic_id ?? [])))
+      await topicText(trx, setScope(set), topicId);
     const filing = await brandFiling(trx, setScope(set));
     const rows = await insertPrompts(
       trx,
@@ -325,12 +265,6 @@ async function applyPromptUpdate(
   const topicGiven = 'topic_id' in input;
   const topicId = topicGiven ? (input.topic_id ?? null) : prompt.topic_id;
   if (topicGiven && topicId !== null) await topicText(db, projectScope, topicId);
-  const activates = input.status === P.status_active && prompt.status !== P.status_active;
-  const refiled =
-    topicId !== prompt.topic_id && (input.status ?? prompt.status) === P.status_active;
-  if (input.text != null || activates || refiled) {
-    await requireBinding(db, projectScope, input.text ?? prompt.text, topicId);
-  }
   const row = await db
     .updateTable('prompts')
     .set({
@@ -394,18 +328,6 @@ export async function deleteScopedPrompts(
   return Number(result.numDeletedRows);
 }
 
-type Failed<T> = { item: T; failure: BindingFailure; code: string; message: string };
-
-export function failures<T>(
-  items: readonly T[],
-  check: (item: T) => BindingFailure | null,
-): Failed<T>[] {
-  return items.flatMap((item) => {
-    const failure = check(item);
-    return failure === null ? [] : [{ item, failure, ...BINDING_FAILURES[failure] }];
-  });
-}
-
 export async function bulkSetStatus(
   db: Database,
   scope: RecordScope,
@@ -417,32 +339,6 @@ export async function bulkSetStatus(
     const set = await scopedPromptSet(trx, scope.workspaceId, promptSetId, scope.projectId);
     await acquireProjectLock(trx, set.project_id);
     await acquirePromptSetLock(trx, set.id);
-    if (input.status === P.status_active) {
-      const rows = await trx
-        .selectFrom('prompts')
-        .leftJoin('topics', 'topics.id', 'prompts.topic_id')
-        .select(['prompts.id', 'prompts.text', 'topics.name', 'topics.description'])
-        .where('prompts.prompt_set_id', '=', set.id)
-        .where('prompts.id', 'in', ids)
-        .execute();
-      const vocabulary = await loadVocabulary(trx, setScope(set));
-      const failed = failures(rows, (row) =>
-        bindingFailure(row.text, vocabulary, [row.name, row.description].filter(Boolean).join(' ')),
-      );
-      if (isNonEmpty(failed)) {
-        throw bindingError(
-          failed[0].failure,
-          `${failed.length} prompt(s) fail topical binding and cannot be activated`,
-          {
-            prompts: failed.map(({ item, code, message }) => ({
-              prompt_id: item.id,
-              code,
-              message,
-            })),
-          },
-        );
-      }
-    }
     const result = await trx
       .updateTable('prompts')
       .set({ status: input.status, updated_at: new Date() })
@@ -473,21 +369,7 @@ export async function importPrompts(
     const set = await scopedPromptSet(trx, workspaceId, promptSetId, scope.projectId);
     await acquireProjectLock(trx, set.project_id);
     await acquirePromptSetLock(trx, set.id);
-    const rows = input.prompts.map((row, index) => ({ ...row, index }));
-    const vocabulary = await loadVocabulary(trx, setScope(set));
-    const failed = failures(
-      rows.filter((row) => row.text),
-      (row) => bindingFailure(row.text, vocabulary),
-    );
-    if (isNonEmpty(failed)) {
-      throw bindingError(
-        failed[0].failure,
-        `${failed.length} imported prompt row(s) fail topical binding; no rows were imported`,
-        {
-          rows: failed.map(({ item, code, message }) => ({ row: item.index, code, message })),
-        },
-      );
-    }
+    const rows = input.prompts;
     const byHash = new Map<string, (typeof rows)[number]>();
     for (const row of rows) {
       const hash = row.text ? promptTextHash(row.text) : '';
@@ -526,4 +408,12 @@ export async function importPrompts(
     );
   });
   return readPromptSet(db, workspaceId, promptSetId);
+}
+
+export async function checkPrompts(
+  db: Database,
+  scope: ProjectScope,
+  input: z.infer<typeof promptCheck>,
+): Promise<{ unmatched: number[] }> {
+  return { unmatched: await unmatchedPrompts(db, scope, input.prompts) };
 }

@@ -24,6 +24,22 @@ describe('HTTP error decisions', () => {
     },
   );
 
+  it('answers an exhausted database pool with a retryable 503 and a retry-after', async () => {
+    const app = new Hono();
+    app.onError(onError);
+    app.get('/', () => {
+      throw new Error('timeout exceeded when trying to connect');
+    });
+    app.get('/other', () => {
+      throw new Error('boom');
+    });
+    const [busy, other] = await Promise.all([app.request('/'), app.request('/other')]);
+    expect([busy.status, busy.headers.get('retry-after'), other.status]).toEqual([503, '15', 500]);
+    expect(await busy.json()).toMatchObject({
+      error: { code: 'service_unavailable', retryable: true },
+    });
+  });
+
   it('keeps explicit domain codes and retry overrides at the HTTP boundary', async () => {
     const app = new Hono();
     app.onError(onError);

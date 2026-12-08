@@ -10,10 +10,9 @@ export function WorkRowsMore({
       data-tree-row=""
       onClick={onClick}
       disabled={disabled}
-      text="body"
+      text="description"
       numeric
       look="more"
-      tone="ink-2"
     >
       {children}
     </Pressable>

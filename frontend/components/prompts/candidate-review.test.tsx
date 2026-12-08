@@ -61,26 +61,27 @@ describe('CandidateReview', () => {
       'Quality checking was off for this batch',
       'Not quality checked',
     ]);
-    await userEvent.setup().click(choices[2]!);
-    expect(screen.getByRole('button', { name: /reject selected/i })).toBeEnabled();
   });
-  it('rejects only the selected suggestions, then every one after select-all', async () => {
+  it('selects every suggestion, rejects only those still ticked, and ticks newly drafted ones', async () => {
     const user = userEvent.setup();
     const onReject = vi.fn();
-    render(<Review candidates={candidates} topics={[]} onReject={onReject} />);
+    const { rerender } = render(<Review candidates={candidates} topics={[]} onReject={onReject} />);
 
     const reject = screen.getByRole('button', { name: /reject selected/i });
-    expect(reject).toBeDisabled();
-
-    await user.click(screen.getByRole('checkbox', { name: /which running shoes/i }));
+    await user.click(screen.getByRole('checkbox', { name: /best trail shoes/i }));
     const all = screen.getByRole('checkbox', { name: /select all/i });
     expect(all).toHaveAttribute('aria-checked', 'mixed');
     await user.click(reject);
     expect(onReject).toHaveBeenLastCalledWith(['b']);
 
     await user.click(all);
+    await user.click(all);
+    expect(reject).toBeDisabled();
+
+    const walking = candidate('c', 'Which shoes suit walking to work?');
+    rerender(<Review candidates={[...candidates, walking]} topics={[]} onReject={onReject} />);
     await user.click(reject);
-    expect(onReject).toHaveBeenLastCalledWith(['a', 'b']);
+    expect(onReject).toHaveBeenLastCalledWith(['c']);
   });
 
   it('shows quality flags as advisory labels without hiding the suggestion', () => {

@@ -19,6 +19,7 @@ import {
   type RankingRow,
 } from './metrics.ts';
 import { loadMeasuredRuns, type MeasuredRun, type RunScope } from './runs.ts';
+import { segmented, type SegmentScope } from './segments.ts';
 import { selectedCohorts } from './selection.ts';
 
 export type VisibilityComparison = z.input<typeof visibilityComparisonSchema>;
@@ -56,7 +57,7 @@ export type SelectedRun = {
   metrics: Metrics;
 };
 
-type Selector = { cohort: string; engine: string | null; topicId?: string | null };
+type Selector = { cohort: string; engine: string | null } & SegmentScope;
 
 const panelFreeKey = (configuration: unknown) =>
   frozenComparisonKey(configuration, null, false, false);
@@ -67,7 +68,7 @@ export async function compareSelection(
   current: SelectedRun,
   requested: Selector & { baselineId: string | null },
 ): Promise<VisibilityComparison> {
-  const selector = { ...requested, topicId: scope.topicId ?? null };
+  const selector = { ...requested, topicId: scope.topicId ?? null, persona: scope.persona ?? null };
   if (selector.baselineId) return walkBaseline(db, scope, current, selector);
   if (current.completedAt === null) return emptyComparison();
   const persisted = await persistedBaseline(db, current, selector);
@@ -80,7 +81,7 @@ export async function compareSelection(
     toAt: null,
     auditId: persisted.baseline_audit_id,
   });
-  if (previous === undefined && scope.topicId) return emptyComparison();
+  if (previous === undefined && segmented(scope)) return emptyComparison();
   const comparison =
     key !== null && previous !== undefined
       ? await candidateComparison(db, current, previous, selector, key)
@@ -238,6 +239,7 @@ export async function loadComparisonCells(
     .where('ra.cohort', 'in', [...selectedCohorts(selector.cohort)]);
   if (selector.engine) query = query.where('ra.logical_engine', '=', selector.engine);
   if (selector.topicId) query = query.where('prompt.topic_id', '=', selector.topicId);
+  if (selector.persona) query = query.where('prompt.persona', '=', selector.persona);
   const cells = new Map<string, Map<string, ComparisonCell>>([
     [current.auditId, new Map()],
     [previous.auditId, new Map()],
@@ -400,8 +402,7 @@ export async function competitorGaps(
     auditIds: readonly string[];
     cohort: string;
     engine: string | null;
-    topicId?: string | null;
-  },
+  } & SegmentScope,
 ): Promise<Map<string, number>> {
   if (input.auditIds.length === 0) return new Map();
   let query = db
@@ -413,17 +414,17 @@ export async function competitorGaps(
     .where('ra.brand_mentioned', '=', false)
     .where('ra.cohort', 'in', [...selectedCohorts(input.cohort)]);
   if (input.engine) query = query.where('ra.logical_engine', '=', input.engine);
-  if (input.topicId) {
-    const topicId = input.topicId;
-    query = query.where(({ exists, selectFrom }) =>
-      exists(
-        selectFrom('audit_tasks as task')
-          .innerJoin('audit_prompt_snapshots as snapshot', 'snapshot.id', 'task.prompt_snapshot_id')
-          .select('task.id')
-          .whereRef('task.id', '=', 'ra.task_id')
-          .where('snapshot.topic_id', '=', topicId),
-      ),
-    );
+  if (segmented(input)) {
+    const { topicId, persona } = input;
+    query = query.where(({ exists, selectFrom }) => {
+      let snapshots = selectFrom('audit_tasks as task')
+        .innerJoin('audit_prompt_snapshots as snapshot', 'snapshot.id', 'task.prompt_snapshot_id')
+        .select('task.id')
+        .whereRef('task.id', '=', 'ra.task_id');
+      if (topicId) snapshots = snapshots.where('snapshot.topic_id', '=', topicId);
+      if (persona) snapshots = snapshots.where('snapshot.persona', '=', persona);
+      return exists(snapshots);
+    });
   }
   const rows = await query.groupBy('mention.competitor_name').execute();
   return new Map(rows.map((row) => [row.competitor_name, Number(row.gaps)]));

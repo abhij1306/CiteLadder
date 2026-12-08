@@ -26,6 +26,7 @@ import { acquireProjectLock } from '../prompts/locks.ts';
 import { promptTextHash } from '../prompts/normalization.ts';
 import { COMMERCE_SET_NAME } from '../prompts/views.ts';
 import { buyerPrompts, commerceMissing, type CommerceScope } from './reads.ts';
+import { UNCATEGORIZED_KEY } from './projection-facts.ts';
 
 const P = policy.commerce.buyer_prompts;
 const stringField = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
@@ -52,6 +53,29 @@ const unavailable = () =>
   new ApiError(503, 'The configured model returned unusable buyer prompts', {
     code: 'commerce_prompt_generation_unavailable',
   });
+
+async function targetTopic(
+  db: Database,
+  scope: CommerceScope,
+  { target, name, fallback }: { target: Target; name: string; fallback: string },
+) {
+  if (target.kind === 'category') return name;
+  return (await productShelf(db, scope, target.id))?.name || fallback;
+}
+
+function productShelf(db: Database, scope: CommerceScope, productId: string) {
+  return db
+    .selectFrom('commerce_product_categories as pc')
+    .innerJoin('commerce_categories as c', 'c.id', 'pc.category_id')
+    .select('c.name')
+    .where('pc.product_id', '=', productId)
+    .where('pc.workspace_id', '=', scope.workspaceId)
+    .where('c.workspace_id', '=', scope.workspaceId)
+    .where('c.project_id', '=', scope.projectId)
+    .where('c.normalized_name', '<>', UNCATEGORIZED_KEY)
+    .orderBy('c.name')
+    .executeTakeFirst();
+}
 
 async function targetContext(db: Database, scope: CommerceScope, target: Target) {
   const project = await db
@@ -94,6 +118,11 @@ async function targetContext(db: Database, scope: CommerceScope, target: Target)
   return {
     target_kind: target.kind,
     name: row.name,
+    topic: await targetTopic(db, scope, {
+      target,
+      name: row.name,
+      fallback: stringField(business.category),
+    }),
     brand: project.brand_name,
     locale: [project.language_code, project.country_code].filter(Boolean).join('-'),
     sells: stringField(business.category),
@@ -338,7 +367,7 @@ async function insertBatch(
   batch: Batch,
   now: Date,
 ) {
-  const themeName = batch.evidence === null ? null : owner.name;
+  const themeName = batch.evidence === null ? null : owner.name || 'Commerce';
   const prompts = await insertPrompts(
     trx,
     owner.set,
@@ -391,12 +420,11 @@ function persist(
     const set = await commerceSet(trx, scope, now);
     const ids: string[] = [];
     for (const [index, batch] of batches.entries()) {
-      const name = contexts[index]!.name.trim()
+      const name = contexts[index]!.topic.trim()
         .replaceAll(/\s+/gu, ' ')
         .slice(0, policy.prompts.topic_name_max_chars)
         .trim();
-      if (!name) throw unavailable();
-      const topic = await commerceTopic(trx, scope, name, now); // NOSONAR
+      const topic = name ? await commerceTopic(trx, scope, name, now) : null; // NOSONAR
       ids.push(...(await /* NOSONAR */ insertBatch(trx, scope, { set, topic, name }, batch, now)));
     }
     const views = new Map((await buyerPrompts(trx, scope)).map((row) => [row.id, row]));

@@ -1,0 +1,18 @@
+{
+  "audit_scope": "rank",
+  "cohort": "rank",
+  "engine": "google_ai_overview",
+  "task_kind": "rank_tracking_checks",
+  "parser_version": "rank-serp-v1",
+  "serp_depth": 100,
+  "top_position": 10,
+  "max_keywords": 500,
+  "history_days": 365,
+  "history_max_checks": 400,
+  "trend_days": 90,
+  "derive_batch_size": 25,
+  "task_max_attempts": 3,
+  "lease_ttl_seconds": 300,
+  "max_hits_per_refresh": 50,
+  "csv_header": "keyword"
+}

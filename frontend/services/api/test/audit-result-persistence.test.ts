@@ -88,12 +88,29 @@ describe('atomic audit execution persistence', () => {
     const response = {
       ...result,
       transport_model: t.context.task.transport_model,
+      citations: [
+        {
+          ordinal: 0,
+          url: 'https://www.google.com/search?ibp=oshop&q=acme',
+          title: 'Acme',
+          domain: 'www.google.com',
+          start_index: null,
+          end_index: null,
+          cited_text: '',
+        },
+      ],
       retrieved_sources: [
         {
           ordinal: 0,
           url: 'https://www.review.example/best',
           title: 'Best',
           domain: 'review.example',
+        },
+        {
+          ordinal: 1,
+          url: 'https://www.bing.com/search?q=acme',
+          title: 'acme - Search',
+          domain: 'bing.com',
         },
       ],
     };
@@ -137,6 +154,13 @@ describe('atomic audit execution persistence', () => {
       .selectAll()
       .where('task_id', '=', t.context.task.id)
       .execute();
+    expect(
+      await db
+        .selectFrom('citations')
+        .select('url')
+        .where('artifact_id', '=', artifactId!)
+        .execute(),
+    ).toEqual([]);
     expect(attempt).toHaveLength(1);
     expect(attempt[0]).toMatchObject({ artifact_id: artifactId, attempt_number: 1 });
     const task = await db

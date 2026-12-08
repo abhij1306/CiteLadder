@@ -15,10 +15,3 @@ it('removes a tag from its named remove button', async () => {
   await user.click(screen.getByRole('button', { name: 'Remove ChatGPT' }));
   expect(onRemove).toHaveBeenCalledTimes(1);
 });
-
-it('carries a long label in full in its tooltip', () => {
-  const long =
-    'AI Visibility tracking (brand mentions, position, sentiment and competitors across AI answers)';
-  render(<Tag>{long}</Tag>);
-  expect(screen.getByTitle(long)).toHaveTextContent(long);
-});

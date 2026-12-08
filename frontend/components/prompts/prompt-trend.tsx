@@ -48,7 +48,11 @@ function RunData({ points }: Readonly<{ points: PromptHistory['points'] }>) {
   const timeZone = useDisplayTimeZone();
   return (
     <Disclosure title={`Show run data (${formatCount(points.length)})`}>
-      <DataTable label="Runs that measured this prompt" columns={RUN_DATA_COLUMNS}>
+      <DataTable
+        paging={{ noun: 'runs' }}
+        label="Runs that measured this prompt"
+        columns={RUN_DATA_COLUMNS}
+      >
         {[...points].reverse().map((point) => (
           <TableRow key={point.audit_id}>
             <TableCell>
@@ -78,7 +82,11 @@ export function PromptImplementations({ history }: Readonly<{ history: PromptHis
   const timeZone = useDisplayTimeZone();
   if (!history.implementations.length) return null;
   return (
-    <DataTable title="Work marked implemented" columns={IMPLEMENTATION_COLUMNS}>
+    <DataTable
+      paging={{ noun: 'items' }}
+      title="Work marked implemented"
+      columns={IMPLEMENTATION_COLUMNS}
+    >
       {history.implementations.map((item) => (
         <TableRow key={`${item.action_id}:${item.implemented_at}`}>
           <TableCell>

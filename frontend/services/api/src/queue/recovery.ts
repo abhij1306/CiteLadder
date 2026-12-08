@@ -6,12 +6,13 @@ import { getLogger } from '../logging.ts';
 import { leasedStatuses } from './next-due.ts';
 import { DISCOVERY_LANE, INTEGRATION_LANE, type LaneDescriptor } from './task-queue.ts';
 
-const { statuses } = policy.task_queue;
+const { statuses, lease_expired_error: leaseExpired } = policy.task_queue;
 
 export type LeaseRecovery = {
   lane: Pick<LaneDescriptor, 'table' | 'recoveryCharge'>;
   batchSize: number;
   scope?: RawBuilder<boolean>;
+  retryNow?: boolean;
   at?: Date;
 };
 
@@ -49,19 +50,28 @@ async function reclaim(db: Database, recovery: LeaseRecovery): Promise<Reclaimed
   if (!expired.length) return [];
   const at = recovery.at ? sql<Date>`${recovery.at}::timestamptz` : sql<Date>`clock_timestamp()`;
   const exhausted = sql<boolean>`attempt_count + ${charge} >= max_attempts`;
+  const repeated = sql<boolean>`error_code = ${leaseExpired}`;
+  const failed = sql<boolean>`(${exhausted} or ${repeated})`;
+  const backoff = recovery.retryNow
+    ? at
+    : sql<Date>`${at} + ${policy.task_queue.lease_expired_retry_seconds} * interval '1 second'`;
   return db
     .updateTable(table)
     .set({
-      status: sql<string>`case when ${exhausted} then ${statuses.failed} else ${statuses.retry_wait} end`,
+      status: sql<string>`case when ${failed} then ${statuses.failed} else ${statuses.retry_wait} end`,
       attempt_count: sql<number>`attempt_count + ${charge}`,
       lease_owner: null,
       lease_expires_at: null,
       heartbeat_at: null,
       updated_at: at,
-      available_at: sql<Date>`case when ${exhausted} then available_at else ${at} end`,
-      completed_at: sql<Date | null>`case when ${exhausted} then ${at} else null end`,
-      error_code: sql<string>`case when ${exhausted} and error_code = '' then ${policy.task_queue.max_attempts_error} else error_code end`,
-      error_detail: sql<string>`case when ${exhausted} and error_code = '' then 'lease expired after max attempts exhausted' else error_detail end`,
+      available_at: sql<Date>`case when ${failed} then available_at else ${backoff} end`,
+      completed_at: sql<Date | null>`case when ${failed} then ${at} else null end`,
+      error_code: sql<string>`case when ${repeated} then error_code
+        when ${exhausted} and error_code = '' then ${policy.task_queue.max_attempts_error}
+        when ${exhausted} then error_code else ${leaseExpired} end`,
+      error_detail: sql<string>`case when ${repeated} then 'lease expired twice without a settlement'
+        when ${exhausted} and error_code = '' then 'lease expired after max attempts exhausted'
+        when ${exhausted} then error_detail else 'lease expired without a settlement' end`,
     })
     .where(
       'id',
@@ -75,6 +85,52 @@ async function reclaim(db: Database, recovery: LeaseRecovery): Promise<Reclaimed
     )
     .returning(['id', 'workspace_id', 'status', 'attempt_count'])
     .execute();
+}
+
+export function releaseOwnedLeases(
+  db: Database,
+  lane: Pick<LaneDescriptor, 'table' | 'claimCharge'>,
+  holder: { owner: string; task?: { id: string; workspace_id: string } },
+): Promise<number> {
+  const { owner, task } = holder;
+  return db.transaction().execute(async (trx) => {
+    const held = await trx
+      .selectFrom(lane.table)
+      .select(['id', 'workspace_id'])
+      .where('lease_owner', '=', owner)
+      .where('status', 'in', leasedStatuses)
+      .$call((query) =>
+        task
+          ? query.where('id', '=', task.id).where('workspace_id', '=', task.workspace_id)
+          : query,
+      )
+      .forUpdate()
+      .skipLocked()
+      .execute();
+    if (!held.length) return 0;
+    const at = sql<Date>`clock_timestamp()`;
+    const released = await trx
+      .updateTable(lane.table)
+      .set({
+        status: statuses.retry_wait,
+        attempt_count: sql<number>`greatest(0, attempt_count - ${lane.claimCharge})`,
+        lease_owner: null,
+        lease_expires_at: null,
+        heartbeat_at: null,
+        updated_at: at,
+        available_at: at,
+        error_code: sql<string>`case when error_code = ${leaseExpired} then error_code else ${policy.task_queue.runner_stopped_error} end`,
+        error_detail: sql<string>`case when error_code = ${leaseExpired} then error_detail else 'runner stopped before the task settled' end`,
+      })
+      .where(
+        'id',
+        'in',
+        held.map((row) => row.id),
+      )
+      .where('lease_owner', '=', owner)
+      .executeTakeFirst();
+    return Number(released.numUpdatedRows);
+  });
 }
 
 function logExhausted(queue: LaneDescriptor['table'], tasks: readonly ReclaimedLease[]) {
@@ -144,6 +200,7 @@ export async function recoverIntegrationLeases(
   const tasks = await reclaimExpiredLeases(db, {
     lane: INTEGRATION_LANE,
     batchSize,
+    retryNow: scope !== undefined,
     scope: scope && sql<boolean>`workspace_id = ${scope.workspaceId} and id = ${scope.runId}`,
   });
   logExhausted('integration_sync_runs', tasks);

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import { BrandMark, type BrandMarkPlacement } from '@/components/ui/brand-mark';
 import { Inline } from '@/components/ui/layout';
+import { Text } from '@/components/ui/typography';
 import { EngineGlyph, EngineShapes } from '@/components/ui/engine-glyph';
 import type { EngineKey } from '@/components/ui/engine-svg';
 import { useEngineCatalog } from '@/lib/providers/engines';
@@ -12,7 +13,10 @@ export function engineMarkKey(engine: string): EngineKey | null {
   if (engine.startsWith('chatgpt')) return 'chatgpt';
   if (engine.startsWith('gemini')) return 'gemini';
   if (engine === 'claude') return 'claude';
-  if (engine === 'google_ai_overview' || engine === 'google_ai_mode') return 'google';
+  if (engine === 'perplexity') return 'perplexity';
+  if (engine === 'grok') return 'grok';
+  if (engine.startsWith('google_ai')) return 'google';
+  if (engine === 'meta_ai') return 'meta_ai';
   return null;
 }
 
@@ -51,12 +55,24 @@ export function EngineMark({
   return <EngineGlyph engine={engine} brand={brand} size={placement} flow="item" />;
 }
 
+export function EngineName({ engine }: Readonly<{ engine: string }>) {
+  const catalog = useEngineCatalog();
+  const provider = catalog.provider(engine);
+  return (
+    <>
+      {catalog.label(engine)}
+      {provider ? <Text variant="caption"> {provider}</Text> : null}
+    </>
+  );
+}
+
 export function EngineLabel({ engine }: Readonly<{ engine: string }>) {
-  const label = useEngineCatalog().label(engine);
   return (
     <Inline as="span" inline>
       <EngineBrandMark engine={engine} />
-      {label}
+      <span>
+        <EngineName engine={engine} />
+      </span>
     </Inline>
   );
 }

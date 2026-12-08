@@ -2,6 +2,7 @@ import { Worker } from 'node:worker_threads';
 import { policy } from '../../config.ts';
 import { resolveSettingSpec } from '../../config/settings.ts';
 import { errorOf } from '../../errors.ts';
+import { isWorkerOutOfMemory } from '../../workers/compute-thread.ts';
 import {
   SitemapParseError,
   SitemapTooLargeError,
@@ -56,6 +57,8 @@ let nextId = 0;
 const settings = policy.site_health.settings;
 const poolSize = () =>
   Math.max(1, Number(resolveSettingSpec(settings.interpretation_worker_threads, process.env)));
+const memoryMb = () =>
+  Number(resolveSettingSpec(settings.interpretation_worker_max_old_generation_mb, process.env));
 const jobTimeoutMs = () =>
   Number(resolveSettingSpec(settings.interpretation_job_timeout_seconds, process.env)) * 1000;
 
@@ -99,6 +102,7 @@ function expire(slot: Slot, id: number) {
 function start(): Slot {
   const worker = new Worker(new URL('./interpret-worker.ts', import.meta.url), {
     execArgv: [],
+    resourceLimits: { maxOldGenerationSizeMb: memoryMb() },
   });
   const slot: Slot = { worker, pending: new Map() };
   worker.on('message', ({ id, result, error }: Reply) => {
@@ -164,7 +168,13 @@ export const discoverAsync = (
   });
 
 export async function parseSitemapAsync(body: Buffer, contentType: string, limits: SitemapLimits) {
-  const reply = await interpret<SitemapParse>({ kind: 'sitemap', body, contentType, limits });
+  const reply = await interpret<SitemapParse>({ kind: 'sitemap', body, contentType, limits }).catch(
+    (error: unknown) => {
+      if (isWorkerOutOfMemory(error))
+        throw new SitemapTooLargeError('Sitemap exceeded the parse memory limit');
+      throw error;
+    },
+  );
   switch (reply.kind) {
     case 'parsed':
       return reply.document;

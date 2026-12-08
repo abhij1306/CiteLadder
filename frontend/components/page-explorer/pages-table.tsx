@@ -11,7 +11,7 @@ import { SearchX } from '@/lib/icons';
 import type { TrafficPagesSort } from '@/lib/config/crawl-logs';
 import { DisplayTime } from '@/components/ui/display-time';
 import { aiTrafficQueries, type TrafficTableScope } from '@/lib/api/ai-traffic';
-import { formatCount, formatMean, ownOrigin, percentText } from '@/lib/format';
+import { formatAmount, formatCount, formatMean, ownOrigin, percentText } from '@/lib/format';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { useCursorTableQuery } from '@/lib/table/use-cursor-table-query';
 import { TrafficLeg, trafficLegExplanation } from '@/components/ai-traffic/url-panel';
@@ -28,6 +28,7 @@ const SORT_BY_COLUMN: Readonly<Record<string, TrafficPagesSort>> = {
   crawl: 'requests_desc',
   referrals: 'sessions_desc',
   'key-events': 'key_events_desc',
+  revenue: 'purchase_revenue_desc',
   citations: 'citations_desc',
   findings: 'findings_desc',
 };
@@ -44,6 +45,7 @@ const PAGE_COLUMNS: readonly DataTableColumn[] = [
   { key: 'findings', label: 'Issues', kind: 'number' },
   { key: 'crawl', label: 'Bot requests', kind: 'number' },
   { key: 'key-events', label: 'Key events', kind: 'number', priority: 'low' },
+  { key: 'revenue', label: 'Purchase revenue', kind: 'number', priority: 'low' },
   { key: 'last-crawl', label: 'Last crawl', kind: 'date', priority: 'low' },
   { key: 'errors', label: '4xx / 5xx', kind: 'number', priority: 'low' },
 ];
@@ -59,6 +61,7 @@ const ABSENT: Readonly<Record<string, (row: PageRow) => boolean>> = {
   citations: (row) => row.citations.value === null,
   findings: (row) => row.findings.value === null,
   'key-events': (row) => row.key_events === null,
+  revenue: (row) => row.purchase_revenue === null,
   'last-crawl': (row) => row.last_crawl === null,
   errors: (row) => row.errors_4xx === null && row.errors_5xx === null,
 };
@@ -74,15 +77,23 @@ function measuredPageColumns<C extends Pick<DataTableColumn, 'key'>>(
   });
 }
 
-function pageColumns(
-  sort: TrafficPagesSort,
-  onSort: (sort: TrafficPagesSort) => void,
-): readonly DataTableColumn[] {
+function pageColumns({
+  sort,
+  onSort,
+  currency,
+}: Readonly<{
+  sort: TrafficPagesSort;
+  onSort: (sort: TrafficPagesSort) => void;
+  currency: string | null;
+}>): readonly DataTableColumn[] {
   return PAGE_COLUMNS.map((column) => {
     const order = SORT_BY_COLUMN[column.key];
-    if (!order) return column;
+    const label =
+      column.key === 'revenue' && currency ? `${column.label} (${currency})` : column.label;
+    if (!order) return { ...column, label };
     return {
       ...column,
+      label,
       sort: {
         active: sort === order,
         descending: order !== 'url_asc',
@@ -126,7 +137,8 @@ export function PagesTable({
         : { kind: 'empty', icon: SearchX, heading: 'No pages were observed' },
   });
   const rows = page?.items ?? [];
-  const columns = measuredPageColumns(pageColumns(sort, onSort), rows);
+  const currency = page?.currency_code ?? null;
+  const columns = measuredPageColumns(pageColumns({ sort, onSort, currency }), rows);
   const nothingMeasured = rows.length > 0 && columns.length === 1;
   return (
     <>
@@ -138,7 +150,13 @@ export function PagesTable({
         state={nothingMeasured ? NOTHING_MEASURED : table.state}
       >
         {rows.map((r) => (
-          <TrafficPageRow key={r.url_hash} r={r} columns={columns} onOpen={setUrlHash} />
+          <TrafficPageRow
+            key={r.url_hash}
+            r={r}
+            columns={columns}
+            currency={currency}
+            onOpen={setUrlHash}
+          />
         ))}
       </DataTable>
       <TrafficPageDrawer
@@ -185,7 +203,7 @@ function ClickThrough({ page }: Readonly<{ page: PageRow }>) {
   );
 }
 
-const CELLS: Readonly<Record<string, (row: PageRow) => ReactNode>> = {
+const CELLS: Readonly<Record<string, (row: PageRow, currency: string | null) => ReactNode>> = {
   clicks: (r) => (
     <TableCell numeric>
       <TrafficLeg leg={r.search_clicks} unit="clicks" />
@@ -249,6 +267,15 @@ const CELLS: Readonly<Record<string, (row: PageRow) => ReactNode>> = {
       )}
     </TableCell>
   ),
+  revenue: (r, currency) => (
+    <TableCell numeric>
+      {r.purchase_revenue === null ? (
+        <Unavailable reason="Purchase revenue unavailable for this window." />
+      ) : (
+        formatAmount(r.purchase_revenue, currency)
+      )}
+    </TableCell>
+  ),
   findings: (r) => (
     <TableCell numeric>
       <TrafficLeg leg={r.findings} unit="findings" />
@@ -273,17 +300,19 @@ const CELLS: Readonly<Record<string, (row: PageRow) => ReactNode>> = {
 function TrafficPageRow({
   r,
   columns,
+  currency,
   onOpen,
 }: Readonly<{
   r: PageRow;
   columns: readonly DataTableColumn[];
+  currency: string | null;
   onOpen: (hash: string) => void;
 }>) {
   const { project } = useProjectScope();
   return (
     <TableRow>
       <TableCell>
-        <TextLink asChild text="inherit" underline="hover">
+        <TextLink asChild underline="hover">
           <Pressable
             onClick={() => onOpen(r.url_hash)}
             box="row"
@@ -297,7 +326,7 @@ function TrafficPageRow({
         </TextLink>
       </TableCell>
       {columns.map((column) => (
-        <Fragment key={column.key}>{CELLS[column.key]?.(r)}</Fragment>
+        <Fragment key={column.key}>{CELLS[column.key]?.(r, currency)}</Fragment>
       ))}
     </TableRow>
   );

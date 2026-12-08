@@ -133,7 +133,7 @@ export function OutputPane({
           <TabPanel value="sources">
             <Stack gap="compact">
               {revision.source_refs.length === 0 ? (
-                <Text as="p" variant="body" tone="ink-2">
+                <Text as="p" variant="description">
                   This revision cites no CiteLadder records.
                 </Text>
               ) : (

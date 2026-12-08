@@ -62,6 +62,7 @@ export const visibilityKeys = {
     visibility.read('surface-rates', scope, filters),
   markets: (scope: ProjectScope, filters: ListFilters = {}) =>
     visibility.read('markets', scope, filters),
+  personas: (scope: ProjectScope) => visibility.read('personas', scope),
   prompts: (scope: ProjectScope, auditId: string | null = null) =>
     visibility.read('prompts', scope, auditId ?? 'latest'),
   latestPerPrompt: (scope: ProjectScope) => visibility.read('prompts', scope, 'latest-per-prompt'),

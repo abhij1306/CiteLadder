@@ -10,7 +10,9 @@ export type PreparedChange = Readonly<{ id: string; projectId: string }>;
 type ChangeResult = Readonly<{ summary: string }> & Record<string, unknown>;
 export const changePreviewSchema = z.strictObject({
   title: z.string(),
-  rows: z.array(z.strictObject({ label: z.string(), value: z.string() })),
+  rows: z.array(
+    z.strictObject({ label: z.string(), value: z.string(), flagged: z.boolean().optional() }),
+  ),
   spend: z.string().nullable(),
   opens: z.strictObject({ label: z.string(), path: z.string() }).nullable(),
 });

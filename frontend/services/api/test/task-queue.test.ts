@@ -201,14 +201,14 @@ describe('TaskQueue', () => {
   });
 
   it('never duplicates claims between concurrent workers', async () => {
-    const created = new Map<string, string>();
-    for (const [index, workspaceId] of workspaces.entries()) {
-      for (let copy = 0; copy < 6; copy += 1) {
-        for (const kind of TS_KINDS) {
-          created.set(await task(workspaceId, kind, (index + copy) % 3), kind);
-        }
-      }
-    }
+    const inserts = workspaces.flatMap((workspaceId, index) =>
+      Array.from({ length: 6 }, (_, copy) => copy).flatMap((copy) =>
+        TS_KINDS.map(
+          async (kind) => [await task(workspaceId, kind, (index + copy) % 3), kind] as const,
+        ),
+      ),
+    );
+    const created = new Map(await Promise.all(inserts));
     const drain = async (owner: string, kinds: readonly string[]) => {
       const seen: { id: string; kind: string }[] = [];
       for (;;) {

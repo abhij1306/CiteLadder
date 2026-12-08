@@ -23,7 +23,7 @@ export function SearchScopeNote({
   if (!search || matched == null) return null;
   const noun = matched === 1 ? 'search' : 'searches';
   return (
-    <Text variant="body" tone="ink-2">
+    <Text variant="description">
       {matched === 0
         ? 'No searches match in this run set'
         : `${matched} matching ${noun} in this run set`}

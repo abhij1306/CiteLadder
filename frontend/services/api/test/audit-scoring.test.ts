@@ -8,7 +8,11 @@ import {
   firstAliasOffset,
   namesEntity,
 } from '../src/analysis/aliases.ts';
-import { entityKey, projectEntityMatching } from '../src/analysis/entity-matching.ts';
+import {
+  entityKey,
+  frozenEntityMatching,
+  projectEntityMatching,
+} from '../src/analysis/entity-matching.ts';
 const config = scoringConfig({
   brand_name: 'Acme & Co',
   brand_aliases: ['Summitwear'],
@@ -163,6 +167,55 @@ describe('frozen deterministic execution scoring', () => {
       namesEntity('Target Australia is good for budget-friendly basics.', aliases, australia),
     ).toBe(true);
     expect(namesEntity('Know your target audience first.', aliases, australia)).toBe(false);
+  });
+  it('counts a common-word competitor listed in the same table column or list as a tracked brand', () => {
+    const matching = projectEntityMatching(
+      {},
+      ['Kids clothing'],
+      [
+        { name: 'Best & Less', aliases: [] },
+        { name: 'Kmart', aliases: [] },
+        { name: 'Target', aliases: [] },
+      ],
+    );
+    const config = scoringConfig({
+      brand_name: 'Best & Less',
+      competitors: [{ name: 'Kmart' }, { name: 'Target' }],
+      entity_matching: frozenEntityMatching(matching),
+    });
+    const mentioned = (answerText: string) =>
+      scoreExecution({
+        config,
+        answerText,
+        promptText: 'Where can I buy cheap kids clothes?',
+        promptNamesBrand: false,
+        searchUsed: false,
+        queryTextAvailable: true,
+        searchEvents: [],
+        citations: [],
+      }).competitors_mentioned;
+    const table = [
+      '| Store | Typical entry prices | Best for |',
+      '| --- | --- | --- |',
+      '| Kmart | $2-$3.50 tees; $7.50-$10 dresses | Everyday playwear, multi-packs and school basics for growing kids |',
+      '| **Target** | $5-$6 clearance tees and trackpants | Slightly higher quality fabrics that last through several siblings |',
+    ].join('\n');
+    expect(mentioned(table)).toEqual(['Kmart', 'Target']);
+    expect(assessEntities(table, config).map((row) => [row.entity_name, row.state])).toEqual([
+      ['Best & Less', 'absent'],
+      ['Kmart', 'mentioned'],
+      ['Target', 'mentioned'],
+    ]);
+    expect(
+      mentioned(
+        '1. **Kmart**: tees from $2, the widest range of sizes and colours for growing kids.\n2. Target – clearance trackpants that last through several siblings.',
+      ),
+    ).toEqual(['Kmart', 'Target']);
+    expect(
+      mentioned(
+        'Kmart has tees from $2 in every size and colour for growing kids this season.\n\n| Goal | Plan |\n| --- | --- |\n| Target | Spend under $50 a season |',
+      ),
+    ).toEqual(['Kmart']);
   });
   it('finds names inside sentences of scripts written without spaces', () => {
     const score = (brand_name: string, answerText: string) =>

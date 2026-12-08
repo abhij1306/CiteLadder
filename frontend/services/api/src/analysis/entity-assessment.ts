@@ -8,6 +8,7 @@ import {
   type EntityPolicy,
 } from './aliases.ts';
 import type { ScoringConfig } from './scoring.ts';
+import { answerMatching } from './structured-mentions.ts';
 import { policy } from '../config.ts';
 const word = String.raw`[\p{L}\p{N}_]`;
 const escapeRegex = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
@@ -30,7 +31,8 @@ function spellingMatches(words: readonly string[], answer: string): RegExpExecAr
   return [...answer.matchAll(new RegExp(pattern, 'giu'))];
 }
 
-function matchesOf(aliases: readonly string[], answer: string, matching?: EntityPolicy) {
+function matchesOf(aliases: readonly string[], answer: string, frozen?: EntityPolicy) {
+  const matching = answerMatching(answer, aliases, frozen);
   const matches = aliases
     .flatMap((alias) => aliasMatches(alias, answer))
     .sort((a, b) => a.index - b.index);

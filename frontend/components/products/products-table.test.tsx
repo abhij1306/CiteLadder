@@ -25,6 +25,7 @@ const ALL_COLUMNS: ProductColumnKey[] = [
   'mentioned_price',
   'catalog_price',
   'merchants',
+  'ai_revenue',
 ];
 
 function row(overrides: Partial<CommerceProductRow>): CommerceProductRow {
@@ -46,6 +47,9 @@ function row(overrides: Partial<CommerceProductRow>): CommerceProductRow {
       { domain: 'runnerstore.com', count: 2 },
       { domain: 'shoes.example.eu', count: 1 },
     ],
+    feed: { gtin: true, brand: true, description_chars: 1240, category_depth: 3, image_count: 0 },
+    ai_revenue: 40,
+    merchant_issues: 2,
     ...overrides,
   };
 }
@@ -65,6 +69,8 @@ const ITEMS = [
     mentioned_price: { median: null, currency: '', quoted: 0, other_currency: 0 },
     catalog_price: null,
     merchants: [],
+    feed: null,
+    merchant_issues: null,
   }),
   row({
     holder_id: TRAIL,
@@ -77,6 +83,8 @@ const ITEMS = [
     mentioned_price: { median: null, currency: '', quoted: 0, other_currency: 0 },
     catalog_price: null,
     merchants: [],
+    ai_revenue: 0,
+    merchant_issues: null,
   }),
 ];
 
@@ -136,6 +144,7 @@ function serve(items: CommerceProductRow[]) {
         window_days: 30,
         executions: 4,
         total: items.length,
+        revenue_currency: 'USD',
         items,
         next_cursor: null,
       }),
@@ -180,6 +189,7 @@ describe('ProductsTable', () => {
       '$120.00+1 in other currencies',
       '$120.00',
       'runnerstore.com (2)+1 more',
+      '$40.00',
     ]);
     expect(cells('Zoom Glide')).toEqual([
       '0.0%',
@@ -189,6 +199,7 @@ describe('ProductsTable', () => {
       '—Not measured',
       '—Not applicable',
       '—None',
+      '—Not applicable',
     ]);
     expect(cells('Acme Trail Climber')).toEqual([
       '—Not measured',
@@ -198,6 +209,7 @@ describe('ProductsTable', () => {
       '—Not measured',
       '—Unknown',
       '—None',
+      '$0.00',
     ]);
   });
 

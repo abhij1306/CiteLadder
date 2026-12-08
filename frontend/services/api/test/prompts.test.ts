@@ -113,7 +113,7 @@ describe('prompt sets', () => {
 });
 
 describe('manual prompts', () => {
-  it('admits bound text, rejects off-topic text and duplicates', async () => {
+  it('admits what the person writes, even off-topic, and rejects duplicates', async () => {
     const created = await post<Prompt>(`/prompt-sets/${t.setId}/prompts`, {
       text: '  Best running shoes for flat feet? ',
       intent: 'Discovery',
@@ -131,10 +131,10 @@ describe('manual prompts', () => {
       text: 'best running shoes for flat feet',
     });
     expect(duplicate.status).toBe(409);
-    const offTopic = await post<ErrorBody>(`/prompt-sets/${t.setId}/prompts`, {
+    const offTopic = await post<Prompt>(`/prompt-sets/${t.setId}/prompts`, {
       text: 'cheapest flights to lisbon',
     });
-    expect([offTopic.status, offTopic.body.error.code]).toEqual([422, 'prompt_off_topic']);
+    expect([offTopic.status, offTopic.body.text]).toEqual([201, 'cheapest flights to lisbon']);
     const longest = `acme ${'x'.repeat(295)}`;
     expect((await post(`/prompt-sets/${t.setId}/prompts`, { text: longest })).status).toBe(201);
     expect((await post(`/prompt-sets/${t.setId}/prompts`, { text: `${longest}y` })).status).toBe(
@@ -185,11 +185,11 @@ describe('manual prompts', () => {
     expect(refused.status).toBe(404);
   });
 
-  it('fails closed on an empty vocabulary', async () => {
+  it('accepts a prompt on an empty vocabulary', async () => {
     const bareProject = await fixtures.project(t.workspaceId, 'https://bare.example');
     const bareSet = await promptSet(db, bareProject);
-    const empty = await post<ErrorBody>(`/prompt-sets/${bareSet}/prompts`, { text: 'anything' });
-    expect([empty.status, empty.body.error.code]).toEqual([422, 'binding_vocabulary_empty']);
+    const bare = await post<Prompt>(`/prompt-sets/${bareSet}/prompts`, { text: 'anything' });
+    expect([bare.status, bare.body.text]).toEqual([201, 'anything']);
   });
 });
 
@@ -221,7 +221,7 @@ describe('prompt edits', () => {
     expect((await patch(`/prompts/${id}`, { persona: 'x'.repeat(121) })).status).toBe(422);
   });
 
-  it('re-binds on activation against the prompt topic', async () => {
+  it('activates an archived prompt whether or not it matches the project', async () => {
     const topicId = await topic(db, t.projectId, 'Trail gear', 'hydration packs');
     const archived = await prompt(db, t.setId, 'lightest hydration packs', {
       status: 'archived',
@@ -230,10 +230,12 @@ describe('prompt edits', () => {
     const activated = await patch<Prompt>(`/prompts/${archived}`, { status: 'active' });
     expect(activated.body.status).toBe('active');
     const stray = await prompt(db, t.setId, 'cheapest flights to lisbon', { status: 'archived' });
-    expect((await patch(`/prompts/${stray}`, { status: 'active' })).status).toBe(422);
+    expect((await patch<Prompt>(`/prompts/${stray}`, { status: 'active' })).body.status).toBe(
+      'active',
+    );
   });
 
-  it('binds an activation against a topic change that committed while it waited for the project lock', async () => {
+  it('activates against a topic deletion that committed while it waited for the project lock', async () => {
     const trail = await topic(db, t.projectId, 'Trail gear', 'hydration packs');
     const archived = await prompt(db, t.setId, 'lightest hydration packs', {
       status: 'archived',
@@ -244,7 +246,7 @@ describe('prompt edits', () => {
       const blocker = rows[0]!.pid;
       await acquireProjectLock(deletion, t.projectId);
       await deletion.deleteFrom('topics').where('id', '=', trail).execute();
-      const pending = patch<ErrorBody>(`/prompts/${archived}`, { status: 'active' });
+      const pending = patch<Prompt>(`/prompts/${archived}`, { status: 'active' });
       await vi.waitFor(
         async () => {
           const blocked = await sql<{ waiting: boolean }>`select exists (
@@ -256,40 +258,28 @@ describe('prompt edits', () => {
       );
       return { pending };
     });
-    const refused = await activation.pending;
-    expect([refused.status, refused.body.error.code]).toEqual([422, 'prompt_off_topic']);
+    const activated = await activation.pending;
+    expect([activated.status, activated.body.topic_id]).toEqual([200, null]);
     const stored = await db
       .selectFrom('prompts')
       .select(['status', 'topic_id'])
       .where('id', '=', archived)
       .executeTakeFirstOrThrow();
-    expect(stored).toEqual({ status: 'archived', topic_id: null });
+    expect(stored).toEqual({ status: 'active', topic_id: null });
   });
 
-  it('requires topical binding when an active prompt is moved to another topic', async () => {
+  it('moves any active prompt to another topic', async () => {
     const topicId = await topic(db, t.projectId, 'Trail gear', 'hydration packs');
     const fits = await prompt(db, t.setId, 'lightest hydration packs');
     const stray = await prompt(db, t.setId, 'cheapest flights to lisbon');
-    expect((await patch(`/prompts/${stray}`, { topic_id: topicId })).status).toBe(422);
+    const strayMoved = await patch<Prompt>(`/prompts/${stray}`, { topic_id: topicId });
+    expect([strayMoved.status, strayMoved.body.topic_id]).toEqual([200, topicId]);
     const moved = await patch<Prompt>(`/prompts/${fits}`, { topic_id: topicId });
     expect([moved.status, moved.body.topic_id]).toEqual([200, topicId]);
-    const unchanged = await db
-      .selectFrom('prompts')
-      .select('topic_id')
-      .where('id', '=', stray)
-      .executeTakeFirstOrThrow();
-    expect(unchanged.topic_id).toBeNull();
   });
 
   it('transitions a whole selection or none of it', async () => {
     const one = await prompt(db, t.setId, 'acme trail shoes', { status: 'archived' });
-    const stray = await prompt(db, t.setId, 'cheapest flights to lisbon', { status: 'archived' });
-    const rejected = await post<ErrorBody>(`/prompt-sets/${t.setId}/prompts/bulk-status`, {
-      prompt_ids: [one, stray],
-      status: 'active',
-    });
-    expect(rejected.status).toBe(422);
-    expect(rejected.body.error.details).toMatchObject({ prompts: [{ prompt_id: stray }] });
     const missing = await post(`/prompt-sets/${t.setId}/prompts/bulk-status`, {
       prompt_ids: [one, randomUUID()],
       status: 'active',
@@ -319,26 +309,21 @@ describe('bulk prompt actions', () => {
       ).map((row) => [row.id, row.topic_id]),
     );
 
-  it('files a selection under a topic, binding only the active prompts that move', async () => {
+  it('files a selection under a topic, off-topic and archived prompts too', async () => {
     const trail = await topic(db, t.projectId, 'Trail gear', 'hydration packs');
     const fits = await prompt(db, t.setId, 'lightest hydration packs');
     const stray = await prompt(db, t.setId, 'cheapest flights to lisbon');
     const parked = await prompt(db, t.setId, 'cheapest hotels in porto', { status: 'archived' });
-    const refused = await post<ErrorBody>(bulkPath('bulk-topic'), {
-      prompt_ids: [fits, stray],
-      topic_id: trail,
-    });
-    expect([refused.status, refused.body.error.details]).toEqual([
-      422,
-      { prompts: [expect.objectContaining({ prompt_id: stray })] },
-    ]);
-    expect(await topicsOf([fits, stray])).toEqual({ [fits]: null, [stray]: null });
     const filed = await post<{ count: number }>(bulkPath('bulk-topic'), {
-      prompt_ids: [fits, parked],
+      prompt_ids: [fits, stray, parked],
       topic_id: trail,
     });
-    expect([filed.status, filed.body]).toEqual([200, { count: 2 }]);
-    expect(await topicsOf([fits, parked])).toEqual({ [fits]: trail, [parked]: trail });
+    expect([filed.status, filed.body]).toEqual([200, { count: 3 }]);
+    expect(await topicsOf([fits, stray, parked])).toEqual({
+      [fits]: trail,
+      [stray]: trail,
+      [parked]: trail,
+    });
     const cleared = await post(bulkPath('bulk-topic'), { prompt_ids: [parked], topic_id: null });
     expect([cleared.status, (await topicsOf([parked]))[parked]]).toEqual([200, null]);
   });
@@ -463,18 +448,22 @@ describe('import', () => {
     ]);
   });
 
-  it('rejects the whole upload when a row is off-topic', async () => {
-    const offTopic = await post<ErrorBody>(`/prompt-sets/${t.setId}/import`, {
+  it('flags rows that match nothing in the project without blocking their import', async () => {
+    await topic(db, t.projectId, 'Trail gear', 'hydration packs');
+    const checked = await post<{ unmatched: number[] }>(`/projects/${t.projectId}/prompts/check`, {
+      prompts: [
+        { text: 'acme trail shoes' },
+        { text: 'Which mascaras last all day?', topic: 'Mascara' },
+        { text: 'best hydration pack for ultras' },
+        { text: 'cheapest flights to lisbon' },
+      ],
+    });
+    expect(checked.body).toEqual({ unmatched: [3] });
+    const imported = await post(`/prompt-sets/${t.setId}/import`, {
       prompts: [{ text: 'acme trail shoes' }, { text: 'cheapest flights to lisbon' }],
     });
-    expect(offTopic.status).toBe(422);
-    expect(offTopic.body.error.details).toMatchObject({
-      rows: [{ row: 1, code: 'prompt_off_topic' }],
-    });
-    expect(await promptTexts()).toEqual([]);
-    expect(
-      await db.selectFrom('topics').select('id').where('project_id', '=', t.projectId).execute(),
-    ).toEqual([]);
+    expect(imported.status).toBe(201);
+    expect(await promptTexts()).toEqual(['acme trail shoes', 'cheapest flights to lisbon']);
   });
 
   it('spends the workspace import budget before reading the upload', async () => {

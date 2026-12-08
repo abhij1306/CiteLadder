@@ -1,94 +1,45 @@
-import { useContext, useState } from 'react';
+import { useContext } from 'react';
 
-import type { PageSummary } from '@citeladder/contracts';
+import { isMetaSuggestionRule } from '@citeladder/contracts';
 
+import {
+  CurrentText,
+  LEAD_COLUMNS,
+  LeadCells,
+  METRIC_COLUMNS,
+  MetricCells,
+  useAffectedPages,
+  type PageSelection,
+  type TableScope,
+} from '@/components/site-health/issue-url-cells';
 import { IssuePagesExport } from '@/components/site-health/issues-export';
-import { PageKindBadge } from '@/components/site-health/page-kind-badge';
-import { pageKindFilter } from '@/components/site-health/page-kind-filter';
-import { SubmittedSearch } from '@/components/site-health/submitted-search';
-import { Absence, printed } from '@/components/ui/absence';
-import { ClampText } from '@/components/ui/clamp-text';
-import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
-import { StatusMark } from '@/components/ui/status-mark';
-import { mutedWhenMissing, TableCell, TableRow, UrlText } from '@/components/ui/table';
-import { PageLink } from '@/components/site-health/page-link';
+import { IssueSuggestionTable } from '@/components/site-health/issue-suggestion-table';
 import { PageOpenContext } from '@/components/site-health/page-open-context';
-import { siteHealthQueries } from '@/lib/api/site-health-queries';
-import { formatCount, sharedOrigin } from '@/lib/format';
-import { ICONS } from '@/lib/icons';
-import { scoreTone } from '@/components/ui/score-gauge';
-import { formatScore } from '@/lib/site-health/status';
-import { useCursorTableQuery } from '@/lib/table/use-cursor-table-query';
+import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+import { TableCell, TableRow } from '@/components/ui/table';
 
 const COLUMNS: readonly DataTableColumn[] = [
-  { key: 'url', label: 'URL', kind: 'identity' },
-  { key: 'kind', label: 'Kind', kind: 'status', width: 'category' },
+  ...LEAD_COLUMNS,
   { key: 'title', label: 'Title', priority: 'low' },
-  { key: 'inlinks', label: 'Linked from', kind: 'number', width: 'figure' },
-  { key: 'depth', label: 'Depth', kind: 'number', width: 'figure' },
-  { key: 'web', label: 'Web fundamentals', kind: 'number', width: 'figure', priority: 'low' },
-  { key: 'aeo', label: 'AEO', kind: 'number', width: 'figure' },
+  ...METRIC_COLUMNS,
 ];
 
-function Score({ score }: Readonly<{ score: number | null }>) {
-  if (score === null) return <Absence state="not_measured" />;
-  return <StatusMark tone={scoreTone(score)}>{printed(formatScore(score))}</StatusMark>;
+export function IssueUrlTable(props: TableScope & Readonly<{ selection?: PageSelection }>) {
+  const { ruleId } = props;
+  if (isMetaSuggestionRule(ruleId)) return <IssueSuggestionTable {...props} rule={ruleId} />;
+  return <PlainIssueTable {...props} />;
 }
 
-export function IssueUrlTable({
-  workspaceId,
-  crawlId,
-  groupId,
-  ruleId,
-  initialPageKind = '',
-}: Readonly<{
-  workspaceId: string;
-  crawlId: string;
-  groupId: string;
-  ruleId: string;
-  initialPageKind?: string;
-}>) {
+function PlainIssueTable(scope: TableScope) {
+  const { workspaceId, crawlId, groupId } = scope;
   const openPage = useContext(PageOpenContext);
-  const [pageKind, setPageKind] = useState(initialPageKind);
-  const [search, setSearch] = useState('');
-  const { page, table } = useCursorTableQuery({
-    workspaceId,
-    scopeId: [crawlId, ruleId],
-    scope: [ruleId, pageKind, search],
-    query: (request) =>
-      siteHealthQueries.pages(workspaceId, crawlId, {
-        ...request,
-        rule: ruleId,
-        page_kind: pageKind || undefined,
-        query: search || undefined,
-      }),
-    noun: 'pages',
-    loading: 'Loading affected pages…',
-    subject: 'the affected pages',
-    empty: () => ({
-      kind: 'empty',
-      icon: ICONS.siteHealth,
-      headingLevel: 3,
-      heading: 'No affected pages match this view',
-    }),
-  });
-  const rows: readonly PageSummary[] = page?.items ?? [];
-  const origin = sharedOrigin(rows.map((row) => row.display_url));
+  const { rows, table, origin, filters } = useAffectedPages(scope);
   return (
     <DataTable
       title="Affected pages"
       columns={COLUMNS}
       toolbar={{
-        search: (
-          <SubmittedSearch
-            key={search}
-            query={search}
-            onApply={setSearch}
-            placeholder="Search URLs…"
-            label="Search URLs"
-          />
-        ),
-        filters: [pageKindFilter({ value: pageKind, onChange: setPageKind })],
+        ...filters(),
         actions: <IssuePagesExport workspaceId={workspaceId} crawlId={crawlId} groupId={groupId} />,
       }}
       {...table}
@@ -98,47 +49,11 @@ export function IssueUrlTable({
           key={row.site_url_id}
           onOpen={() => openPage?.({ crawlId: row.crawl_id, siteUrlId: row.site_url_id })}
         >
+          <LeadCells row={row} origin={origin} />
           <TableCell>
-            <PageLink
-              text="body"
-              underline="hover"
-              crawlId={row.crawl_id}
-              siteUrlId={row.site_url_id}
-              box="row-center"
-            >
-              <UrlText url={row.display_url} origin={origin} />
-            </PageLink>
+            <CurrentText text={row.title} />
           </TableCell>
-          <TableCell wrap="nowrap">
-            <PageKindBadge pageKind={row.page_kind} />
-          </TableCell>
-          <TableCell>
-            {row.title?.trim() ? (
-              <ClampText lines={1}>{row.title}</ClampText>
-            ) : (
-              <StatusMark tone="negative">Missing</StatusMark>
-            )}
-          </TableCell>
-          <TableCell numeric tone={mutedWhenMissing(row.inbound_count)}>
-            {row.inbound_count === null ? (
-              <Absence state="not_measured" />
-            ) : (
-              formatCount(row.inbound_count)
-            )}
-          </TableCell>
-          <TableCell numeric tone={mutedWhenMissing(row.depth_from_home)}>
-            {row.depth_from_home === null ? (
-              <Absence state="not_measured" />
-            ) : (
-              formatCount(row.depth_from_home)
-            )}
-          </TableCell>
-          <TableCell numeric>
-            <Score score={row.web_fundamentals_score} />
-          </TableCell>
-          <TableCell numeric>
-            <Score score={row.aeo_readiness_score} />
-          </TableCell>
+          <MetricCells row={row} />
         </TableRow>
       ))}
     </DataTable>

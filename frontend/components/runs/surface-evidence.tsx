@@ -29,7 +29,7 @@ function SignalCell({ present, label }: Readonly<{ present: boolean; label: stri
       <Inline as="span" inline>
         <Icon icon={present ? Check : Minus} tone={present ? 'positive' : 'ink-2'} />
         <span className="sr-only">{label}: </span>
-        <Text variant="body" tone={present ? 'positive' : 'ink-2'}>
+        <Text variant={present ? 'body' : 'description'} tone={present ? 'positive' : undefined}>
           {present ? 'Yes' : 'No'}
         </Text>
       </Inline>
@@ -52,9 +52,7 @@ function EntityRow({ entity }: Readonly<{ entity: SurfaceEntity }>) {
       <SignalCell present={entity.cited} label="Cited in the references" />
       <TableCell numeric>
         {entity.mention_order === null ? (
-          <Text variant="body" tone="ink-2">
-            Not named
-          </Text>
+          <Text variant="description">Not named</Text>
         ) : (
           `#${entity.mention_order}`
         )}
@@ -64,7 +62,7 @@ function EntityRow({ entity }: Readonly<{ entity: SurfaceEntity }>) {
 }
 
 const PRESENCE_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'brand', label: 'Brand' },
+  { key: 'brand', kind: 'identity', label: 'Brand' },
   { key: 'named', label: 'Named', width: 'figure' },
   { key: 'linked', label: 'Linked', width: 'figure' },
   { key: 'cited', label: 'Cited', width: 'figure' },
@@ -74,6 +72,7 @@ const PRESENCE_COLUMNS: readonly DataTableColumn[] = [
 function PresenceTable({ entities }: Readonly<{ entities: readonly SurfaceEntity[] }>) {
   return (
     <DataTable
+      paging={{ noun: 'entities' }}
       title="Who appeared, and how"
       columns={PRESENCE_COLUMNS}
       state={

@@ -7,8 +7,8 @@ import {
   batchLabel,
   buildLaunchPayload as buildWithLimits,
   clampRepetitions,
+  engineTabs,
   launchBlocker,
-  stepRepetitions,
   launchReadiness,
   promptBatches,
   PROMPT_BATCH_SIZE,
@@ -42,17 +42,6 @@ describe('clampRepetitions', () => {
     expect(clampRepetitions(0, limits)).toBe(2);
     expect(clampRepetitions(99, limits)).toBe(6);
     expect(clampRepetitions(4, limits)).toBe(4);
-  });
-
-  it('steps one at a time inside the range, and never below one before limits load', () => {
-    const limits = { audit_repetitions_min: 2, audit_repetitions_max: 6 };
-    expect([
-      stepRepetitions(2, -1, limits),
-      stepRepetitions(5, 1, limits),
-      stepRepetitions(6, 1, limits),
-      stepRepetitions(1, -1, null),
-      stepRepetitions(Number.NaN, 1, null),
-    ]).toEqual([2, 6, 6, 1, 2]);
   });
 });
 
@@ -196,5 +185,39 @@ describe('prompt batching', () => {
     const payload = buildLaunchPayload(selection({ promptIds: batch.map((prompt) => prompt.id) }));
     expect(payload.prompt_ids).toEqual(batch.map((prompt) => prompt.id));
     expect(payload.prompt_set_id).toBeUndefined();
+  });
+});
+
+describe('engineTabs', () => {
+  it('gives each transport that serves several engines its own tab and gathers the rest under direct APIs', () => {
+    const transports = {
+      chatgpt: 'openai',
+      chatgpt_search: 'dataforseo',
+      claude: 'anthropic',
+      gemini: 'xai',
+      google_ai_mode: 'dataforseo',
+      grok: 'xai',
+      perplexity: null,
+    } as const;
+    const tabs = engineTabs({
+      order: [
+        'chatgpt',
+        'chatgpt_search',
+        'claude',
+        'gemini',
+        'google_ai_mode',
+        'grok',
+        'perplexity',
+      ],
+      transportOf: (engine) => transports[engine as keyof typeof transports],
+    });
+    expect(tabs).toEqual([
+      { key: 'dataforseo', transport: 'dataforseo', engines: ['chatgpt_search', 'google_ai_mode'] },
+      { key: 'xai', transport: 'xai', engines: ['gemini', 'grok'] },
+      { key: 'direct', transport: null, engines: ['chatgpt', 'claude', 'perplexity'] },
+    ]);
+    expect(
+      engineTabs({ order: ['chatgpt'], transportOf: () => 'openai' }).map((tab) => tab.key),
+    ).toEqual(['direct']);
   });
 });

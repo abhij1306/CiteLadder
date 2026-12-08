@@ -8,6 +8,7 @@
 @import '../../components/marketing/art/art.css';
 @import '../../components/marketing/art/article-art.css';
 @import '../../components/marketing/art/art-app.css';
+@import '../../components/marketing/art/connector-roll.css';
 @import '../../components/marketing/chrome/announcement-pill.css';
 @import '../../components/marketing/chrome/breadcrumbs.css';
 @import '../../components/marketing/chrome/cookie-banner.css';
@@ -22,6 +23,8 @@
 @import '../../components/marketing/sections/card-rail.css';
 @import '../../components/marketing/sections/cards.css';
 @import '../../components/marketing/sections/features.css';
+@import '../../components/marketing/sections/integration-cards.css';
+@import '../../components/marketing/sections/integration-logo.css';
 @import '../../components/marketing/sections/heroes.css';
 @import '../../components/marketing/sections/page-form.css';
 @import '../../components/marketing/sections/page-highlight.css';

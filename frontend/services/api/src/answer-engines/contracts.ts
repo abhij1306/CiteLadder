@@ -3,7 +3,7 @@ import { enginesOfKind } from '../config/providers.ts';
 
 export const answerRequestSchema = z.object({
   logical_engine: z.enum(enginesOfKind('llm')),
-  transport_provider: z.enum(['openai', 'google', 'anthropic']),
+  transport_provider: z.enum(['openai', 'google', 'anthropic', 'xai', 'dataforseo', 'cloro']),
   transport_model: z.string().min(1),
   prompt: z.string().min(1),
   system_instruction: z.string(),

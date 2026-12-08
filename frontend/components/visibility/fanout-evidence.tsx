@@ -51,7 +51,7 @@ import { SegmentedControl } from '@/components/ui/tabs';
 const TITLE = 'Query fan-outs';
 
 const COLUMNS: readonly DataTableColumn[] = [
-  { key: 'search', label: 'Search' },
+  { key: 'search', kind: 'identity', label: 'Search' },
   { key: 'surface', label: 'Surface', width: 'name' },
   { key: 'occurrences', label: 'Occurrences', width: 'figure', kind: 'number' },
   ...METRIC_COLUMNS,
@@ -379,7 +379,7 @@ function SearchGroupRows({
       ))}
       {note ? (
         <TableRow>
-          <TableCell colSpan={COLUMNS.length} tone="ink-2">
+          <TableCell colSpan={COLUMNS.length} meta>
             {note}
           </TableCell>
         </TableRow>

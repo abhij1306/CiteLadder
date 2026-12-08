@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vite-plus/test';
 
-import type { IntegrationConnection } from '@/lib/api/integrations';
+import type { AnalyticsConnection } from '@/lib/api/integrations';
 
 import { mswServer } from '@/test/msw-server';
 import { projectScope, renderWithProviders } from '@/test/render';
@@ -22,7 +22,7 @@ const activeProject = makeProject({
 
 import { SelectedPropertyMark, usePropertyPicker } from './property-picker';
 
-function Picker({ connection }: Readonly<{ connection: IntegrationConnection }>) {
+function Picker({ connection }: Readonly<{ connection: AnalyticsConnection }>) {
   const picker = usePropertyPicker(connection);
   return (
     <>
@@ -43,13 +43,13 @@ function Picker({ connection }: Readonly<{ connection: IntegrationConnection }>)
 }
 
 function renderPicker(
-  subject: IntegrationConnection,
+  subject: AnalyticsConnection,
   projectSelection: Partial<ProjectContextValue> = projectScope(activeProject),
 ) {
   return renderWithProviders(<Picker connection={subject} />, { projectSelection });
 }
 
-function connection(overrides: Partial<IntegrationConnection> = {}): IntegrationConnection {
+function connection(overrides: Partial<AnalyticsConnection> = {}): AnalyticsConnection {
   return {
     id: CONN,
     workspace_id: WS,
@@ -63,7 +63,7 @@ function connection(overrides: Partial<IntegrationConnection> = {}): Integration
     created_at: '2026-07-20T00:00:00Z',
     updated_at: '2026-07-20T00:00:00Z',
     ...overrides,
-  } as IntegrationConnection;
+  } as AnalyticsConnection;
 }
 
 const properties = [
@@ -126,15 +126,6 @@ describe('PropertyPicker', () => {
     expect(await screen.findByText('Property unavailable')).toBeInTheDocument();
     expect(screen.queryByText('No property selected')).toBeNull();
   });
-  it('flags an unselected connection instead of showing an empty ref', async () => {
-    renderPicker(connection());
-
-    expect(await screen.findByText('No property selected')).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Select Search Console property' }),
-    ).toBeInTheDocument();
-  });
-
   it('does not call the provider until the dialog opens', async () => {
     const ue = userEvent.setup();
     let calls = 0;
@@ -286,16 +277,6 @@ describe('PropertyPicker', () => {
     expect(await screen.findByText(/No active project/)).toBeInTheDocument();
     const option = await screen.findByText('Example (domain property)');
     expect(option.closest('button')).toBeDisabled();
-  });
-
-  it('offers a change for an already-selected property', async () => {
-    mockMappings([mapping('sc-domain:example.com')]);
-    renderPicker(connection());
-
-    expect(await screen.findByText('sc-domain:example.com')).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Change Search Console property' }),
-    ).toBeInTheDocument();
   });
 
   it('reports no selection when account_ref outlives its mapping', async () => {

@@ -1,0 +1,187 @@
+{
+  "version": "0.1.20261117",
+  "status_code": 20000,
+  "status_message": "Ok.",
+  "time": "5.1574 sec.",
+  "cost": 0.006221,
+  "tasks_count": 1,
+  "tasks_error": 0,
+  "tasks": [
+    {
+      "id": "12041837-2641-0612-0000-4e3bd60777f6",
+      "status_code": 20000,
+      "status_message": "Ok.",
+      "time": "5.1015 sec.",
+      "cost": 0.006221,
+      "result_count": 1,
+      "path": ["v3", "ai_optimization", "perplexity", "llm_responses", "live"],
+      "data": {
+        "api": "ai_optimization",
+        "function": "llm_responses",
+        "se": "perplexity",
+        "user_prompt": "Is Monzo a good bank for freelancers in the UK, and what do people say about it?",
+        "model_name": "sonar",
+        "max_output_tokens": 700,
+        "web_search_country_iso_code": "GB",
+        "tag": "fixture-recording"
+      },
+      "result": [
+        {
+          "model_name": "sonar",
+          "input_tokens": 28,
+          "output_tokens": 593,
+          "reasoning_tokens": 0,
+          "web_search": true,
+          "money_spent": 0.005621,
+          "datetime": "2026-12-04 18:37:59 +00:00",
+          "items": [
+            {
+              "type": "message",
+              "sections": [
+                {
+                  "type": "text",
+                  "text": "Yes—**Monzo is generally a good choice for UK freelancers**, especially sole traders who are paid digitally in GBP and want simple budgeting, tax savings and app-based banking. Its free Business Lite account is often sufficient, while paid plans add features such as invoicing, accounting integrations and automated Tax Pots.[1][4]\n\n## Why freelancers like it\n\n- **Tax Pots:** You can automatically set aside a percentage of incoming payments for Self Assessment, VAT or other tax bills.[1][4]\n- **Good mobile app:** Customers commonly praise the fast app, spending visibility, notifications, budgeting tools and quick account opening.[2][3]\n- **Low entry cost:** Business Lite is available at no monthly fee and supports unlimited bank transfers, making it attractive for straightforward freelance work.[1]\n- **Accounting and invoicing features:** Paid plans can integrate with accounting software and provide invoicing tools; check the current plan details before subscribing.[1][4]\n- **Strong customer sentiment overall:** Reviews and freelancer communities tend to rate Monzo highly, with positive comments about convenience, support for budgeting and easy switching.[1][3]\n\n## Common complaints\n\n- **Account restrictions or freezes:** Some reviewers report accounts being frozen or restricted during security checks, with insufficient explanation and slow resolution.[2][3]\n- **App-only support:** Customer service is mainly handled through in-app chat, which can be frustrating for urgent or complicated payment and compliance issues.[2][4]\n- **Limited cash handling:** Monzo is less suitable if clients pay you in cash or you regularly need to deposit cash.[3][4]\n- **Limited branch and lending services:** There are no traditional branches, and it may not suit freelancers who need substantial overdraft facilities, specialist credit or face-to-face banking.[2][3]\n- **International work can be costly or less convenient:** Monzo works well for receiving GBP, but freelancers with frequent multi-currency transactions may prefer a specialist provider such as Wise alongside—or instead of—Monzo.[5]\n\n## What people say\n\nThe overall pattern is **very positive for everyday digital banking**, with customers highlighting the app, Pots, speed and ease of use. Freelancer-specific comments particularly praise the ability to automatically move part of each payment into a tax reserve.[1][3] Negative reviews concentrate disproportionately on account freezes, onboarding delays and difficulty resolving complex issues through chat rather than on routine banking functionality.[2][6]\n\n**Verdict:** Monzo is a strong fit if you are a UK freelancer who works digitally, mainly receives bank transfers or card payments, and values automated tax saving. Consider Starling or another provider if you handle significant cash, require branch or phone support, need more advanced business banking, or regularly deal in multiple currencies.",
+                  "annotations": [
+                    {
+                      "title": "What's the best business bank account for UK freelancers?",
+                      "url": "https://www.beingfreelance.com/freelance-articles/whats-the-best-bank-account-for-uk-freelancers",
+                      "start_index": null,
+                      "end_index": null,
+                      "text": null
+                    },
+                    {
+                      "title": "Monzo Review 2026: Is Monzo Bank Safe & Worth It? - BankingRating",
+                      "url": "https://bankingrating.com/blog/monzo-review-is-monzo-bank-safe-worth-it/",
+                      "start_index": null,
+                      "end_index": null,
+                      "text": null
+                    },
+                    {
+                      "title": "Monzo Business Account Review 2026 | BankingGeek",
+                      "url": "https://bankinggeek.com/en/monzo-business-account-review/",
+                      "start_index": null,
+                      "end_index": null,
+                      "text": null
+                    },
+                    {
+                      "title": "Monzo Business for freelancers: a review from a real sole trader",
+                      "url": "https://www.referralplug.co.uk/blog/monzo-business-for-freelancers",
+                      "start_index": null,
+                      "end_index": null,
+                      "text": null
+                    },
+                    {
+                      "title": "Monzo Review (2026): Is It Worth It for Freelancers?",
+                      "url": "https://feebite.com/platforms/monzo",
+                      "start_index": null,
+                      "end_index": null,
+                      "text": null
+                    },
+                    {
+                      "title": "Monzo Review for Small Businesses and Sole Traders",
+                      "url": "https://www.businesscomparison.com/blog/banking-finance/monzo-review",
+                      "start_index": null,
+                      "end_index": null,
+                      "text": null
+                    },
+                    {
+                      "title": "Monzo Business Account Review - SelfEmployed360",
+                      "url": "https://www.selfemployed360.com/monzo-business-account-review/",
+                      "start_index": null,
+                      "end_index": null,
+                      "text": null
+                    },
+                    {
+                      "title": "Is Monzo worth it? A review after 9 years as a customer",
+                      "url": "https://www.referralplug.co.uk/blog/is-monzo-worth-it",
+                      "start_index": null,
+                      "end_index": null,
+                      "text": null
+                    },
+                    {
+                      "title": "Is Monzo Pro Worth Paying For? - BEING FREELANCE",
+                      "url": "https://www.beingfreelance.com/freelance-articles/is-monzo-pro-worth-paying-for",
+                      "start_index": null,
+                      "end_index": null,
+                      "text": null
+                    },
+                    {
+                      "title": "Monzo Review 2026: Fees, Savings, Loans and Is It Safe?",
+                      "url": "https://generationmoney.co.uk/monzo-review/",
+                      "start_index": null,
+                      "end_index": null,
+                      "text": null
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "fan_out_queries": null,
+          "search_results": [
+            {
+              "title": "What's the best business bank account for UK freelancers?",
+              "url": "https://www.beingfreelance.com/freelance-articles/whats-the-best-bank-account-for-uk-freelancers",
+              "date": "2026-12-02 00:00:00 +00:00",
+              "snippet": "Here’s what the Starling Superfans have to say:\n...\n## Monzo\nMonzo business accounts are popular with freelancers.\n●      **Integrates with accounting software (paid plans)\n**● **Invoicing\n**● **Multi-user access\n**● **Tax pots with auto saving\n**● **Making Tax Digital integrated\n**● **Receive and m..."
+            },
+            {
+              "title": "Monzo Review 2026: Is Monzo Bank Safe & Worth It? - BankingRating",
+              "url": "https://bankingrating.com/blog/monzo-review-is-monzo-bank-safe-worth-it/",
+              "date": "2026-11-11 00:00:00 +00:00",
+              "snippet": "# Monzo Review 2026\nBottom line: Monzo is a bank which is very secure, complies with all laws and regulations, and is one of the best banks in the UK for people who need mobile banking with good budgeting and rapid set-up.\nIt is especially suitable for people who make frequent transactions, freelanc..."
+            },
+            {
+              "title": "Monzo Business Account Review 2026 | BankingGeek",
+              "url": "https://bankinggeek.com/en/monzo-business-account-review/",
+              "date": "2026-10-17 00:00:00 +00:00",
+              "snippet": "Monzo Business Account\n# Monzo Business Account: review 2026\n4.0 /5 ★★★★☆Very good\n...\n## Summary\nMonzo Business Account is a fully licensed UK bank account aimed at sole traders and small limited companies that want clean, app-first banking with genuine FSCS protection up to 120,000 GBP per person ..."
+            },
+            {
+              "title": "Monzo Business for freelancers: a review from a real sole trader",
+              "url": "https://www.referralplug.co.uk/blog/monzo-business-for-freelancers",
+              "date": "2026-12-02 00:00:00 +00:00",
+              "snippet": "A first-hand review of Monzo Business for freelancers and sole traders, covering Tax Pots, invoicing, accounting integrations and Making Tax Digital readiness, with how Starling, Tide, Mettle and Wise compare.\n...\nMonzo Business is a current account for UK-based sole traders and limited companies, r..."
+            },
+            {
+              "title": "Monzo Review (2026): Is It Worth It for Freelancers?",
+              "url": "https://feebite.com/platforms/monzo",
+              "date": "2026-11-01 00:00:00 +00:00",
+              "snippet": "# Monzo Review (2026): Is It Worth It for Freelancers?\nHonest Monzo review for freelancers.\n...\nMonzo is the UK's most popular neobank.\nWhile it doesn't replace Wise for FX, it's a great UK current account to receive GBP into, with excellent budgeting and notification features.\n...\n**Rating: 4.5/5**..."
+            },
+            {
+              "title": "Monzo Review for Small Businesses and Sole Traders",
+              "url": "https://www.businesscomparison.com/blog/banking-finance/monzo-review",
+              "date": "2026-12-04 00:00:00 +00:00",
+              "snippet": "For most UK sole traders and small limited companies that bank digitally, yes.\nMonzo Business is a fully licensed UK bank with FSCS protection.\n...\nIn a February 2026 independent service quality survey, it ranked first among business current account providers for overall service quality, with 85% of..."
+            },
+            {
+              "title": "Monzo Business Account Review - SelfEmployed360",
+              "url": "https://www.selfemployed360.com/monzo-business-account-review/",
+              "date": "2026-12-01 00:00:00 +00:00",
+              "snippet": "- Freelancers who want a simple but effective business account to keep funds and transactions separate from their day-to-day personal accounts.\n...\nAlthough 79% of customers leaving a review for Monzo on Trustpilot have given the bank 5 out of 5 stars, there have been a few frustrations, including t..."
+            },
+            {
+              "title": "Is Monzo worth it? A review after 9 years as a customer",
+              "url": "https://www.referralplug.co.uk/blog/is-monzo-worth-it",
+              "date": "2026-11-23 00:00:00 +00:00",
+              "snippet": "A first-person Monzo review after nine years as a customer, covering the free account, paid plans, savings rates, travel spending, borrowing, and whether Monzo is worth switching to in 2026.\n...\nThe question I want to answer here isn't whether Monzo is a good bank; it is.\nThe question is whether it'..."
+            },
+            {
+              "title": "Is Monzo Pro Worth Paying For? - BEING FREELANCE",
+              "url": "https://www.beingfreelance.com/freelance-articles/is-monzo-pro-worth-paying-for",
+              "date": "2026-11-12 00:00:00 +00:00",
+              "snippet": "Monzo Business is one of the Being Freelance Community’s recommended banks for UK freelancers.\n...\nThis means your business bank transactions are accessible directly via the likes of Xero and FreeAgent.\nBUT this is a free option with business banking from Starling and Mettle.\nSo if this is the only ..."
+            },
+            {
+              "title": "Monzo Review 2026: Fees, Savings, Loans and Is It Safe?",
+              "url": "https://generationmoney.co.uk/monzo-review/",
+              "date": "2026-11-18 00:00:00 +00:00",
+              "snippet": "# Monzo review 2026: is it the best digital bank in the UK?\n...\nOverall, Monzo offers a very good banking service and combines innovative features with traditional banking\nOverall, Monzo offers a very good banking service and combines innovative features with traditional banking.\n...\n## Monzo custom..."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

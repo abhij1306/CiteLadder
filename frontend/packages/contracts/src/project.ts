@@ -287,6 +287,9 @@ export const promptFormLimitsSchema = responseObject({
 });
 
 export const promptBulkResultSchema = responseObject({ count: z.number().int() });
+export const promptCheckResultSchema = responseObject({
+  unmatched: z.array(z.number().int().nonnegative()),
+});
 
 export const promptSetListSchema = responseObject({
   prompt_sets: z.array(promptSetSchema),

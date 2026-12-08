@@ -51,7 +51,7 @@ export function DemandEvidenceDrawer({
               aria-label={`Open the Action for ${details.target}`}
             />
           ) : null}
-          <TextLink underline="hover" box="go" href={demandSignalHandoffHref(signal)}>
+          <TextLink text="link" underline="hover" box="go" href={demandSignalHandoffHref(signal)}>
             Ask agent
           </TextLink>
         </Inline>
@@ -72,12 +72,12 @@ export function DemandEvidenceDrawer({
           <SectionBleed rows>
             {details.pages.map((page) => (
               <Stack key={page.url} gap="tight">
-                <Text as="div" variant="caption-strong" tone="ink" box="row">
+                <Text as="div" variant="caption-value" box="row">
                   <UrlText url={page.url} />
                 </Text>
                 <Inline gap="none" justify="between">
                   <Text variant="caption">{formatCount(page.impressions)} impressions</Text>
-                  <Text variant="caption-strong" tone="ink" numeric>
+                  <Text variant="caption-value" numeric>
                     {formatPercent(page.share)} query share
                   </Text>
                 </Inline>
@@ -96,7 +96,7 @@ export function DemandEvidenceDrawer({
             <Inline gap="none" align="stretch" justify="between">
               <Text variant="caption">Position band</Text>
               {details.positionBand !== null ? (
-                <Text variant="caption-strong" tone="ink">
+                <Text variant="caption-value">
                   Positions {details.positionBand}.0 – {details.positionBand}.9
                 </Text>
               ) : (
@@ -146,7 +146,7 @@ function ProvenanceRow({ label, children }: Readonly<{ label: string; children: 
       <Text as="dt" variant="caption">
         {label}
       </Text>
-      <Text as="dd" variant="caption" tone="ink" numeric>
+      <Text as="dd" variant="caption-value" numeric>
         {children}
       </Text>
     </Inline>
@@ -162,13 +162,9 @@ function demandEvidenceDetails(signal: DemandSignal) {
     cohortMedianCtr: numericMetric(signal, 'cohort_median_ctr'),
     positionBand:
       typeof rawBand === 'number' && Number.isFinite(rawBand) ? Math.floor(rawBand) : null,
-    metricRowCount: sourceCount(evidence.source_metric_row_ids),
-    artifactCount: sourceCount(evidence.source_artifact_ids),
+    metricRowCount: signal.source_metric_row_count,
+    artifactCount: signal.source_artifact_count,
   };
-}
-
-function sourceCount(value: unknown): number | null {
-  return Array.isArray(value) ? value.length : null;
 }
 
 function ProvenanceCount({ value }: Readonly<{ value: number | null }>) {

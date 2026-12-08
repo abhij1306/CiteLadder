@@ -50,7 +50,7 @@ export function SourcesView({
   if (!parsed.success) {
     const missing = notYetMeasuredMessage(state.result?.evidence);
     return (
-      <Text as="p" variant="body" tone="ink-2" role={missing ? undefined : 'alert'}>
+      <Text as="p" variant="description" role={missing ? undefined : 'alert'}>
         {missing ?? 'Source evidence is unavailable for the selected audit. Retry or reconnect.'}
       </Text>
     );
@@ -116,7 +116,7 @@ export function SourcesView({
         </TableBody>
       </Table>
       {!data.items.length && (
-        <Text as="p" variant="body" tone="ink-2">
+        <Text as="p" variant="description">
           No citations observed in this selection.
         </Text>
       )}
@@ -140,7 +140,7 @@ export function SourcesView({
           <Text as="h3" variant="label">
             {answer.prompt_text}
           </Text>
-          <Text as="p" variant="body" tone="ink-2">
+          <Text as="p" variant="description">
             {answer.answer_text ?? 'Fetch the referenced answer for its retained text.'}
           </Text>
           <Text as="p" variant="caption">
@@ -170,7 +170,7 @@ export function SiteHealthView({ state, controller }: Props) {
       .extend({ reason: z.literal('no_site_snapshot') })
       .safeParse(state.result?.evidence);
     return (
-      <Text as="p" variant="body" tone="ink-2" role={missing.success ? undefined : 'alert'}>
+      <Text as="p" variant="description" role={missing.success ? undefined : 'alert'}>
         {missing.success
           ? 'No persisted Site Health snapshot. Start a crawl in CiteLadder, then return.'
           : 'Site Health evidence is unavailable. Retry or reconnect.'}
@@ -183,7 +183,7 @@ export function SiteHealthView({ state, controller }: Props) {
       <SectionHeader>
         <SectionTitle>Persisted Site Health</SectionTitle>
       </SectionHeader>
-      <Text as="p" variant="body" tone="ink-2">
+      <Text as="p" variant="description">
         Web fundamentals: {site.scores.web_fundamentals ?? 'Unavailable'} · AEO readiness:{' '}
         {site.scores.aeo_readiness ?? 'Unavailable'} · measurement coverage:{' '}
         {formattedText(rate(site.scores.aeo_measurement_coverage))}
@@ -250,12 +250,12 @@ export function SiteHealthView({ state, controller }: Props) {
         </Button>
       </div>
       {findingsError && (
-        <Text as="p" variant="body" tone="ink-2" role="alert">
+        <Text as="p" variant="description" role="alert">
           Actions are unavailable. Retry or reconnect.
         </Text>
       )}
       {pagesError && (
-        <Text as="p" variant="body" tone="ink-2" role="alert">
+        <Text as="p" variant="description" role="alert">
           Page evidence is unavailable. Retry or reconnect.
         </Text>
       )}
@@ -266,12 +266,12 @@ export function SiteHealthView({ state, controller }: Props) {
         </div>
       )}
       {findings?.state === 'unavailable' && (
-        <Text as="output" variant="body" tone="ink-2" box="block">
+        <Text as="output" variant="description" box="block">
           Actions are unavailable. Retry or reconnect.
         </Text>
       )}
       {findings?.state === 'available' && !findings.items.length && (
-        <Text as="output" variant="body" tone="ink-2" box="block">
+        <Text as="output" variant="description" box="block">
           No open Actions for this project.
         </Text>
       )}
@@ -281,7 +281,7 @@ export function SiteHealthView({ state, controller }: Props) {
             {action.target_label}
           </Text>
           {action.approach && (
-            <Text as="p" variant="body" tone="ink-2">
+            <Text as="p" variant="description">
               {action.approach}
             </Text>
           )}

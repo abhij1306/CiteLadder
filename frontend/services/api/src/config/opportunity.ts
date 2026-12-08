@@ -304,6 +304,28 @@ export const opportunities = {
       severity: 'medium',
       title: "Competitors rank for a keyword you don't",
     },
+    rank_keyword_dropped: {
+      action_path: 'owned',
+      enabled: true,
+      opportunity_type: 'traffic',
+      remediation:
+        'This tracked keyword ranked in the top 10 on Google at its previous check and is outside it at the latest one. Compare your page with the results that now rank above it, improve it for the search, and confirm at the next rank check.',
+      rule_id: 'rank_keyword_dropped',
+      check_kind: null,
+      severity: 'medium',
+      title: 'Tracked keyword dropped out of the top 10',
+    },
+    rank_aio_citation_lost: {
+      action_path: 'owned',
+      enabled: true,
+      opportunity_type: 'visibility',
+      remediation:
+        'The Google AI Overview for this tracked keyword cited your site at its previous check and does not at the latest one. Compare your page with the sources the overview cites now, answer the search as directly, and confirm at the next rank check.',
+      rule_id: 'rank_aio_citation_lost',
+      check_kind: null,
+      severity: 'medium',
+      title: 'AI Overview stopped citing you for a tracked keyword',
+    },
     content_gap_improve_page: {
       action_path: 'owned',
       enabled: true,
@@ -430,6 +452,12 @@ export const opportunities = {
     GAP_FACTOR_BASE: 2,
     GAP_FACTOR_PER_EXTRA_COMPETITOR: 0.5,
     GAP_FACTOR_CAP: 3,
+  },
+  RANK_TRACKING: {
+    RULE_DROPPED: 'rank_keyword_dropped',
+    RULE_AIO_LOST: 'rank_aio_citation_lost',
+    VALUE_FACTOR: 1,
+    GAP_FACTOR: 1,
   },
   CONTENT_GAP: {
     RULE_IMPROVE_PAGE: 'content_gap_improve_page',

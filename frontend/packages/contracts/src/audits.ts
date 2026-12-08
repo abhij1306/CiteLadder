@@ -10,7 +10,7 @@ import { executionPerceptionSchema } from './visibility-perception.ts';
 const responseObject = <Shape extends z.ZodRawShape>(shape: Shape) => z.object(shape);
 const uuid = () => z.uuid();
 
-export const auditScopeSchema = z.enum(['brand', 'commerce', 'probe']);
+export const auditScopeSchema = z.enum(['brand', 'commerce', 'probe', 'rank']);
 
 export const auditStatusSchema = z.enum([
   'draft',
@@ -74,6 +74,7 @@ export const auditScheduleCadenceSchema = z.enum([
   'hourly',
   'daily',
   'weekly',
+  'monthly',
 ]);
 
 export const auditScheduleSchema = responseObject({

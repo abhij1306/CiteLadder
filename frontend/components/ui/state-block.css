@@ -1,0 +1,20 @@
+:root:not([data-public-surface]) [data-status-art] {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--spacing-status-art);
+  height: var(--spacing-status-art);
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background-image: radial-gradient(
+    circle at center top,
+    var(--color-status-art-from) 0%,
+    var(--color-status-art-to) 100%
+  );
+  color: var(--color-status-art-glyph);
+}
+:root:not([data-public-surface]) [data-status-pattern] {
+  position: absolute;
+  top: 0;
+  left: 0;
+}

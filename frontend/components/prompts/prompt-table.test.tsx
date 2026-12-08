@@ -49,50 +49,6 @@ function renderTable(prompts: Prompt[]) {
 }
 
 describe('PromptTable pagination', () => {
-  it('says a Commerce prompt has no per-prompt figures while a brand prompt shows its own', () => {
-    const COMMERCE_SET = '44444444-4444-4444-8444-444444444444';
-    const brandPrompt = makePrompt(1);
-    const shelfPrompt = makePrompt(2, { prompt_set_id: COMMERCE_SET });
-    render(
-      <MemoryRouter>
-        <TooltipProvider>
-          <PromptTable
-            prompts={[brandPrompt, shelfPrompt]}
-            commerceSetIds={new Set([COMMERCE_SET])}
-            measurements={
-              new Map([
-                [
-                  brandPrompt.id,
-                  {
-                    visibilityRate: 0.5,
-                    ownedCitationRate: 0.25,
-                    change: { kind: 'first' },
-                    position: 2,
-                    shareOfVoice: null,
-                    sentiment: null,
-                    answer: ANSWER,
-                    mentions: 0,
-                    brands: [],
-                    named: [],
-                    sources: [],
-                  },
-                ],
-              ])
-            }
-          />
-        </TooltipProvider>
-      </MemoryRouter>,
-    );
-
-    const [, brandRow, shelfRow] = screen.getAllByRole('row');
-    expect(within(brandRow!).getAllByRole('cell')[2]!.textContent).toBe('50.0%');
-    const shelfCells = within(shelfRow!).getAllByRole('cell');
-    expect(shelfCells[2]!.textContent).toBe('—Measured with Shopping');
-    expect(shelfRow!.querySelectorAll('[data-absence="not_applicable"]')).toHaveLength(7);
-    expect(shelfCells).toHaveLength(within(brandRow!).getAllByRole('cell').length);
-    expect(within(shelfRow!).queryByText('Not measured')).toBeNull();
-  });
-
   it('shows each question with its topic, captioning only a prompt that audits skip', () => {
     render(
       <MemoryRouter>
@@ -172,6 +128,7 @@ describe('PromptTable pagination', () => {
                       negative: 5,
                       net_sentiment: 50,
                     },
+                    shopping: { carousel: 3, observed: 5, share: 0.6 },
                     answer: ANSWER,
                     mentions: 4,
                     brands: [
@@ -198,6 +155,7 @@ describe('PromptTable pagination', () => {
                       negative: 2,
                       net_sentiment: 0,
                     },
+                    shopping: { carousel: 0, observed: 0, share: null },
                     answer: ANSWER,
                     mentions: 0,
                     brands: [],
@@ -230,17 +188,27 @@ describe('PromptTable pagination', () => {
       expect.stringMatching(/^Sources/),
       expect.stringMatching(/^Position/),
       expect.stringMatching(/^Share of voice/),
+      expect.stringMatching(/^Shopping/),
       expect.stringMatching(/^Sentiment/),
       'Actions',
     ]);
     const cells = within(row!).getAllByRole('cell');
     const unnamedCells = within(unnamedRow!).getAllByRole('cell');
-    expect([2, 8, 9].map((index) => cells[index]!.textContent)).toEqual(['50.0%', '40.0%', '+50']);
-    expect(unnamedCells.slice(7, 10).map((cell) => cell.textContent)).toEqual([
+    expect([2, 8, 9, 10].map((index) => cells[index]!.textContent)).toEqual([
+      '50.0%',
+      '40.0%',
+      '60.0%',
+      '+50',
+    ]);
+    expect(unnamedCells.slice(7, 9).map((cell) => cell.textContent)).toEqual([
       '—Not named',
       '0.0%',
-      '—Too few',
     ]);
+    expect(unnamedCells[9]!.querySelector('[data-absence]')).toHaveAttribute(
+      'data-absence',
+      'not_applicable',
+    );
+    expect(unnamedCells[10]!.textContent).toBe('—Too few');
     expect(cells[7]!.textContent).toBe('2.0');
     expect(cells[4]).toHaveTextContent('AcmeAGlobexGInitechI+1 more');
     expect(cells[5]!.textContent).toBe('25.0%');
@@ -381,6 +349,7 @@ describe('PromptTable pagination', () => {
       position: null,
       shareOfVoice: null,
       sentiment: null,
+      shopping: null,
       answer: ANSWER,
       mentions: 0,
       brands: [],

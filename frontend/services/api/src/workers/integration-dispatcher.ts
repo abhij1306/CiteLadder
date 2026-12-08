@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database } from '../db/database.ts';
 import { ApiError } from '../errors.ts';
 import { IntegrationClient } from '../integrations/client.ts';
-import { endpoints, integrationSettings } from '../integrations/config.ts';
+import { endpoints, integrationSettings, OAUTH_PROVIDERS } from '../integrations/config.ts';
 import {
   claimRevocation,
   markGrantRevoked,
@@ -19,17 +19,20 @@ const settings = integrationSettings();
 export class IntegrationDispatcher {
   readonly #db: Database;
   readonly #client: Pick<IntegrationClient, 'secrets' | 'revoke'>;
+  readonly #scheduledSync: boolean;
 
   constructor(
     db: Database,
     client: Pick<IntegrationClient, 'secrets' | 'revoke'> = new IntegrationClient(),
+    scheduledSync = settings.scheduled_sync_enabled,
   ) {
     this.#db = db;
     this.#client = client;
+    this.#scheduledSync = scheduledSync;
   }
 
   async runOnce(canAdmit = () => true): Promise<void> {
-    if (canAdmit()) await this.#schedule(canAdmit);
+    if (this.#scheduledSync && canAdmit()) await this.#schedule(canAdmit);
     if (canAdmit()) await this.#revoke(canAdmit);
   }
 
@@ -59,7 +62,7 @@ export class IntegrationDispatcher {
             .select('run.created_at as last_scheduled')
             .whereRef('run.mapping_id', '=', 'mapping.id')
             .whereRef('run.workspace_id', '=', 'mapping.workspace_id')
-            .where('run.sync_kind', '=', 'scheduled')
+            .where('run.sync_kind', 'in', ['scheduled', 'catch_up'])
             .orderBy('run.created_at', 'desc')
             .limit(1)
             .as('scheduled'),
@@ -68,7 +71,7 @@ export class IntegrationDispatcher {
       .select('scheduled.last_scheduled')
       .where('mapping.status', '=', 'active')
       .where('grant.status', '=', 'connected')
-      .where('connection.provider', 'in', ['gsc', 'ga4', 'bing'])
+      .where('connection.provider', 'in', [...OAUTH_PROVIDERS, 'bigcommerce'])
       .execute();
     const now = Date.now();
     for (const target of targets) {
@@ -115,7 +118,10 @@ export class IntegrationDispatcher {
       } catch {
         token = null;
       }
-      if (token !== null) {
+      if (
+        token !== null &&
+        Object.hasOwn(endpoints.INTEGRATION_OAUTH_REVOKE_URLS, grant.transport)
+      ) {
         await client.revoke(
           grant.transport as keyof typeof endpoints.INTEGRATION_OAUTH_REVOKE_URLS,
           token,

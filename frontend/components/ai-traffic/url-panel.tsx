@@ -192,7 +192,7 @@ function CrawlerTable({
 }: Readonly<{ rows: UrlEvidenceData['crawls']; botLabel: (botId: string) => string }>) {
   if (!rows.length) return null;
   return (
-    <DataTable title="Crawlers" columns={CRAWLER_COLUMNS}>
+    <DataTable paging={{ noun: 'crawlers' }} title="Crawlers" columns={CRAWLER_COLUMNS}>
       {rows.map((row) => (
         <TableRow key={row.bot_id}>
           <TableCell>{botLabel(row.bot_id)}</TableCell>
@@ -218,7 +218,7 @@ const REFERRAL_COLUMNS: readonly DataTableColumn[] = [
 function ReferralTable({ rows }: Readonly<{ rows: UrlEvidenceData['referrals'] }>) {
   if (!rows.length) return null;
   return (
-    <DataTable title="AI referrals" columns={REFERRAL_COLUMNS}>
+    <DataTable paging={{ noun: 'referrals' }} title="AI referrals" columns={REFERRAL_COLUMNS}>
       {rows.map((row) => (
         <TableRow key={row.ai_source}>
           <TableCell>{aiSourceLabel(row.ai_source)}</TableCell>
@@ -238,7 +238,7 @@ const CITATION_COLUMNS: readonly DataTableColumn[] = [
 function CitationTable({ rows }: Readonly<{ rows: UrlEvidenceData['citations'] }>) {
   if (!rows.length) return null;
   return (
-    <DataTable title="Tracked citations" columns={CITATION_COLUMNS}>
+    <DataTable paging={{ noun: 'citations' }} title="Tracked citations" columns={CITATION_COLUMNS}>
       {rows.map((run) => (
         <TableRow key={run.audit_id}>
           <TableCell>{formatWindowDate(run.date)}</TableCell>

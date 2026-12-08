@@ -128,6 +128,7 @@ const FAMILY_LABEL: Record<string, string> = {
   sources: 'Sources',
   search_console: 'Search Console',
   search_intelligence: 'Keyword research',
+  rank_tracking: 'Rank tracking',
   site_health: 'Site health',
   link_graph: 'Link graph',
   site_changes: 'Site changes',

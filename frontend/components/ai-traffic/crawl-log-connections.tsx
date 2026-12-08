@@ -8,6 +8,7 @@ import {
 } from '@/lib/ai-traffic/use-crawl-connections';
 import type { crawlSourceSchema } from '@citeladder/contracts/ai-traffic';
 import type { z } from 'zod';
+import { JoinMark, Joined } from '@/components/ui/joined';
 import { Absence } from '@/components/ui/absence';
 import { ActionButton } from '@/components/ui/actions';
 import { Button, IconButton } from '@/components/ui/button';
@@ -41,7 +42,7 @@ import { formatCount } from '@/lib/format';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
 
 const SOURCE_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'source', label: 'Source' },
+  { key: 'source', kind: 'identity', label: 'Source' },
   { key: 'collection', label: 'Collection and sampling', priority: 'low' },
   { key: 'freshness', label: 'Last accepted', width: 'stamp', priority: 'low' },
   { key: 'diagnostics', label: 'Diagnostics', width: 'name' },
@@ -225,7 +226,7 @@ function StallDetail({ source }: Readonly<{ source: z.infer<typeof crawlSourceSc
   const failure = source.pull?.verification_failure;
   return (
     <>
-      {' · '}
+      <JoinMark />
       <span>
         {stallReasonLabel(source.stall_reason)}
         {failure ? ' ' + verificationFailureLabel(failure) : ''}
@@ -267,7 +268,7 @@ function SourceDiagnostics({
               primary={s.host}
               secondary={
                 <>
-                  {setupLabel(s.setup)} · {words(s.connection)} · {words(s.state)}
+                  <Joined parts={[setupLabel(s.setup), words(s.connection), words(s.state)]} />
                   <StallDetail source={s} />
                 </>
               }
@@ -294,7 +295,8 @@ function SourceDiagnostics({
                   <DisplayTime value={s.last_processed_at} fallback="Awaiting processing" />
                   {s.pull ? (
                     <>
-                      {' · '}Drained{' '}
+                      <JoinMark />
+                      Drained{' '}
                       <DisplayTime value={s.pull.last_drained_at} fallback="Not drained yet" />
                     </>
                   ) : null}

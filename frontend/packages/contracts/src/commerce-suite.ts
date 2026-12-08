@@ -5,6 +5,18 @@ import { buyerStageSchema } from './project.ts';
 
 const uuid = z.uuid();
 export const COMMERCE_TARGETS_MAX = 10;
+export const shoppingShareSchema = z
+  .strictObject({
+    carousel: z.number().int().describe('ChatGPT answers that showed a product carousel.'),
+    observed: z.number().int().describe('ChatGPT answers whose answer formats were read.'),
+    share: z
+      .number()
+      .nullable()
+      .describe('`carousel` / `observed`, 0–1. Null: no ChatGPT answer was read (not 0%).'),
+  })
+  .describe(
+    'Shopping rate: how often ChatGPT answered with a product carousel. Other engines show none.',
+  );
 export const commerceTargetSchema = z.strictObject({
   kind: z.enum(['category', 'product']),
   id: uuid,
@@ -51,7 +63,30 @@ export const catalogImportSchema = z.strictObject({
     }),
   ),
 });
-const catalogImportFormatSchema = z.enum(['csv', 'merchant_center', 'shopify']);
+const catalogImportFormatSchema = z.enum(['csv', 'merchant_center', 'shopify', 'bigcommerce']);
+export const catalogStoreSyncSchema = z.strictObject({
+  connection_id: uuid,
+  store_hash: z.string(),
+  sync: z
+    .strictObject({
+      id: uuid,
+      status: z.enum([
+        'queued',
+        'leased',
+        'running',
+        'retry_wait',
+        'succeeded',
+        'failed',
+        'cancelled',
+      ]),
+      error_code: z.string(),
+      created_at: z.string(),
+      completed_at: z.string().nullable(),
+    })
+    .nullable(),
+  last_import: catalogImportSchema.extend({ applied_at: z.string() }).nullable(),
+});
+export type CatalogStoreSync = z.infer<typeof catalogStoreSyncSchema>;
 const catalogCategoryProposalSchema = z.strictObject({
   key: z.string(),
   name: z.string(),
@@ -112,6 +147,43 @@ const shelfSnapshotSchema = z.strictObject({
 });
 
 export const commerceProductSourceSchema = z.enum(['catalog', 'all', 'archived']);
+export const commerceProductIssuesFilterSchema = z.enum(['with_issues']);
+export type CommerceProductIssuesFilter = z.infer<typeof commerceProductIssuesFilterSchema>;
+const merchantCountriesSchema = z.array(z.string());
+export const merchantCenterIssueSchema = z.strictObject({
+  code: z.string(),
+  severity: z.enum(['disapproved', 'demoted', 'not_impacted', 'unspecified']),
+  resolution: z.string(),
+  attribute: z.string(),
+  reporting_context: z.string(),
+  description: z.string(),
+  detail: z.string(),
+  documentation: z.string(),
+  countries: merchantCountriesSchema,
+});
+export const merchantCenterDestinationSchema = z.strictObject({
+  reporting_context: z.string(),
+  approved: merchantCountriesSchema,
+  pending: merchantCountriesSchema,
+  disapproved: merchantCountriesSchema,
+});
+export const commerceMerchantCenterSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('not_synced') }),
+  z.strictObject({ kind: z.literal('not_listed'), observed_at: z.string() }),
+  z.strictObject({
+    kind: z.literal('listed'),
+    observed_at: z.string(),
+    account_ref: z.string(),
+    offers: z.array(
+      z.strictObject({
+        offer_id: z.string(),
+        destinations: z.array(merchantCenterDestinationSchema),
+        issues: z.array(merchantCenterIssueSchema),
+      }),
+    ),
+  }),
+]);
+export type CommerceMerchantCenter = z.infer<typeof commerceMerchantCenterSchema>;
 export const commerceLifecycleStateSchema = z.enum(['active', 'archived']);
 export const commerceProductSortSchema = z.enum(['visibility', 'win_rate', 'position', 'name']);
 export const commerceProductRowSchema = z.strictObject({
@@ -136,17 +208,30 @@ export const commerceProductRowSchema = z.strictObject({
     .strictObject({ min: z.number(), max: z.number(), currency: z.string() })
     .nullable(),
   merchants: z.array(z.strictObject({ domain: z.string(), count: z.number().int() })),
+  feed: z
+    .strictObject({
+      gtin: z.boolean(),
+      brand: z.boolean(),
+      description_chars: z.number().int(),
+      category_depth: z.number().int(),
+      image_count: z.number().int().nullable(),
+    })
+    .nullable(),
+  ai_revenue: z.number().nullable(),
+  merchant_issues: z.number().int().nullable(),
 });
 export const commerceProductPageSchema = z.strictObject({
   window_days: z.number().int(),
   executions: z.number().int(),
   total: z.number().int(),
+  revenue_currency: z.string().nullable(),
   items: z.array(commerceProductRowSchema),
   next_cursor: z.string().nullable(),
 });
 
 const overviewMetrics = {
   visibility: z.number().nullable(),
+  visibility_change: z.number().nullable(),
   appearances: z.number().int(),
   ordered_appearances: z.number().int(),
   win_rate: z.number().nullable(),
@@ -166,10 +251,21 @@ export const commerceOverviewBrandSchema = z.strictObject({
   slots: z.number().int(),
   share_of_shelf: z.number().nullable(),
 });
+export const commerceComparisonStatusSchema = z.enum([
+  'comparable',
+  'no_baseline',
+  'no_observations',
+  'changed_context',
+  'identity_unavailable',
+]);
 export const commerceShoppingOverviewSchema = z.strictObject({
   window_days: z.number().int(),
   category: uuid.nullable(),
   executions: z.number().int(),
+  comparison: z.strictObject({
+    status: commerceComparisonStatusSchema,
+    previous_executions: z.number().int(),
+  }),
   slots: z.number().int(),
   brands: z.array(commerceOverviewBrandSchema),
   products: z.array(commerceOverviewProductSchema),
@@ -185,12 +281,35 @@ export const commerceShoppingOverviewSchema = z.strictObject({
     queries: z.array(z.strictObject({ query: z.string(), answers: z.number().int() })),
   }),
   category_shelf: shelfSnapshotSchema.nullable(),
+  shopping: shoppingShareSchema,
+  engines: z.array(z.string()).describe('Engines that answered in the window.'),
+});
+export const commerceMarketplacesSchema = z.strictObject({
+  window_days: z.number().int(),
+  executions: z.number().int(),
+  top_rank: z.number().int(),
+  prompt_total: z.number().int(),
+  prompts_in_top: z.number().int(),
+  merchants: z.array(
+    z.strictObject({ domain: z.string(), answers: z.number().int(), named: z.boolean() }),
+  ),
+  prompts: z.array(
+    z.strictObject({
+      prompt_id: uuid.nullable(),
+      text: z.string(),
+      topic: z.string().nullable(),
+      answers: z.number().int(),
+      ranks: z.array(z.strictObject({ domain: z.string(), rank: z.number().int().nullable() })),
+      leader: z.strictObject({ brand: z.string(), owned: z.boolean() }).nullable(),
+    }),
+  ),
 });
 const holderKindSchema = commerceProductRowSchema.shape.kind;
 const positionSchema = z.number().nullable();
 export const commerceProductDetailSchema = z.strictObject({
   window_days: z.number().int(),
   executions: z.number().int(),
+  revenue_currency: z.string().nullable(),
   product: commerceProductRowSchema.extend({
     description: z.string(),
     image_url: z.string().nullable(),
@@ -207,6 +326,7 @@ export const commerceProductDetailSchema = z.strictObject({
       })
       .nullable(),
   }),
+  merchant_center: commerceMerchantCenterSchema.nullable(),
   competing: z.array(
     z.strictObject({
       holder_id: uuid,
@@ -264,6 +384,9 @@ export const commerceProductDetailSchema = z.strictObject({
 
 export type CommerceTarget = z.infer<typeof commerceTargetSchema>;
 export type CommerceShoppingOverview = z.infer<typeof commerceShoppingOverviewSchema>;
+export type ShoppingShare = z.infer<typeof shoppingShareSchema>;
+export type CommerceComparisonStatus = z.infer<typeof commerceComparisonStatusSchema>;
+export type CommerceMarketplaces = z.infer<typeof commerceMarketplacesSchema>;
 export type CommerceOverviewProduct = z.infer<typeof commerceOverviewProductSchema>;
 export type CommerceOverviewBrand = z.infer<typeof commerceOverviewBrandSchema>;
 export type CommerceProductSource = z.infer<typeof commerceProductSourceSchema>;

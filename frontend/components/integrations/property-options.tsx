@@ -8,7 +8,7 @@ import { StateBlock } from '@/components/ui/state-block';
 import { PROVIDER_META } from '@/components/settings/grant-model';
 import {
   integrationsMutations,
-  type IntegrationConnection,
+  type AnalyticsConnection,
   type IntegrationProperty,
   type IntegrationProvider,
 } from '@/lib/api/integrations';
@@ -16,7 +16,7 @@ import { RefreshCw } from '@/lib/icons';
 
 import { ownPropertiesFirst } from './data-sources';
 
-export function usePropertyDiscovery(connection: IntegrationConnection) {
+export function usePropertyDiscovery(connection: AnalyticsConnection) {
   const discovery = useMutation(
     integrationsMutations.discoverProperties(connection.workspace_id, connection.id),
   );

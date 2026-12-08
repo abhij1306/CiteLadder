@@ -85,6 +85,12 @@
       "default": 300.0,
       "exclusive_minimum": 0
     },
+    "task_max_runtime_seconds": {
+      "env": ["ANALYTICS_TASK_MAX_RUNTIME_SECONDS"],
+      "type": "float",
+      "default": 900.0,
+      "exclusive_minimum": 0
+    },
     "task_max_attempts": {
       "env": ["ANALYTICS_TASK_MAX_ATTEMPTS"],
       "type": "int",
@@ -94,6 +100,8 @@
   },
   "executor_not_wired_error": "executor_not_wired",
   "retry_error": "unknown",
+  "query_timeout_error": "query_timeout",
+  "runtime_exceeded_error": "runtime_exceeded",
   "terminal_compensation_batch": 100,
   "terminal_compensation_max_failures": 5,
   "ai_referral_analyzer_version": "ai-referrals-v1",

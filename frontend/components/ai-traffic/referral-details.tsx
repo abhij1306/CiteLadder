@@ -6,7 +6,7 @@ import { Pressable } from '@/components/ui/pressable';
 import { TableCell, TableRow, UrlText } from '@/components/ui/table';
 import { TextLink } from '@/components/ui/text-link';
 import { useProjectScope } from '@/lib/project/active-project-scope';
-import { formatCount, formatPercent, ownOrigin } from '@/lib/format';
+import { formatAmount, formatCount, formatPercent, ownOrigin } from '@/lib/format';
 import { aiSourceLabel } from '@/lib/ai-traffic/series';
 import { reasonLabel } from '@/lib/ai-traffic/vocabulary';
 import { Absence } from '@/components/ui/absence';
@@ -15,18 +15,26 @@ import { Notice } from '@/components/ui/notice';
 import { Text } from '@/components/ui/typography';
 
 const COMPARISON_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'channel', label: 'Channel' },
+  { key: 'channel', kind: 'identity', label: 'Channel' },
   { key: 'sessions', label: 'Sessions', width: 'figure', kind: 'number' },
   { key: 'engagement', label: 'Engagement rate', width: 'metric', kind: 'number' },
   { key: 'key-events', label: 'Key events', width: 'figure', kind: 'number' },
 ];
-const LANDING_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'path', label: 'Landing path', kind: 'identity' },
-  { key: 'source', label: 'Source', width: 'status' },
-  { key: 'sessions', label: 'Sessions', width: 'figure', kind: 'number' },
-  { key: 'key-events', label: 'Key events', width: 'figure', kind: 'number' },
-  { key: 'quality', label: 'Quality', kind: 'text' },
-];
+function landingColumns(currency: string | null): DataTableColumn[] {
+  return [
+    { key: 'path', label: 'Landing path', kind: 'identity' },
+    { key: 'source', label: 'Source', width: 'status' },
+    { key: 'sessions', label: 'Sessions', width: 'figure', kind: 'number' },
+    { key: 'key-events', label: 'Key events', width: 'figure', kind: 'number' },
+    {
+      key: 'revenue',
+      label: `Purchase revenue (${currency ?? 'currency unavailable'})`,
+      width: 'metric',
+      kind: 'number',
+    },
+    { key: 'quality', label: 'Quality', kind: 'text' },
+  ];
+}
 
 export function ReferralComparison({ data }: Readonly<{ data: AiReferrals }>) {
   return (
@@ -51,6 +59,7 @@ export function ReferralComparison({ data }: Readonly<{ data: AiReferrals }>) {
 export function ReferralLandingPages({ data }: Readonly<{ data: AiReferrals }>) {
   return (
     <DataTable
+      paging={{ noun: 'landing pages' }}
       title="AI referral landing pages"
       description={
         <>
@@ -60,7 +69,7 @@ export function ReferralLandingPages({ data }: Readonly<{ data: AiReferrals }>) 
             : `${formatCount(data.unattributed_landing)} sessions with an unidentified landing page`}
         </>
       }
-      columns={LANDING_COLUMNS}
+      columns={landingColumns(data.currency_code)}
       state={
         data.landing_pages.length
           ? undefined
@@ -82,6 +91,12 @@ export function ReferralLandingPages({ data }: Readonly<{ data: AiReferrals }>) 
           </TableCell>
           <TableCell numeric>
             <Measure value={r.key_events} format={formatCount} />
+          </TableCell>
+          <TableCell numeric>
+            <Measure
+              value={r.purchase_revenue}
+              format={(v) => formatAmount(v, data.currency_code)}
+            />
           </TableCell>
           <TableCell>
             {r.analytics_quality.map(reasonLabel).join('; ') || 'No quality flags'}

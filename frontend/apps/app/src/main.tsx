@@ -6,10 +6,12 @@ import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 
 import './app.css';
 import { getAppQueryClient } from '@/lib/api/query-client';
-import { installClientErrorListeners } from '@/lib/client-errors';
+import { persistQueryCache, restoreQueryCache } from '@/lib/query-persistence';
+import { installClientErrorListeners, releaseId } from '@/lib/client-errors';
 import { installInteractionTiming } from '@/lib/interaction-timing';
 import { trackPendingLocation } from '@/lib/navigation/pending-location';
 import { setUrlStateRouter } from '@/lib/navigation/url-state';
+import { readStoredActiveWorkspaceId } from '@/lib/project/active-project-storage';
 
 import { appRoutes } from './router';
 
@@ -17,6 +19,9 @@ function mountApp(): void {
   installClientErrorListeners();
   installInteractionTiming();
   const queryClient = getAppQueryClient();
+  const release = releaseId();
+  restoreQueryCache(queryClient, release);
+  persistQueryCache(queryClient, { release, activeWorkspaceId: readStoredActiveWorkspaceId });
   const router = createBrowserRouter(appRoutes);
   setUrlStateRouter(router);
   trackPendingLocation(router);

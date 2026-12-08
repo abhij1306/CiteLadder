@@ -155,12 +155,14 @@ export async function readAiReferrals(
       channel_comparison: aiReferralsSchema.shape.channel_comparison.parse(
         metrics.channel_comparison,
       ),
-      landing_pages: aiReferralsSchema.shape.landing_pages.parse(landingSummary(metrics.landing)),
+      landing_pages: aiReferralsSchema.shape.landing_pages.parse(
+        landingSummary(metrics.landing, typeof metrics.currency_code === 'string'),
+      ),
     },
   };
 }
 
-function landingSummary(raw: unknown) {
+function landingSummary(raw: unknown, priced: boolean) {
   const groups = new Map<
     string,
     {
@@ -169,6 +171,7 @@ function landingSummary(raw: unknown) {
       ai_source: string;
       sessions: number;
       key_events: number;
+      purchase_revenue: number | null;
       analytics_quality: string[];
     }
   >();
@@ -181,10 +184,15 @@ function landingSummary(raw: unknown) {
       ai_source: String(r.ai_source),
       sessions: 0,
       key_events: 0,
+      purchase_revenue: priced ? 0 : null,
       analytics_quality: [],
     };
     row.sessions += Number(r.sessions);
     row.key_events += Number(r.key_events);
+    row.purchase_revenue =
+      row.purchase_revenue !== null && typeof r.purchase_revenue === 'number'
+        ? row.purchase_revenue + r.purchase_revenue
+        : null;
     row.analytics_quality = [
       ...new Set([...row.analytics_quality, ...strings(r.analytics_quality)]),
     ];
@@ -194,6 +202,8 @@ function landingSummary(raw: unknown) {
     ...r,
     sessions: r.sessions === 0 && r.analytics_quality.length ? null : r.sessions,
     key_events: r.key_events === 0 && r.analytics_quality.length ? null : r.key_events,
+    purchase_revenue:
+      r.purchase_revenue === 0 && r.analytics_quality.length ? null : r.purchase_revenue,
   }));
 }
 

@@ -2,7 +2,9 @@ import type { ReactNode } from 'react';
 import * as CheckboxPrimitive from '@radix-ui/react-checkbox';
 
 import { Minus } from '@/lib/icons';
+import { textRoleClass } from '@/components/ui/text-role';
 import { cn } from '@/lib/utils';
+import './check.css';
 
 type VisibleCheckboxLabel = Exclude<ReactNode, null | undefined | boolean>;
 
@@ -22,7 +24,12 @@ type CheckboxProps = AccessibleCheckbox & {
   'aria-describedby'?: string;
 };
 
-const BOX = { wide: 'desktop:col-span-2', shrink: 'min-w-0', fill: 'min-w-0 flex-1' } as const;
+const BOX = {
+  wide: 'desktop:col-span-2',
+  shrink: 'min-w-0',
+  flush: 'min-w-0 -ms-1',
+  fill: 'min-w-0 flex-1',
+} as const;
 
 const CHECK_BOX =
   'check-box press press-check isolate focus-ring bg-panel border-control-edge text-on-primary data-[state=checked]:border-primary data-[state=indeterminate]:border-primary hit-area grid size-check shrink-0 place-items-center rounded-mark border disabled:cursor-not-allowed';
@@ -136,7 +143,7 @@ export function Checkbox({
   return (
     <label
       className={cn(
-        'text-ink inline-flex cursor-pointer items-start gap-2 app:gap-3',
+        'text-ink inline-flex cursor-pointer items-start gap-2',
         disabled && 'cursor-not-allowed opacity-disabled',
         nested && 'ms-6',
         className,
@@ -144,8 +151,10 @@ export function Checkbox({
     >
       <span className={cn(CHECK_TARGET, '-my-0.5 target-hit-fine')}>{control}</span>
       <span className="flex min-w-0 flex-col">
-        <span className="text-body text-ink">{label}</span>
-        {description != null ? <span className="text-body text-ink-2">{description}</span> : null}
+        <span className={textRoleClass('body')}>{label}</span>
+        {description != null ? (
+          <span className={textRoleClass('caption')}>{description}</span>
+        ) : null}
       </span>
     </label>
   );

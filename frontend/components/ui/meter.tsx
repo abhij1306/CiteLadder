@@ -41,7 +41,7 @@ const TRACK_SHAPE = {
   cell: 'rounded-mark h-2 w-30',
   bar: 'rounded-mark h-2',
   score: 'rounded-mark h-2 min-w-24',
-  progress: 'rounded-full h-1.5',
+  progress: 'rounded-full h-1.5 app:h-1 app:rounded-none app:bg-progress-track',
 } as const;
 
 type TrackSemantics =
@@ -176,6 +176,7 @@ export function MeterRow({
   max = 100,
   label,
   tone,
+  wide = false,
 }: Readonly<{
   name: ReactNode;
   figure: ReactNode;
@@ -183,11 +184,21 @@ export function MeterRow({
   max?: number;
   label: string;
   tone: keyof typeof ROW_FILL;
+  wide?: boolean;
 }>) {
   const percent = percentOf(value, max);
   return (
-    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-3">
-      <span className="text-caption text-ink-2">{name}</span>
+    <div
+      className={cn(
+        'grid items-center gap-3',
+        wide
+          ? 'grid-cols-[minmax(0,12rem)_minmax(0,1fr)_4rem]'
+          : 'grid-cols-[4.5rem_minmax(0,1fr)_auto]',
+      )}
+    >
+      <span className={wide ? 'text-body text-ink min-w-0 truncate' : 'text-caption text-ink-2'}>
+        {name}
+      </span>
       <MeterTrack
         value={value}
         max={max}

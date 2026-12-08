@@ -25,7 +25,7 @@ export function DemandLatentDemand({ snapshot }: Readonly<{ snapshot: DemandSnap
         </>
       ) : (
         <>
-          <Text variant="caption" tone="ink" numeric>
+          <Text variant="caption-value" numeric>
             {formatCount(known.reduce((sum, value) => sum + value, 0))}
           </Text>
           {partial ? (

@@ -137,7 +137,14 @@ describe('demand projections and admission', () => {
     expect(initial.body.signals.map((r: { signal_type: string }) => r.signal_type)).toContain(
       'striking_distance',
     );
-    expect(initial.body.source_metric_row_ids).toEqual([sourceId]);
+    expect(initial.body).toMatchObject({ source_metric_row_count: 1, source_artifact_count: 1 });
+    expect(initial.body).not.toHaveProperty('source_metric_row_ids');
+    const striking = initial.body.signals.find(
+      (r: { signal_type: string }) => r.signal_type === 'striking_distance',
+    );
+    expect(striking).toMatchObject({ source_metric_row_count: 1, source_artifact_count: 1 });
+    expect(striking?.evidence).not.toHaveProperty('source_metric_row_ids');
+    expect(striking?.evidence).not.toHaveProperty('source_artifact_ids');
     expect(initial.body.signals.every((r) => r.action_id === null)).toBe(true);
     const signal = await db
       .selectFrom('demand_signals')

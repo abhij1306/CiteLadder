@@ -20,6 +20,7 @@
   "trend_default_granularity": "run",
   "trend_max_points": 100,
   "trend_max_runs": 400,
+  "trend_max_notes": 200,
   "brand_audit_scope": "brand",
   "succeeded_task_status": "succeeded"
 }

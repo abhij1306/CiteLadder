@@ -144,11 +144,11 @@ function boxClasses({
   disabled,
 }: Readonly<{ variant: 'field' | 'cell'; accepting: boolean; disabled?: boolean }>) {
   return cn(
-    'focus-frame relative flex w-full min-w-0 cursor-text flex-wrap items-center gap-1.5 rounded-control p-1 transition-edge',
+    'focus-frame relative flex w-full min-w-0 cursor-text flex-wrap items-center gap-1.5 rounded-control px-1 py-0.5 transition-edge',
     accepting && 'pe-8',
     variant === 'field'
       ? cn('min-h-control-md', FIELD_EDGE)
-      : 'min-h-10 border border-transparent hover:bg-state-hover',
+      : 'min-h-control-md border border-transparent hover:bg-state-hover',
     disabled && 'cursor-not-allowed opacity-disabled',
   );
 }

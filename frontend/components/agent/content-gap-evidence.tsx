@@ -1,4 +1,5 @@
 import { BrandMark } from '@/components/ui/brand-mark';
+import { Joined } from '@/components/ui/joined';
 import { ClampText } from '@/components/ui/clamp-text';
 import { UrlText } from '@/components/ui/table';
 import { StatusMark } from '@/components/ui/status-mark';
@@ -74,9 +75,7 @@ export function GapEvidence({ evidence }: Readonly<{ evidence: ContentGapEvidenc
         ]}
       />
       <Stack as="section" gap="tight" aria-label="Cited pages">
-        <Text variant="body" tone="ink-2">
-          Cited pages
-        </Text>
+        <Text variant="description">Cited pages</Text>
         <Stack as="ul" gap="item">
           {evidence.members.map((page) => (
             <CitedPage key={page.url} page={page} />
@@ -91,16 +90,12 @@ export function GapEvidence({ evidence }: Readonly<{ evidence: ContentGapEvidenc
       </Stack>
       {prompts.length > 0 ? (
         <Stack as="section" gap="tight" aria-label="Prompts">
-          <Text variant="body" tone="ink-2">
-            Prompts
-          </Text>
+          <Text variant="description">Prompts</Text>
           <Stack as="ul" gap="tight">
             {prompts.map((prompt) => (
               <li key={prompt.id} className="min-w-0">
                 {prompt.text === null ? (
-                  <Text variant="body" tone="ink-2">
-                    {DELETED_PROMPT}
-                  </Text>
+                  <Text variant="description">{DELETED_PROMPT}</Text>
                 ) : (
                   <ClampText tooltip={prompt.text}>
                     <TextLink href={promptHistoryHref(prompt.id)} text="body">
@@ -156,7 +151,7 @@ function CitedPage({ page }: Readonly<{ page: ContentGapEvidence['members'][numb
           entity="site"
         />
         <Text variant="caption">
-          {site} · {pluralCount(page.citation_count, 'citation')}
+          <Joined parts={[site, pluralCount(page.citation_count, 'citation')]} />
         </Text>
       </Inline>
     </Stack>

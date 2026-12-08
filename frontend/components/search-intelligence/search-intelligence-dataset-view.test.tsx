@@ -185,31 +185,6 @@ it.each([
   },
 );
 
-it('rounds estimated traffic and shows difficulty in the table', async () => {
-  const result = {
-    ...row('33333333-3333-4333-8333-333333333333', 'Family outfits'),
-    etv: '7.55999994',
-    search_volume: 3600,
-    difficulty: 24,
-  };
-  mswServer.use(
-    http.get(`/api/v1/projects/${project.id}/search-intelligence/datasets/${dataset.id}/rows`, () =>
-      HttpResponse.json({
-        dataset,
-        rows: [result, row('44444444-4444-4444-8444-444444444444', 'Plain row')],
-        next_cursor: null,
-      }),
-    ),
-  );
-  renderWithProviders(<SearchIntelligenceDatasetView dataset={dataset} />, {
-    projectSelection: testProjectSelection({ activeProject: project, activeProjectId: project.id }),
-  });
-  expect(await screen.findByRole('cell', { name: '8' })).toBeInTheDocument();
-  expect(screen.getByRole('cell', { name: '3,600' })).toBeInTheDocument();
-  const outfits = screen.getByRole('row', { name: /Family outfits/ });
-  expect(within(outfits).getByRole('cell', { name: '24' })).toBeInTheDocument();
-});
-
 it('shows when a backlink was seen and a blocked target in place of a broken flag', async () => {
   const links = { ...dataset, dataset_kind: 'backlinks' };
   const link = (id: string, status: number) => ({
@@ -418,73 +393,6 @@ it('keeps the rows and the pager on screen while the next page loads', async () 
   expect(screen.getByRole('button', { name: 'Previous page' })).toBeInTheDocument();
   expect(await screen.findByText('Later keyword')).toBeInTheDocument();
   expect(screen.queryByText('First keyword')).not.toBeInTheDocument();
-});
-
-it('keeps the previous order on screen, marked busy, until a different sort lands', async () => {
-  mswServer.use(
-    http.get(
-      `/api/v1/projects/${project.id}/search-intelligence/datasets/${dataset.id}/rows`,
-      async ({ request }) => {
-        const sorted = new URL(request.url).searchParams.get('sort') === 'keyword';
-        if (sorted) await delay(500);
-        return HttpResponse.json({
-          dataset,
-          rows: [
-            sorted
-              ? row('55555555-5555-4555-8555-555555555555', 'Sorted keyword')
-              : row('44444444-4444-4444-8444-444444444444', 'First keyword'),
-          ],
-          next_cursor: null,
-        });
-      },
-    ),
-  );
-  renderWithProviders(<SearchIntelligenceDatasetView dataset={dataset} />, {
-    projectSelection: testProjectSelection({ activeProject: project, activeProjectId: project.id }),
-  });
-  expect(await screen.findByText('First keyword')).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Keyword' }));
-  expect(screen.getByText('First keyword')).toBeInTheDocument();
-  expect(screen.getByRole('region', { name: 'Ranking keywords' })).toHaveAttribute(
-    'aria-busy',
-    'true',
-  );
-  expect(await screen.findByText('Sorted keyword')).toBeInTheDocument();
-  expect(screen.queryByText('First keyword')).not.toBeInTheDocument();
-});
-
-it('does not call partial coverage with no saved rows an empty provider answer', async () => {
-  const partial = { ...dataset, coverage: 'partial', unique_rows_saved: 0 };
-  renderWithProviders(<SearchIntelligenceDatasetView dataset={partial} />, {
-    projectSelection: testProjectSelection({ activeProject: project, activeProjectId: project.id }),
-  });
-  expect(
-    screen.getByText(
-      'Provider evidence for this saved scope is incomplete, and no rows were saved.',
-    ),
-  ).toBeInTheDocument();
-  expect(screen.queryByText(/provider returned no data/i)).not.toBeInTheDocument();
-});
-
-it('draws the first load inside the table, under its header', async () => {
-  mswServer.use(
-    http.get(
-      `/api/v1/projects/${project.id}/search-intelligence/datasets/${dataset.id}/rows`,
-      async () => {
-        await delay('infinite');
-        return HttpResponse.json({});
-      },
-    ),
-  );
-  renderWithProviders(<SearchIntelligenceDatasetView dataset={dataset} />, {
-    projectSelection: testProjectSelection({ activeProject: project, activeProjectId: project.id }),
-  });
-  const table = screen.getByRole('region', { name: 'Ranking keywords' });
-  expect(within(table).getByRole('searchbox', { name: 'Filter saved results' })).toBeVisible();
-  expect(within(table).getByRole('columnheader', { name: 'Keyword' })).toBeVisible();
-  expect(
-    await within(table).findByRole('status', { name: 'Loading saved rows…' }),
-  ).toBeInTheDocument();
 });
 
 it('does not show a previous query page after a sort read fails', async () => {

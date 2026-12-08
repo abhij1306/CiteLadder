@@ -12,6 +12,7 @@ import { inTransaction, type Database } from '../db/database.ts';
 import { isUniqueViolation } from '../db/errors.ts';
 import { ApiError, notFound } from '../errors.ts';
 import { acquireProjectLock } from '../prompts/locks.ts';
+import { stopMarketKeywords } from '../rank-tracking/keywords.ts';
 import type { ProjectScope } from './brand-profile.ts';
 
 export type MarketId = string | null;
@@ -101,6 +102,8 @@ export function deleteMarket(db: Database, scope: ProjectScope, marketId: string
       .executeTakeFirst();
     if (!deleted) throw notFound('Market');
     const removed = JSON.stringify(marketId);
+    const at = new Date();
+    await stopMarketKeywords(trx, scope, { marketId, at });
     await trx
       .updateTable('audit_schedules')
       .set({
@@ -108,7 +111,7 @@ export function deleteMarket(db: Database, scope: ProjectScope, marketId: string
           (select jsonb_agg(kept) from jsonb_array_elements(market_ids) as kept
             where kept <> ${removed}::jsonb),
           '[null]'::jsonb)`,
-        updated_at: new Date(),
+        updated_at: at,
       })
       .where('workspace_id', '=', scope.workspaceId)
       .where('project_id', '=', scope.projectId)

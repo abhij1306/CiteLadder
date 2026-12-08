@@ -29,6 +29,7 @@ const page = {
   search_position: 3.5,
   organic_sessions: notConnected,
   key_events: null,
+  purchase_revenue: null,
   errors_4xx: 0,
   errors_5xx: 0,
   last_crawl: null,
@@ -53,6 +54,7 @@ it('narrows Page explorer by signal, folder and resource and exports the same vi
       return HttpResponse.json({
         window_start: '2026-10-01',
         window_end: '2026-10-30',
+        currency_code: null,
         items: [page],
         next_cursor: null,
         observed_crawl_coverage: {

@@ -6,6 +6,7 @@ import { metricSeriesPoints } from '../src/analytics/metric-series.ts';
 import {
   domainMatches,
   isGroundingRedirect,
+  isSearchResultsPage,
   normalizeDomain,
   siteDomain,
 } from '../src/analysis/domains.ts';
@@ -112,6 +113,34 @@ describe('recorded evidence normalization', () => {
     expect(isGroundingRedirect('grounding-api-redirect/xyz')).toBe(true);
     expect(isGroundingRedirect('evil-grounding-api-redirect.example')).toBe(false);
     expect(isGroundingRedirect('https://pub.example/a?ref=grounding-api-redirect')).toBe(false);
+  });
+
+  it('reads a search results page from its host and path', () => {
+    for (const url of [
+      'https://www.google.com/search?q=acme',
+      'https://google.co.uk/search?ibp=oshop&q=acme',
+      'https://www.bing.com/search?q=acme',
+      'https://duckduckgo.com/?q=acme',
+      'https://html.duckduckgo.com/html/?q=acme',
+      'https://search.yahoo.com/search?p=acme',
+      'https://yandex.ru/search/?text=acme',
+      'https://www.baidu.com/s?wd=acme',
+      'https://search.yahoo.co.jp/search?p=acme',
+      'www.google.com/search?q=acme',
+    ])
+      expect(isSearchResultsPage(url), url).toBe(true);
+    for (const url of [
+      'https://developers.google.com/search/docs',
+      'https://www.google.com/maps/place/acme',
+      'https://pub.example/search?q=acme',
+      'https://duckduckgo.com/about',
+      'https://duckduckgo.com/',
+      'https://www.google.com/search/howsearchworks/',
+      'https://www.google.com/search/about/',
+      'https://notgoogle.com/search',
+      'not a url',
+    ])
+      expect(isSearchResultsPage(url), url).toBe(false);
   });
 
   it('keeps landing-page and crawl-path identities, persisted join keys, byte for byte', () => {

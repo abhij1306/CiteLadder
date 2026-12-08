@@ -64,6 +64,7 @@
   "rate_limit_retries": 2,
   "rate_limit_default_wait_seconds": 30.0,
   "rate_limit_max_wait_seconds": 900.0,
+  "max_runtime_seconds": 1800,
   "rates": {
     "labs_task": "0.012",
     "labs_item": "0.00012",

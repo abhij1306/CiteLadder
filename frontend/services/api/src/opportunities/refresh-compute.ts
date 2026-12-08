@@ -205,6 +205,7 @@ export type SourceIdentity = {
   source_pages_revision: string | null;
   search_gap_revision: string | null;
   content_angle_run_id: string | null;
+  rank_check_revision: string | null;
 };
 
 export function sameIdentity(left: Record<string, unknown>, right: SourceIdentity): boolean {

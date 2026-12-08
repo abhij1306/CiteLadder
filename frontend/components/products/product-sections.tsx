@@ -30,6 +30,7 @@ export function CompetingProducts({
   const rows = detail.competing;
   return (
     <DataTable
+      paging={{ noun: 'rows' }}
       title="Competing products"
       columns={COMPETING_COLUMNS}
       state={emptyWhen(rows, 'No other product was named beside it.')}
@@ -64,11 +65,15 @@ export function CompetingProducts({
   );
 }
 
-const MERCHANT_COLUMNS: readonly DataTableColumn[] = [{ key: 'merchant', label: 'Merchant' }, runs];
+const MERCHANT_COLUMNS: readonly DataTableColumn[] = [
+  { key: 'merchant', kind: 'identity', label: 'Merchant' },
+  runs,
+];
 
 export function Merchants({ detail }: Readonly<{ detail: CommerceProductDetail }>) {
   return (
     <DataTable
+      paging={{ noun: 'merchants' }}
       title="Merchants"
       columns={MERCHANT_COLUMNS}
       state={emptyWhen(detail.merchants, 'No prompt run named a merchant for it.')}
@@ -86,7 +91,7 @@ export function Merchants({ detail }: Readonly<{ detail: CommerceProductDetail }
 }
 
 const SEEN_IN_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'name', label: 'Shopping prompt' },
+  { key: 'name', kind: 'identity', label: 'Shopping prompt' },
   { key: 'kind', label: 'Kind', width: 'category', priority: 'low' },
   runs,
 ];
@@ -97,6 +102,7 @@ export function SeenIn({
 }: Readonly<{ detail: CommerceProductDetail; scope: ProductScopeFilters }>) {
   return (
     <DataTable
+      paging={{ noun: 'answers' }}
       title="Seen in"
       columns={SEEN_IN_COLUMNS}
       state={emptyWhen(detail.seen_in, 'No shopping prompt named it.')}
@@ -128,6 +134,7 @@ const SOURCE_COLUMNS: readonly DataTableColumn[] = [
 export function Sources({ detail }: Readonly<{ detail: CommerceProductDetail }>) {
   return (
     <DataTable
+      paging={{ noun: 'sources' }}
       title="Sources"
       columns={SOURCE_COLUMNS}
       state={emptyWhen(detail.sources, 'The prompt runs that named it cited no pages.')}
@@ -151,11 +158,15 @@ export function Sources({ detail }: Readonly<{ detail: CommerceProductDetail }>)
   );
 }
 
-const QUERY_COLUMNS: readonly DataTableColumn[] = [{ key: 'query', label: 'Query' }, runs];
+const QUERY_COLUMNS: readonly DataTableColumn[] = [
+  { key: 'query', kind: 'identity', label: 'Query' },
+  runs,
+];
 
 export function FanOutQueries({ detail }: Readonly<{ detail: CommerceProductDetail }>) {
   return (
     <DataTable
+      paging={{ noun: 'queries' }}
       title="Query fan-outs"
       columns={QUERY_COLUMNS}
       state={emptyWhen(

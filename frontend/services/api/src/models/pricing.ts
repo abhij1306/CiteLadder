@@ -19,6 +19,7 @@ export type MeteredFeature =
   | 'internal_link_judge'
   | 'commerce_competitor_discovery'
   | 'research_evidence'
+  | 'meta_suggestions'
   | 'search_intelligence';
 
 /**

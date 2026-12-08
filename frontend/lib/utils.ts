@@ -44,6 +44,11 @@ export function isOneOf<T extends string | number>(
   return options.includes(value);
 }
 
+export function emailDisplayName(email: string) {
+  const first = (email.split('@')[0] ?? email).split(/[._+-]/)[0] ?? email;
+  return first.charAt(0).toUpperCase() + first.slice(1);
+}
+
 export function emailInitials(email: string) {
   const local = email.split('@')[0] ?? email;
   return local.slice(0, 2).toUpperCase();

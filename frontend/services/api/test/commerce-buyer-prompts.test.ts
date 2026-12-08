@@ -46,8 +46,13 @@ it('saves manual prompts disabled', async () => {
   ).resolves.toMatchObject({ enabled: false, approved_at: null, target });
 });
 
-it('files Commerce prompts under their own topic, never a same-named brand topic', async () => {
-  const brandTopic = await topic(db, scope.projectId, 'trail MASTER');
+it("files a product's prompts under its category, never the product name or a same-named brand topic", async () => {
+  await importCatalog(
+    db,
+    scope,
+    'link,title,category,brand\nhttps://shop.test/shoes,Trail master,Trail shoes,Acme\n',
+  );
+  const brandTopic = await topic(db, scope.projectId, 'trail SHOES');
   const topicOf = async (text: string) => {
     const row = await manualBuyerPrompt(db, scope, buyerManualInput.parse({ target, text }));
     return (
@@ -64,6 +69,12 @@ it('files Commerce prompts under their own topic, never a same-named brand topic
   const reused = await topicOf('Which shoes dry fastest?');
   expect([beside, reused]).toEqual([null, created]);
   expect([created === null, created === brandTopic]).toEqual([false, false]);
+  const names = await db
+    .selectFrom('topics')
+    .select('name')
+    .where('project_id', '=', scope.projectId)
+    .execute();
+  expect(names.map((row) => row.name).sort()).toEqual(['Trail shoes', 'Trails']);
 });
 
 it('generates target-bound prompts and fails atomically on unusable or foreign targets', async () => {
@@ -410,6 +421,9 @@ describe('category matrix and hero products', () => {
     expect(io.fetch).not.toHaveBeenCalled();
     const hero = gatewayAnswering([
       [
+        {
+          text: 'which lightweight trail running shoes with a wide toe box and good grip work best on wet rocky ground',
+        },
         { text: 'best running shoes for wet trails' },
         { text: 'lightweight shoes with cushioning for long runs' },
         { text: 'waterproof trail shoes for muddy hikes' },
@@ -422,7 +436,11 @@ describe('category matrix and hero products', () => {
       buyerGenerateInput.parse({ targets: [target], hero: true }),
       { gatewayFactory: hero.gateway },
     );
-    expect(rows).toHaveLength(3);
+    expect(rows.map((row) => row.text)).toEqual([
+      'best running shoes for wet trails',
+      'lightweight shoes with cushioning for long runs',
+      'waterproof trail shoes for muddy hikes',
+    ]);
     expect(rows.every((row) => !row.branded && row.context === '')).toBe(true);
   });
 

@@ -136,11 +136,10 @@ export function Calendar({
                       aria-label={iso}
                       disabled={disabled}
                       onClick={() => onSelect(iso)}
-                      text="body"
+                      text={outside && !isSelected ? 'description' : 'body'}
                       numeric
                       look="day"
                       selected={isSelected}
-                      tone={outside && !isSelected ? 'ink-2' : undefined}
                     >
                       {Number(iso.slice(8))}
                     </Pressable>

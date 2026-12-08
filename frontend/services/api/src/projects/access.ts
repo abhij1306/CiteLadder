@@ -10,6 +10,7 @@ export async function requireProject(
     .selectFrom(db, 'projects')
     .select('id')
     .where('id', '=', scope.projectId)
+    .where('deletion_requested_at', 'is', null)
     .executeTakeFirst();
   if (project === undefined) throw notFound('Project');
 }

@@ -29,7 +29,7 @@ export function warmBrandRuns(client: QueryClient, scope: ProjectScope) {
   warmQuery(client, runsQueries.list(scope, brandRunsParams(null)));
 }
 
-const ACTIVE_RUN_PARAMS: RunsPageParams = {
+export const ACTIVE_RUN_PARAMS: RunsPageParams = {
   audit_scope: 'brand',
   status: ACTIVE_AUDIT_STATUSES,
   sort: 'created',

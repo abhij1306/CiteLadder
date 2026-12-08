@@ -73,7 +73,7 @@ it('filters by a topic of this project only, and tells an unasked topic apart fr
       artifact_refs: [],
     });
   await db
-    .insertInto('audit_topic_metrics')
+    .insertInto('audit_segment_metrics')
     .values({
       id: randomUUID(),
       workspace_id: tenant.workspaceId,

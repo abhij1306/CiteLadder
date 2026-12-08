@@ -1,0 +1,117 @@
+{
+  "id": "resp_8f2c1d",
+  "object": "response",
+  "created_at": 1796428800,
+  "model": "grok-4.7",
+  "status": "completed",
+  "incomplete_details": null,
+  "store": false,
+  "output": [
+    {
+      "type": "web_search_call",
+      "id": "ws_1",
+      "status": "completed",
+      "action": {
+        "type": "search",
+        "query": "best help desk software small team",
+        "sources": [
+          {
+            "type": "url",
+            "url": "https://acme.example/pricing"
+          },
+          {
+            "type": "url",
+            "url": "https://reviews.example/help-desks"
+          },
+          {
+            "type": "url",
+            "url": "https://acme.example/pricing"
+          }
+        ]
+      }
+    },
+    {
+      "type": "custom_tool_call",
+      "id": "ctc_1",
+      "call_id": "xs_4410",
+      "name": "x_keyword_search",
+      "status": "completed",
+      "input": "{\"query\":\"help desk small team recommendations\",\"limit\":10}"
+    },
+    {
+      "type": "custom_tool_call",
+      "id": "ctc_2",
+      "call_id": "xs_4411",
+      "name": "x_thread_fetch",
+      "status": "completed",
+      "input": "{\"post_id\":\"1991284813727474073\"}"
+    },
+    {
+      "type": "message",
+      "id": "msg_1",
+      "role": "assistant",
+      "status": "completed",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "Acme Desk is a common pick for small teams.[[1]](https://acme.example/pricing) Users on X praise its setup speed.[[2]](https://x.com/i/status/1991284813727474073) Some reviewers prefer Beta Help.[[1]](https://acme.example/pricing)",
+          "logprobs": [],
+          "annotations": [
+            {
+              "type": "url_citation",
+              "url": "https://acme.example/pricing",
+              "start_index": 43,
+              "end_index": 78,
+              "title": "1"
+            },
+            {
+              "type": "url_citation",
+              "url": "https://x.com/i/status/1991284813727474073",
+              "start_index": 113,
+              "end_index": 162,
+              "title": "2"
+            },
+            {
+              "type": "url_citation",
+              "url": "https://acme.example/pricing",
+              "start_index": 195,
+              "end_index": 230,
+              "title": "1"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "citations": [
+    "https://acme.example/pricing",
+    "https://x.com/i/status/1991284813727474073",
+    "https://beta-help.example/",
+    "https://x.com/i/user/1912644073896206336"
+  ],
+  "usage": {
+    "input_tokens": 4210,
+    "input_tokens_details": {
+      "cached_tokens": 1200
+    },
+    "output_tokens": 736,
+    "output_tokens_details": {
+      "reasoning_tokens": 640
+    },
+    "total_tokens": 4946,
+    "num_sources_used": 0,
+    "num_server_side_tools_used": 3,
+    "cost_in_usd_ticks": 312450000,
+    "server_side_tool_usage_details": {
+      "web_search_calls": 1,
+      "x_search_calls": 2,
+      "x_posts_fetched": 14,
+      "x_users_fetched": 0,
+      "code_interpreter_calls": 0,
+      "file_search_calls": 0,
+      "mcp_calls": 0,
+      "document_search_calls": 0,
+      "image_generation_calls": 0
+    }
+  }
+}

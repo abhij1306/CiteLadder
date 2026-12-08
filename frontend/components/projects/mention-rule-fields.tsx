@@ -50,7 +50,7 @@ export function MentionRuleFields({
           onCheckedChange={(checked) => update({ mode: checked ? 'context_required' : 'always' })}
           label={`${name || 'This name'} needs context to count as a mention`}
         />
-        <Text variant="body" tone="ink-2" aria-hidden>
+        <Text variant="description" aria-hidden>
           Needs context to count as a mention
         </Text>
       </Inline>

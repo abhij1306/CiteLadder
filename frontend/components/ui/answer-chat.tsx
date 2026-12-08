@@ -46,7 +46,7 @@ export function ChatAvatar({
       aria-hidden
       className={cn(
         'grid size-8 shrink-0 place-items-center rounded-full',
-        tone === 'you' ? 'bg-mark-ink text-on-ink' : 'bg-well text-ink',
+        tone === 'you' ? 'bg-primary text-on-primary' : 'bg-well text-ink',
       )}
     >
       {children}
@@ -189,7 +189,6 @@ export function RailUrl({
         underline="hover"
         href={href}
         title={text}
-        tone="quiet"
         box="row-glyph"
       >
         <span className="min-w-0 truncate">{text}</span>

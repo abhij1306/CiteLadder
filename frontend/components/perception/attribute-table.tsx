@@ -52,7 +52,7 @@ export function AttributeTable({
       }),
   });
   const columns: readonly DataTableColumn[] = [
-    { key: 'attribute', label: 'Attribute', sort: sortable('attribute') },
+    { key: 'attribute', kind: 'identity', label: 'Attribute', sort: sortable('attribute') },
     { key: 'negative', label: 'Negative', kind: 'number', sort: sortable('negative') },
     { key: 'positive', label: 'Positive', kind: 'number', sort: sortable('positive') },
     { key: 'share', label: 'Share negative', kind: 'number', width: 'metric' },
@@ -96,7 +96,7 @@ function CategoryRow({
               {category.category}
             </ExpandToggle>
           ) : (
-            <Text variant="body" box="indent">
+            <Text variant="value" box="indent">
               {category.category}
             </Text>
           )}
@@ -123,7 +123,7 @@ function CategoryRow({
 }
 
 const QUOTE_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'attribute', label: 'Attribute', width: 'name' },
+  { key: 'attribute', kind: 'identity', label: 'Attribute', width: 'name' },
   { key: 'quote', label: 'In the answer', width: 'reading' },
   { key: 'sentiment', label: 'Sentiment', width: 'status' },
   { key: 'engine', label: 'Engine', width: 'category' },
@@ -158,7 +158,7 @@ function QuoteRows({
                 <EngineCell engine={quote.logical_engine} />
               </TableCell>
               <TableCell wrap="normal" alignTop>
-                <AnswerLink answer={quote} attributes text="inherit" tone="muted" underline="hover">
+                <AnswerLink answer={quote} attributes text="inherit" underline="hover">
                   {quote.prompt}
                 </AnswerLink>
               </TableCell>

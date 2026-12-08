@@ -94,47 +94,74 @@ export function runAggregate(answers: Answers) {
   return { metrics, visibility, organic, comparison, diagnostic };
 }
 
-export async function persistTopicMetrics(
+type Segment = { topicId: string | null; topicName: string | null; persona: string | null };
+
+type SegmentSnapshot = Pick<
+  Selectable<AuditPromptSnapshots>,
+  'id' | 'prompt_index' | 'topic_id' | 'topic_name' | 'persona'
+>;
+
+const topicOf = (snapshot: SegmentSnapshot) =>
+  snapshot.topic_id !== null && snapshot.topic_name !== null ? snapshot.topic_id : null;
+
+function runSegments(snapshots: readonly SegmentSnapshot[]): Segment[] {
+  const segments = new Map<string, Segment>();
+  const add = (segment: Segment) =>
+    segments.set(JSON.stringify([segment.topicId, segment.persona]), segment);
+  for (const snapshot of snapshots) {
+    const topicId = topicOf(snapshot);
+    const topic = { topicId, topicName: topicId === null ? null : snapshot.topic_name };
+    if (topicId !== null) add({ ...topic, persona: null });
+    if (snapshot.persona === null) continue;
+    add({ topicId: null, topicName: null, persona: snapshot.persona });
+    if (topicId !== null) add({ ...topic, persona: snapshot.persona });
+  }
+  return [...segments.values()];
+}
+
+const inSegment = (segment: Segment, snapshot: SegmentSnapshot | undefined) =>
+  snapshot !== undefined &&
+  (segment.topicId === null || topicOf(snapshot) === segment.topicId) &&
+  (segment.persona === null || snapshot.persona === segment.persona);
+
+export async function persistSegmentMetrics(
   db: Database,
   audit: Selectable<Audits>,
   input: Answers & {
-    snapshots: Selectable<AuditPromptSnapshots>[];
+    snapshots: SegmentSnapshot[];
     analyses: Pick<Selectable<ResponseAnalyses>, 'id' | 'prompt_index'>[];
     at: Date;
   },
 ): Promise<void> {
   if (audit.audit_scope !== 'brand') return;
-  const names = new Map<string, string>();
-  for (const snapshot of input.snapshots) {
-    if (snapshot.topic_id !== null && snapshot.topic_name !== null)
-      names.set(snapshot.topic_id, snapshot.topic_name);
-  }
-  if (names.size === 0) return;
-  const topicByIndex = new Map(input.snapshots.map((s) => [s.prompt_index, s.topic_id]));
-  const topicBySnapshot = new Map(input.snapshots.map((s) => [s.id, s.topic_id]));
-  const values = [...names].map(([topicId, topicName]) => {
+  const segments = runSegments(input.snapshots);
+  if (segments.length === 0) return;
+  const byIndex = new Map(input.snapshots.map((s) => [s.prompt_index, s]));
+  const byId = new Map(input.snapshots.map((s) => [s.id, s]));
+  const values = segments.map((segment) => {
     const { metrics, visibility } = runAggregate({
       ...input,
-      rows: input.rows.filter((row) => topicByIndex.get(row.prompt_index) === topicId),
-      tasks: input.tasks.filter((task) => topicBySnapshot.get(task.prompt_snapshot_id) === topicId),
+      rows: input.rows.filter((row) => inSegment(segment, byIndex.get(row.prompt_index))),
+      tasks: input.tasks.filter((task) => inSegment(segment, byId.get(task.prompt_snapshot_id))),
     });
     return {
       id: randomUUID(),
       workspace_id: audit.workspace_id,
       project_id: audit.project_id,
       audit_id: audit.id,
-      topic_id: topicId,
-      topic_name: topicName,
+      topic_id: segment.topicId,
+      topic_name: segment.topicName,
+      persona: segment.persona,
       visibility_score: visibility,
       metrics: JSON.stringify(metrics),
       source_analysis_ids: JSON.stringify(
         input.analyses
-          .filter((analysis) => topicByIndex.get(analysis.prompt_index) === topicId)
+          .filter((analysis) => inSegment(segment, byIndex.get(analysis.prompt_index)))
           .map((analysis) => analysis.id),
       ),
       analyzer_version: policy.audits.analysis.analyzer_version,
       created_at: input.at,
     };
   });
-  await db.insertInto('audit_topic_metrics').values(values).execute();
+  await db.insertInto('audit_segment_metrics').values(values).execute();
 }

@@ -49,7 +49,7 @@ async function sourceRows(db: Database, scope: DemandScope) {
     .select(isoDateText(sql.ref('date')).as('day'))
     .where('project_id', '=', scope.projectId)
     .where('dataset', '=', p.query_page_dataset)
-    .where(selectedPartition())
+    .where(selectedPartition(scope))
     .where('date', '>=', sql<Date>`${scope.windowStart}::date`)
     .where('date', '<=', sql<Date>`${scope.windowEnd}::date`)
     .orderBy(

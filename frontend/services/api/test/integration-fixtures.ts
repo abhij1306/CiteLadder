@@ -8,8 +8,15 @@ type SeedArgs = {
   db: Database;
   fixtures: Fixtures;
   ownerId: string;
-  provider?: 'gsc' | 'ga4' | 'bing';
+  provider?: 'gsc' | 'ga4' | 'bing' | 'merchant_center';
 };
+
+const propertyRefs = {
+  gsc: 'https://example.test',
+  bing: 'https://example.test',
+  ga4: '123456789',
+  merchant_center: '424242',
+} as const;
 
 export async function seedIntegrationTarget({ db, fixtures, ownerId, provider = 'gsc' }: SeedArgs) {
   const workspaceId = await fixtures.joinedWorkspace(ownerId);
@@ -58,7 +65,7 @@ export async function seedIntegrationTarget({ db, fixtures, ownerId, provider = 
       workspace_id: workspaceId,
       connection_id: connectionId,
       provider,
-      property_ref: provider === 'ga4' ? '123456789' : 'https://example.test',
+      property_ref: propertyRefs[provider],
       project_id: projectId,
       status: 'active',
       created_at: now,
@@ -71,7 +78,8 @@ export async function seedIntegrationTarget({ db, fixtures, ownerId, provider = 
     grantId,
     connectionId,
     mappingId,
-    propertyRef: provider === 'ga4' ? '123456789' : 'https://example.test',
+    provider,
+    propertyRef: propertyRefs[provider],
   };
 }
 

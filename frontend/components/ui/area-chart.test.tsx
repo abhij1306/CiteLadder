@@ -12,6 +12,7 @@ import {
   niceTicks,
 } from './area-chart-data';
 import { SeriesTonesContext, seriesTones } from './series-palette';
+import { TrendNotesContext } from './trend-notes-context';
 
 const points = (container: HTMLElement, tone: string) =>
   container.querySelectorAll(`[data-trend-point="${tone}"]`).length;
@@ -132,6 +133,35 @@ describe('AreaChart', () => {
     expect(points(container, 'you')).toBe(3);
     expect(points(container, 'rival-2')).toBe(1);
     expect(points(container, 'rival-1')).toBe(0);
+  });
+
+  it('shows project notes inside the span beside the automatic markers', () => {
+    render(
+      <TrendNotesContext
+        value={() => ({
+          kind: 'ready',
+          events: [
+            { key: 'n1', timestamp: 150, kind: 'note', label: 'Note: Launched pricing' },
+            { key: 'n2', timestamp: 900, kind: 'note', label: 'Note: Later' },
+          ],
+        })}
+      >
+        <AreaChart
+          label="Visits"
+          legend={false}
+          data={[
+            { label: 'Jun', value: 40, timestamp: 100 },
+            { label: 'Jul', value: 50, timestamp: 200 },
+          ]}
+          events={[{ key: 'a1', timestamp: 120, kind: 'action', label: 'Action live: FAQ' }]}
+        />
+      </TrendNotesContext>,
+    );
+    expect(
+      [...document.querySelectorAll('ul[aria-hidden] li')].map((item) => item.textContent),
+    ).toEqual(['Note: Launched pricing']);
+    expect(screen.getByText('Action live: FAQ')).toBeInTheDocument();
+    expect(screen.queryByText('Note: Later')).toBeNull();
   });
 
   it('prints one period as rows of values, not a chart', () => {

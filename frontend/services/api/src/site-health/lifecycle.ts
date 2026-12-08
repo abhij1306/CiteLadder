@@ -364,3 +364,23 @@ export async function publishCancelledCrawls(db: Database, batch: number) {
     }),
   );
 }
+
+export async function pruneSupersededCancelledTasks(db: Database, batch: number) {
+  const result = await sql`
+    with doomed as (
+      select t.workspace_id, t.id
+      from site_crawls c
+      join site_crawl_tasks t on t.workspace_id = c.workspace_id and t.crawl_id = c.id
+      where c.status = 'cancelled' and t.status = 'cancelled'
+        and t.attempt_count = 0 and t.result_artifact_id is null
+        and exists (select 1 from site_health_snapshots s
+          where s.workspace_id = c.workspace_id and s.crawl_id = c.id)
+        and exists (select 1 from site_crawls n
+          where n.workspace_id = c.workspace_id and n.project_id = c.project_id
+            and n.created_at > c.created_at and n.status in ('completed', 'partially_completed')
+            and not ${pageRerunSql})
+      limit ${batch})
+    delete from site_crawl_tasks t using doomed d
+    where t.workspace_id = d.workspace_id and t.id = d.id`.execute(db);
+  return Number(result.numAffectedRows ?? 0);
+}

@@ -55,7 +55,7 @@ function Overview({
   if (!parsed.success) {
     const missing = notYetMeasuredMessage(data);
     return (
-      <Text as="p" variant="body" tone="ink-2" role={missing ? undefined : 'alert'}>
+      <Text as="p" variant="description" role={missing ? undefined : 'alert'}>
         {missing ?? 'Visibility evidence is unavailable. Retry or reconnect.'}
       </Text>
     );
@@ -78,17 +78,13 @@ function Overview({
       </div>
       <Inline gap="wide" wrap align="stretch">
         <div>
-          <Text variant="body" tone="ink-2">
-            Brand mention rate
-          </Text>
+          <Text variant="description">Brand mention rate</Text>
           <div>
             <Text variant="figure">{printed(rate(projection.visibility_rate))}</Text>
           </div>
         </div>
         <div>
-          <Text variant="body" tone="ink-2">
-            Owned citation rate
-          </Text>
+          <Text variant="description">Owned citation rate</Text>
           <div>
             <Text variant="figure">{printed(rate(projection.owned_citation_rate))}</Text>
           </div>
@@ -158,7 +154,7 @@ function Trends({
   const parsed = visibilityTrendListSchema.safeParse(data.points);
   if (!parsed.success)
     return (
-      <Text as="p" variant="body" tone="ink-2" role="alert">
+      <Text as="p" variant="description" role="alert">
         Visibility history is unavailable. Retry or reconnect.
       </Text>
     );
@@ -272,7 +268,7 @@ function Trends({
         </TableBody>
       </Table>
       {!points.length && (
-        <Text as="p" variant="body" tone="ink-2">
+        <Text as="p" variant="description">
           No measured runs in this window.
         </Text>
       )}
@@ -397,7 +393,7 @@ export function Analytics({ controller }: Readonly<{ controller: Controller }>) 
         )}
       </Inline>
       {state.error && (
-        <Text as="div" variant="body" tone="ink-2" role="alert">
+        <Text as="div" variant="description" role="alert">
           {state.error}
           <Button
             variant="quiet"
@@ -410,12 +406,12 @@ export function Analytics({ controller }: Readonly<{ controller: Controller }>) 
         </Text>
       )}
       {state.busy && (
-        <Text as="output" variant="body" tone="ink-2">
+        <Text as="output" variant="description">
           Loading persisted evidence…
         </Text>
       )}
       {!selection && (
-        <Text as="p" variant="body" tone="ink-2">
+        <Text as="p" variant="description">
           Connect your account and select a project. If you have no projects, complete onboarding in
           CiteLadder.
         </Text>

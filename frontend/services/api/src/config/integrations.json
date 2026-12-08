@@ -1,10 +1,11 @@
 {
   "transport": {
-    "INTEGRATION_PROVIDERS": ["bing", "ga4", "gsc"],
+    "INTEGRATION_PROVIDERS": ["bing", "ga4", "gsc", "merchant_center"],
     "INTEGRATION_PROVIDER_TRANSPORT": {
       "gsc": "google_oauth",
       "ga4": "google_oauth",
-      "bing": "microsoft_oauth"
+      "bing": "microsoft_oauth",
+      "merchant_center": "google_oauth"
     },
     "INTEGRATION_OAUTH_AUTHORIZE_URLS": {
       "google_oauth": "https://accounts.google.com/o/oauth2/v2/auth",
@@ -25,13 +26,23 @@
       ],
       "microsoft_oauth": ["webmaster.read"]
     },
+    "INTEGRATION_PROVIDER_SCOPES": {
+      "merchant_center": ["https://www.googleapis.com/auth/content"]
+    },
+    "INTEGRATION_PROVIDER_REQUIRED_SCOPES": {
+      "gsc": ["https://www.googleapis.com/auth/webmasters.readonly"],
+      "ga4": ["https://www.googleapis.com/auth/analytics.readonly"],
+      "merchant_center": ["https://www.googleapis.com/auth/content"]
+    },
     "INTEGRATION_OAUTH_CALLBACK_PATH": "/api/v1/integrations/oauth/{provider}/callback",
     "INTEGRATION_OAUTH_LANDING_PATH": "/settings?tab=integrations",
     "INTEGRATION_OAUTH_RETURN_PATHS": [
       "/performance",
       "/search-intelligence",
       "/ai-traffic",
-      "/settings"
+      "/products",
+      "/settings",
+      "/agent"
     ],
     "INTEGRATION_OAUTH_TRANSACTION_COOKIE": "citeladder_integration_oauth",
     "INTEGRATION_OAUTH_TRANSACTION_COOKIE_PATH": "/api/v1/integrations/oauth",
@@ -49,10 +60,17 @@
     "BING_API_BASE_URL": "https://www.bing.com",
     "BING_API_JSON_ROOT": "/webmaster/api.svc/json/",
     "BING_SITES_PROBE_METHOD": "GetUserSites",
+    "MERCHANT_API_BASE_URL": "https://merchantapi.googleapis.com",
+    "MERCHANT_ACCOUNTS_PATH": "/accounts/v1/accounts",
+    "MERCHANT_ACCOUNTS_PAGE_SIZE": 500,
+    "MERCHANT_ACCOUNTS_MAX_PAGES": 25,
+    "MERCHANT_PRODUCTS_PATH": "/products/v1/accounts/{account}/products",
+    "MERCHANT_PRODUCTS_PAGE_SIZE": 250,
     "INTEGRATION_APPROVED_ENDPOINT_HOSTS": [
       "accounts.google.com",
       "analyticsadmin.googleapis.com",
       "analyticsdata.googleapis.com",
+      "merchantapi.googleapis.com",
       "oauth2.googleapis.com",
       "www.bing.com",
       "www.googleapis.com"
@@ -88,6 +106,11 @@
       "type": "int",
       "default": 480,
       "exclusive_minimum": 0
+    },
+    "scheduled_sync_enabled": {
+      "env": ["INTEGRATION_SCHEDULED_SYNC_ENABLED"],
+      "type": "bool",
+      "default": false
     },
     "sync_cadence_seconds": {
       "env": ["INTEGRATION_SYNC_CADENCE_SECONDS"],
@@ -209,6 +232,12 @@
       "default": 30,
       "exclusive_minimum": 0
     },
+    "merchant_center_requests_per_minute": {
+      "env": ["INTEGRATION_MERCHANT_CENTER_REQUESTS_PER_MINUTE"],
+      "type": "int",
+      "default": 60,
+      "exclusive_minimum": 0
+    },
     "sync_max_attempts": {
       "env": ["INTEGRATION_SYNC_MAX_ATTEMPTS"],
       "type": "int",
@@ -229,7 +258,8 @@
   "reporting_time_zones": {
     "gsc": "America/Los_Angeles",
     "ga4": "Etc/GMT+12",
-    "bing": "UTC"
+    "bing": "UTC",
+    "merchant_center": "UTC"
   },
   "datasets": {
     "gsc_page_daily": {
@@ -307,7 +337,7 @@
       "provider": "ga4",
       "api_method": "runReport",
       "dimensions": ["landingPage", "sessionSource", "sessionMedium", "hostName", "date"],
-      "metrics": ["sessions", "engagedSessions", "keyEvents"]
+      "metrics": ["sessions", "engagedSessions", "keyEvents", "purchaseRevenue"]
     },
     "ga4_site_daily": {
       "dataset": "ga4_site_daily",
@@ -521,6 +551,13 @@
       "dimensions": ["sessionSource", "sessionMedium", "date"],
       "metrics": ["transactions", "purchaseRevenue", "sessions"]
     },
+    "ga4_attributed_source_medium_daily": {
+      "dataset": "ga4_attributed_source_medium_daily",
+      "provider": "ga4",
+      "api_method": "runReport",
+      "dimensions": ["source", "medium", "date"],
+      "metrics": ["purchaseRevenue", "keyEvents"]
+    },
     "ga4_item_source_medium_daily": {
       "dataset": "ga4_item_source_medium_daily",
       "provider": "ga4",
@@ -551,6 +588,9 @@
     }
   },
   "excluded_datasets": ["gsc_search_appearance_daily"],
+  "snapshot_providers": ["merchant_center"],
+  "merchant_center_dataset": "merchant_center_products",
+  "merchant_center_importer_version": "merchant-center-importer-1",
   "dimension_separator": " | ",
   "ga4_incompatible_markers": ["incompatib"],
   "ga4_capability_key": "ga4_item_attribution",
@@ -564,5 +604,7 @@
     "ai_referrals_snapshot_refresh",
     "web_analytics_snapshot_refresh"
   ],
-  "importer_version": "integrations-importer-1"
+  "importer_version": "integrations-importer-1",
+  "superseded_row_delete_batch": 5000,
+  "superseded_partition_chunk": 200
 }

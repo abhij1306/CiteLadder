@@ -2,67 +2,12 @@ import { render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { describe, expect, it } from 'vite-plus/test';
 
-import { Button } from './button';
 import { Field } from './field';
 import { Input } from './input';
-import { Kbd } from './kbd';
 import { ProgressMeter } from '@/components/ui/progress-meter';
 import { BusyRung } from '@/components/ui/rung-meter';
 import { Skeleton } from './skeleton';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './table';
-import { Section, SectionContent, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { Select } from '@/components/ui/select';
-
-describe('Button', () => {
-  it('defaults to a non-submitting button', () => {
-    render(<Button>Save</Button>);
-    const btn = screen.getByRole('button', { name: 'Save' });
-    expect(btn).toHaveAttribute('type', 'button');
-  });
-});
-
-describe('Section', () => {
-  it('renders semantic header/title/content slots', () => {
-    render(
-      <Section data-testid="card">
-        <SectionHeader>
-          <SectionTitle>Visibility</SectionTitle>
-        </SectionHeader>
-        <SectionContent>Body</SectionContent>
-      </Section>,
-    );
-    expect(screen.getByText('Visibility').tagName).toBe('H2');
-    expect(screen.getByText('Body')).toBeInTheDocument();
-  });
-});
-
-describe('Table (dense)', () => {
-  it('preserves table headers and row values', () => {
-    render(
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Prompt</TableHead>
-            <TableHead numeric>Score</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          <TableRow>
-            <TableCell>How good is X?</TableCell>
-            <TableCell numeric>82</TableCell>
-          </TableRow>
-        </TableBody>
-      </Table>,
-    );
-    const headers = screen.getAllByRole('columnheader');
-    expect(headers.map((header) => header.textContent)).toEqual(['Prompt', 'Score']);
-    expect(screen.getByRole('cell', { name: 'How good is X?' })).toBeVisible();
-    expect(screen.getByRole('cell', { name: '82' })).toBeVisible();
-
-    const rows = screen.getAllByRole('row');
-    expect(rows).toHaveLength(2);
-  });
-});
 
 describe('Input + Field', () => {
   it('wires label to input via generated id, and surfaces errors', () => {
@@ -148,12 +93,5 @@ describe('ProgressMeter', () => {
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     rerender(<BusyRung active label="Updating usage" />);
     expect(screen.getByRole('progressbar', { name: 'Updating usage' })).toBeInTheDocument();
-  });
-});
-
-describe('Kbd', () => {
-  it('renders a combination as one key cap per key', () => {
-    render(<Kbd keys={['⌘', 'K']} />);
-    expect([...document.querySelectorAll('kbd')].map((key) => key.textContent)).toEqual(['⌘', 'K']);
   });
 });

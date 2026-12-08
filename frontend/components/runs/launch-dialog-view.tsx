@@ -4,14 +4,13 @@ import { ProviderList } from '@/components/providers/provider-list';
 import { ACTIONS } from '@/components/ui/actions';
 import { Button, IconButton } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { ChoiceTile, ChoiceTileGroup } from '@/components/ui/choice-tile';
-import { EngineBrandMark } from '@/components/ui/engine-mark';
+import { EngineTabs } from '@/components/runs/launch-engine-tabs';
 import { Field } from '@/components/ui/field';
 import { Icon } from '@/components/ui/icon';
-import { Input } from '@/components/ui/input';
 import { Columns, Inline, Stack } from '@/components/ui/layout';
 import { Select } from '@/components/ui/select';
-import { Check, Minus, Plus, X } from '@/lib/icons';
+import { Stepper } from '@/components/ui/stepper';
+import { Check, X } from '@/lib/icons';
 import type { MutationNotice as MutationNoticeData } from '@/lib/api/mutation-notice';
 import type { LogicalEngine, Prompt, PromptSet } from '@citeladder/contracts';
 import type { ProjectMarket } from '@citeladder/contracts/markets';
@@ -19,22 +18,22 @@ import { useEngineCatalog } from '@/lib/providers/engines';
 import {
   batchLabel,
   clampRepetitions,
-  stepRepetitions,
-  toggleEngine,
   toggleMarket,
   type RepetitionLimits,
 } from '@/lib/runs/launch';
 import { Text } from '@/components/ui/typography';
 import { Notice, readErrorProps, type RetryableRead } from '@/components/ui/notice';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
-import { ProviderConnectStrip } from '@/components/providers/provider-connect-strip';
+import { pluralCount } from '@/lib/format';
 
 type PromptSetsRead = RetryableRead & Readonly<{ status: 'pending' | 'error' | 'success' }>;
 
 type Estimate = {
   execution_count: number;
-  maximum_attempt_count: number;
-  maximum_wall_clock_seconds: number;
+  prompt_count: number;
+  repetition_count: number;
+  engine_count: number;
+  market_count: number;
 };
 
 function PromptSetField({
@@ -62,7 +61,7 @@ function PromptSetField({
       {(props) => {
         if (locked) {
           return (
-            <Text as="p" variant="body" tone="ink-2">
+            <Text as="p" variant="description">
               {label}
             </Text>
           );
@@ -79,7 +78,7 @@ function PromptSetField({
         }
         if (promptSetsRead.status === 'success' && !promptSets.length) {
           return (
-            <Text as="p" variant="body" tone="ink-2">
+            <Text as="p" variant="description">
               No prompt set yet. Add prompts on the Prompts screen first.
             </Text>
           );
@@ -222,13 +221,13 @@ function LaunchFooter({
   return (
     <>
       <Stack gap="none" box="fill">
-        {estimate ? <EstimateNote estimate={estimate} /> : null}
+        {estimate && !blocker ? <EstimateNote estimate={estimate} /> : null}
+        {blocker ? (
+          <Text as="p" id={reasonId} variant="caption">
+            {blocker}
+          </Text>
+        ) : null}
       </Stack>
-      {blocker ? (
-        <span id={reasonId} className="sr-only">
-          {blocker}
-        </span>
-      ) : null}
       <Button variant="quiet" onClick={onCancel}>
         Cancel
       </Button>
@@ -258,49 +257,41 @@ function RepetitionsField({
   return (
     <Field label="Repetitions">
       {(props) => (
-        <Inline gap="tight" nowrap>
-          <IconButton
-            icon={Minus}
-            label="Fewer repetitions"
-            variant="secondary"
-            disabled={repetitions <= (limits?.audit_repetitions_min ?? 1)}
-            onClick={() => setRepetitions((current) => stepRepetitions(current, -1, limits))}
-          />
-          <Input
-            {...props}
-            type="number"
-            width="quantity"
-            min={limits?.audit_repetitions_min}
-            max={limits?.audit_repetitions_max}
-            value={repetitions}
-            onChange={(event) => setRepetitions(Number(event.target.value))}
-            onBlur={() => {
-              if (limits) setRepetitions((current) => clampRepetitions(current, limits));
-            }}
-          />
-          <IconButton
-            icon={Plus}
-            label="More repetitions"
-            variant="secondary"
-            disabled={limits !== null && repetitions >= limits.audit_repetitions_max}
-            onClick={() => setRepetitions((current) => stepRepetitions(current, 1, limits))}
-          />
-        </Inline>
+        <Stepper
+          {...props}
+          decreaseLabel="Fewer repetitions"
+          increaseLabel="More repetitions"
+          min={limits?.audit_repetitions_min ?? 1}
+          max={limits?.audit_repetitions_max}
+          value={repetitions}
+          onValueChange={(value) => setRepetitions(Number(value))}
+          onBlur={() => {
+            if (limits) setRepetitions((current) => clampRepetitions(current, limits));
+          }}
+        />
       )}
     </Field>
   );
 }
 
+function runMathLabel(estimate: Estimate) {
+  return [
+    pluralCount(estimate.prompt_count, 'prompt'),
+    estimate.repetition_count === 1 ? '1 rep' : `${estimate.repetition_count} reps`,
+    pluralCount(estimate.engine_count, 'engine'),
+    estimate.market_count > 1 ? pluralCount(estimate.market_count, 'market') : null,
+  ]
+    .filter((part) => part !== null)
+    .join(' × ');
+}
+
 function EstimateNote({ estimate }: Readonly<{ estimate: Estimate }>) {
   return (
-    <Stack gap="tight">
-      <Text variant="caption-strong" tone="ink">
-        {estimate.execution_count} {estimate.execution_count === 1 ? 'response' : 'responses'}{' '}
-        planned
+    <Stack gap="none">
+      <Text variant="caption-value">
+        {pluralCount(estimate.execution_count, 'total execution')}
       </Text>
-      <Text variant="caption">
-        Maximum wall-clock budget {estimate.maximum_wall_clock_seconds}s
-      </Text>
+      <Text variant="caption">{runMathLabel(estimate)}</Text>
     </Stack>
   );
 }
@@ -333,8 +324,6 @@ export function LaunchDialogView({
   launchPending,
   launchNotice,
   onLaunch,
-  connecting,
-  setConnecting,
   promptSetLocked,
   promptSelectionLabel,
   blocker,
@@ -361,20 +350,21 @@ export function LaunchDialogView({
   launchPending: boolean;
   launchNotice: MutationNoticeData | null;
   onLaunch: () => void;
-  connecting: LogicalEngine | null;
-  setConnecting: (target: LogicalEngine | null) => void;
   promptSetLocked?: boolean;
   promptSelectionLabel?: string;
   blocker: string | null;
 }>) {
   const catalog = useEngineCatalog();
+  const labelId = useId();
   const selected = new Set(engines);
-  const stripId = useId();
+  const connected = catalog.order.filter((engine) => configuredEngines.includes(engine));
+  const allSelected = connected.length > 0 && connected.every((engine) => selected.has(engine));
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
       title="Launch a run"
+      description="Configure your prompt set and select AI engines to evaluate."
       width="detail"
       footer={
         <LaunchFooter
@@ -387,8 +377,8 @@ export function LaunchDialogView({
       }
     >
       {launchNotice ? <Notice kind="mutation" notice={launchNotice} onRetry={onLaunch} /> : null}
-      <Stack gap="workspace">
-        <Columns template="fields-stepper" gap="compact" align="start">
+      <Stack gap="compact">
+        <Columns template="fields-stepper" gap="workspace" align="start">
           <PromptSetField
             promptSets={promptSets}
             promptSetsRead={promptSetsRead}
@@ -404,50 +394,27 @@ export function LaunchDialogView({
             limits={repetitionLimits}
           />
         </Columns>
-        <ChoiceRow label="Engines">
-          {[true, false].map((consumer) => {
-            const group = catalog.order.filter((engine) => catalog.isObserved(engine) === consumer);
-            const column = connecting ? group.indexOf(connecting) : -1;
-            return (
-              <ChoiceTileGroup key={String(consumer)} label={consumer ? 'Consumer apps' : 'APIs'}>
-                {group.map((engine) => {
-                  const connected = configuredEngines.includes(engine);
-                  return (
-                    <ChoiceTile
-                      key={engine}
-                      lead={<EngineBrandMark engine={engine} />}
-                      label={catalog.label(engine)}
-                      status={engineStatus(connected, selected.has(engine))}
-                      srStatus={connected ? undefined : 'not connected'}
-                      expanded={connected ? undefined : connecting === engine}
-                      controls={stripId}
-                      onClick={() => {
-                        if (connected) setEngines((current) => toggleEngine(current, engine));
-                        else setConnecting(connecting === engine ? null : engine);
-                      }}
-                    />
-                  );
-                })}
-                {connecting && column >= 0 ? (
-                  <ProviderConnectStrip
-                    key={connecting}
-                    id={stripId}
-                    engine={connecting}
-                    column={column}
-                    onClose={() => setConnecting(null)}
-                  />
-                ) : null}
-              </ChoiceTileGroup>
-            );
-          })}
-        </ChoiceRow>
+        <Stack as="fieldset" gap="item" aria-labelledby={labelId}>
+          <Inline gap="compact" justify="between">
+            <Text as="span" id={labelId} variant="label">
+              Engines *
+            </Text>
+            <Button
+              variant="quiet"
+              disabled={connected.length === 0}
+              onClick={() => setEngines(allSelected ? [] : connected)}
+            >
+              {allSelected ? 'Deselect all' : 'Select all connected'}
+            </Button>
+          </Inline>
+          <EngineTabs
+            configuredEngines={configuredEngines}
+            engines={engines}
+            setEngines={setEngines}
+          />
+        </Stack>
         <MarketsField markets={markets} marketIds={marketIds} setMarketIds={setMarketIds} />
       </Stack>
     </Dialog>
   );
-}
-
-function engineStatus(connected: boolean, selected: boolean) {
-  if (!connected) return 'connect';
-  return selected ? 'selected' : 'available';
 }

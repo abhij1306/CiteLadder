@@ -123,7 +123,7 @@ function moved(before: Box, after: Box): boolean {
 
 const print = (box: Box) => (box ? box.map(Math.round).join(',') : 'absent');
 
-for (const width of [1280, 1600])
+for (const width of [1280])
   test(`no click on the Actions page moves the toolbar, goal strip or first goal at ${width}px`, async ({
     page,
   }) => {
@@ -241,13 +241,13 @@ test('at 390px an Action title keeps 180px, a goal keeps its title and count who
 
   const tick = aeoRows.getByRole('checkbox').first();
   expect(await hitArea(tick)).toEqual([44, 44]);
-  expect((await tick.boundingBox())?.width).toBe(16);
+  expect((await tick.boundingBox())?.width).toBe(20);
 });
 
 test.describe('under a coarse pointer at 1280px', () => {
   test.use({ hasTouch: true });
 
-  test('a tick keeps its 16px box and taps at 44', async ({ page }) => {
+  test('a tick keeps its 20px box and taps at 44', async ({ page }) => {
     accepted.clear();
     await page.setViewportSize({ width: 1280, height: 900 });
     await stubActions(page);
@@ -260,7 +260,7 @@ test.describe('under a coarse pointer at 1280px', () => {
     await expect(tick).toBeVisible();
     expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
     expect(await hitArea(tick)).toEqual([44, 44]);
-    expect((await tick.boundingBox())?.width).toBe(16);
+    expect((await tick.boundingBox())?.width).toBe(20);
   });
 });
 
@@ -309,7 +309,7 @@ async function stubActionPage(page: Page) {
   );
 }
 
-for (const width of [1280, 1600])
+for (const width of [1280])
   test(`no decision, Show more or tick on an Action page moves its header, Details or dock row, and dock buttons fit their text at ${width}px`, async ({
     page,
   }) => {

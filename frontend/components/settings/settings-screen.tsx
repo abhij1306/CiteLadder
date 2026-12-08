@@ -5,9 +5,11 @@ import { useState } from 'react';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { IntegrationSettings } from '@/components/settings/integration-settings';
 import { McpConnections } from '@/components/settings/mcp-connections';
+import { AgentConnectors } from '@/components/settings/agent-connectors';
 import { ApiKeys } from '@/components/settings/api-keys';
 import { ProviderSettings } from '@/components/settings/provider-settings';
 import { TimeZoneSetting } from '@/components/settings/time-zone-setting';
+import { AlertSettingsPanel } from '@/components/settings/alert-settings';
 import { TabPanel, TabRail, TabsRoot } from '@/components/ui/tabs';
 import { SettingsPage } from '@/components/templates/settings-page';
 import { projectMutations } from '@/lib/api/projects';
@@ -142,6 +144,10 @@ export function SettingsScreen() {
           </SectionStack>
         </TabPanel>
 
+        <TabPanel value="alerts">
+          <AlertSettingsPanel />
+        </TabPanel>
+
         <TabPanel value="providers" forceMount>
           <ProviderSettings />
         </TabPanel>
@@ -149,6 +155,11 @@ export function SettingsScreen() {
         <TabPanel value="integrations">
           <SectionStack>
             <IntegrationSettings />
+          </SectionStack>
+        </TabPanel>
+        <TabPanel value="connectors">
+          <SectionStack>
+            <AgentConnectors />
           </SectionStack>
         </TabPanel>
         <TabPanel value="connections">

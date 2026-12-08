@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { StatusMark } from '@/components/ui/status-mark';
 import { DataTable, type DataTableColumn, type DataTablePager } from '@/components/ui/data-table';
 import { useServerTablePage } from '@/components/ui/pager';
+import { Joined } from '@/components/ui/joined';
 import { TableCell, TableCellLines, TableRow } from '@/components/ui/table';
 import { TextLink } from '@/components/ui/text-link';
 import { useQuery } from '@tanstack/react-query';
@@ -140,10 +141,11 @@ export function RunsTable({
         <TableRow key={audit.id}>
           <TableCell>
             <TableCellLines
-              title
               primary={
                 <TextLink href={`/runs/${audit.id}`} underline="hover">
-                  {`${formatDisplayTimestamp(audit.created_at, timeZone)} · ${runKind(audit)}`}
+                  <Joined
+                    parts={[formatDisplayTimestamp(audit.created_at, timeZone), runKind(audit)]}
+                  />
                 </TextLink>
               }
               secondary={runCaption({
@@ -166,13 +168,9 @@ export function RunsTable({
   );
 }
 
-function runCaption({
-  audit,
-  launchAbove,
-}: Readonly<{ audit: Audit; launchAbove: boolean }>): string {
-  const parts = [
+function runCaption({ audit, launchAbove }: Readonly<{ audit: Audit; launchAbove: boolean }>) {
+  return [
     audit.market.id === null ? '' : marketLabel(audit.market),
     launchAbove ? 'Same launch as above' : '',
   ];
-  return parts.filter(Boolean).join(' · ');
 }

@@ -4,10 +4,13 @@ import type { Database } from '../db/database.ts';
 import { record } from '../db/json.ts';
 import { isoDateText } from '../db/timestamps.ts';
 import {
+  inPartition,
   observesZero,
-  selectedPartition,
+  partitionBatches,
   partitionQuality,
+  selectedPartitions,
   type PartitionScope,
+  type SelectedPartition,
 } from '../integrations/partitions.ts';
 import { projectHosts } from '../integrations/host-scope.ts';
 import { landingPage, pathIdentity } from '../page-identity.ts';
@@ -16,36 +19,40 @@ import { hash } from '../crypto-text.ts';
 import { aiTraffic } from '../config/ai-traffic.ts';
 import { policy } from '../config.ts';
 import { compareText } from '../text-order.ts';
-import { isNonEmpty, lastOf } from '../lists.ts';
 
+const ATTRIBUTED = policy.referrals.datasets.attributed_source_medium_daily;
+const REVENUE_DATASETS = ['ga4_ecommerce_source_medium_daily', ATTRIBUTED, 'ga4_landing_daily'];
 const datasets = [
   'ga4_landing_daily',
   'ga4_source_medium_daily',
   'ga4_channel_daily',
   'ga4_ecommerce_source_medium_daily',
+  ATTRIBUTED,
 ];
-export async function referralEvidence(db: Database, scope: PartitionScope) {
-  const query = () =>
+export async function metricRows(db: Database, scope: PartitionScope, sources: string[]) {
+  const size = policy.traffic.TRAFFIC_METRIC_ROW_BATCH_SIZE;
+  const fetch = (
+    partition: SelectedPartition,
+    after: { id: string; dimension_key: string } | null,
+  ) =>
     db
       .selectFrom('integration_metric_rows')
       .selectAll()
       .select(isoDateText(sql.ref('date')).as('day'))
       .where('workspace_id', '=', scope.workspaceId)
       .where('project_id', '=', scope.projectId)
-      .where('dataset', 'in', datasets)
-      .where('date', '>=', sql<Date>`${scope.start}::date`)
-      .where('date', '<=', sql<Date>`${scope.end}::date`)
-      .where(selectedPartition())
+      .where(inPartition(partition, after))
+      .orderBy('dimension_key')
       .orderBy('id')
-      .limit(policy.traffic.TRAFFIC_METRIC_ROW_BATCH_SIZE);
-  const rows: Awaited<ReturnType<ReturnType<typeof query>['execute']>> = [];
-  let after: string | null = null;
-  for (;;) {
-    const batch = await (after ? query().where('id', '>', after) : query()).execute();
-    rows.push(...batch);
-    if (batch.length < policy.traffic.TRAFFIC_METRIC_ROW_BATCH_SIZE || !isNonEmpty(batch)) break;
-    after = lastOf(batch).id;
-  }
+      .limit(size)
+      .execute();
+  const rows: Awaited<ReturnType<typeof fetch>> = [];
+  const partitions = await selectedPartitions(db, { ...scope, datasets: sources });
+  for await (const batch of partitionBatches(partitions, fetch, size)) rows.push(...batch.rows);
+  return rows.sort((a, b) => compareText(a.id, b.id));
+}
+export async function referralEvidence(db: Database, scope: PartitionScope) {
+  const rows = await metricRows(db, scope, datasets);
   const qualities = await Promise.all(
     datasets.map(async (dataset) => [dataset, await partitionQuality(db, scope, dataset)] as const),
   );
@@ -54,6 +61,7 @@ export async function referralEvidence(db: Database, scope: PartitionScope) {
     quality: Object.fromEntries(qualities),
     hosts: await projectHosts(db, scope.workspaceId, scope.projectId),
     classifications: await readReferralClassifications(db, scope),
+    attributed: await readReferralClassifications(db, scope, ATTRIBUTED),
   };
 }
 type Evidence = Awaited<ReturnType<typeof referralEvidence>>;
@@ -61,7 +69,12 @@ type EvidenceRow = Evidence['rows'][number];
 const count = (m: Record<string, unknown>, key: string) =>
   typeof m[key] === 'number' && Number.isFinite(m[key]) ? m[key] : 0;
 const aiSource = (evidence: Evidence, row: EvidenceRow, source = '', medium = '') =>
-  evidence.classifications.aiSource(row.property_ref, row.day, source, medium);
+  (row.dataset === ATTRIBUTED ? evidence.attributed : evidence.classifications).aiSource(
+    row.property_ref,
+    row.day,
+    source,
+    medium,
+  );
 type Counts = { sessions: number; engaged_sessions: number; key_events: number };
 const empty = (): Counts => ({ sessions: 0, engaged_sessions: 0, key_events: 0 });
 function add(target: Counts, m: Record<string, unknown>) {
@@ -80,6 +93,7 @@ function landingExtras(rows: Evidence['rows'], evidence: Evidence) {
       folder: string;
       resource_class: string;
       ai_source: string;
+      purchase_revenue: number | null;
       reporting_date: string;
       reporting_timezone: string;
       analytics_quality: string[];
@@ -112,19 +126,39 @@ function landingExtras(rows: Evidence['rows'], evidence: Evidence) {
       folder: identity.folder,
       resource_class: identity.resource_class,
       ai_source: source,
+      purchase_revenue: 0,
       reporting_date: row.day,
       reporting_timezone: tz,
       analytics_quality: quality.flags,
       source_metric_row_ids: [],
     };
     add(item, m);
+    item.purchase_revenue =
+      item.purchase_revenue !== null && 'purchaseRevenue' in m
+        ? item.purchase_revenue + count(m, 'purchaseRevenue')
+        : null;
     item.source_metric_row_ids.push(row.id);
     landing.set(key, item);
   }
   return { landing: [...landing.values()], unattributed };
 }
+type SourceCounts = Counts & {
+  transactions: number;
+  purchase_revenue: number;
+  attributed_key_events: number;
+  attributed_revenue: number;
+};
+function addSource(source: SourceCounts, row: EvidenceRow, m: Record<string, unknown>) {
+  if (row.dataset === ATTRIBUTED) {
+    source.attributed_key_events += count(m, 'keyEvents');
+    source.attributed_revenue += count(m, 'purchaseRevenue');
+  } else {
+    source.transactions += count(m, 'transactions');
+    source.purchase_revenue += count(m, 'purchaseRevenue');
+  }
+}
 function sourceExtras(rows: Evidence['rows'], evidence: Evidence) {
-  const sources = new Map<string, Counts & { transactions: number; purchase_revenue: number }>();
+  const sources = new Map<string, SourceCounts>();
   const channels = { ai: empty(), organic: empty(), total: empty() };
   for (const row of rows) {
     if (row.dataset === 'ga4_landing_daily') continue;
@@ -141,14 +175,13 @@ function sourceExtras(rows: Evidence['rows'], evidence: Evidence) {
       ...empty(),
       transactions: 0,
       purchase_revenue: 0,
+      attributed_key_events: 0,
+      attributed_revenue: 0,
     };
     if (row.dataset === 'ga4_source_medium_daily') {
       add(source, m);
       add(channels.ai, m);
-    } else {
-      source.transactions += count(m, 'transactions');
-      source.purchase_revenue += count(m, 'purchaseRevenue');
-    }
+    } else addSource(source, row, m);
     sources.set(aiName, source);
   }
   return { sources, channels };
@@ -182,9 +215,15 @@ export function referralExtras(evidence: Evidence, start: string, end: string) {
   };
   const currencies = [
     ...new Set(
-      quality.ga4_ecommerce_source_medium_daily!.map((q) => q.currency_code).filter(Boolean),
+      REVENUE_DATASETS.flatMap((dataset) => quality[dataset]!.map((q) => q.currency_code)).filter(
+        Boolean,
+      ),
     ),
   ];
+  const money = (dataset: string) =>
+    currencies.length === 1 &&
+    usable(dataset) &&
+    (quality[dataset] ?? []).every((q) => q.currency_code === currencies[0]);
   return {
     landing,
     unattributed_landing: usable('ga4_landing_daily') || unattributed > 0 ? unattributed : null,
@@ -198,10 +237,9 @@ export function referralExtras(evidence: Evidence, start: string, end: string) {
       ai_source,
       ...measure(s, usable('ga4_source_medium_daily')),
       transactions: usable('ga4_ecommerce_source_medium_daily') ? s.transactions : null,
-      purchase_revenue:
-        currencies.length === 1 && usable('ga4_ecommerce_source_medium_daily')
-          ? s.purchase_revenue
-          : null,
+      purchase_revenue: money('ga4_ecommerce_source_medium_daily') ? s.purchase_revenue : null,
+      attributed_key_events: usable(ATTRIBUTED) ? s.attributed_key_events : null,
+      attributed_purchase_revenue: money(ATTRIBUTED) ? s.attributed_revenue : null,
     })),
     channel_comparison: [
       { channel: 'AI referrals', ...measure(channels.ai, channelValid) },

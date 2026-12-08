@@ -237,7 +237,6 @@
     "audit_terminal_statuses": ["cancelled", "completed", "failed", "partially_completed"],
     "audit_active_statuses": ["analyzing", "draft", "queued", "running", "validating"],
     "audit_triggers": ["manual", "repair", "scheduled", "system"],
-    "audit_scope_commerce": "commerce",
     "audit_answer_instruction": "",
     "event_audit_created": "audit.created",
     "event_audit_queued": "audit.queued",
@@ -268,10 +267,19 @@
     "chatgpt": {},
     "claude": {},
     "gemini": {},
+    "perplexity": {},
+    "grok": {},
     "google_ai_overview": {},
     "google_ai_mode": {},
     "chatgpt_search": {},
-    "gemini_consumer": {}
+    "gemini_consumer": {},
+    "chatgpt_full_cloro": {},
+    "chatgpt_search_cloro": {},
+    "google_ai_overview_cloro": {},
+    "google_ai_mode_cloro": {},
+    "gemini_cloro": {},
+    "bing_ai_mode": {},
+    "meta_ai": {}
   },
   "ads_engine": "chatgpt_search",
   "ads_versions": {

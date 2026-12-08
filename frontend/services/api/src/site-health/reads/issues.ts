@@ -354,12 +354,17 @@ export type IssueGroup = Awaited<ReturnType<typeof issueGroup>>;
 export async function issueOccurrences(
   db: Database,
   group: IssueGroup,
-  { paging, siteUrlId = null }: { paging: Paging; siteUrlId?: string | null },
+  {
+    paging,
+    siteUrlId = null,
+    siteUrlIds = null,
+  }: { paging: Paging; siteUrlId?: string | null; siteUrlIds?: readonly string[] | null },
 ) {
   const fingerprint = {
     crawl_id: group.crawl.id,
     group_id: group.groupId,
     site_url_id: siteUrlId,
+    site_url_ids: siteUrlIds?.join(',') ?? null,
     page_kind: group.pageKind,
   };
   let after = sql``;
@@ -371,6 +376,7 @@ export async function issueOccurrences(
     after = sql`and (u.normalized_url, i.id) > (${url}, ${id}::uuid)`;
   }
   const onePage = siteUrlId ? sql`and i.site_url_id = ${siteUrlId}::uuid` : sql``;
+  const chosen = siteUrlIds ? sql`and i.site_url_id = any(${[...siteUrlIds]}::uuid[])` : sql``;
   const { rows } = await sql<
     IssueRow & {
       site_url_id: string;
@@ -387,7 +393,7 @@ export async function issueOccurrences(
     join site_page_analyses a on a.workspace_id = i.workspace_id and a.crawl_id = i.crawl_id
       and a.site_url_id = i.site_url_id and a.is_current
     join site_rule_evaluations e on e.analysis_id = i.analysis_id and e.id = i.evaluation_id
-    where ${group.inGroup} ${after} ${onePage}
+    where ${group.inGroup} ${after} ${onePage} ${chosen}
     order by u.normalized_url, i.id limit ${paging.limit + 1}`.execute(db);
   const page = rows.slice(0, paging.limit);
   const last = page.at(-1);

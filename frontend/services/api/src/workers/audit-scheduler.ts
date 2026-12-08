@@ -14,6 +14,7 @@ import { getLogger } from '../logging.ts';
 import { ApiError } from '../errors.ts';
 import { writeAuditLease } from '../queue/audit-queue.ts';
 import { claimDueLeased, type LeasedClaim } from '../schedules/leased.ts';
+import { launchScheduledRankAudits } from '../rank-tracking/runs.ts';
 
 export function schedulerSettings(env: SettingSource = process.env) {
   return settingValues(policy.audit_schedules.settings, env);
@@ -74,22 +75,34 @@ export class AuditScheduler {
       }
       await sql`savepoint schedule_planning`.execute(trx);
       try {
-        await createAuditsInTransaction(
-          trx,
-          schedule.workspace_id,
-          auditInput.parse({
-            project_id: schedule.project_id,
-            prompt_set_id: schedule.prompt_set_id,
-            engines: strings(schedule.engines),
-            market_ids: marketIds(schedule.market_ids),
-            repetitions: schedule.repetitions,
-            benchmark_mode: schedule.benchmark_mode,
-            audit_scope: schedule.audit_scope,
-          }),
-          { trigger: 'scheduled', scheduleId: schedule.id, scheduledFor: claim.scheduledFor },
-          this.runtime,
-          at,
-        );
+        const launch = {
+          trigger: 'scheduled',
+          scheduleId: schedule.id,
+          scheduledFor: claim.scheduledFor,
+        };
+        if (schedule.audit_scope === policy.rank_tracking.audit_scope)
+          await launchScheduledRankAudits(
+            trx,
+            { workspaceId: schedule.workspace_id, projectId: schedule.project_id },
+            { launch, runtime: this.runtime, at },
+          );
+        else
+          await createAuditsInTransaction(
+            trx,
+            schedule.workspace_id,
+            auditInput.parse({
+              project_id: schedule.project_id,
+              prompt_set_id: schedule.prompt_set_id,
+              engines: strings(schedule.engines),
+              market_ids: marketIds(schedule.market_ids),
+              repetitions: schedule.repetitions,
+              benchmark_mode: schedule.benchmark_mode,
+              audit_scope: schedule.audit_scope,
+            }),
+            launch,
+            this.runtime,
+            at,
+          );
         const next = nextRunAfter(schedule, at);
         await trx
           .updateTable('audit_schedules')

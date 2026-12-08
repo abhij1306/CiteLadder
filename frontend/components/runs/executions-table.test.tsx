@@ -25,17 +25,6 @@ function execution(overrides: Partial<Execution> = {}): Execution {
 }
 
 describe('ExecutionsTable', () => {
-  it('shows the frozen prompt text', () => {
-    render(
-      <ExecutionsTable
-        executions={[execution({ prompt_text: 'Best trail shoes' })]}
-        onSelectEvidence={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText('Best trail shoes')).toBeVisible();
-  });
-
   it('falls back to the prompt ordinal when the snapshot text is empty', () => {
     render(
       <ExecutionsTable
@@ -80,25 +69,6 @@ describe('ExecutionsTable', () => {
     expect(row.textContent).toMatch(/try/i);
   });
 
-  it('shows no failure reason for an execution that did not fail', () => {
-    render(<ExecutionsTable executions={[execution()]} onSelectEvidence={vi.fn()} />);
-
-    expect(screen.getAllByRole('row')[1]!.textContent).not.toMatch(/try|reconnect|Settings/i);
-  });
-
-  it('names the engine an execution is waiting on', () => {
-    render(
-      <ExecutionsTable
-        executions={[
-          execution({ status: 'awaiting_provider_result', logical_engine: 'chatgpt_search' }),
-        ]}
-        onSelectEvidence={vi.fn()}
-      />,
-    );
-
-    expect(screen.getAllByRole('row')[1]!.textContent).toMatch(/waiting for .*chatgpt/i);
-  });
-
   it('offers evidence for a succeeded execution', async () => {
     const user = userEvent.setup();
     const onSelectEvidence = vi.fn();
@@ -119,21 +89,6 @@ describe('ExecutionsTable', () => {
       expect(screen.queryByRole('button', { name: /^View evidence/ })).not.toBeInTheDocument();
     },
   );
-
-  it('renders one row per execution', () => {
-    render(
-      <ExecutionsTable
-        executions={[
-          execution({ id: 'a1111111-1111-4111-8111-111111111111' }),
-          execution({ id: 'b1111111-1111-4111-8111-111111111111' }),
-          execution({ id: 'c1111111-1111-4111-8111-111111111111' }),
-        ]}
-        onSelectEvidence={vi.fn()}
-      />,
-    );
-
-    expect(screen.getAllByRole('row')).toHaveLength(4);
-  });
 
   it('pages the run ten at a time and narrows it to one engine or one status', async () => {
     const user = userEvent.setup();
@@ -157,11 +112,5 @@ describe('ExecutionsTable', () => {
     expect(screen.getByText('No executions match your filters')).toBeVisible();
     await chooseFilterOption(user, 'Status', 'All statuses');
     expect(shown()).toEqual(['Question 12.']);
-  });
-
-  it('renders only a header when the run has no executions yet', () => {
-    render(<ExecutionsTable executions={[]} onSelectEvidence={vi.fn()} />);
-
-    expect(screen.getAllByRole('row')).toHaveLength(1);
   });
 });

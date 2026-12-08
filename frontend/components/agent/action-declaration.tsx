@@ -157,7 +157,7 @@ export function useMarkImplemented({
       </Stack>
       <MeasurementPreview action={action} />
       {recommendationIds ? (
-        <Text as="p" variant="body" tone="ink-2">
+        <Text as="p" variant="description">
           Measures only these {recommendationIds.length} links and the page&apos;s other findings.
           Declared once.
         </Text>
@@ -200,7 +200,7 @@ function MeasurementPreview({ action }: Readonly<{ action: Declarable }>) {
   if (action.members.length === 0) return null;
   return (
     <Stack gap="compact">
-      <Text as="p" variant="body" tone="ink-2">
+      <Text as="p" variant="description">
         What CiteLadder will check
       </Text>
       <Stack as="ul" gap="compact">
@@ -412,7 +412,7 @@ const SELECT_IMPLEMENTED_LINKS = {
 
 export function ContextualLinkDeclarationRoute() {
   return (
-    <TextLink underline="hover" box="go" href={SELECT_IMPLEMENTED_LINKS.href}>
+    <TextLink text="link" underline="hover" box="go" href={SELECT_IMPLEMENTED_LINKS.href}>
       {SELECT_IMPLEMENTED_LINKS.label}
     </TextLink>
   );

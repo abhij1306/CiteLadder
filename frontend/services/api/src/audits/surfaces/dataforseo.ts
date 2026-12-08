@@ -87,7 +87,11 @@ export function frozenSurfaceRequest(
 export const frozenRequestSettings = (frozen: ReturnType<typeof readFrozenSearchRequest>) =>
   frozenField(frozen.request_settings, 'request_settings');
 
-async function pauseRefused(deps: PhaseDeps, error: ProviderError, context: ExecutionContext) {
+export async function pauseRefused(
+  deps: PhaseDeps,
+  error: ProviderError,
+  context: ExecutionContext,
+) {
   const pause = REFUSAL_PAUSES.get(error.code);
   if (!pause) return;
   await deps.db.transaction().execute(async (trx) => {
@@ -374,7 +378,7 @@ export function observedAdapter(surface: ObservedSurface): SurfaceAdapter {
   return {
     capacity: surface.capacity,
     recoveryDeadline: surface.recoveryDeadline,
-    async dispatch(deps, context, _state, signal) {
+    async dispatch(deps, { context, signal }) {
       const task = context.task;
       const client = createDataforseoClient(
         { secret: context.secret, base_url: context.endpoint },
@@ -387,7 +391,7 @@ export function observedAdapter(surface: ObservedSurface): SurfaceAdapter {
       else if (task.provider_submission_ref) await reconcile(surface, deps, context, client);
       else await submit(surface, deps, context, client);
     },
-    async fail(deps, task, context, failure) {
+    async fail(deps, { task, context, failure }) {
       if (failure.kind === 'internal') return;
       await failObserved(surface, deps, task, context, {
         code: failureCode(failure),
