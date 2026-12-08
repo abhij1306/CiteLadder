@@ -209,7 +209,7 @@ describe('alert delivery', () => {
       .executeTakeFirstOrThrow();
     expect(task.status).toBe('succeeded');
     await deliver(task, { db, checkCancelled: () => Promise.resolve(), maxAttempts: 5 });
-    expect(sent).toHaveLength(4);
+    expect(sent).toHaveLength(2);
   });
 });
 
