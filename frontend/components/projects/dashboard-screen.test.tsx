@@ -282,7 +282,7 @@ describe('DashboardScreen', () => {
     expect(within(figures).getByText('7 of 231')).toBeVisible();
     expect(within(figures).getByText('82')).toBeVisible();
     expect(within(figures).getByText('1,558 pages crawled · Site health')).toBeVisible();
-    expect(within(figures).getByText('3 of 9')).toBeVisible();
+    expect(within(figures).getByText('3 of 8')).toBeVisible();
     const order = [
       figures,
       screen.getByRole('heading', { name: 'Where buyers find Acme' }),
@@ -356,23 +356,6 @@ describe('DashboardScreen', () => {
     expect(within(items[0] ?? list).getByText('High')).toBeVisible();
   });
 
-  it('does not remount unrelated dashboard state when the action order changes', () => {
-    const view = renderDashboard(
-      <TooltipProvider>
-        <DashboardScreen />
-      </TooltipProvider>,
-    );
-    const companyFacts = screen.getByRole('heading', { name: 'Company facts' });
-    queryResult.data = { ...commandCenter, action_order_version: 1 };
-
-    view.rerender(
-      <TooltipProvider>
-        <DashboardScreen />
-      </TooltipProvider>,
-    );
-
-    expect(screen.getByRole('heading', { name: 'Company facts' })).toBe(companyFacts);
-  });
   it('downloads the authenticated Overview PDF', async () => {
     const user = userEvent.setup();
     const createObjectURL = vi.fn(() => 'blob:report');

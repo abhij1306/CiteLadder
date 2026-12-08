@@ -21,7 +21,7 @@ import { gatewaySettings } from '../models/gateway.ts';
 import { marketLabel } from '@citeladder/contracts/markets';
 import type { Market } from '../projects/markets.ts';
 import { policy } from '../config.ts';
-import { rankPrompts } from '../rank-tracking/prompts.ts';
+import { rankPrompts, type FrozenPrompt } from '../rank-tracking/prompts.ts';
 import {
   isSearchSurface,
   searchContext,
@@ -38,7 +38,6 @@ import {
 const invalid = (message: string) => new ApiError(400, message);
 const promptSelection = (input: Pick<AuditInput, 'prompt_ids'>): 'selected' | 'set' =>
   input.prompt_ids.length ? 'selected' : 'set';
-type FrozenPrompt = Awaited<ReturnType<typeof loadPrompts>>[number];
 
 export function marketEngines(
   requested: readonly Engine[],
@@ -378,11 +377,13 @@ async function panelOf(
     workspaceId,
     projectId,
     input,
+    market,
     settings,
   }: {
     workspaceId: string;
     projectId: string;
     input: AuditInput;
+    market: Market;
     settings: ReturnType<typeof auditSettings>;
   },
 ): Promise<{ prompts: FrozenPrompt[]; requested: Engine[]; repetitions: number }> {
@@ -442,6 +443,7 @@ export async function prepareAudit(
     workspaceId,
     projectId: project.id,
     input,
+    market,
     settings,
   });
   if (requested.some((engine) => !auditPolicy.selectable_engines.includes(engine)))

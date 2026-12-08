@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
+import { sql } from 'kysely';
+
 import { createApp } from '../src/app.ts';
 import { projectSchema } from '@citeladder/contracts/project';
 import { projectCreate, projectUpdate } from '../src/projects/inputs.ts';
@@ -123,7 +125,6 @@ describe('project owner', () => {
   });
   it('hides a deleted project at once and removes its rows only when the runner has budget', async () => {
     const t = await tenant();
-    await grant(db, t.accountId, { key: 'project_deletion', value: 1 });
     const created = await createProject(
       db,
       t.workspaceId,

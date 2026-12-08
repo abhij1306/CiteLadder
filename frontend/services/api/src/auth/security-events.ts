@@ -14,6 +14,8 @@ type SecurityEvent =
   | 'credential.create'
   | 'credential.update'
   | 'credential.delete'
+  | 'agent.connector.allow'
+  | 'agent.connector.approve'
   | `agent.change.${string}`;
 
 /** Append in the mutation transaction; no arbitrary payload or secrets. */

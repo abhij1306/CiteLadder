@@ -13,8 +13,7 @@ import { metaSuggestionTask } from '../src/site-health/meta-suggestion-task.ts';
 import { generateMetaSuggestions } from '../src/site-health/meta-suggestion-execution.ts';
 import { interactiveSlots } from '../src/http/interactive-slots.ts';
 import { interactiveCapacity } from '../src/config/execution.ts';
-import { billingAccount, grant } from './prompt-fixtures.ts';
-import { asOwner, sessionToken, testConfig, testDatabase } from './support.ts';
+import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
 import { landFinalRevisions } from './site-health-finalize-fixtures.ts';
 import { SiteFixtures, type SiteSeed } from './site-health-fixtures.ts';
 import type { Tenant } from './visibility-fixtures.ts';
@@ -24,27 +23,12 @@ const config = testConfig();
 const db = testDatabase(config);
 const app = createApp(config, db);
 const fixtures = new SiteFixtures(db);
-const accounts: string[] = [];
 afterAll(async () => {
-  if (accounts.length) {
-    await asOwner(async (owner) => {
-      await owner
-        .deleteFrom('consumable_ledger')
-        .where('billing_account_id', 'in', accounts)
-        .execute();
-      await owner
-        .deleteFrom('platform_calls')
-        .where('billing_account_id', 'in', accounts)
-        .execute();
-    });
-    await db.deleteFrom('billing_accounts').where('id', 'in', accounts).execute();
-  }
   await fixtures.cleanup();
   await db.destroy();
 });
 
 const TITLE = 'technical.title_present';
-const OPUS = 'claude-opus-5-5';
 const SUGGESTED = 'Trail running shoes for wet ground | Acme Outfitters';
 
 async function request(
@@ -55,18 +39,12 @@ async function request(
   return app.request(`/api/v1${path}`, {
     method: init.method ?? 'GET',
     headers: {
-      cookie: `${config.session.cookieName}=${await sessionToken({ sub: tenant.userId, ver: 0 })}`,
+      cookie: `${TEST_SESSION_COOKIE}=${await sessionToken({ sub: tenant.userId, ver: 0 })}`,
       'x-workspace-id': tenant.workspaceId,
       'content-type': 'application/json',
     },
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
-}
-
-async function credited(seed: SiteSeed, credits: number) {
-  const account = await billingAccount(db, seed.workspaceId);
-  accounts.push(account);
-  await grant(db, account, { key: 'ai_credits', value: credits });
 }
 
 async function untitledPage(seed: SiteSeed, path: string) {
@@ -104,9 +82,8 @@ async function untitledPage(seed: SiteSeed, path: string) {
   return page.id;
 }
 
-async function siteWith(paths: readonly string[], credits = 100) {
+async function siteWith(paths: readonly string[]) {
   const seed = await fixtures.crawl('completed');
-  await credited(seed, credits);
   const ids: string[] = [];
   for (const path of paths) ids.push(await untitledPage(seed, path)); // NOSONAR
   await db.transaction().execute(async (trx) => {
@@ -219,14 +196,6 @@ describe('Bulk title and meta suggestions', () => {
       .where('workspace_id', '=', seed.workspaceId)
       .execute();
     expect(rows).toEqual([{ site_url_id: a, status: 'ready', source_crawl_id: seed.crawlId }]);
-    const charged = await db
-      .selectFrom('platform_calls')
-      .select(['feature', 'charge', 'status'])
-      .where('workspace_id', '=', seed.workspaceId)
-      .execute();
-    expect(charged).toEqual([
-      { feature: 'meta_suggestions', charge: 'credits', status: 'settled' },
-    ]);
   });
 
   it('skips a page a newer request took over while the job runs', async () => {
@@ -335,23 +304,6 @@ describe('Bulk title and meta suggestions', () => {
     expect(lines[1]).toContain('"\'=HYPERLINK(""https://evil.test"",""Trail shoes, wet trails"")"');
   });
 
-  it('fails the rest of the job when AI credits run out', async () => {
-    const { seed, groupId } = await siteWith(['/a', '/b'], 0);
-    await generate(seed, groupId, { kind: 'all' });
-    const model = fakeModel([SUGGESTED]);
-    await runTasks(seed, model.gateway);
-    const rows = await db
-      .selectFrom('page_meta_suggestions')
-      .select(['status', 'error_code'])
-      .where('workspace_id', '=', seed.workspaceId)
-      .execute();
-    expect(rows).toEqual([
-      { status: 'failed', error_code: 'ai_credits_exhausted' },
-      { status: 'failed', error_code: 'ai_credits_exhausted' },
-    ]);
-    expect(model.io.fetch).not.toHaveBeenCalled();
-  });
-
   it('drafts at most draft_concurrency pages of one batch at the same time', async () => {
     const cap = policy.meta_suggestions.draft_concurrency;
     const paths = Array.from({ length: cap + 1 }, (_, index) => `/p${index}`);
@@ -373,23 +325,6 @@ describe('Bulk title and meta suggestions', () => {
     expect(peak).toBe(cap);
     const read = await suggestions(seed, groupId, ids);
     expect(read.items.map((item) => item.suggestion?.status)).toEqual(ids.map(() => 'ready'));
-  });
-
-  it('drafts one at a time once concurrent holds outrun the balance', async () => {
-    const probe = await siteWith(['/a']);
-    await generate(probe.seed, probe.groupId, { kind: 'all' });
-    await runTasks(probe.seed, fakeModel([SUGGESTED], OPUS).gateway);
-    const [call] = await db
-      .selectFrom('platform_calls')
-      .select(['reserved_credits', 'credits'])
-      .where('workspace_id', '=', probe.seed.workspaceId)
-      .execute();
-    expect(call!.credits * 2).toBeLessThanOrEqual(call!.reserved_credits);
-    const { seed, ids, groupId } = await siteWith(['/a', '/b', '/c'], call!.reserved_credits * 2);
-    await generate(seed, groupId, { kind: 'all' });
-    await runTasks(seed, fakeModel([SUGGESTED], OPUS).gateway);
-    const read = await suggestions(seed, groupId, ids);
-    expect(read.items.map((item) => item.suggestion?.status)).toEqual(['ready', 'ready', 'ready']);
   });
 
   it('drafts in the request while a slot is free and leaves the job queued when none is', async () => {

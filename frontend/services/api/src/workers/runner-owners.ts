@@ -95,7 +95,6 @@ export async function runnerOwners(
     runtime,
     String(resolveSettingSpec(policy.settings.encryption_key, env)),
     projections,
-    { env },
   );
   const siteOwner = `runner-site:${randomUUID()}`;
   const siteWorker = (suspects: Suspects) =>

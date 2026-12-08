@@ -5,7 +5,7 @@ import { integrationSecrets, integrationSettings } from '../src/integrations/con
 import { freshAccessToken } from '../src/integrations/tokens.ts';
 import { IntegrationWorker } from '../src/workers/integration-worker.ts';
 import { STORE_HASH, STORE_TOKEN, storeApi, storeProducts } from './bigcommerce-fixtures.ts';
-import { sessionToken, testConfig, testDatabase } from './support.ts';
+import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
 import { VisibilityFixtures, type Tenant } from './visibility-fixtures.ts';
 
 const config = testConfig();
@@ -38,7 +38,7 @@ async function call(
   const response = await app.request(path, {
     method: init.method ?? 'GET',
     headers: {
-      cookie: `${config.session.cookieName}=${token}`,
+      cookie: `${TEST_SESSION_COOKIE}=${token}`,
       'x-workspace-id': as.workspaceId,
       ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
     },

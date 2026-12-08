@@ -68,7 +68,7 @@ async function read(t: Tenant, query = '', workspace = t.workspaceId) {
 async function marketplaces(t: Tenant, workspace = t.workspaceId) {
   const token = await sessionToken({ sub: t.userId, ver: 0 });
   const response = await app.request(`/api/v1/projects/${t.projectId}/commerce/marketplaces`, {
-    headers: { 'x-workspace-id': workspace, cookie: `${config.session.cookieName}=${token}` },
+    headers: { 'x-workspace-id': workspace, cookie: `${TEST_SESSION_COOKIE}=${token}` },
   });
   return { status: response.status, body: (await response.json()) as CommerceMarketplaces };
 }

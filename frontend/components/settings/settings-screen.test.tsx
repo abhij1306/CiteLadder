@@ -141,7 +141,7 @@ describe('SettingsScreen', () => {
     await ue.keyboard('{ArrowRight}');
     expect(general).toHaveAttribute('aria-selected', 'true');
     await ue.keyboard('{ArrowDown}');
-    expect(screen.getByRole('tab', { name: 'Providers' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Alerts' })).toHaveAttribute('aria-selected', 'true');
     await ue.keyboard('{End}');
     expect(screen.getByRole('tab', { name: 'API keys' })).toHaveAttribute('aria-selected', 'true');
     unmount();
@@ -151,7 +151,7 @@ describe('SettingsScreen', () => {
     renderScreen();
     screen.getByRole('tab', { name: 'General' }).focus();
     await ue.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'Providers' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Alerts' })).toHaveAttribute('aria-selected', 'true');
     vi.unstubAllGlobals();
   });
 

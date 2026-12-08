@@ -8,7 +8,7 @@ import { transitionAudit } from '../src/audits/state.ts';
 import { policy } from '../src/config.ts';
 import { loadWorkerSettings } from '../src/config/analytics.ts';
 import { drainWorkspace } from './analytics-drain.ts';
-import { sessionToken, testConfig, testDatabase } from './support.ts';
+import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
 import { VisibilityFixtures, type Tenant } from './visibility-fixtures.ts';
 
 const config = testConfig({ RESEND_API_KEY: 'test-only-resend' });
@@ -53,7 +53,7 @@ const alertRows = (t: Tenant) =>
 async function headers(t: Tenant) {
   const token = await sessionToken({ sub: t.userId, ver: 0 });
   return {
-    cookie: `${config.session.cookieName}=${token}`,
+    cookie: `${TEST_SESSION_COOKIE}=${token}`,
     'x-workspace-id': t.workspaceId,
     'content-type': 'application/json',
   };

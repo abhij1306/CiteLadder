@@ -9,6 +9,7 @@ import {
   deleteConnection,
   approvedEndpoint,
 } from '../src/providers/connections.ts';
+import { createSecretCipher } from '../src/integrations/fernet.ts';
 import { providerSettings } from '../src/providers/config.ts';
 import { createConnectionInput, updateConnectionInput } from '../src/providers/inputs.ts';
 import { probeConnection } from '../src/providers/probes.ts';

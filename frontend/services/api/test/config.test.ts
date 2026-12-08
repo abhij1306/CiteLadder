@@ -1,3 +1,4 @@
+import { businessModelSchema } from '@citeladder/contracts/project';
 import { describe, expect, it, vi } from 'vitest';
 import auditRuntime from '../src/config/audits.json' with { type: 'json' };
 import trafficRuntime from '../src/config/traffic.json' with { type: 'json' };
