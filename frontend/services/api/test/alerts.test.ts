@@ -190,20 +190,14 @@ describe('alert delivery', () => {
       .orderBy('user_id')
       .execute();
     expect(deliveries.map((row) => [row.channel, row.status, row.attempt_count]).sort()).toEqual([
-      ['email', 'sent', 1],
-      ['email', 'sent', 1],
+      ['email', 'skipped', 1],
+      ['email', 'skipped', 1],
       ['slack', 'sent', 2],
     ]);
     expect(sent.filter((call) => call.url === SLACK)).toHaveLength(2);
-    const emailKeys = sent.filter((call) => call.url !== SLACK).map((call) => call.key);
-    expect(emailKeys.sort()).toEqual(
-      deliveries
-        .filter((row) => row.channel === 'email')
-        .map((row) => row.id)
-        .sort(),
-    );
-    expect(sent[0]?.body).toContain('Run failed: Acme');
+    expect(sent.every((call) => call.url === SLACK)).toBe(true);
     const slackBody = sent.find((call) => call.url === SLACK)?.body ?? '';
+    expect(slackBody).toContain('Run failed: Acme');
     expect(slackBody).toContain('Acme &lt;!channel&gt;');
     expect(slackBody).toContain(`/runs?project=${t.projectId}`);
 

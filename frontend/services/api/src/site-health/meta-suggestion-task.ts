@@ -8,6 +8,7 @@ import {
 import { z } from 'zod';
 
 import { policy } from '../config.ts';
+import { meterFor } from '../models/metering.ts';
 import { metaSuggestionSystem } from '../config/meta-suggestions.ts';
 import type { Database } from '../db/database.ts';
 import { ApiError } from '../errors.ts';
@@ -141,7 +142,7 @@ export function metaSuggestionTask(
       pending.map((row) => row.site_url_id),
     );
     const brand = await projectBrand(db, task, projectId);
-    const gateway = raw;
+    const gateway = meterFor(db, task.workspace_id).gateway(raw, 'meta_suggestions');
     const halt: { stop: string | null; failure: { error: unknown } | null } = {
       stop: null,
       failure: null,

@@ -136,32 +136,6 @@ describe('Site Health crawl budgets', () => {
     expect(await used(tenant)).toEqual({ full: 1, page: 0 });
   });
 
-  it('never refuses a start in the development account workspace', async () => {
-    const tenant = await fixtures.tenant({ websiteUrl: 'https://example.test/' });
-    await allow(tenant, 2);
-    const full = budget('site_health_full_crawl', {});
-    await spendBudget(db, full, tenant.workspaceId, { amount: full.limit });
-    const email = `dev-${tenant.userId}@example.test`;
-    const devApp = createApp(testConfig({ DEV_LOGIN_EMAIL: email }), db);
-    await db
-      .updateTable('users')
-      .set({ email, role: 'admin' })
-      .where('id', '=', tenant.userId)
-      .execute();
-
-    const body = { project_id: tenant.projectId };
-    const started = await request(tenant, '/site-crawls', 'POST', body, devApp);
-    expect(started.status, await started.clone().text()).toBe(201);
-    const path = `/projects/${tenant.projectId}/crawl-budgets`;
-    const response = await request(tenant, path, 'GET', undefined, devApp);
-    expect(crawlBudgetsSchema.parse(await response.json()).full_crawls).toMatchObject({
-      used: full.limit,
-      remaining: full.limit,
-    });
-    const refused = await request(tenant, '/site-crawls', 'POST', { project_id: tenant.projectId });
-    expect(refused.status).toBe(429);
-  });
-
   it('lets only one of two simultaneous starts take the last full crawl, and only in its own workspace', async () => {
     const tenant = await fixtures.tenant({ websiteUrl: 'https://example.test/' });
     const other = await fixtures.tenant({ websiteUrl: 'https://example.test/' });

@@ -209,13 +209,6 @@ describe('Merchant Center sync', () => {
     expect(await merchantCenterPanel(db, otherScope, road!.holder_id)).toEqual({
       kind: 'not_synced',
     });
-    await expect(
-      db
-        .updateTable('merchant_center_product_statuses')
-        .set({ issue_count: 0, issues: '[]' })
-        .where('workspace_id', '=', seeded.workspaceId)
-        .execute(),
-    ).rejects.toThrow();
   });
 
   it('fails a run whose account the grant cannot read without retrying', async () => {

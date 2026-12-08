@@ -437,10 +437,12 @@ describe('bootstrapPrivateRoutes', () => {
 
       expect(await run(`/site?project=${PROJECT}`)).toBeNull();
 
-      const started = requests.paths.map((path) => path.replace(/\?.*$/u, ''));
-      expect(started).toContain('/api/v1/auth/me');
-      expect(started).toContain('/api/v1/workspaces');
-      expect(started).toContain('/api/v1/projects');
+      const started = () => requests.paths.map((path) => path.replace(/\?.*$/u, ''));
+      await waitFor(() => {
+        expect(started()).toContain('/api/v1/auth/me');
+        expect(started()).toContain('/api/v1/workspaces');
+        expect(started()).toContain('/api/v1/projects');
+      });
       projects.answer(HttpResponse.json([PROJECT_SUMMARY]));
       requests.stop();
     });
