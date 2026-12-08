@@ -207,9 +207,7 @@ function DiscoveryStrip({
     counts.push({ label: 'Total discovered', value: crawl.total_url_count });
   }
 
-  return (
-    <ProgressRow crawl={crawl} narration={narration} counts={counts} active={!cancelPending} />
-  );
+  return <ProgressRow crawl={crawl} narration={narration} counts={counts} />;
 }
 
 function AnalysisStrip({

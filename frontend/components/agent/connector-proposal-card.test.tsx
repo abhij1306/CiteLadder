@@ -42,7 +42,6 @@ function renderChat() {
     </Routes>,
     {
       initialEntries: [`/agent/chats/${CHAT}`],
-      entitlement: { grants: ['agent'] },
       projectSelection: {
         ...projectScope(makeProject({ id: PROJECT }), 'member'),
         activeProjectId: PROJECT,

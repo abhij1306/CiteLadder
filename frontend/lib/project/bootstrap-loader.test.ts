@@ -131,8 +131,6 @@ function saveCacheFor(userId: string) {
     [queryKeys.workspaces.list(), [WORKSPACE_ROW]],
     [queryKeys.projects.summaries(WORKSPACE), [PROJECT_SUMMARY]],
     [queryKeys.projects.detail(PROJECT), PROJECT_ROW],
-    [queryKeys.billing.workspaceEntitlement(WORKSPACE), entitlement(1)],
-    [queryKeys.workspaces.access(WORKSPACE), { status: 'active', expires_at: null }],
   ];
   const stops = seeded.map(([queryKey, data]) => {
     previous.setQueryData(queryKey, data);

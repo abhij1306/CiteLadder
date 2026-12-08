@@ -136,8 +136,6 @@ ALTER TABLE ONLY public.alert_deliveries
 ALTER TABLE ONLY public.alert_deliveries
     ADD CONSTRAINT alert_deliveries_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
-REVOKE UPDATE, DELETE ON public.alerts FROM citeladder_app;
-
 CREATE TABLE public.project_notes (
     id uuid NOT NULL,
     workspace_id uuid NOT NULL,
@@ -281,8 +279,6 @@ ALTER TABLE ONLY public.rank_checks
 
 ALTER TABLE ONLY public.rank_checks
     ADD CONSTRAINT rank_checks_artifact_fkey FOREIGN KEY (workspace_id, artifact_id) REFERENCES public.raw_response_artifacts(workspace_id, id) ON DELETE CASCADE;
-
-REVOKE UPDATE, DELETE ON public.rank_checks FROM citeladder_app;
 
 CREATE TABLE public.page_meta_suggestions (
     id uuid NOT NULL,
@@ -438,8 +434,6 @@ ALTER TABLE ONLY public.merchant_center_product_statuses
 
 ALTER TABLE ONLY public.merchant_center_product_statuses
     ADD CONSTRAINT merchant_center_product_statuses_product_fkey FOREIGN KEY (workspace_id, project_id, product_id) REFERENCES public.commerce_products(workspace_id, project_id, id) ON DELETE CASCADE;
-
-REVOKE UPDATE, DELETE ON public.merchant_center_product_statuses FROM citeladder_app;
 
 -- agent_connectors
 CREATE TABLE public.agent_connector_clients (

@@ -54,8 +54,8 @@ function seedTwoWorkspaces(client: QueryClient) {
     id: PROJECT_B,
     workspace_id: WORKSPACE_B,
   });
-  observe(client, queryKeys.auth.security(), { sessions: 2 });
-  client.setQueryData(queryKeys.policies.workspace(WORKSPACE_A), { unobserved: true });
+  observe(client, ['auth', 'security'], { sessions: 2 });
+  client.setQueryData(['policies', WORKSPACE_A], { unobserved: true });
 }
 
 function restoredKeys() {
@@ -70,7 +70,7 @@ function restoredKeys() {
 describe('persisted query cache', () => {
   it('keeps only the active workspace and the user lists when the page is left', () => {
     const client = signedInClient(WORKSPACE_A);
-    const policies = queryKeys.policies.workspace(WORKSPACE_A);
+    const policies = ['policies', WORKSPACE_A];
     client.setQueryData(policies, { accepted: true });
     const policyObserver = new QueryObserver(client, {
       queryKey: policies,
