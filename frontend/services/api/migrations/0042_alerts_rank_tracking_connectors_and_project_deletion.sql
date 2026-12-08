@@ -563,19 +563,6 @@ ALTER TABLE public.agent_chats
     ADD COLUMN connectors_off jsonb DEFAULT '[]'::jsonb NOT NULL,
     ADD CONSTRAINT ck_agent_chats_connectors_off CHECK (jsonb_typeof(connectors_off) = 'array');
 
--- runner_start_requests
--- One row while a requested runner execution has not yet taken the drain lock, so
--- API instances that wake the runner in that window do not start duplicates.
-CREATE TABLE public.runner_start_requests (
-    id smallint NOT NULL,
-    mode character varying(16) NOT NULL,
-    requested_at timestamp with time zone NOT NULL,
-    CONSTRAINT runner_start_requests_singleton CHECK (id = 1)
-);
-
-ALTER TABLE ONLY public.runner_start_requests
-    ADD CONSTRAINT runner_start_requests_pkey PRIMARY KEY (id);
-
 -- traffic_snapshot_staleness
 -- A custom Traffic window a sync made out of date is marked, not re-projected on every
 -- sync; reads treat it as missing and the range request projects it again.

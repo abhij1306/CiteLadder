@@ -2662,12 +2662,6 @@ export interface RobotsSnapshots {
   workspace_id: string;
 }
 
-export interface RunnerStartRequests {
-  id: number;
-  mode: string;
-  requested_at: Timestamp;
-}
-
 export interface SearchConsolePageDaily {
   canonical_url: string;
   clicks: number;
@@ -3773,7 +3767,6 @@ export interface DB {
   response_analyses: ResponseAnalyses;
   retrieved_sources: RetrievedSources;
   robots_snapshots: RobotsSnapshots;
-  runner_start_requests: RunnerStartRequests;
   search_console_page_daily: SearchConsolePageDaily;
   search_intelligence_calls: SearchIntelligenceCalls;
   search_intelligence_datasets: SearchIntelligenceDatasets;

@@ -25,6 +25,8 @@ export const runnerStart = { claimSeconds: 120 };
 
 export const handoverLeadMs = 180_000;
 
+const runnerTailMs = 600_000;
+
 export const runnerStop = {
   laneGraceMs: 120_000,
   hardStopMs: runnerTailMs - 60_000,
