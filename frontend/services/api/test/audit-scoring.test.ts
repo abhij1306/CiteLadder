@@ -324,13 +324,13 @@ describe('frozen deterministic execution scoring', () => {
   });
   it('cites the owned domain from an inline answer link that does not name the brand', () => {
     const answer =
-      'Slim wallets: [read this guide](https://bestandless.example/guides/wallets) and https://www.rival.example/x. ' +
+      'Slim wallets: [read this guide](https://summitwear.example/guides/wallets) and https://www.rival.example/x. ' +
       '![photo](https://images.example/p.png) [search](https://www.google.com/search?q=x) ' +
       '[img](https://images.openai.com/a.png) [local](http://localhost:3000/a) [again](https://provider.example/a).';
     const citations = withInlineLinks([{ url: 'https://provider.example/a' }], answer);
     expect(citations.map((citation) => [citation.url, citation.citation_origin])).toEqual([
       ['https://provider.example/a', undefined],
-      ['https://bestandless.example/guides/wallets', 'inline_link'],
+      ['https://summitwear.example/guides/wallets', 'inline_link'],
       ['https://www.rival.example/x', 'inline_link'],
     ]);
     expect(

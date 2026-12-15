@@ -73,8 +73,6 @@ ALTER TABLE public.site_observed_architectures DROP COLUMN structure_depth;
 -- (crawl_id, source_artifact_id), so an index leading with crawl_id serves it: issues keep
 -- ix_site_issues_filter and observations get a crawl_id index, which the per-page
 -- source_artifact_id update does not touch, so that update can be HOT.
-DROP INDEX public.ix_site_url_observations_source_artifact_id;
-DROP INDEX public.ix_site_issues_source_artifact_id;
 CREATE INDEX ix_site_url_observations_crawl_id ON public.site_url_observations
   USING btree (crawl_id);
 
