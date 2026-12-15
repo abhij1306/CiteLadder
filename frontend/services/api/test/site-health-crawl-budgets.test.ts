@@ -40,16 +40,11 @@ async function used(tenant: Tenant) {
 }
 
 async function startCrawl(tenant: Tenant) {
-  const held = Array.from({ length: interactiveCapacity.slots }, () => interactiveSlots.acquire());
-  try {
-    const response = await request(tenant, '/site-crawls', 'POST', {
-      project_id: tenant.projectId,
-    });
-    expect(response.status, await response.clone().text()).toBe(201);
-    return siteCrawlSchema.parse(await response.json()).id;
-  } finally {
-    for (const slot of held) slot.release();
-  }
+  const response = await request(tenant, '/site-crawls', 'POST', {
+    project_id: tenant.projectId,
+  });
+  expect(response.status, await response.clone().text()).toBe(201);
+  return siteCrawlSchema.parse(await response.json()).id;
 }
 
 describe('Site Health crawl budgets', () => {

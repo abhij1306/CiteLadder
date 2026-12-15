@@ -22,7 +22,6 @@ import { InvalidCursorError } from '../http/keyset-cursor.ts';
 import { cancelCrawl, listCrawls } from '../site-health/controls.ts';
 import { crawlBudgets } from '../site-health/crawl-budgets.ts';
 import { setUpCrawlNow, startCrawl } from '../site-health/crawl-start.ts';
-import { wakeCommittedWork } from '../db/committed-work.ts';
 import { readSchedule, updateSchedule } from '../site-health/schedules.ts';
 import { createCrawlRequest } from '../site-health/planner-policy.ts';
 import { loadCrawl, loadProjectedCrawl, rootFailure } from '../site-health/reads/crawl.ts';
@@ -75,7 +74,6 @@ export const siteHealthCrawlRoutes = [
         robots: request.robots,
         user: { id: user.id, email },
       });
-      wakeCommittedWork();
       await setUpCrawlNow(db, crawl, { settings: config.settings, signal: c.req.raw.signal });
       const current = await loadProjectedCrawl(db, workspaceId, crawl.id);
       return siteCrawlSchema.parse(await crawlProjection(db, current));

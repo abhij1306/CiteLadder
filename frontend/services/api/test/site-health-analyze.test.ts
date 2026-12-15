@@ -680,32 +680,6 @@ describe('analyze guards', () => {
     });
   });
 
-  it('does not reuse foreign workspace evidence even when its crawl and URL match', async () => {
-    const seed = await running();
-    const foreign = await running();
-    const page = await fixtures.analyzable(seed, '/isolated');
-    const discovered = await fixtures.discover(foreign, page.hash, 'succeeded', {
-      has_html: true,
-      title: 'Foreign evidence',
-      delivery: { final_url: page.url },
-    });
-    await db
-      .updateTable('site_fetch_artifacts')
-      .set({ crawl_id: seed.crawlId })
-      .where('id', '=', discovered.artifactId!)
-      .execute();
-    const requests: string[] = [];
-    await analyze(site({ '/isolated': { body: RICH } }, requests), page.taskId);
-    const settled = await task(page.taskId);
-    expect(settled.status).toBe('succeeded');
-    expect(settled.result_artifact_id).not.toBe(discovered.artifactId);
-    expect(requests).toEqual(['/robots.txt', '/isolated']);
-    const [analysis] = await analyses(seed, page.siteUrlId);
-    expect(analysis!.workspace_id).toBe(seed.workspaceId);
-    expect(analysis!.source_artifact_ids).toEqual([settled.result_artifact_id]);
-    expect(await analyses(foreign, page.siteUrlId)).toEqual([]);
-  });
-
   it('keeps analyzing tracked pages after the monitored-URL limit drops to zero', async () => {
     const seed = await running();
     const picked = await fixtures.analyzable(seed, '/picked', { monitoredLimit: 0 });

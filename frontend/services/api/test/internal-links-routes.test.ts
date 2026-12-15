@@ -5,7 +5,7 @@ import { internalLinksReadSchema } from '@citeladder/contracts/site-health';
 
 import { createApp } from '../src/app.ts';
 import { actionFixture, type ActionSeed } from './action-support.ts';
-import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
+import { TEST_SESSION_COOKIE, asOwner, sessionToken, testConfig, testDatabase } from './support.ts';
 import { record } from '../src/db/json.ts';
 import { publishInternalLinks } from '../src/site-health/internal-link-publish.ts';
 import { recomputeOpportunities } from '../src/opportunities/refresh.ts';

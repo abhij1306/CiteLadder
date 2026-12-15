@@ -24,8 +24,8 @@ import {
 const logger = getLogger('api.models.metering');
 
 type MeterContext = { workspaceId: string; feature: MeteredFeature };
-type Provider = 'model_gateway' | 'jev' | 'tavily' | 'keenable' | 'dataforseo';
-type CallSpec = { provider: Provider; model: string };
+type Provider = 'model_gateway' | 'jev' | 'tavily' | 'keenable' | 'nimble' | 'dataforseo';
+type CallSpec = { provider: Provider; model: string; requests?: number };
 export type Outcome<T> = { value: T; usage: TokenUsage | null };
 
 function usageOf(error: unknown): TokenUsage | null {

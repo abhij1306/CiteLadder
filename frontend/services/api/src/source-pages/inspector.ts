@@ -11,7 +11,7 @@ import {
   type Executor,
 } from '../queue/executor.ts';
 import { getLogger } from '../logging.ts';
-import { meterFor } from '../billing/metering.ts';
+import { meterFor } from '../models/metering.ts';
 import type { FetchedPage } from '../safe-fetch.ts';
 import { authorizeAcquisition } from '../web-evidence/acquisition.ts';
 import type { NimbleClient } from '../web-evidence/nimble-client.ts';

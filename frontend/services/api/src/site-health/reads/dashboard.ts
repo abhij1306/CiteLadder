@@ -35,7 +35,7 @@ export async function dashboard(
   const crawl = await dashboardCrawl(db, workspaceId, projectId, crawlId);
   const workspace = new WorkspaceScope(workspaceId);
   const [quota, details, snapshot] = await Promise.all([
-    monitoredQuota(db, workspaceId, new Date()),
+    monitoredQuota(db, workspaceId),
     crawl ? Promise.all([rootFailure(db, crawl), crawlCounters(db, crawl)]) : null,
     crawl
       ? workspace

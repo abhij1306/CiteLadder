@@ -22,7 +22,6 @@ import {
   type SettingSpec,
 } from '../config/settings.ts';
 import { getLogger } from '../logging.ts';
-import { isDevelopmentWorkspace } from '../auth/development-account.ts';
 
 export function activeJobRetrySeconds(source: SettingSource = process.env): number {
   return resolveSpec(
@@ -64,13 +63,11 @@ export function budget(name: BudgetName, settings?: SettingSource): Budget {
 
 export type BudgetState = { remaining: number; resetSeconds: number };
 
-type Spend = { amount?: number; at?: Date; settings?: SettingSource };
-
 export async function spendBudget(
   db: Database,
   budgetToSpend: Budget,
   subject: string,
-  options: Spend = {},
+  options: { amount?: number; at?: Date } = {},
 ): Promise<void> {
   await spendBudgetState(db, budgetToSpend, subject, options);
 }
@@ -79,12 +76,8 @@ export async function spendBudgetState(
   db: Database,
   { subject: kind, ...limit }: Budget,
   subject: string,
-  { amount = 1, at = new Date(), settings = process.env }: Spend = {},
+  { amount = 1, at = new Date() }: { amount?: number; at?: Date } = {},
 ): Promise<BudgetState> {
-  if (kind === 'workspace' && (await isDevelopmentWorkspace(db, subject, settings))) {
-    await addToWindow(db, kind, subject, { ...limit, amount }, at);
-    return { remaining: limit.limit, resetSeconds: 0 };
-  }
   return enforceSubjectRequest(db, kind, subject, { ...limit, amount }, at);
 }
 

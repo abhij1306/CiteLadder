@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 
-import type { MeteredFeature } from '../billing/ai-pricing.ts';
-import type { Meter } from '../billing/metering.ts';
+import type { MeteredFeature } from '../models/pricing.ts';
+import type { Meter } from '../models/metering.ts';
 import { policy } from '../config.ts';
 import { ConfigError } from '../config/config-error.ts';
 import { resolveSettingSpec, settingValues, type SettingSource } from '../config/settings.ts';

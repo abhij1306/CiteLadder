@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { Meter } from '../billing/metering.ts';
+import type { Meter } from '../models/metering.ts';
 import { policy } from '../config.ts';
 import { meteredNimbleRequest, nimbleSettings, type NimbleSettings } from './nimble-client.ts';
 

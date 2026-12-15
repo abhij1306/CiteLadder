@@ -69,19 +69,5 @@ export function poolOptions(config: DatabaseConfig, use: PoolUse = {}): pg.PoolC
 export function createDatabase(config: DatabaseConfig, use: PoolUse = {}): Database {
   const pool = new pg.Pool(poolOptions(config, use));
   pool.on('error', (error) => getLogger('db').exception('database_idle_client_lost', error));
-  pool.on('connect', (client) =>
-    client.on('error', (error) => {
-      getLogger('db').warning('database_connection_lost', { error: error.message });
-      void client.end();
-    }),
-  );
-  return new Kysely<DB>({
-    dialect: new PostgresDialect({
-      pool,
-      onCreateConnection: (connection) => {
-        observeConnection(connection);
-        return Promise.resolve();
-      },
-    }),
-  });
+  return new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
 }

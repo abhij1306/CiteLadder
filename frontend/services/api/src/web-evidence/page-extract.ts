@@ -1,8 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 
-import type { MeteredFeature } from '../billing/ai-pricing.ts';
-import type { Meter } from '../billing/metering.ts';
+import type { MeteredFeature } from '../models/pricing.ts';
+import type { Meter } from '../models/metering.ts';
 import { policy } from '../config.ts';
 import { ApiError } from '../errors.ts';
 import { failureFacts, getLogger } from '../logging.ts';

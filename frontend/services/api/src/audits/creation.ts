@@ -8,6 +8,7 @@ import { lockAuditEnqueue, reserveAuditCapacity, type FrozenAudit } from './admi
 import { auditEvent, transitionAudit } from './state.ts';
 import { auditPolicy, auditRuntime, type AuditRuntime } from './config.ts';
 import { auditInput, type AuditInput } from './inputs.ts';
+import { flagCommonWords } from '../analysis/common-words.ts';
 import { resolveMarkets, type Market } from '../projects/markets.ts';
 import { rankSearch } from '../rank-tracking/prompts.ts';
 

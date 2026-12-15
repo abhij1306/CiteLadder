@@ -22,6 +22,7 @@ import {
 } from '../providers/capacity.ts';
 import { loadExecutionContext, type ExecutionContext } from './execution-context.ts';
 import { auditPolicy, type AuditRuntime } from './config.ts';
+import type { SettingSource } from '../config/settings.ts';
 import { auditEvent } from './state.ts';
 import { repairOwnedCompletion } from './maintenance.ts';
 import type {

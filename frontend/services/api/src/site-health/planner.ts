@@ -371,8 +371,6 @@ export async function createCrawl(db: Database, workspaceId: string, request: Cr
     discoveryLimit: sample ? limit : Math.max(discoveryCap, limit),
     rerunPages: 0,
   });
-  if (sample && limit > 0)
-    await enqueueCrawlTask(db, crawl, { kind: 'discover', url: root, position: 0 });
   await enqueueCrawlTask(db, crawl, {
     kind: 'site_setup',
     url: root,

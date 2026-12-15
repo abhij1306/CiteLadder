@@ -204,7 +204,7 @@ export class AgentStore {
     const refs = chatRefs(chat);
     if (!sameRefs(refs, context.refs)) throw new AgentError('agent_run_active');
     const choice = await turnChoice(trx, scope, chat, input.choice ?? {});
-    await this.dependencies.admission(trx, scope, choice.model);
+    const admitted = await this.dependencies.admission(trx, scope, choice.model);
     const manifest = await buildManifest(
       trx,
       scope,
@@ -396,7 +396,7 @@ export class AgentStore {
       const input = attach ? { ...admitted.input, actionId: await attach(trx) } : admitted.input;
       const { page, context } = early ?? (await this.pageContext(trx, scope, input));
       const choice = newChatChoice(input.choice ?? {});
-      await this.dependencies.admission(trx, scope, choice.model);
+      const { requested_model } = await this.dependencies.admission(trx, scope, choice.model);
       const manifest = await buildManifest(
         trx,
         scope,
