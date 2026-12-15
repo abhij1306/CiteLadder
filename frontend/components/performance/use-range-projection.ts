@@ -7,6 +7,7 @@ import {
   refreshPerformance,
   type PerformanceDashboard,
 } from '@/lib/api/performance';
+import { useOnSettle } from '@/lib/jobs/use-on-settle';
 import { pollRangeTask, RANGE_TASK_STATES } from '@/lib/performance/status';
 import type { ActiveProjectScope } from '@/lib/project/active-project-scope';
 
@@ -77,12 +78,11 @@ export function useRangeProjection(
     }
   }, [workspaceId, projectId, missingFrom, missingTo]);
 
-  const refreshedTask = useRef<string | null>(null);
-  useEffect(() => {
-    if (status !== 'succeeded' || pending === null || refreshedTask.current === pending) return;
-    refreshedTask.current = pending;
-    void refreshPerformance(queryClient, projectId);
-  }, [status, pending, queryClient, projectId]);
+  useRefreshOnSuccess({
+    status,
+    pending,
+    refresh: () => refreshPerformance(queryClient, projectId),
+  });
 
   const taskError = useMemo(() => {
     if (!terminal || status === 'succeeded') return null;
@@ -112,6 +112,18 @@ export function useRangeProjection(
         }
       : null,
   };
+}
+
+function useRefreshOnSuccess({
+  status,
+  pending,
+  refresh,
+}: Readonly<{
+  status: string | undefined;
+  pending: string | null;
+  refresh: () => Promise<unknown>;
+}>) {
+  useOnSettle(status === 'succeeded' ? pending : null, () => void refresh());
 }
 
 type RangeWindow = Readonly<{ from: string; to: string }>;

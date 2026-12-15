@@ -1,3 +1,4 @@
+import { textRoleClass } from '@/components/ui/text-role';
 import { cn } from '@/lib/utils';
 
 type DiffLine = { kind: 'same' | 'added' | 'removed'; text: string };
@@ -22,7 +23,7 @@ export function LineDiff({
   return (
     <ol
       aria-label={label}
-      className="text-caption text-ink-2 bg-well rounded-control grid overflow-x-auto font-mono"
+      className={cn(textRoleClass('caption-mono'), 'bg-well rounded-control grid overflow-x-auto')}
     >
       {keyedLines.map((line) => {
         const style = DIFF_LINE[line.kind];

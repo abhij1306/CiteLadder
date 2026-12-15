@@ -289,7 +289,6 @@ function unavailableArchitecture(reason: string, crawlId: string | null = null) 
       orphan_page_count: null,
       orphan_pages: [],
     },
-    structure_depth: { measured_page_count: 0, unmeasured_page_count: 0, buckets: [] },
     architecture_formula_version: policy.site_health.architecture.formula_version,
     limitations: [reason],
   });
@@ -341,7 +340,6 @@ export async function architecture(
       .map((row) => ({
         page_kind: scalarText(row.page_kind) || 'other',
         page_count: typeof row.page_count === 'number' ? row.page_count : 0,
-        median_depth: row.median_depth ?? null,
         indexable_count: typeof row.indexable_count === 'number' ? row.indexable_count : 0,
         orphan_count: row.orphan_count ?? null,
       })),
@@ -354,10 +352,8 @@ export async function architecture(
         page_kind: scalarText(row.page_kind),
         parent_site_url_id: scalarText(row.parent_site_url_id) || null,
         parent_source: scalarText(row.parent_source) || 'unknown',
-        depth_from_home: row.depth_from_home ?? null,
       })),
     internal_linking: { orphan_pages: [], ...linking, orphan_page_count: orphans },
-    structure_depth: record(model.structure_depth),
     architecture_formula_version: model.architecture_formula_version,
     limitations: [],
   });

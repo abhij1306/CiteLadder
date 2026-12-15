@@ -24,6 +24,8 @@ import { useDebounced } from '@/lib/use-debounced';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
 import { Spinner } from '@/components/ui/spinner';
+import { Sparkles } from '@/lib/icons';
+import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/typography';
 
 type TopicChoice = Readonly<{ topic: Topic; prompts: readonly Prompt[] }>;
@@ -84,6 +86,7 @@ export function AnalyzePageDialog({ onClose }: Readonly<{ onClose: () => void }>
             disabled={!ready}
             pending={analyze.isPending}
           >
+            <Icon icon={Sparkles} />
             Generate action
           </Button>
         </>

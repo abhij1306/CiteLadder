@@ -50,7 +50,12 @@ for (const owner of [
 }
 
 const NAVIGATION_OWNERS = new Set(['lib/navigation/hard-navigate.ts']);
-const HARD_NAVIGATION = /location\s*\.\s*(?:assign|replace)\s*\(|location\s*\.\s*href\s*=[^=]/;
+const HARD_NAVIGATION = [
+  /location\s*\.\s*(?:assign|replace)\s*\(/,
+  /location\s*\.\s*href\s*=[^=]/,
+  /history\s*\.\s*(?:push|replace)State\s*\(/,
+];
+const BLOCK_COMMENT = /\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\//g;
 
 function sourceFiles(directory) {
   const absolute = path.join(root, directory);
@@ -64,13 +69,90 @@ function sourceFiles(directory) {
   });
 }
 
-for (const file of ['app', 'components', 'lib'].flatMap(sourceFiles)) {
-  if (NAVIGATION_OWNERS.has(file) || file.includes('.test.')) continue;
+for (const file of ['apps/app/src', 'components', 'lib'].flatMap(sourceFiles)) {
+  if (NAVIGATION_OWNERS.has(file) || /\.test(?:-support)?\./.test(file)) continue;
   const source = fs.readFileSync(path.join(root, file), 'utf8');
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
-  if (HARD_NAVIGATION.test(code)) {
+  const code = source.replace(BLOCK_COMMENT, '').replace(/\/\/.*/g, '');
+  if (HARD_NAVIGATION.some((pattern) => pattern.test(code))) {
     failures.push(`${file} navigates the browser directly; use lib/navigation/hard-navigate.ts.`);
   }
+}
+
+const IMPORT_SPECIFIER =
+  /(?:^|[;\n}])\s*(?:import|export)\s+(type\s+)?(?:([^;]*?)\s+from\s+)?['"]([^'"]+)['"]/g;
+const RESOLVE_SUFFIXES = ['', '.ts', '.tsx', '/index.ts', '/index.tsx'];
+
+const CONTRACTS = '@citeladder/contracts';
+
+function importBase(from, specifier) {
+  if (specifier.startsWith('@/')) return specifier.slice(2);
+  if (specifier === CONTRACTS) return 'packages/contracts/src/index';
+  if (specifier.startsWith(`${CONTRACTS}/`))
+    return `packages/contracts/src/${specifier.slice(CONTRACTS.length + 1)}`;
+  if (specifier.startsWith('.')) return path.join(path.dirname(from), specifier);
+  return null;
+}
+
+function resolveImport(from, specifier) {
+  const base = importBase(from, specifier);
+  const file =
+    base === null
+      ? undefined
+      : RESOLVE_SUFFIXES.map((suffix) => base + suffix).find((candidate) =>
+          fs.statSync(path.join(root, candidate), { throwIfNoEntry: false })?.isFile(),
+        );
+  return file ? { kind: 'file', name: file } : { kind: 'package', name: specifier };
+}
+
+function typeOnlyClause(clause) {
+  const named = clause.trim();
+  return (
+    /^\{[^}]*\}$/.test(named) &&
+    named
+      .slice(1, -1)
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean)
+      .every((name) => name.startsWith('type '))
+  );
+}
+
+function staticImportGraph(entry) {
+  const files = new Set();
+  const packages = new Set();
+  const pending = [entry];
+  while (pending.length) {
+    const file = pending.pop();
+    if (files.has(file)) continue;
+    files.add(file);
+    if (!/\.tsx?$/.test(file)) continue;
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    const code = source.replace(BLOCK_COMMENT, '').replace(/^[ \t]*\/\/.*$/gm, '');
+    for (const [, typeOnly, clause, specifier] of code.matchAll(IMPORT_SPECIFIER)) {
+      if (typeOnly || (clause && typeOnlyClause(clause))) continue;
+      const target = resolveImport(file, specifier);
+      if (target.kind === 'file') pending.push(target.name);
+      else packages.add(target.name);
+    }
+  }
+  return { files, packages };
+}
+
+const BOOT_ENTRY = 'apps/app/src/main.tsx';
+const BOOT_EXCLUDED = [
+  {
+    matches: (graph) => [...graph.packages].filter((name) => name.startsWith('@amplitude/')),
+    fix: 'load analytics with import() inside the effect that starts it',
+  },
+  {
+    matches: (graph) => [...graph.files].filter((name) => name === 'lib/icons.ts'),
+    fix: 'import shell icons from lib/icons-shell.ts and leave the full icon set to route chunks',
+  },
+];
+const bootGraph = staticImportGraph(BOOT_ENTRY);
+for (const { matches, fix } of BOOT_EXCLUDED) {
+  for (const name of matches(bootGraph))
+    failures.push(`${BOOT_ENTRY} statically imports ${name} into the boot chunk; ${fix}.`);
 }
 
 for (const file of sourceFiles('lib/api')) {

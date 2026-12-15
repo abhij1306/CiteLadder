@@ -3,13 +3,11 @@ import { useState } from 'react';
 
 import { Joined } from '@/components/ui/joined';
 import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
 import { DisplayTime } from '@/components/ui/display-time';
 import { Inline, Stack } from '@/components/ui/layout';
 import { SectionBleed } from '@/components/ui/section';
 import { LineDiff } from '@/components/ui/line-diff';
 import { Text } from '@/components/ui/typography';
-import { Eye, EyeOff, GitCompare } from '@/lib/icons';
 import { diffLines } from '@/lib/agent/diff';
 import { agentWriteFailure } from '@/lib/agent/errors';
 import { agentMutations, agentQueries, type AgentRevision } from '@/lib/api/agent';
@@ -33,7 +31,9 @@ export function OutputHistory({
   latestRevisionId: string;
   canRestore: boolean;
 }>) {
-  const query = useQuery(agentQueries.revisions(workspaceId, chatId, outputId, latestRevisionId));
+  const query = useQuery(
+    agentQueries.revisions({ workspaceId, chatId, outputId, latestRevisionId }),
+  );
   const [viewing, setViewing] = useState<View>(null);
   const restore = useMutation(agentMutations.restoreRevision(workspaceId));
 
@@ -117,7 +117,6 @@ function RevisionRow({
         {latest ? <Text variant="caption">Current</Text> : null}
         <span className="flex-1" />
         <Button variant="quiet" aria-expanded={open === 'view'} onClick={() => onToggle('view')}>
-          <Icon icon={open === 'view' ? EyeOff : Eye} />
           {open === 'view' ? 'Hide' : 'View'}
         </Button>
         {latest || !current ? null : (
@@ -126,7 +125,6 @@ function RevisionRow({
             aria-expanded={open === 'compare'}
             onClick={() => onToggle('compare')}
           >
-            <Icon icon={GitCompare} />
             Compare with current
           </Button>
         )}

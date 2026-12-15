@@ -1,4 +1,6 @@
-import type { ExecutionEvidence, Project } from '@citeladder/contracts';
+import type { CitationClassification, ExecutionEvidence, Project } from '@citeladder/contracts';
+import type { ClassificationValue } from '@/components/ui/status-mark';
+import { classificationBadgeValue } from '@/lib/runs/status';
 import { hostOf } from '@/lib/visibility/sources';
 
 export type AnswerBrand = Readonly<{
@@ -12,13 +14,15 @@ export type AnswerBrand = Readonly<{
 }>;
 
 export type AnswerSource = Readonly<{
+  key: string;
   href: string | null;
   url: string;
   domain: string;
   title: string;
   count: number;
   you: boolean;
-  citation: ExecutionEvidence['citations'][number];
+  classification: CitationClassification;
+  origin: 'citation' | 'text';
 }>;
 
 export type AnswerLink = Readonly<{ href: string; domain: string; count: number; you: boolean }>;
@@ -129,25 +133,85 @@ export function answerLinks(answerText: string, project: Project | null): readon
   return [...byHref.values()];
 }
 
-export function answerSources(citations: ExecutionEvidence['citations']): readonly AnswerSource[] {
+type Citation = ExecutionEvidence['citations'][number];
+
+function citationSource(href: string | null, citation: Citation): AnswerSource {
+  const you = citation.is_owned;
+  return {
+    key: href ?? citation.url,
+    href,
+    url: citation.url,
+    domain: citation.domain,
+    title: citation.title,
+    count: 1,
+    you,
+    classification: citation.classification,
+    origin: 'citation',
+  };
+}
+
+function competitorHost(project: Project | null, domain: string): boolean {
+  return (project?.competitors ?? []).some((competitor) =>
+    competitor.domains.some((host) => {
+      const bare = bareHost(host);
+      return bare !== '' && (domain === bare || domain.endsWith(`.${bare}`));
+    }),
+  );
+}
+
+function linkSource(link: AnswerLink, project: Project | null): AnswerSource {
+  let classification: CitationClassification = 'third_party';
+  if (link.you) classification = 'owned';
+  else if (competitorHost(project, link.domain)) classification = 'competitor';
+  return {
+    key: link.href,
+    href: link.href,
+    url: link.href,
+    domain: link.domain,
+    title: '',
+    count: link.count,
+    you: link.you,
+    classification,
+    origin: 'text',
+  };
+}
+
+const CLASS_ORDER = {
+  owned: 0,
+  competitor: 1,
+  'third-party': 2,
+} as const satisfies Record<ClassificationValue, number>;
+
+export function answerSources(
+  citations: ExecutionEvidence['citations'],
+  links: readonly AnswerLink[],
+  project: Project | null,
+): readonly AnswerSource[] {
   const byKey = new Map<string, AnswerSource>();
   for (const citation of citations) {
     const href = safeCitationUrl(citation.url);
     const key = href ?? citation.url;
     const seen = byKey.get(key);
-    if (seen) {
-      byKey.set(key, { ...seen, count: seen.count + 1, you: seen.you || citation.is_owned });
+    if (!seen) {
+      byKey.set(key, citationSource(href, citation));
       continue;
     }
-    byKey.set(key, {
-      href,
-      url: citation.url,
-      domain: citation.domain,
-      title: citation.title,
-      count: 1,
-      you: citation.is_owned,
-      citation,
-    });
+    byKey.set(key, { ...seen, count: seen.count + 1, you: seen.you || citation.is_owned });
   }
-  return [...byKey.values()];
+  for (const link of links) {
+    if (!byKey.has(link.href)) byKey.set(link.href, linkSource(link, project));
+  }
+  return [...byKey.values()].sort(
+    (a, b) =>
+      CLASS_ORDER[classificationBadgeValue(a.classification)] -
+        CLASS_ORDER[classificationBadgeValue(b.classification)] || b.count - a.count,
+  );
+}
+
+export function citationMix(
+  citations: ExecutionEvidence['citations'],
+): Readonly<Record<CitationClassification, number>> {
+  const mix = { owned: 0, unintended: 0, competitor: 0, third_party: 0 };
+  for (const citation of citations) mix[citation.classification] += 1;
+  return mix;
 }

@@ -1074,6 +1074,7 @@ export interface Citations {
   artifact_id: string;
   audit_id: string;
   canonical_url: string | null;
+  citation_origin: Generated<string>;
   classification: string;
   created_at: Timestamp;
   domain: string;
@@ -1115,6 +1116,18 @@ export interface ClaimVerdicts {
   model_verdict: string | null;
   verdict: string;
   verification_id: string;
+  workspace_id: string;
+}
+
+export interface CommerceAnswerExtractions {
+  artifact_id: string;
+  created_at: Timestamp;
+  id: string;
+  items: Json;
+  model_version: string;
+  project_id: string;
+  resolver_template_version: string;
+  spans: Json;
   workspace_id: string;
 }
 
@@ -1176,8 +1189,8 @@ export interface CommerceCompetitorCandidates {
   project_id: string;
   source_kind: string;
   state: string;
-  target_id: string;
-  target_kind: string;
+  target_id: string | null;
+  target_kind: string | null;
   workspace_id: string;
 }
 
@@ -1267,6 +1280,7 @@ export interface CommerceProducts {
   image_count: number | null;
   image_url: string;
   lifecycle_state: string;
+  list_price: Numeric | null;
   mpn: string | null;
   name: string;
   observed_external_id: string;
@@ -1310,6 +1324,8 @@ export interface CommerceRecommendationObservations {
   observed_merchant_name: string | null;
   observed_price: Numeric | null;
   observed_product: string;
+  observed_rating: Numeric | null;
+  observed_review_count: number | null;
   observed_tag: string | null;
   observed_title: string;
   order_observable: boolean;
@@ -1634,8 +1650,10 @@ export interface DemandSnapshots {
   id: string;
   prior_snapshot_id: string | null;
   project_id: string;
+  source_artifact_count: Generated<number>;
   source_artifact_ids: Json;
   source_hash: string;
+  source_metric_row_count: Generated<number>;
   source_metric_row_ids: Json;
   summary: Json;
   window_end: Timestamp;
@@ -2898,7 +2916,6 @@ export interface SiteCrawlTasks {
   conflict_count: number;
   crawl_id: string;
   created_at: Timestamp;
-  depth: number;
   error_code: string;
   error_detail: string;
   generation: number;
@@ -2908,7 +2925,6 @@ export interface SiteCrawlTasks {
   lease_expires_at: Timestamp | null;
   lease_owner: string | null;
   max_attempts: number;
-  parent_site_url_id: string | null;
   priority: number;
   randomized_position: number;
   requested_url: string;
@@ -2919,26 +2935,6 @@ export interface SiteCrawlTasks {
   task_kind: string;
   updated_at: Timestamp;
   url_hash: string;
-  workspace_id: string;
-}
-
-export interface SiteDiscoveryFrontier {
-  admitted_at: Timestamp | null;
-  crawl_id: string;
-  created_at: Timestamp;
-  depth: number;
-  id: string;
-  link_ordinal: number;
-  normalized_url: string;
-  parent_position: number;
-  referrer_site_url_ids: string[];
-  rewrite_reason: string;
-  rewrite_version: string;
-  source_kind: string;
-  status: string;
-  url_hash: string;
-  value_kind: string;
-  value_priority: number;
   workspace_id: string;
 }
 
@@ -3193,7 +3189,6 @@ export interface SiteObservedArchitectures {
   source_evaluation_ids: string[] | null;
   source_link_metric_ids: string[] | null;
   source_snapshot_id: string;
-  structure_depth: Json | null;
   workspace_id: string;
 }
 
@@ -3205,6 +3200,7 @@ export interface SitePageAnalyses {
   analyzer_version: string;
   artifact_id: string;
   classifier_version: string;
+  context_sources: Json | null;
   crawl_id: string;
   created_at: Timestamp;
   expected_checkpoint_profile: Json | null;
@@ -3243,7 +3239,6 @@ export interface SitePageLinkMetrics {
   authority_share: number;
   crawl_id: string;
   created_at: Timestamp;
-  depth_from_home: number | null;
   extractor_version: string;
   formula_version: string;
   id: string;
@@ -3253,6 +3248,7 @@ export interface SitePageLinkMetrics {
   nofollow_inbound_count: number;
   outbound_count: number;
   project_id: string;
+  reachable_from_home: boolean | null;
   site_url_id: string;
   source_artifact_ids: string[] | null;
   source_page_count: number;
@@ -3305,14 +3301,10 @@ export interface SiteUrlObservations {
   content_type: string;
   crawl_id: string;
   created_at: Timestamp;
-  depth: number;
   final_url: string;
   id: string;
   observed_url: string;
-  parent_site_url_id: string | null;
   project_id: string;
-  rewrite_reason: string;
-  rewrite_version: string;
   site_url_id: string;
   source_artifact_id: string | null;
   source_kind: string;
@@ -3325,7 +3317,6 @@ export interface SiteUrlObservations {
 
 export interface SiteUrls {
   corpus_disposition: string;
-  depth: number;
   display_url: string;
   disposition_reason: string;
   disposition_version: string;
@@ -3411,6 +3402,8 @@ export interface SourcePageSnapshots {
   evidence_passages: Json | null;
   extracted_chars: number;
   extractor_version: string | null;
+  fetch_driver: string | null;
+  fetch_provider: string | null;
   fetched_at: Timestamp;
   final_url: string;
   id: string;
@@ -3664,6 +3657,7 @@ export interface DB {
   citations: Citations;
   claim_verdict_overrides: ClaimVerdictOverrides;
   claim_verdicts: ClaimVerdicts;
+  commerce_answer_extractions: CommerceAnswerExtractions;
   commerce_catalog_revisions: CommerceCatalogRevisions;
   commerce_categories: CommerceCategories;
   commerce_competitor_attempts: CommerceCompetitorAttempts;
@@ -3765,7 +3759,6 @@ export interface DB {
   site_crawl_events: SiteCrawlEvents;
   site_crawl_tasks: SiteCrawlTasks;
   site_crawls: SiteCrawls;
-  site_discovery_frontier: SiteDiscoveryFrontier;
   site_fetch_artifacts: SiteFetchArtifacts;
   site_fetch_attempts: SiteFetchAttempts;
   site_health_profiles: SiteHealthProfiles;

@@ -9,6 +9,7 @@ import { boundedJson } from '../providers/response.ts';
 import type { cloroTask } from './cloro.ts';
 
 const cloro = providerPolicy.cloro;
+const taskFailureCodes = new Map(Object.entries(cloro.task_failure_codes));
 
 const taskSchema = z.object({
   task: z.object({
@@ -44,9 +45,8 @@ function replyError(reply: Reply) {
 
 export function failedTaskError(response: unknown) {
   const code = errorSchema.safeParse(response).data?.error.code;
-  return code === cloro.out_of_credit_task_code
-    ? new ProviderError(OUT_OF_CREDIT_CODE)
-    : new ProviderError('server_error');
+  if (code === cloro.out_of_credit_task_code) return new ProviderError(OUT_OF_CREDIT_CODE);
+  return new ProviderError(taskFailureCodes.get(code ?? '') ?? 'server_error');
 }
 
 export function createCloroClient(

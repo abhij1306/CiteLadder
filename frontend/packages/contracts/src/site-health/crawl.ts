@@ -42,6 +42,13 @@ export const crawlDiscoveryStatusSchema = z.enum([
   'failed',
   'cancelled',
 ]);
+export const TERMINAL_DISCOVERY: ReadonlySet<string> = new Set([
+  'stopped',
+  'completed',
+  'sample_completed',
+  'failed',
+  'cancelled',
+] satisfies z.infer<typeof crawlDiscoveryStatusSchema>[]);
 export const crawlAnalysisStatusSchema = z.enum([
   'pending',
   'running',
@@ -51,7 +58,7 @@ export const crawlAnalysisStatusSchema = z.enum([
   'failed',
   'cancelled',
 ]);
-export const siteUrlSourceSchema = z.enum(['root', 'link', 'sitemap', 'redirect']);
+export const siteUrlSourceSchema = z.enum(['root', 'link', 'sitemap', 'map', 'redirect']);
 
 export const pageAnalysisStatusSchema = z.enum([
   'not_selected',

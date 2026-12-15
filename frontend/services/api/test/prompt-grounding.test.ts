@@ -179,6 +179,32 @@ const load = (p: Project, workspaceId = p.workspaceId) =>
 
 async function groundedProject() {
   const p = await project();
+  const brand = await db
+    .selectFrom('brands')
+    .select('id')
+    .where('workspace_id', '=', p.workspaceId)
+    .where('project_id', '=', p.projectId)
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto('brand_profiles')
+    .values({
+      id: randomUUID(),
+      workspace_id: p.workspaceId,
+      project_id: p.projectId,
+      brand_id: brand.id,
+      business_context: JSON.stringify({
+        entity_matching: { common_words: { acme: false, rival: false } },
+      }),
+      description: '',
+      positioning: '',
+      target_audience: '',
+      products_services: '[]',
+      sources: '{}',
+      source_artifact_ids: '{}',
+      created_at: new Date(),
+      updated_at: new Date(),
+    })
+    .execute();
   await searchConsole(p, isoDay(30), [
     { query: 'running shoes for wide feet', impressions: 1000, daysAgo: 31 },
   ]);

@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
+import { ProportionFill } from '@/components/ui/proportion-fill';
+import { textRoleClass } from '@/components/ui/text-role';
 
 type Polarity = 'negative' | 'positive';
 
@@ -22,10 +24,10 @@ export function RankBarList({
               style={{ '--fill': `${row.percent}%` }}
             >
               <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', DOT[polarity])} />
-              <span className="text-body text-ink whitespace-nowrap">{row.label}</span>
+              <span className={cn(textRoleClass('plain'), 'whitespace-nowrap')}>{row.label}</span>
             </span>
           </span>
-          <span className="text-body text-ink text-right tabular-nums">{row.value}</span>
+          <span className={cn(textRoleClass('plain'), 'text-right tabular-nums')}>{row.value}</span>
         </li>
       ))}
     </ol>
@@ -41,16 +43,10 @@ export function PolaritySplit({
   return (
     <span aria-hidden className="flex h-1.5 w-40 gap-0.5">
       {negative ? (
-        <span
-          className="bg-negative w-(--fill) rounded-full"
-          style={{ '--fill': `${(negative / total) * 100}%` }}
-        />
+        <ProportionFill value={negative} of={total} tone="bg-negative rounded-full" />
       ) : null}
       {positive ? (
-        <span
-          className="bg-positive w-(--fill) rounded-full"
-          style={{ '--fill': `${(positive / total) * 100}%` }}
-        />
+        <ProportionFill value={positive} of={total} tone="bg-positive rounded-full" />
       ) : null}
     </span>
   );

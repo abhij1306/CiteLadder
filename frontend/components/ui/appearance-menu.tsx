@@ -7,7 +7,7 @@ import {
   MenuSubContent,
   MenuSubTrigger,
 } from '@/components/ui/menu';
-import { Contrast, Moon } from '@/lib/icons';
+import { Contrast, Moon } from '@/lib/icons-shell';
 import {
   COLOR_THEMES,
   endColorThemePreview,

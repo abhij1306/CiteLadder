@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { ProjectLink } from '@/components/ui/project-link';
-import { ArrowLeft, ArrowRight, Check, Sparkles, X } from '@/lib/icons';
+import { Sparkles } from '@/lib/icons';
 import { pluralCount } from '@/lib/format';
 import { PROMPTS_HREF } from '@/lib/prompts/routes';
 
@@ -14,10 +14,7 @@ import type { BuilderTopics } from './use-builder-topics';
 export function BuilderCancel() {
   return (
     <Button asChild variant="quiet">
-      <ProjectLink href={PROMPTS_HREF}>
-        <Icon icon={X} />
-        Cancel
-      </ProjectLink>
+      <ProjectLink href={PROMPTS_HREF}>Cancel</ProjectLink>
     </Button>
   );
 }
@@ -43,7 +40,6 @@ export function BuilderStepActions({
 }>): ReactNode {
   const back = (to: BuilderStep) => (
     <Button variant="quiet" onClick={() => setStep(to)}>
-      <Icon icon={ArrowLeft} />
       Back
     </Button>
   );
@@ -69,7 +65,6 @@ export function BuilderStepActions({
           }
         >
           Next
-          <Icon icon={ArrowRight} />
         </Button>
       );
     case 'topics':
@@ -89,7 +84,6 @@ export function BuilderStepActions({
             }
           >
             {topics.pending ? 'Confirm topics' : 'Next'}
-            <Icon icon={topics.pending ? Check : ArrowRight} />
           </Button>
         </>
       );
@@ -114,7 +108,6 @@ export function BuilderStepActions({
         <>
           {back('distribution')}
           <Button variant="primary" disabled={track.disabled} onClick={track.onTrack}>
-            <Icon icon={Check} />
             Track {pluralCount(track.count, 'prompt')}
           </Button>
         </>

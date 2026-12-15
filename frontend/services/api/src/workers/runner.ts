@@ -14,6 +14,8 @@ export type RunnerLane = {
   nextDue?: () => Promise<Date | null>;
   group?: string;
   solo?: true;
+  lead?: true;
+  upkeepMs?: number;
 };
 const YIELD: PeersDue = () => Promise.resolve(true);
 type DrainOptions = {
@@ -63,6 +65,7 @@ type LaneState = {
   lane: RunnerLane;
   phase: 'ready' | 'running' | 'idle' | 'failed';
   started: number;
+  ranAt: number;
   seen: number;
   failures: number;
   retryAt: number;
@@ -79,6 +82,7 @@ class LaneTurns {
   readonly #now: () => number;
   #starts: number;
   #progress = 0;
+  #wake = false;
   constructor(
     lanes: readonly RunnerLane[],
     first: number,
@@ -91,7 +95,8 @@ class LaneTurns {
     this.#states = lanes.map((lane, index) => ({
       lane,
       phase: 'ready',
-      started: (index - first + lanes.length) % lanes.length,
+      started: lane.lead ? -1 : (index - first + lanes.length) % lanes.length,
+      ranAt: 0,
       seen: 0,
       failures: 0,
       retryAt: 0,
@@ -111,6 +116,7 @@ class LaneTurns {
       if (group) busy.add(group);
       state.phase = 'running';
       state.started = this.#starts++;
+      state.ranAt = this.#now();
       state.seen = this.#progress;
       this.running.set(state, settle(state, this.#canAdmit, this.#peersDue(state)));
     }
@@ -128,10 +134,13 @@ class LaneTurns {
       return false;
     };
   }
-  wakeIdle() {
+  async wakeIdle() {
+    this.#wake = false;
     const now = this.#now();
-    for (const state of this.#states)
-      if (state.phase === 'idle' && state.retryAt <= now) state.phase = 'ready';
+    for (const state of this.#states) {
+      if (state.phase !== 'idle' || state.retryAt > now) continue;
+      if (await isDue(state, now)) state.phase = 'ready'; // NOSONAR
+    }
   }
   retryDelay() {
     const now = this.#now();
@@ -150,7 +159,7 @@ class LaneTurns {
     const polling = admitting && this.#states.some((state) => state.phase === 'idle');
     const settled = await nextSettlement(this.running, polling ? pollMs : null, pause, signal);
     if (settled) this.record(settled);
-    else this.wakeIdle();
+    if (!settled || this.#wake) await this.wakeIdle();
   }
   lanes(phase?: LaneState['phase']) {
     return this.#states
@@ -182,11 +191,24 @@ class LaneTurns {
       this.tasks += settled.progress;
       this.#progress++;
       state.phase = 'ready';
-      this.wakeIdle();
+      this.#wake = true;
     } else {
       state.failures = 0;
-      state.phase = this.#progress > state.seen ? 'ready' : 'idle';
+      state.phase = 'idle';
+      if (this.#progress > state.seen) this.#wake = true;
     }
+  }
+}
+
+async function isDue({ lane, failures, ranAt }: LaneState, now: number) {
+  if (failures > 0 || !lane.nextDue) return true;
+  if (lane.upkeepMs !== undefined && now - ranAt >= lane.upkeepMs) return true;
+  try {
+    const due = await lane.nextDue();
+    return due !== null && due.getTime() <= Date.now();
+  } catch (error) {
+    getLogger('workers.runner').exception('runner_next_due_failed', error, { lane: lane.name });
+    return true;
   }
 }
 
@@ -299,7 +321,7 @@ async function waitForDue(
   const ms = idlePause(wait, remaining(), pollMs);
   if (ms === null) return false;
   await pause(ms, signal);
-  turns.wakeIdle();
+  await turns.wakeIdle();
   return true;
 }
 

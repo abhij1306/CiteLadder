@@ -16,7 +16,7 @@ import {
 import { liveScoreSummary } from './live-score.ts';
 import { isPageRerun, pageRerunSql } from './page-rerun.ts';
 import { snapshotIssues } from './snapshot-issues.ts';
-import { CRAWL_COLUMNS, type Crawl } from './site-task.ts';
+import type { Crawl } from './site-task.ts';
 
 const reads = policy.site_health.reads;
 const versions = reads.measurement_versions;
@@ -315,17 +315,7 @@ export async function refreshLiveScoreSummary(db: Database, crawl: Crawl) {
   if (payload) await writeScoreSummary(db, crawl, payload);
 }
 
-export async function refreshRunningScoreSummary(
-  db: Database,
-  task: { workspace_id: string; crawl_id: string },
-) {
-  const crawl = await db
-    .selectFrom('site_crawls')
-    .select(CRAWL_COLUMNS)
-    .where('workspace_id', '=', task.workspace_id)
-    .where('id', '=', task.crawl_id)
-    .executeTakeFirst();
-  if (!crawl || !isActiveCrawl(crawl.status)) return;
+export async function refreshRunningScoreSummary(db: Database, crawl: Crawl) {
   const payload = await provisionalSummary(db, crawl);
   if (!payload) return;
   await db.transaction().execute(async (trx) => {

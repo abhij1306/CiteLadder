@@ -1,18 +1,15 @@
 import {
   AssistantMessage,
-  ChatAvatar,
   ChatThread,
   CitationChip,
   MentionChip,
   UserMessage,
 } from '@/components/ui/answer-chat';
 import { BrandMark } from '@/components/ui/brand-mark';
-import { engineMarkKey, GlyphMark } from '@/components/ui/engine-mark';
-import { Icon } from '@/components/ui/icon';
+import { EngineBrandMark } from '@/components/ui/engine-mark';
 import { Text } from '@/components/ui/typography';
 import type { ReactNode } from 'react';
 
-import { UserRound } from '@/lib/icons';
 import type { Highlight } from '@/lib/markdown/highlight';
 import { ContentMarkdown, type LinkChip, type PhraseChip } from '@/lib/markdown/markdown';
 import { useEngineCatalog } from '@/lib/providers/engines';
@@ -106,7 +103,10 @@ function brandChips(brands: readonly AnswerBrand[]): PhraseChip[] {
   );
 }
 
-function sourceLinks(sources: readonly AnswerSource[]): LinkChip {
+function sourceLinks(
+  sources: readonly AnswerSource[],
+  onSource: (key: string | null) => void,
+): LinkChip {
   const byHref = new Map(sources.flatMap((source) => (source.href ? [[source.href, source]] : [])));
   return (href, children) => {
     const safe = safeCitationUrl(href);
@@ -126,6 +126,7 @@ function sourceLinks(sources: readonly AnswerSource[]): LinkChip {
         href={source.href}
         mark={mark}
         you={source.you}
+        onActive={(active) => onSource(active ? source.key : null)}
       >
         {children}
       </CitationChip>
@@ -133,56 +134,54 @@ function sourceLinks(sources: readonly AnswerSource[]): LinkChip {
   };
 }
 
-function EngineAvatar({ engine, label }: Readonly<{ engine: string; label: string }>) {
-  const key = engineMarkKey(engine);
-  return (
-    <ChatAvatar tone="engine">
-      {key ? <GlyphMark glyph={key} /> : <Text variant="label">{label.slice(0, 1)}</Text>}
-    </ChatAvatar>
-  );
-}
-
 export function AnswerTranscript({
   promptText,
   engine,
+  meta,
   body,
   brands,
   sources,
+  sourceCards,
+  onSource,
   highlights,
 }: Readonly<{
   promptText: string | null;
   engine: string;
+  meta: string;
   body: Readonly<{ kind: 'markdown'; text: string }> | Readonly<{ kind: 'note'; text: string }>;
   brands: readonly AnswerBrand[];
   sources: readonly AnswerSource[];
+  sourceCards: ReactNode;
+  onSource: (key: string | null) => void;
   highlights: readonly Highlight[];
 }>) {
   const engineLabel = useEngineCatalog().label(engine);
+  const markdown = body.kind === 'markdown';
   return (
     <ChatThread label="Conversation">
       {promptText ? (
-        <UserMessage
-          avatar={
-            <ChatAvatar tone="you">
-              <Icon icon={UserRound} />
-            </ChatAvatar>
-          }
-        >
+        <UserMessage>
           <span className="sr-only">You asked: </span>
           {promptText}
         </UserMessage>
       ) : null}
       <AssistantMessage
-        avatar={<EngineAvatar engine={engine} label={engineLabel} />}
-        name={engineLabel}
+        identity={
+          <>
+            <EngineBrandMark engine={engine} />
+            {engineLabel}
+          </>
+        }
+        meta={meta}
       >
-        {body.kind === 'markdown' ? (
+        {sourceCards}
+        {markdown ? (
           <ContentMarkdown
             density="compact"
             markdown={normalizeEvidenceMarkdown(body.text)}
             highlights={highlights}
             chips={brandChips(brands)}
-            linkChip={sourceLinks(sources)}
+            linkChip={sourceLinks(sources, onSource)}
           />
         ) : (
           <Text as="p" variant="description">

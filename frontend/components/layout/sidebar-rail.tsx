@@ -1,7 +1,7 @@
 import { lazy, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
-import { Check, type IconGlyph } from '@/lib/icons';
+import { Check, type IconGlyph } from '@/lib/icons-shell';
 import { LazyIsland } from '@/components/ui/lazy-island';
 import { Menu, MenuContent, MenuLabel, MenuLinkItem, MenuTrigger } from '@/components/ui/menu';
 import { SidebarRailFace } from '@/components/ui/sidebar';

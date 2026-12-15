@@ -1,4 +1,5 @@
 import { endOfDayInZone } from '@/lib/display-timezone';
+import { dateFormat } from '@/lib/format';
 import { addIsoDays, isIsoDay } from '@/lib/iso-day';
 
 export const EXPIRY_PRESET_DAYS = [1, 7, 30, 90] as const;
@@ -13,12 +14,11 @@ export type Expiry =
   | { kind: 'invalid'; message: string };
 
 export function dayInZone(instant: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(instant);
+  return dateFormat(
+    'iso-day',
+    { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' },
+    'en-CA',
+  ).format(instant);
 }
 
 export function resolveExpiry({

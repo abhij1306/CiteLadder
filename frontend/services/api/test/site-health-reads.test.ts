@@ -25,6 +25,7 @@ import { issueDetail } from '../src/site-health/reads/issues.ts';
 import { contentHandoff } from '../src/site-health/reads/content-handoff.ts';
 import { refreshIssueCurrency } from '../src/site-health/issue-currency.ts';
 import { loadCrawl } from '../src/site-health/reads/crawl.ts';
+import { canonicalIdentity } from '../src/site-health/url-identity.ts';
 import { latestLinkCrawl } from '../src/site-health/internal-link-runs.ts';
 import { crawlability, siteSnapshot } from '../src/mcp/evidence-site.ts';
 import { resolveCrawl } from '../src/opportunities/sources.ts';
@@ -123,7 +124,6 @@ async function architectureIssue(seed: SiteSeed, root: Page, ruleId: string) {
       hierarchy: '[]',
       internal_linking: '{}',
       page_kinds: '[]',
-      structure_depth: '{}',
       architecture_formula_version: 'fixture',
       archetype_policy_version: 'fixture',
       analyzer_version: 'fixture',
@@ -289,7 +289,7 @@ describe('page projections', () => {
       const row = await page(seed, path, { current: false });
       await db
         .updateTable('site_crawl_tasks')
-        .set({ task_kind: 'discover' })
+        .set({ task_kind: 'site_setup' })
         .where('id', '=', row.taskId)
         .execute();
       if (path === '/waiting') await monitor(seed, row.id);
@@ -937,10 +937,15 @@ describe('dashboard', () => {
 
   it('reports a failed root fetch and resolves the quota without writing the runtime', async () => {
     const seed = await fixtures.crawl('failed');
-    const task = await fixtures.task(seed, 'discover');
+    const task = await fixtures.task(seed, 'analyze');
     await db
       .updateTable('site_crawl_tasks')
-      .set({ status: 'failed', error_code: 'http_5xx', attempt_count: 3 })
+      .set({
+        status: 'failed',
+        error_code: 'http_5xx',
+        attempt_count: 3,
+        url_hash: canonicalIdentity(seed.root).hash,
+      })
       .where('id', '=', task)
       .execute();
     for (const attempt of [1, 2, 3])
@@ -1418,7 +1423,6 @@ describe('snapshot projections', () => {
       page_kind: 'product',
       parent_site_url_id: parent,
       parent_source: 'url_parent',
-      depth_from_home: 1,
     });
     const [a, b, root] = [randomUUID(), randomUUID(), randomUUID()];
     await db
@@ -1443,11 +1447,6 @@ describe('snapshot projections', () => {
           pages_with_incoming_percentage: 100,
         }),
         page_kinds: '[]',
-        structure_depth: JSON.stringify({
-          measured_page_count: 3,
-          unmeasured_page_count: 0,
-          buckets: [],
-        }),
         architecture_formula_version: 'fixture',
         archetype_policy_version: 'fixture',
         analyzer_version: 'fixture',
@@ -1578,9 +1577,6 @@ describe('workspace authorization', () => {
       const body = (await response.json()) as { error: { message: string } };
       refusals.push([suffix, response.status, body.error.message]);
     }
-    const monitored = await get(foreign, `/projects/${seed.projectId}/monitored-urls`);
-    const monitoredBody = (await monitored.json()) as { error: { message: string } };
-    refusals.push(['monitored-urls', monitored.status, monitoredBody.error.message]);
     expect(refusals).toEqual(
       [
         '',
@@ -1592,7 +1588,6 @@ describe('workspace authorization', () => {
         '/changes',
         '/changes/summary',
         '/robots-history',
-        'monitored-urls',
       ].map((suffix) => [suffix, 404, 'Project not found']),
     );
   });

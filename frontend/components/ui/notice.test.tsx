@@ -14,7 +14,14 @@ describe('Notice kind="read"', () => {
     render(
       <Notice
         kind="read"
-        error={new ApiError('Internal Server Error', 500, '', 'request-123')}
+        error={
+          new ApiError({
+            message: 'Internal Server Error',
+            status: 500,
+            body: '',
+            requestId: 'request-123',
+          })
+        }
         title="Couldn't load the data"
         fallback="The request failed or timed out."
         onRetry={onRetry}
@@ -35,7 +42,7 @@ describe('Notice kind="read"', () => {
     render(
       <Notice
         kind="read"
-        error={new ApiError('Internal Server Error', 500, '')}
+        error={new ApiError({ message: 'Internal Server Error', status: 500, body: '' })}
         title="Couldn't load the latest Site health crawl"
         fallback="Couldn't load the latest Site health crawl."
         onRetry={vi.fn()}
@@ -51,7 +58,7 @@ describe('Notice kind="read"', () => {
     render(
       <Notice
         kind="read"
-        error={new ApiError('Access denied', 403, '', undefined, { retryable: false })}
+        error={new ApiError({ message: 'Access denied', status: 403, body: '', retryable: false })}
         title="Couldn't load the data"
         fallback="The request failed or timed out."
         onRetry={vi.fn()}
@@ -66,7 +73,7 @@ describe('Notice kind="read"', () => {
     render(
       <Notice
         kind="read"
-        error={new ApiError('Invalid state', 422, '', undefined, { retryable: false })}
+        error={new ApiError({ message: 'Invalid state', status: 422, body: '', retryable: false })}
         title="Couldn't load the data"
         fallback="The request failed or timed out."
         onRetry={vi.fn()}

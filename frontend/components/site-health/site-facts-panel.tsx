@@ -1,6 +1,5 @@
 import { Fragment, useState } from 'react';
 import { choiceFilter, type FilterDefinition } from '@/components/ui/all-filters';
-import { TextLink } from '@/components/ui/text-link';
 import { Tag } from '@/components/ui/tag';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { Disclosure } from '@/components/ui/disclosure';
@@ -23,6 +22,7 @@ import {
 import { RobotsHistory } from './robots-history';
 import { Notice } from '@/components/ui/notice';
 import { Section, SectionDescription, SectionHeader, SectionTitle } from '@/components/ui/section';
+import { QuietLink } from '@/components/ui/actions';
 
 export function SiteFactsPanel({
   crawl,
@@ -55,10 +55,7 @@ function SiteFactsViewPanel({ crawl, view }: Readonly<{ crawl: SiteCrawl; view: 
     <Section>
       <SectionHeader
         actions={
-          <TextLink
-            text="link"
-            underline="hover"
-            box="go"
+          <QuietLink
             projectId={crawl.project_id}
             href={agentHandoffHref({
               siteFacts: { crawlId: crawl.id },
@@ -66,7 +63,7 @@ function SiteFactsViewPanel({ crawl, view }: Readonly<{ crawl: SiteCrawl; view: 
             })}
           >
             Ask agent
-          </TextLink>
+          </QuietLink>
         }
       >
         <SectionTitle>AI crawler robots policy</SectionTitle>

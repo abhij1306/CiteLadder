@@ -52,7 +52,15 @@ describe('screenState with StateBlock', () => {
 
   it('says what failed to load and retries exactly that read', async () => {
     const load = inTurn(
-      () => Promise.reject(new ApiError('Service unavailable', 503, '', 'request-7')),
+      () =>
+        Promise.reject(
+          new ApiError({
+            message: 'Service unavailable',
+            status: 503,
+            body: '',
+            requestId: 'request-7',
+          }),
+        ),
       () => Promise.resolve({ crawled_pages: 12 }),
     );
     const user = userEvent.setup();

@@ -14,7 +14,7 @@ export type ArchitecturePage = {
   title: string;
   description: string;
   kind: string;
-  depth: number | null;
+  reachable: boolean | null;
   inbound: number;
   outbound: number;
   contentOutbound: number;
@@ -24,12 +24,6 @@ export type ArchitecturePage = {
 const p = policy.site_health.architecture;
 function normalized(value: string) {
   return value.toLowerCase().trim().replaceAll(/\s+/gu, ' ');
-}
-function median(values: number[]) {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  if (!sorted.length) return null;
-  return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
 function setsBy(members: ArchitecturePage[], keyOf: (page: ArchitecturePage) => string) {
   const signatures = new Map<string, { first: ArchitecturePage; pages: ArchitecturePage[] }>();
@@ -50,7 +44,6 @@ function kindRow(kind: string, members: ArchitecturePage[]) {
   return {
     page_kind: kind,
     page_count: members.length,
-    median_depth: median(members.flatMap((page) => (page.depth === null ? [] : [page.depth]))),
     indexable_count: members.filter((page) => page.indexable === true).length,
     orphan_count: members.filter((page) => page.kind !== 'homepage' && page.inbound === 0).length,
     site_url_ids: members.map((page) => page.id),
@@ -81,24 +74,6 @@ function linking(pages: ArchitecturePage[]) {
       url: page.url,
       title: page.title,
       page_kind: page.kind,
-    })),
-  };
-}
-function depthSummary(pages: ArchitecturePage[]) {
-  const depths = pages.flatMap((page) => (page.depth === null ? [] : [page.depth]));
-  const counts = [
-    depths.filter((depth) => depth === 0).length,
-    depths.filter((depth) => depth === 1).length,
-    depths.filter((depth) => depth === 2).length,
-    depths.filter((depth) => depth >= 3).length,
-  ];
-  return {
-    measured_page_count: depths.length,
-    unmeasured_page_count: pages.length - depths.length,
-    buckets: ['depth_0', 'depth_1', 'depth_2', 'depth_3_plus'].map((key, index) => ({
-      key,
-      page_count: counts[index]!,
-      percentage: depths.length ? Number((counts[index]! / depths.length).toFixed(4)) : null,
     })),
   };
 }
@@ -165,7 +140,7 @@ function hierarchyRow(
     parent_source: parentSource(breadcrumb, explicit, parent),
     breadcrumb_parent_site_url_id: breadcrumb,
     explicit_parent_site_url_id: explicit,
-    depth_from_home: page.depth,
+    reachable_from_home: page.reachable,
     cycle_suppressed: false,
   };
 }
@@ -208,7 +183,6 @@ export function buildArchitecture(input: ArchitecturePage[], coverage: string, c
     hierarchy: hierarchy(pages),
     page_kinds: pageKinds(pages),
     internal_linking: linking(pages),
-    structure_depth: depthSummary(pages),
     archetype: assessArchetype(pages, coverage, context),
   };
 }

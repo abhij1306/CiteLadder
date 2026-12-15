@@ -1,6 +1,5 @@
 import { FirstRunAction } from '@/components/runs/launch-audit-button';
 import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
 import { ProjectLink } from '@/components/ui/project-link';
 import { StateBlock } from '@/components/ui/state-block';
 import { Activity, Rocket } from '@/lib/icons';
@@ -41,10 +40,7 @@ export function VisibilityEmptyState({
         description={AUDIT_STATES[activeRun.status].label}
         action={
           <Button asChild>
-            <ProjectLink href={`/runs/${activeRun.id}`}>
-              <Icon icon={Activity} />
-              Watch live progress
-            </ProjectLink>
+            <ProjectLink href={`/runs/${activeRun.id}`}>Watch live progress</ProjectLink>
           </Button>
         }
       />

@@ -2,6 +2,8 @@ import './animation-event';
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { transferableAbortController } from 'node:util';
+import { ReadableStream, TransformStream, WritableStream } from 'node:stream/web';
+Object.assign(globalThis, { ReadableStream, TransformStream, WritableStream });
 import { afterEach } from 'vite-plus/test';
 import { installIntersectionObserver } from './intersection-observer';
 import { installResizeObserver } from './resize-observer';

@@ -251,6 +251,35 @@ describe('a Merchant Center feed', () => {
     expect(counts(tsv)).toEqual([3, 0]);
   });
 
+  it('reads a product file in Google’s own layout, with spaced or underscored attribute names', () => {
+    const products = items(catalogItems('merchant_center', fixture('merchant-center-google.tsv')));
+    expect(products).toMatchObject([
+      {
+        row_number: 2,
+        values: {
+          name: 'Trail Runner 42',
+          brand: 'Your brand',
+          price: 120,
+          currency: 'USD',
+          sku: 'TR-001',
+          image_url: 'https://www.example.com/images/trail-runner.jpg',
+          image_count: 1,
+        },
+        variants: [
+          { sku: 'TR-001-42', gtin: '00012345600012' },
+          { sku: 'TR-001-43', gtin: '00012345600029' },
+        ],
+        paths: [['Footwear', 'Running']],
+      },
+      {
+        row_number: 4,
+        values: { name: 'Running Socks', sku: 'RS-002', gtin: '00012345600036', mpn: 'RS002' },
+        variants: [],
+        paths: [['Footwear', 'Accessories']],
+      },
+    ]);
+  });
+
   it('reads a tab-separated feed and rejects a group priced in two currencies', () => {
     expect(catalogItems('merchant_center', fixture('merchant-center.tsv'))).toEqual([
       { kind: 'rejected', row_number: 2, detail: 'Variants are priced in different currencies' },

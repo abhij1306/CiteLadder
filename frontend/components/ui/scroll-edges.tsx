@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
-import { ChevronLeft, ChevronRight } from '@/lib/icons';
+import { ChevronLeft, ChevronRight } from '@/lib/icons-shell';
 import { scrollBehavior } from '@/lib/accessibility/use-reduced-motion';
-import { Icon } from '@/components/ui/icon';
+import { IconButton } from '@/components/ui/button';
 
 type ScrollEdges = Readonly<{ start: boolean; end: boolean }>;
 
@@ -100,17 +100,15 @@ export function ScrollFrame({
 }
 
 function ScrollStep({ side, onStep }: Readonly<{ side: 'start' | 'end'; onStep: () => void }>) {
-  const Glyph = side === 'start' ? ChevronLeft : ChevronRight;
   return (
-    <button
-      type="button"
+    <IconButton
+      icon={side === 'start' ? ChevronLeft : ChevronRight}
+      label={side === 'start' ? 'Scroll back' : 'Scroll forward'}
       tabIndex={-1}
       data-scroll-step={side}
-      aria-label={side === 'start' ? 'Scroll back' : 'Scroll forward'}
       onClick={onStep}
-      className="text-ink-2 hover:text-ink hover:overlay-hover rounded-control min-h-control-md min-w-control-sm duration-fast grid shrink-0 place-items-center transition-colors pointer-coarse:hidden"
-    >
-      <Icon icon={Glyph} size="flush" />
-    </button>
+      box="fine-only"
+      tooltip={false}
+    />
   );
 }

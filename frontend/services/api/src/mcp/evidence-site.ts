@@ -204,7 +204,6 @@ export async function siteLinks(
     main_content_inbound_count: row.main_content_inbound_count,
     main_content_outbound_count: row.main_content_outbound_count,
     nofollow_inbound_count: row.nofollow_inbound_count,
-    depth_from_home: row.depth_from_home,
     source_page_count: row.source_page_count,
     top_inbound: neighbors(row.top_inbound).slice(0, sample),
     top_outbound: neighbors(row.top_outbound).slice(0, sample),
@@ -419,7 +418,6 @@ export async function sitePages(
       ? { rule_evidence: ruleEvidenceSummary(evidence.get(row.analysis_id)) }
       : {}),
     inbound_count: row.inbound_count,
-    depth_from_home: row.depth_from_home,
     record_uri: row.analysis_id ? `citeladder://site_page/${row.analysis_id}` : null,
   }));
   const last = selected.at(-1);

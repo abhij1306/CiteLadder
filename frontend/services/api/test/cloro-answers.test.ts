@@ -36,20 +36,32 @@ async function run(answerRequest: AnswerRequest, reply: { result: unknown }) {
 
 describe('cloro consumer-app answers', () => {
   it.each([
-    ['chatgpt_full_cloro', 'CHATGPT', 'prompt', { markdown: true, searchQueries: true }],
-    ['chatgpt_search_cloro', 'CHATGPT', 'prompt', { markdown: true }],
-    ['google_ai_overview_cloro', 'GOOGLE', 'query', { aioverview: { markdown: true } }],
-    ['google_ai_mode_cloro', 'AIMODE', 'prompt', { markdown: true }],
-    ['gemini_cloro', 'GEMINI', 'prompt', { markdown: true }],
-    ['bing_ai_mode', 'BING_AIMODE', 'prompt', { markdown: true }],
-    ['meta_ai', 'META_AI', 'prompt', { markdown: true }],
+    [
+      'chatgpt_full_cloro',
+      'CHATGPT',
+      'prompt',
+      { markdown: true, searchQueries: true },
+      { legacy: true },
+    ],
+    ['chatgpt_search_cloro', 'CHATGPT', 'prompt', { markdown: true }, {}],
+    ['google_ai_overview_cloro', 'GOOGLE', 'query', { aioverview: { markdown: true } }, {}],
+    ['google_ai_mode_cloro', 'AIMODE', 'prompt', { markdown: true }, {}],
+    ['gemini_cloro', 'GEMINI', 'prompt', { markdown: true }, {}],
+    ['bing_ai_mode', 'BING_AIMODE', 'prompt', { markdown: true }, {}],
+    ['meta_ai', 'META_AI', 'prompt', { markdown: true }, {}],
   ] as const)(
     '%s queues a %s task with the prompt and market',
-    (engine, taskType, field, include) => {
+    (engine, taskType, field, include, options) => {
       expect(cloroTask(request(engine), 'key-1')).toEqual({
         taskType,
         idempotencyKey: 'key-1',
-        payload: { [field]: 'Which running shoes suit beginners?', country: 'GB', include },
+        deliverWithinMinutes: 1380,
+        payload: {
+          [field]: 'Which running shoes suit beginners?',
+          country: 'GB',
+          ...options,
+          include,
+        },
       });
       expect(cloroTask(request(engine, ''), 'key-1').payload.country).toBe('US');
     },
@@ -269,5 +281,67 @@ describe('cloro consumer-app answers', () => {
     ).toBe(code);
     const plain = await run(request('gemini_cloro'), recorded.bing_ai_mode);
     expect(plain.answer_text).toBe(recorded.bing_ai_mode.result.markdown.trim());
+  });
+
+  it('joins Google sentence fragments, resolves its links, titles its lists and folds its product carousels', async () => {
+    const google = [
+      'Ridge',
+      'is the slim pick, while ',
+      '[Dango](/url?sa=i&url=https://www.dangoproducts.com/wallets&ved=x)',
+      'is modular. [Video](https://youtu.be/a)',
+      'Why Ridge Wins',
+      '  * **Slim:** two plates. Check out the ',
+      'Ridge Founder Spec',
+      '($95). [Guide](https://guide.example/a)',
+      '  * **[Ekster Cardholder](/search?ibp=oshop&prds=1)**: pop-up cards.',
+      'Popular Models',
+      '* * *',
+      '[Ridge Wallet - Carbon](/search?ibp=oshop&prds=2)',
+      'A carbon-fiber option.',
+      '* * *',
+      '[Dango M4](/search?ibp=oshop&prds=3)',
+      'a rail wallet.',
+      'Pick Ridge for slimness. Code: `[x](/a)`',
+      '    [y](/b)',
+    ].join('\n\n');
+    expect(
+      (
+        await run(request('google_ai_overview_cloro'), {
+          result: { aioverview: { markdown: google } },
+        })
+      ).answer_text,
+    ).toBe(
+      [
+        'Ridge is the slim pick, while [Dango](https://www.dangoproducts.com/wallets) is modular. [Video](https://youtu.be/a)',
+        '### Why Ridge Wins',
+        '  * **Slim:** two plates. Check out the Ridge Founder Spec ($95). [Guide](https://guide.example/a)',
+        '  * **Ekster Cardholder**: pop-up cards.',
+        '### Popular Models',
+        '- **Ridge Wallet - Carbon**: A carbon-fiber option.\n- **Dango M4**: a rail wallet.',
+        'Pick Ridge for slimness. Code: `[x](/a)`',
+        '    [y](/b)',
+      ].join('\n\n'),
+    );
+    const plainPrice = [
+      '## Picks',
+      'Bellroy Hide & Seek',
+      '- Leather bifold.',
+      '  [Shop Bellroy](https://bellroy.com/a)',
+      'Ekster Wallet',
+      '$129.00',
+      'Ekster · 4.8/5 (17721 reviews)',
+      '- Push-button access.',
+    ].join('\n\n');
+    expect(
+      (await run(request('chatgpt_full_cloro'), { result: { markdown: plainPrice } })).answer_text,
+    ).toBe(
+      [
+        '## Picks',
+        '**Bellroy Hide & Seek**',
+        '- Leather bifold.',
+        '[Shop Bellroy](https://bellroy.com/a)',
+        '- **Ekster Wallet** — $129.00 · Ekster · 4.8/5 (17721 reviews)\n  - Push-button access.',
+      ].join('\n\n'),
+    );
   });
 });

@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { Pressable } from '@/components/ui/pressable';
 import { ChevronLeft, ChevronRight } from '@/lib/icons';
 import { Icon } from '@/components/ui/icon';
+import { textRoleClass } from '@/components/ui/text-role';
+import { cn } from '@/lib/utils';
 
 const WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'] as const;
 
@@ -94,7 +96,7 @@ export function Calendar({
         >
           <Icon icon={ChevronLeft} size="flush" />
         </Pressable>
-        <span aria-live="polite" className="text-body text-ink">
+        <span aria-live="polite" className={textRoleClass('plain')}>
           {monthLabel(month)}
         </span>
         <Pressable
@@ -113,7 +115,7 @@ export function Calendar({
               <th
                 key={weekday}
                 scope="col"
-                className="text-caption text-ink-2 p-0 pb-1 text-center"
+                className={cn(textRoleClass('caption'), 'p-0 pb-1 text-center')}
               >
                 {weekday}
               </th>

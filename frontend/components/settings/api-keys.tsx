@@ -11,8 +11,8 @@ import { Stack } from '@/components/ui/layout';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu';
 import { Text } from '@/components/ui/typography';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+import { TableActionsCell, TableCell, TableCellStack, TableRow } from '@/components/ui/table';
 import { ClampText } from '@/components/ui/clamp-text';
-import { TableActionsCell, TableCell, TableRow } from '@/components/ui/table';
 import type { ApiKey, ApiKeyList } from '@citeladder/contracts/api-keys';
 import { KeyRound, MoreHorizontal, Plus, Trash2, XCircle } from '@/lib/icons';
 import { apiKeyMutations, apiKeyQueries } from '@/lib/api/api-keys';
@@ -83,23 +83,23 @@ function KeyRow({
   return (
     <TableRow>
       <TableCell>
-        <div className="grid min-w-0">
-          <ClampText tooltip={apiKey.name}>{apiKey.name}</ClampText>
-          <Text as="code" variant="caption-mono" wrap="truncate">
-            {apiKey.prefix}…
-          </Text>
-        </div>
+        <TableCellStack
+          primary={<ClampText tooltip={apiKey.name}>{apiKey.name}</ClampText>}
+          secondary={
+            <Text as="code" variant="caption-mono" wrap="truncate">
+              {apiKey.prefix}…
+            </Text>
+          }
+        />
       </TableCell>
       <TableCell>
         <KeyStateMark state={apiKey.state} />
       </TableCell>
       <TableCell>
-        <div className="grid min-w-0">
-          <span>{writes ? 'Read and write' : 'Read'}</span>
-          <ClampText tooltip={projects} text="caption">
-            {projects}
-          </ClampText>
-        </div>
+        <TableCellStack
+          primary={<span>{writes ? 'Read and write' : 'Read'}</span>}
+          secondary={<ClampText tooltip={projects}>{projects}</ClampText>}
+        />
       </TableCell>
       <TableCell>
         {apiKey.expires_at ? (

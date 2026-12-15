@@ -61,7 +61,8 @@ describe('shopping prompts in a brand run', () => {
       model: 'fixture',
       resolve: async () => ({
         recommendations: [
-          { span: 0, title: 'New rival', product_url: 'https://rival.example/products/new' },
+          { span: 0, title: 'Frozen road shoe', brand: 'Acme' },
+          { span: 1, title: 'New rival', product_url: 'https://rival.example/products/new' },
         ],
       }),
     });

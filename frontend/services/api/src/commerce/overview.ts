@@ -13,7 +13,9 @@ import {
   visibilityChange,
   type PreviousShelf,
 } from './overview-change.ts';
+import { brandHits } from './brand-hits.ts';
 import { holderKindSchema, holderRows, scopedSlots } from './products.ts';
+import { MERCHANT_LABEL, merchantSeen } from './shelf-read-sql.ts';
 import type { CommerceScope } from './reads.ts';
 
 export type OverviewQuery = { windowDays: number; category: string | null };
@@ -50,9 +52,14 @@ const rowSchema = z.object({
   most_visible: z.array(productSchema),
   least_visible: z.array(productSchema),
   merchants: z.array(
-    z.object({ domain: z.string(), answers: z.number().int(), products: z.number().int() }),
+    z.object({ name: z.string(), answers: z.number().int(), products: z.number().int() }),
   ),
   queries: z.array(z.object({ query: z.string(), answers: z.number().int() })),
+  days: z.array(z.object({ date: z.string(), executions: z.number().int() })),
+  brand_days: z.array(
+    z.object({ brand_key: z.string(), date: z.string(), appearances: z.number().int() }),
+  ),
+  trend_keys: z.array(z.string()),
   carousel: z.number().int(),
   read: z.number().int(),
   engines: z.array(z.string()),
@@ -128,11 +135,7 @@ export async function shoppingOverview(db: Database, scope: CommerceScope, query
   const result = await sql<unknown>`
     WITH ${slotsInScope},
     holders AS (${holders}),
-    held AS (
-      SELECT s.task_id, s.holder_id, s.best_rank, s.surface_kind,
-             lower(btrim(h.brand)) AS brand_key
-      FROM slots s JOIN holders h ON h.holder_id = s.holder_id
-    ),
+    ${brandHits(scope, query.category)},
     product_metrics AS (
       SELECT h.holder_id, h.kind, h.name, h.brand, lower(h.name) AS name_key,
              count(x.task_id)::int AS appearances, count(x.best_rank)::int AS ordered,
@@ -153,16 +156,21 @@ export async function shoppingOverview(db: Database, scope: CommerceScope, query
     ),
     brand_best AS (
       SELECT DISTINCT ON (brand_key, task_id) brand_key, task_id, best_rank
-      FROM held WHERE brand_key <> ''
+      FROM brand_hits WHERE brand_key <> ''
       ORDER BY brand_key, task_id, (best_rank IS NOT NULL) DESC,
                (surface_kind = 'shopping_result') DESC, best_rank
     ),
     brand_names AS (
-      SELECT lower(btrim(brand)) AS brand_key, min(btrim(brand)) AS brand,
-             bool_or(kind = 'owned') AS owned
-      FROM holders WHERE btrim(brand) <> '' GROUP BY 1
+      SELECT brand_key, brand, true AS owned FROM own WHERE brand_key <> ''
+      UNION ALL
+      SELECT brand_key, min(brand), bool_or(owned) FROM brand_hits
+      WHERE brand_key <> '' AND brand_key NOT IN (SELECT brand_key FROM own)
+      GROUP BY brand_key
     ),
-    brand_slots AS (SELECT brand_key, count(*)::int AS n FROM held GROUP BY brand_key),
+    brand_slots AS (
+      SELECT brand_key, count(DISTINCT (task_id, slot_key))::int AS n
+      FROM brand_hits WHERE product GROUP BY brand_key
+    ),
     brand_metrics AS (
       SELECT n.brand_key, n.brand, n.owned,
              count(b.task_id)::int AS appearances, count(b.best_rank)::int AS ordered,
@@ -173,12 +181,21 @@ export async function shoppingOverview(db: Database, scope: CommerceScope, query
       LEFT JOIN brand_slots bs ON bs.brand_key = n.brand_key
       GROUP BY n.brand_key, n.brand, n.owned, bs.n
     ),
+    day_runs AS (
+      SELECT DISTINCT sp.task_id, to_char(sp.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date
+      FROM scoped_passes sp
+    ),
+    trend_brands AS (
+      (SELECT brand_key FROM brand_metrics WHERE NOT owned
+       ORDER BY appearances DESC, brand_key LIMIT ${limits.trend_rival_limit})
+      UNION SELECT brand_key FROM brand_metrics WHERE owned
+    ),
+    ${merchantSeen()},
     merchants AS (
-      SELECT o.merchant_domain AS domain, count(DISTINCT o.task_id)::int AS answers,
-             count(DISTINCT o.holder_id)::int AS products
-      FROM observed o JOIN holders h ON h.holder_id = o.holder_id
-      WHERE o.merchant_domain <> ''
-      GROUP BY o.merchant_domain
+      SELECT ${MERCHANT_LABEL} AS name, count(DISTINCT m.task_id)::int AS answers,
+             count(DISTINCT m.holder_id)::int AS products
+      FROM (SELECT m.* FROM merchant_seen m JOIN holders h ON h.holder_id = m.holder_id) m
+      GROUP BY m.key
     ),
     holding AS (SELECT DISTINCT task_id FROM held),
     analyses AS (
@@ -204,15 +221,23 @@ export async function shoppingOverview(db: Database, scope: CommerceScope, query
       ORDER BY ra.artifact_id, ra.created_at DESC, ra.id DESC
     )
     SELECT e.n AS executions,
+      (SELECT coalesce(json_agg(json_build_object('date', d.date, 'executions', d.n)
+              ORDER BY d.date), '[]'::json)
+        FROM (SELECT date, count(*)::int AS n FROM day_runs GROUP BY date) d) AS days,
+      (SELECT coalesce(json_agg(json_build_object('brand_key', d.brand_key, 'date', d.date,
+                'appearances', d.n)), '[]'::json)
+        FROM (SELECT b.brand_key, r.date, count(*)::int AS n
+              FROM brand_best b JOIN day_runs r ON r.task_id = b.task_id
+              WHERE b.brand_key IN (SELECT brand_key FROM trend_brands)
+              GROUP BY b.brand_key, r.date) d) AS brand_days,
+      (SELECT coalesce(array_agg(brand_key), '{}') FROM trend_brands) AS trend_keys,
       (SELECT count(DISTINCT task_id) FROM formats
         WHERE answer_format_state = 'observed' AND 'shopping' = ANY(answer_formats))::int AS carousel,
       (SELECT count(DISTINCT task_id) FROM formats
         WHERE answer_format_state = 'observed')::int AS read,
-      (SELECT coalesce(array_agg(DISTINCT t.logical_engine ORDER BY t.logical_engine), '{}')
-        FROM scoped_passes sp
-        JOIN audit_tasks t ON t.id = sp.task_id AND t.workspace_id = ${scope.workspaceId})
-        AS engines,
-      (SELECT count(*) FROM held)::int AS slots,
+      (SELECT coalesce(array_agg(DISTINCT logical_engine ORDER BY logical_engine), '{}')
+        FROM scoped_passes) AS engines,
+      (SELECT count(DISTINCT (task_id, slot_key)) FROM held)::int AS slots,
       (SELECT count(*) FROM holding)::int AS holding,
       (SELECT count(DISTINCT task_id) FROM analyses
         WHERE fanout_state = 'queries_available')::int AS searched,
@@ -234,10 +259,10 @@ export async function shoppingOverview(db: Database, scope: CommerceScope, query
                 '[]'::json) FROM most_visible m) AS most_visible,
       (SELECT coalesce(json_agg(${product} ORDER BY m.appearances, m.name_key, m.holder_id),
                 '[]'::json) FROM least_visible m) AS least_visible,
-      (SELECT coalesce(json_agg(json_build_object('domain', m.domain, 'answers', m.answers,
-                'products', m.products) ORDER BY m.answers DESC, m.domain), '[]'::json)
+      (SELECT coalesce(json_agg(json_build_object('name', m.name, 'answers', m.answers,
+                'products', m.products) ORDER BY m.answers DESC, m.name), '[]'::json)
         FROM (SELECT * FROM merchants
-              ORDER BY answers DESC, domain LIMIT ${limits.merchant_limit}) m) AS merchants,
+              ORDER BY answers DESC, name LIMIT ${limits.merchant_limit}) m) AS merchants,
       (SELECT coalesce(json_agg(json_build_object('query', m.query, 'answers', m.answers)
               ORDER BY m.answers DESC, m.query), '[]'::json)
         FROM (SELECT * FROM queries
@@ -300,5 +325,23 @@ export async function shoppingOverview(db: Database, scope: CommerceScope, query
       share: row.read ? row.carousel / row.read : null,
     },
     engines: row.engines,
+    trend: {
+      days: row.days,
+      brands: trendBrands(row),
+    },
   });
+}
+
+function trendBrands({ brands, days, brand_days, trend_keys }: z.infer<typeof rowSchema>) {
+  const named = new Map(brand_days.map((day) => [`${day.brand_key}|${day.date}`, day.appearances]));
+  const keys = new Set(trend_keys);
+  return brands
+    .filter((brand) => keys.has(brand.brand_key))
+    .map((brand) => ({
+      brand: brand.brand,
+      owned: brand.owned,
+      visibility: days.map(
+        (day) => (named.get(`${brand.brand_key}|${day.date}`) ?? 0) / day.executions,
+      ),
+    }));
 }

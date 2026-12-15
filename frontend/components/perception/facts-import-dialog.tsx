@@ -4,21 +4,20 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import {
-  CsvImportFileInput,
   CsvImportPreview,
   CsvPreviewTable,
   CsvRowStatus,
   useCsvImportFile,
 } from '@/components/ui/csv-import';
+import { FilePicker } from '@/components/ui/file-picker';
 import { Dialog } from '@/components/ui/dialog';
 import { Icon } from '@/components/ui/icon';
-import { Stack } from '@/components/ui/layout';
 import { Notice } from '@/components/ui/notice';
 import { StatusMark } from '@/components/ui/status-mark';
 import { useToast } from '@/components/ui/toast';
 import { Download } from '@/lib/icons';
 import { humanizeApiError } from '@/lib/api/errors';
-import { projectMutations } from '@/lib/api/projects';
+import { projectKnowledgeMutations } from '@/lib/api/project-knowledge';
 import { downloadCsv } from '@/lib/csv/download';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import {
@@ -38,10 +37,10 @@ export function FactsImportDialog({
   onOpenChange,
 }: Readonly<{ open: boolean; onOpenChange: (open: boolean) => void }>) {
   const { notify } = useToast();
-  const importing = useMutation(projectMutations.importBrandFacts(useProjectScope()));
+  const importing = useMutation(projectKnowledgeMutations.importBrandFacts(useProjectScope()));
   const [outcomes, setOutcomes] = useState<Map<number, Outcome> | null>(null);
   const maxRows = useBrandFacts().data?.limits.facts_import_max_rows ?? null;
-  const { fileName, inputRef, parsed, readError, reading, reset, selectFile } =
+  const { fileName, parsed, readError, reading, reset, selectFile } =
     useCsvImportFile<ParsedFactCsv>((raw) => parseFactCsv(raw, maxRows));
   const ready = parsed?.rows.filter((row) => row.errors.length === 0) ?? [];
 
@@ -107,17 +106,23 @@ export function FactsImportDialog({
         </Notice>
       ) : null}
       {outcomes ? null : (
-        <Stack gap="compact">
-          <CsvImportFileInput inputRef={inputRef} onSelect={(file) => void selectFile(file)} />
-          <Button
-            variant="secondary"
-            box="start"
-            onClick={() => downloadCsv('facts-sample.csv', FACT_CSV_COLUMNS, FACT_CSV_SAMPLE_ROWS)}
-          >
-            <Icon icon={Download} />
-            Download sample CSV
-          </Button>
-        </Stack>
+        <FilePicker
+          label="CSV file"
+          accept=".csv,text/csv"
+          fileName={fileName}
+          onSelect={(file) => void selectFile(file)}
+          action={
+            <Button
+              variant="quiet"
+              onClick={() =>
+                downloadCsv('facts-sample.csv', FACT_CSV_COLUMNS, FACT_CSV_SAMPLE_ROWS)
+              }
+            >
+              <Icon icon={Download} />
+              Download sample CSV
+            </Button>
+          }
+        />
       )}
       {readError ? <Notice tone="negative">{readError}</Notice> : null}
       {parsed?.errors.length ? <Notice tone="negative">{parsed.errors.join(' ')}</Notice> : null}

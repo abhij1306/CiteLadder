@@ -160,11 +160,14 @@ const productMetricEvidenceSchema = z.object({
   merchants: z.array(z.object({ domain: z.string(), count: z.number().int() })),
 });
 
-const catalogFieldsEvidenceSchema = z.object({
-  product_id: z.string(),
-  product_name: z.unknown(),
-  missing_fields: z.array(z.string()),
-});
+const catalogFieldsEvidenceSchema = z.union([
+  z.object({
+    product_id: z.string(),
+    product_name: z.unknown(),
+    missing_fields: z.array(z.string()),
+  }),
+  z.object({ product_count: z.number().int(), missing_fields: z.array(z.string()) }),
+]);
 
 const citedAlternativesEvidenceSchema = z.object({
   category_id: z.string(),

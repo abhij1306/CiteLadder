@@ -1,3 +1,11 @@
 [data-setting-rows='compact'] [data-setting-row] {
   min-height: var(--spacing-control-md);
 }
+
+[data-bleed-rows][data-setting-rows='compact'] > [data-setting-row] {
+  min-height: var(--spacing-row);
+}
+
+[data-bleed-rows] > [data-setting-foot] {
+  padding-block: var(--spacing-loose);
+}

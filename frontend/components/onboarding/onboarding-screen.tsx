@@ -6,12 +6,12 @@ import { SetupPage, StepBack } from '@/components/templates/setup-page';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { TextLink } from '@/components/ui/text-link';
-import { X } from '@/lib/icons';
 import { projectDestination } from '@/lib/navigation/project-destination';
 import { useProjectContext } from '@/lib/project/project-context';
 
 import { hasConfirmedIcp } from './icp-confirmation';
 import { useOnboardingFlow } from './onboarding-flow';
+import { Plus } from '@/lib/icons';
 import {
   BrandStage,
   CreationStage,
@@ -116,10 +116,7 @@ function stageActions(
       back:
         flow.isAdditional && projectsHref ? (
           <Button asChild variant="quiet">
-            <Link to={projectsHref}>
-              <Icon icon={X} />
-              Cancel
-            </Link>
+            <Link to={projectsHref}>Cancel</Link>
           </Button>
         ) : undefined,
       next: (
@@ -164,6 +161,7 @@ function stageActions(
           !hasConfirmedIcp(flow.profile)
         }
       >
+        <Icon icon={Plus} />
         Create project
       </Button>
     ),

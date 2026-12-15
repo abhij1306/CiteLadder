@@ -11,8 +11,14 @@ import { jsonObject } from '../db/json.ts';
 import { enqueueTask } from '../queue/enqueue.ts';
 import type { QueueTask } from '../queue/task-queue.ts';
 import { taskProject, TerminalExecutorError, type Executor } from '../queue/executor.ts';
-import { PageAcquirer, authorizeAcquisition } from '../web-evidence/acquisition.ts';
-import { fetchWebsite, type WebsiteFetcher } from '../safe-fetch.ts';
+import {
+  PageAcquirer,
+  acquisitionSettings,
+  authorizeAcquisition,
+} from '../web-evidence/acquisition.ts';
+import type { NimbleClient } from '../web-evidence/nimble-client.ts';
+import { pageExtract, type ExtractPages } from '../web-evidence/page-extract.ts';
+import { FetchError, fetchWebsite, type FetchedPage, type WebsiteFetcher } from '../safe-fetch.ts';
 import { failureFacts, getLogger } from '../logging.ts';
 import { commerceMissing, type CommerceScope } from './reads.ts';
 import { lockCatalog } from './catalog-store.ts';
@@ -115,13 +121,16 @@ export function enqueueDiscoveries(
 }
 
 type Prepared = ReturnType<typeof prepareResults>;
+const botBlocked = (page: FetchedPage) => p.provider_fallback_statuses.includes(page.status);
+const unreachable = (error: unknown) => !(error instanceof FetchError);
 async function validate(
   db: Database,
   items: Prepared,
-  kind: 'category' | 'product',
-  owned: string[],
-  fetcher?: WebsiteFetcher,
+  target: { kind: 'category' | 'product'; owned: string[] },
+  fetching: { fetcher?: WebsiteFetcher; extractPages: ExtractPages },
 ) {
+  const { kind, owned } = target;
+  const { fetcher, extractPages } = fetching;
   const boundedFetcher: WebsiteFetcher = (url, options) => {
     const timeout = AbortSignal.timeout(p.verify_timeout_seconds * 1000);
     return (fetcher ?? fetchWebsite)(url, {
@@ -129,21 +138,29 @@ async function validate(
       signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
     });
   };
-  const acquirer = new PageAcquirer((url) => authorizeAcquisition(db, url), boundedFetcher);
+  const acquirer = new PageAcquirer(
+    (url) => authorizeAcquisition(db, url),
+    boundedFetcher,
+    acquisitionSettings(),
+    p.verify_host_delay_seconds,
+  );
   const spec = policy.site_health.settings;
   const setting = (name: keyof typeof spec) => Number(resolveSettingSpec(spec[name], process.env));
-  const candidates = items.filter((item) => !item.validation_outcome && item.canonical);
+  const candidates = items.flatMap((item) =>
+    !item.validation_outcome && item.canonical ? [item.canonical] : [],
+  );
   let next = 0;
   const verified = new Set<string>();
   const attempted = new Set<string>();
+  const fallback: string[] = [];
   await Promise.all(
     Array.from({ length: Math.min(p.verify_concurrency, candidates.length) }, async () => {
       while (next < candidates.length && verified.size < p.result_limit) {
-        const item = candidates[next++]!;
-        attempted.add(item.canonical!);
+        const candidate = candidates[next++]!;
+        attempted.add(candidate);
         const startedAt = performance.now();
         try {
-          const page = await /* NOSONAR */ acquirer.fetch(item.canonical!, {
+          const page = await /* NOSONAR */ acquirer.fetch(candidate, {
             maxBytes: setting('max_response_wire_bytes'),
             maxDecodedBytes: setting('max_response_decoded_bytes'),
             timeoutSeconds: p.verify_timeout_seconds,
@@ -151,11 +168,13 @@ async function validate(
             contentTypes: ['text/html'],
             signal: AbortSignal.timeout(p.verify_timeout_seconds * 1000),
             admit: (url) => {
-              if (exclusion(url.href, '', owned)) throw new Error('Excluded destination');
+              if (exclusion(url.href, '', owned)) throw new FetchError('excluded_destination');
             },
           });
-          if (verifyPage(page, kind, owned)) verified.add(item.canonical!);
+          if (verifyPage(page, kind, owned)) verified.add(candidate);
+          else if (botBlocked(page)) fallback.push(candidate);
         } catch (error) {
+          if (unreachable(error)) fallback.push(candidate);
           logger.info('commerce_candidate_verify_failed', {
             ...failureFacts(error),
             elapsed_ms: Math.round(performance.now() - startedAt),
@@ -164,6 +183,20 @@ async function validate(
       }
     }),
   );
+  if (fallback.length && verified.size < p.result_limit) {
+    const pages = await extractPages(fallback, {
+      maxBytes: setting('max_response_decoded_bytes'),
+    });
+    for (const url of fallback) {
+      const result = pages.get(url);
+      if (
+        verified.size < p.result_limit &&
+        result?.kind === 'page' &&
+        verifyPage(result.page, kind, owned)
+      )
+        verified.add(url);
+    }
+  }
   let accepted = 0;
   return items.map((item) => {
     let verdict = item.validation_outcome;
@@ -260,12 +293,21 @@ async function publish(
           created_at: now,
         })),
       )
-      .onConflict((conflict) => conflict.constraint('uq_commerce_competitor_candidate').doNothing())
+      .onConflict((conflict) =>
+        conflict
+          .columns(['project_id', 'target_kind', 'target_id', 'canonical_url'])
+          .where('canonical_url', '<>', '')
+          .doNothing(),
+      )
       .execute();
 }
 
 export function competitorDiscovery(
-  options: { search?: CompetitorSearch; fetcher?: WebsiteFetcher } = {},
+  options: {
+    search?: CompetitorSearch;
+    fetcher?: WebsiteFetcher;
+    provider?: Partial<NimbleClient>;
+  } = {},
 ): Executor {
   return async (task, { db, checkCancelled }) => {
     const projectId = await taskProject(db, task),
@@ -277,18 +319,20 @@ export function competitorDiscovery(
     const query = discoveryQuery(payload.target, context);
     const owned = await ownedHosts(db, { workspaceId: task.workspace_id, projectId });
     await checkCancelled('competitor search');
-    const outcome = await (options.search ?? competitorSearch())(
-      query,
-      payload.locale,
-      meterFor(db, task.workspace_id),
-    );
+    const meter = meterFor(db, task.workspace_id);
+    const outcome = await (options.search ?? competitorSearch())(query, payload.locale, meter);
     await checkCancelled('competitor verification');
+    const extractPages = pageExtract({
+      authorize: (url) => authorizeAcquisition(db, url),
+      meter,
+      feature: 'commerce_competitor_discovery',
+      ...options.provider,
+    });
     const items = await validate(
       db,
       prepareResults(outcome.results, owned),
-      payload.target.kind,
-      owned,
-      options.fetcher,
+      { kind: payload.target.kind, owned },
+      { fetcher: options.fetcher, extractPages },
     );
     let error: Error | null = null;
     if (outcome.retry) error = new Error('Competitor discovery provider failed');

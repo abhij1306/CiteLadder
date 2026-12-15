@@ -59,13 +59,12 @@ const catalogQuery = (overrides: Record<string, unknown> = {}) =>
     data: {
       products: [{ id: 'p1' }, { id: 'p2' }],
       product_total: 7,
+      archived_total: 0,
       categories: [{ id: 'c1' }],
       projection: { applicability: 'applicable', in_flight: 0, failed: 0 },
     },
     ...overrides,
   }) as never;
-
-const statValue = (label: string) => screen.getByText(label).closest('dt')?.nextElementSibling;
 
 function CatalogHeaderHost({
   projection,
@@ -79,7 +78,6 @@ function CatalogHeaderHost({
   });
   return (
     <>
-      {header.stats}
       {header.actions}
       {header.notices}
     </>
@@ -92,25 +90,12 @@ describe('CatalogHeader', () => {
     getDashboard.mockResolvedValue(crawl());
   });
 
-  it('reads the catalog as metrics, not as prose', async () => {
-    renderWithProviders(
-      <CatalogHeaderHost
-        workspaceId={WORKSPACE_ID}
-        projectId={PROJECT_ID}
-        query={catalogQuery()}
-      />,
-    );
-
-    expect(statValue('Products')).toHaveTextContent('7');
-    expect(statValue('Categories')).toHaveTextContent('1');
-    await waitFor(() => expect(screen.getByText('49/50')).toBeInTheDocument());
-  });
-
   it('reports the polled projection in flight, then failures, and nothing once clean', async () => {
     const query = catalogQuery({
       data: {
         products: [],
         product_total: 0,
+        archived_total: 0,
         categories: [],
         projection: { applicability: 'applicable', in_flight: 3, failed: 0 },
       },
@@ -128,41 +113,30 @@ describe('CatalogHeader', () => {
       />
     );
     const { rerender } = renderWithProviders(host(1, 1));
-    expect(statValue('Projection')).toHaveTextContent('1 projecting');
+    expect(screen.getByText('Reading 1 crawl into the catalog')).toBeInTheDocument();
+    expect(
+      screen.getByText('The latest crawl could not be read into the catalog'),
+    ).toBeInTheDocument();
 
-    rerender(host(0, 2));
-    expect(statValue('Projection')).toHaveTextContent('2 pages not projected');
+    rerender(host(2, 0));
+    expect(screen.getByText('Reading 2 crawls into the catalog')).toBeInTheDocument();
 
     rerender(host(0, 0));
-    expect(screen.queryByText('Projection')).not.toBeInTheDocument();
+    expect(screen.queryByText(/into the catalog/)).not.toBeInTheDocument();
 
     rerender(host(0, 0, 'not_applicable'));
-    expect(statValue('Projection')).toHaveTextContent('Not applicable');
     expect(screen.queryByText('Business model unconfirmed')).not.toBeInTheDocument();
 
     rerender(host(0, 0, 'unknown'));
-    expect(screen.queryByText('Projection')).not.toBeInTheDocument();
+    expect(screen.queryByText(/into the catalog/)).not.toBeInTheDocument();
     expect(screen.getByText('Business model unconfirmed')).toBeInTheDocument();
-  });
-
-  it('never prints a progress fraction that reads backwards', async () => {
-    getDashboard.mockResolvedValue(crawl({ total_url_count: 1, visible_url_count: 1 }));
-    renderWithProviders(
-      <CatalogHeaderHost
-        workspaceId={WORKSPACE_ID}
-        projectId={PROJECT_ID}
-        query={catalogQuery()}
-      />,
-    );
-
-    await waitFor(() => expect(screen.getByText('49/49')).toBeInTheDocument());
-    expect(screen.queryByText('49/1')).not.toBeInTheDocument();
   });
 
   it('reads the catalog once on arrival, and again only when the analyzed count moves', async () => {
     const readCatalog = vi.fn(async () => ({
       products: [{ id: 'p1' }],
       product_total: 1,
+      archived_total: 0,
       categories: [],
       projection: { applicability: 'applicable', in_flight: 0, failed: 0 },
     }));
@@ -182,24 +156,24 @@ describe('CatalogHeader', () => {
     const LiveHost = ({ mounted }: { mounted: boolean }) => (mounted ? <LiveScreen /> : null);
     const { queryClient, rerender } = renderWithProviders(<LiveHost mounted />);
 
-    await waitFor(() => expect(screen.getByText('49/50')).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Refresh from Site health' })).toBeEnabled(),
+    );
     await act(async () => {});
     expect(readCatalog).toHaveBeenCalledTimes(1);
 
     getDashboard.mockResolvedValue(crawl({ analyzed_count: 50 }));
     await act(() => queryClient.invalidateQueries({ queryKey: DASHBOARD_KEY }));
-    await waitFor(() => expect(screen.getByText('50/50')).toBeInTheDocument());
     await waitFor(() => expect(readCatalog).toHaveBeenCalledTimes(2));
 
     rerender(<LiveHost mounted={false} />);
     getDashboard.mockResolvedValue(crawl({ analyzed_count: 51 }));
     queryClient.setQueryData(DASHBOARD_KEY, crawl({ analyzed_count: 51 }));
     rerender(<LiveHost mounted />);
-    expect(screen.getByText('51/51')).toBeInTheDocument();
     await waitFor(() => expect(readCatalog).toHaveBeenCalledTimes(3));
   });
 
-  it('offers the crawl as the primary action until one exists', async () => {
+  it('offers the crawl in place of Refresh until one exists', async () => {
     getDashboard.mockResolvedValue({ crawl: null });
     renderWithProviders(
       <CatalogHeaderHost
@@ -212,8 +186,6 @@ describe('CatalogHeader', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Run Site health crawl' })).toBeInTheDocument(),
     );
-    expect(statValue('Site health')).toHaveTextContent('Not run yet');
-    expect(statValue('Pages analyzed')).toHaveTextContent('Not run yet');
   });
 
   it('gives an empty catalog its actions once, in the state block, and only to a role that runs', async () => {
@@ -253,7 +225,7 @@ describe('CatalogHeader', () => {
 
   it('never reads a failed Site Health read as no crawl, and Refresh reads it again', async () => {
     const { siteHealthApi } = await import('@/lib/api/site-health');
-    getDashboard.mockRejectedValue(new ApiError('Bad request', 400, ''));
+    getDashboard.mockRejectedValue(new ApiError({ message: 'Bad request', status: 400, body: '' }));
     const user = userEvent.setup();
     renderWithProviders(
       <CatalogHeaderHost
@@ -263,15 +235,15 @@ describe('CatalogHeader', () => {
       />,
     );
 
-    await waitFor(() => expect(statValue('Site health')).toHaveTextContent('Unavailable'));
-    expect(statValue('Pages analyzed')).toHaveTextContent('Unavailable');
-    expect(screen.queryByText('Not run yet')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Refresh again' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Refresh again' })).toBeInTheDocument(),
+    );
+    expect(screen.queryByRole('button', { name: 'Run Site health crawl' })).toBeNull();
     const refresh = screen.getByRole('button', { name: 'Refresh from Site health' });
 
     getDashboard.mockResolvedValue(crawl());
     await user.click(refresh);
-    await waitFor(() => expect(screen.getByText('49/50')).toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Refresh again' })).toBeNull());
     expect(siteHealthApi.createCrawl).not.toHaveBeenCalled();
   });
 
@@ -284,18 +256,24 @@ describe('CatalogHeader', () => {
         query={catalogQuery()}
       />,
     );
-    await waitFor(() => expect(statValue('Site health')).toHaveTextContent('Not run yet'));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Run Site health crawl' })).toBeInTheDocument(),
+    );
 
-    getDashboard.mockRejectedValue(new ApiError('Bad request', 400, ''));
+    getDashboard.mockRejectedValue(new ApiError({ message: 'Bad request', status: 400, body: '' }));
     await act(() => queryClient.invalidateQueries({ queryKey: DASHBOARD_KEY }));
 
-    await waitFor(() => expect(statValue('Site health')).toHaveTextContent('Unavailable'));
-    expect(screen.queryByText('Not run yet')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Refresh again' })).toBeInTheDocument(),
+    );
+    expect(screen.queryByRole('button', { name: 'Run Site health crawl' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Refresh from Site health' })).toBeInTheDocument();
   });
 
   it('leaves a failed read to the table when the table already reports one', async () => {
-    getDashboard.mockRejectedValue(new ApiError('Internal error', 500, ''));
+    getDashboard.mockRejectedValue(
+      new ApiError({ message: 'Internal error', status: 500, body: '' }),
+    );
     renderWithProviders(
       <CatalogHeaderHost
         workspaceId={WORKSPACE_ID}
@@ -305,8 +283,9 @@ describe('CatalogHeader', () => {
       />,
     );
 
-    await waitFor(() => expect(statValue('Site health')).toHaveTextContent('Unavailable'));
-    expect(statValue('Products')).toHaveTextContent('Unavailable');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Refresh from Site health' })).toBeEnabled(),
+    );
     expect(screen.queryByRole('button', { name: 'Refresh again' })).toBeNull();
   });
 });

@@ -44,6 +44,7 @@ export function readFromIntent<TData, TKey extends QueryKey>(
 
 export function shouldRetryQuery(failureCount: number, error: unknown) {
   if (isAbortError(error)) return false;
+  if (error instanceof ApiError && error.code === 'request_timeout') return false;
   const status = httpErrorStatus(error);
   if (status === undefined && !(error instanceof ApiError)) {
     return failureCount < QUERY_NETWORK_ERROR_RETRIES;
@@ -61,6 +62,13 @@ export function retainPreviousDataForScope<TData>(
   previousQuery: { queryKey: readonly unknown[] } | undefined,
 ): TData | undefined {
   return previousQuery?.queryKey.includes(scopeId) ? previousData : undefined;
+}
+
+export function keepScope(scopeId: string) {
+  return <TData>(
+    previousData: TData | undefined,
+    previousQuery: { queryKey: readonly unknown[] } | undefined,
+  ): TData | undefined => retainPreviousDataForScope(scopeId, previousData, previousQuery);
 }
 
 export function retainSameShapeData<TData>(

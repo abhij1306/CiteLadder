@@ -177,7 +177,7 @@ describe('AddProductsDialog', () => {
       0xe9,
       ...new TextEncoder().encode(',Acme\n'),
     ]);
-    fireEvent.change(screen.getByLabelText('Feed file (CSV, TSV, XML or JSON)'), {
+    fireEvent.change(screen.getByLabelText('Feed file (TSV, CSV, XML or JSON)'), {
       target: { files: [new File([bytes], 'feed.csv', { type: 'text/csv' })] },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Review categories' }));

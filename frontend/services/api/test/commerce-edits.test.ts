@@ -216,6 +216,7 @@ describe('archive and restore', () => {
 
     const catalog = await call<CommerceCatalog>('/catalog');
     expect(catalog.body.products.map((row) => row.name)).toEqual(['Birch']);
+    expect([catalog.body.product_total, catalog.body.archived_total]).toEqual([1, 1]);
     expect(catalog.body.categories.map((row) => [row.name, row.product_count])).toEqual([
       ['Wood', 1],
     ]);
@@ -280,29 +281,40 @@ describe('archive and restore', () => {
 describe('add to tracking', () => {
   it('approves an AI-observed competitor, which the table then lists as approved', async () => {
     const id = await importedProduct();
-    const candidateId = randomUUID();
+    const [candidateId, ownId] = [randomUUID(), randomUUID()];
+    const { brand_name: own } = await db
+      .selectFrom('projects')
+      .select('brand_name')
+      .where('id', '=', t.projectId)
+      .executeTakeFirstOrThrow();
     await db
       .insertInto('commerce_competitor_candidates')
-      .values({
-        id: candidateId,
-        workspace_id: t.workspaceId,
-        project_id: t.projectId,
-        target_kind: 'product',
-        target_id: id,
-        canonical_url: 'https://rival.example/products/rival',
-        product_name: 'Rival',
-        brand_name: 'Rival',
-        evidence: '{}',
-        source_kind: 'ai_observed',
-        state: 'pending',
-        created_at: new Date(),
-      })
+      .values(
+        [
+          { candidate: candidateId, brand: 'Rival' },
+          { candidate: ownId, brand: ` ${own.toUpperCase()}` },
+        ].map(({ candidate, brand }) => ({
+          id: candidate,
+          workspace_id: t.workspaceId,
+          project_id: t.projectId,
+          target_kind: 'product',
+          target_id: id,
+          canonical_url: `https://rival.example/products/${candidate}`,
+          product_name: 'Rival',
+          brand_name: brand,
+          evidence: '{}',
+          source_kind: 'ai_observed',
+          state: 'pending',
+          created_at: new Date(),
+        })),
+      )
       .execute();
-    const kind = async () =>
+    const kind = async (holder = candidateId) =>
       (await call<CommerceProductPage>('/products?source=all')).body.items.find(
-        (row) => row.holder_id === candidateId,
+        (row) => row.holder_id === holder,
       )?.kind;
     expect(await kind()).toBe('ai_observed_competitor');
+    expect(await kind(ownId)).toBeUndefined();
     const approved = await call(`/competitors/${candidateId}`, {
       method: 'PATCH',
       body: { decision: 'approved' },

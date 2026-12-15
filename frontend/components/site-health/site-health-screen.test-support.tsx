@@ -81,8 +81,7 @@ function inventoryRow(id: string, url: string) {
     display_url: url,
     title: null,
     content_type: 'text/html',
-    source: 'link',
-    depth: 1,
+    source: 'map',
     monitored: false,
     first_seen_at: null,
     last_seen_at: null,
@@ -176,13 +175,6 @@ function mockRoutes(
     ),
     http.get(`/api/v1/projects/${PROJECT}/crawl-schedule`, () =>
       HttpResponse.json(crawlSchedule()),
-    ),
-    http.get(`/api/v1/projects/${PROJECT}/monitored-urls`, () =>
-      HttpResponse.json({
-        project_id: PROJECT,
-        monitored_urls: [],
-        quota: { used: 0, limit: 50 },
-      }),
     ),
     http.get(`/api/v1/site-crawls/${CRAWL}/pages`, () =>
       HttpResponse.json({ items: [], next_cursor: null, root_errors: [] }),

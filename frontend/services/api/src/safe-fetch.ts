@@ -65,7 +65,7 @@ type TransportResult = {
   wireBytes?: number;
   ttfbMs?: number;
 };
-const EVIDENCE_HEADERS = [
+export const EVIDENCE_HEADERS = [
   'content-type',
   'content-length',
   'content-encoding',

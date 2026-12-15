@@ -3,7 +3,6 @@ import { useState } from 'react';
 
 import { Absence } from '@/components/ui/absence';
 import { Dialog } from '@/components/ui/dialog';
-import { StatusMark } from '@/components/ui/status-mark';
 import { integrationsQueries, type AnalyticsConnection } from '@/lib/api/integrations';
 import { useProjectContext, useWorkspaceCapability } from '@/lib/project/project-context';
 import { ClampText } from '@/components/ui/clamp-text';
@@ -16,6 +15,7 @@ import {
   usePropertyDiscovery,
 } from '@/components/integrations/property-options';
 import { PROVIDER_META } from '@/components/settings/grant-model';
+import { ConnectionState } from '@/components/settings/integration-row-parts';
 import { Notice } from '@/components/ui/notice';
 
 export function useActiveMapping(
@@ -40,7 +40,7 @@ export function SelectedPropertyMark({
     );
   if (mappings.isError) return <Absence state="unavailable" label="Property unavailable" />;
   const selected = activeMappingFor(mappings.data, activeProject?.id ?? null)?.property_ref ?? '';
-  if (!selected) return <StatusMark tone="warning">No property selected</StatusMark>;
+  if (!selected) return <ConnectionState look="warning">No property selected</ConnectionState>;
   return <ClampText text="caption-mono">{selected}</ClampText>;
 }
 
@@ -64,7 +64,6 @@ export function usePropertyPicker(connection: AnalyticsConnection) {
 
   const selected = activeMapping?.property_ref ?? '';
   const noun = PROVIDER_META[connection.provider].noun;
-  const verb = selected ? 'Change' : 'Select';
   const discover = () => discovery.mutate(activeProject?.id);
   const openPicker = () => {
     if (discovery.isPending) return;
@@ -105,8 +104,7 @@ export function usePropertyPicker(connection: AnalyticsConnection) {
 
   return {
     allowed: mayDiscover,
-    verb,
-    label: `${verb} ${noun}`,
+    label: `Choose property for ${PROVIDER_META[connection.provider].console}`,
     pending: discovery.isPending,
     open: openPicker,
     dialog,

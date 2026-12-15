@@ -9,7 +9,8 @@ import {
 } from '@citeladder/contracts/rank-tracking';
 
 import { Button } from '@/components/ui/button';
-import { CsvImportFileInput, useCsvImportFile } from '@/components/ui/csv-import';
+import { useCsvImportFile } from '@/components/ui/csv-import';
+import { FilePicker } from '@/components/ui/file-picker';
 import { Drawer } from '@/components/ui/drawer';
 import { Field, FieldFoot } from '@/components/ui/field';
 import { Stack } from '@/components/ui/layout';
@@ -127,10 +128,11 @@ function KeywordForm({
         </Field>
       ) : (
         <Stack gap="tight">
-          <CsvImportFileInput
-            inputRef={csv.inputRef}
-            onSelect={(file) => void csv.selectFile(file)}
+          <FilePicker
             label="CSV file"
+            accept=".csv,text/csv"
+            fileName={csv.fileName}
+            onSelect={(file) => void csv.selectFile(file)}
           />
           <FieldFoot id="rank-csv-error" error={csv.readError ?? undefined} />
         </Stack>

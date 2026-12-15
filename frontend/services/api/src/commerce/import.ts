@@ -277,7 +277,7 @@ async function importItem(
   if (alias) delete values.canonical_url;
   const sources = { ...product.field_sources };
   const provenance = {
-    kind: 'csv',
+    kind: run.format,
     format: run.format,
     source_id: run.importId,
     row_number: item.row_number,

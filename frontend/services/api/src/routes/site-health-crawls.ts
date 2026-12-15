@@ -6,7 +6,6 @@ import {
   issueRerunResponseSchema,
   metaSuggestionRequestResponseSchema,
   metaSuggestionsSchema,
-  monitoredUrlsResponseSchema,
   rerunPageResponseSchema,
   siteCrawlSchema,
   siteCrawlListPageSchema,
@@ -22,13 +21,14 @@ import { readBody } from '../http/body.ts';
 import { InvalidCursorError } from '../http/keyset-cursor.ts';
 import { cancelCrawl, listCrawls } from '../site-health/controls.ts';
 import { crawlBudgets } from '../site-health/crawl-budgets.ts';
-import { startCrawl } from '../site-health/crawl-start.ts';
+import { setUpCrawlNow, startCrawl } from '../site-health/crawl-start.ts';
+import { wakeCommittedWork } from '../db/committed-work.ts';
 import { readSchedule, updateSchedule } from '../site-health/schedules.ts';
 import { createCrawlRequest } from '../site-health/planner-policy.ts';
 import { loadCrawl, loadProjectedCrawl, rootFailure } from '../site-health/reads/crawl.ts';
 import { crawlProjection } from '../site-health/reads/crawl-projection.ts';
 import { requireAdmitted } from '../site-health/reads/pages.ts';
-import { monitoredSet, rerunPage } from '../site-health/selection.ts';
+import { rerunPage } from '../site-health/selection.ts';
 import { issueFixes, markIssueGroupFixed, rerunIssueGroup } from '../site-health/issue-fixes.ts';
 import { metaSuggestions } from '../site-health/meta-suggestions.ts';
 import { generateMetaSuggestions } from '../site-health/meta-suggestion-execution.ts';
@@ -38,7 +38,6 @@ const family = 'site-health-crawls';
 const projectFamily = { family, authorize: 'active-project' } as const;
 const uuid = { scalar: { kind: 'uuid' }, required: true } as const;
 const projectPath = { project_id: uuid };
-const projectRoot = '/api/v1/projects/{project_id}/monitored-urls';
 const scheduleRoot = '/api/v1/projects/{project_id}/crawl-schedule';
 const siteUrlIds = z
   .string()
@@ -69,13 +68,17 @@ export const siteHealthCrawlRoutes = [
         .select('email')
         .where('id', '=', user.id)
         .executeTakeFirstOrThrow();
+      const workspaceId = c.get('workspace').workspaceId;
       const crawl = await startCrawl(db, config.settings, {
-        workspaceId: c.get('workspace').workspaceId,
+        workspaceId,
         projectId: request.project_id,
         robots: request.robots,
         user: { id: user.id, email },
       });
-      return siteCrawlSchema.parse(await crawlProjection(db, crawl));
+      wakeCommittedWork();
+      await setUpCrawlNow(db, crawl, { settings: config.settings, signal: c.req.raw.signal });
+      const current = await loadProjectedCrawl(db, workspaceId, crawl.id);
+      return siteCrawlSchema.parse(await crawlProjection(db, current));
     },
   }),
   defineGetRoute({
@@ -117,14 +120,6 @@ export const siteHealthCrawlRoutes = [
         }),
       );
     },
-  }),
-  defineGetRoute({
-    ...projectFamily,
-    path: projectRoot,
-    params: { path: projectPath, query: {} },
-    response: monitoredUrlsResponseSchema,
-    handle: ({ c, db }, { path }) =>
-      monitoredSet(db, c.get('workspace').workspaceId, path.project_id),
   }),
   defineGetRoute({
     ...projectFamily,

@@ -27,7 +27,7 @@ export async function executeInteractiveAudit(
     runtime,
     String(resolveSettingSpec(policy.settings.encryption_key, env)),
     auditProjections(db, configuredShelfResolver(env, signal) ?? null, env),
-    { taskScope: { workspaceId, auditId } },
+    { env, taskScope: { workspaceId, auditId }, taskFailures: 'log' },
   );
   const deadline = performance.now() + interactiveExecution.admissionSeconds * 1000;
   await worker.drain(() => performance.now() < deadline, signal);

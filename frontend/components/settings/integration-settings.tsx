@@ -1,8 +1,9 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useState, type ReactNode } from 'react';
 
-import { useUrlParam } from '@/lib/navigation/url-params';
+import { useOAuthReturn, type OAuthReturn } from '@/lib/integrations/use-oauth-return';
 import { CrawlLogConnections } from '@/components/ai-traffic/crawl-log-connections';
+import { useCrawlSources } from '@/lib/ai-traffic/use-crawl-connections';
 import {
   FAMILY_META,
   GRANT_FAMILY,
@@ -10,17 +11,24 @@ import {
   type GrantFamily,
   type GrantModel,
 } from '@/components/settings/grant-model';
-import { BigCommerceCard } from '@/components/settings/bigcommerce-card';
-import { IntegrationCardView } from '@/components/settings/integration-card-view';
-import { IntegrationsEmptyState } from '@/components/settings/integrations-empty-state';
+import { StoreRow } from '@/components/settings/bigcommerce-rows';
+import { AvailableIntegrations } from '@/components/settings/integration-available';
+import { ConnectionRow } from '@/components/settings/integration-connection-row';
+import { CONNECTED_COLUMNS } from '@/components/settings/integration-row-parts';
+import { DataTable } from '@/components/ui/data-table';
 import {
   integrationsQueries,
   refreshIntegrations,
   isAnalyticsConnection,
   type AnalyticsConnection,
+  type IntegrationConnection,
 } from '@/lib/api/integrations';
 import { oauthErrorMessage } from '@/components/integrations/data-sources';
-import { useActiveWorkspaceId } from '@/lib/project/project-context';
+import {
+  useActiveWorkspaceId,
+  useProjectContext,
+  useWorkspaceCapability,
+} from '@/lib/project/project-context';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { SettingsGroup } from '@/components/ui/setting-row';
 import { StateBlock } from '@/components/ui/state-block';
@@ -42,23 +50,19 @@ function groupIntoGrants(connections: AnalyticsConnection[]): GrantModel[] {
     else byGrant.set(connection.grant_id, [connection]);
   }
   const grants: GrantModel[] = [];
-  for (const [grantId, grouped] of byGrant) {
+  for (const grouped of byGrant.values()) {
     const sorted = grouped.sort((a, b) => PROVIDER_ORDER[a.provider] - PROVIDER_ORDER[b.provider]);
     const [first] = sorted;
     grants.push({
-      grantId,
       family: GRANT_FAMILY[first.provider],
       status: first.grant_status,
-      scopes: [...new Set(sorted.flatMap((connection) => connection.granted_scopes))],
       connections: sorted,
     });
   }
   return grants.sort((a, b) => FAMILY_ORDER.indexOf(a.family) - FAMILY_ORDER.indexOf(b.family));
 }
 
-function CallbackNotice({
-  notice,
-}: Readonly<{ notice: { connected: string | null; error: string | null } }>) {
+function CallbackNotice({ notice }: Readonly<{ notice: OAuthReturn }>) {
   if (notice.connected) {
     const family = isIntegrationProvider(notice.connected) ? GRANT_FAMILY[notice.connected] : null;
     return (
@@ -78,28 +82,57 @@ function CallbackNotice({
   return null;
 }
 
-/**
- * Settings → Integrations panel: the 4th settings tab and the OAuth
- * callback landing surface (C2). Lists every workspace connection as per-grant
- * cards (Google → GSC + GA4 sub-rows on one shared grant; Microsoft → Bing),
- * shows the callback result notice, and offers Connect for any grant family
- * with no grant yet. Credentials never appear here — the backend never
- * serializes tokens and Connect/Reconnect is a full-page 302
- * navigation, never an apiClient fetch.
- */
-export function IntegrationSettings() {
-  const queryClient = useQueryClient();
-  const connected = useUrlParam('connected');
-  const error = useUrlParam('error');
-  const workspaceId = useActiveWorkspaceId();
+function useCrawlLogState() {
+  const { activeProject } = useProjectContext();
+  const sources = useCrawlSources(activeProject?.id ?? '', activeProject?.workspace_id ?? '');
+  const [open, setOpen] = useState(false);
+  return {
+    open,
+    setOpen,
+    live: sources.data?.items.filter((source) => source.status === 'active').length ?? 0,
+    offer: Boolean(activeProject) && sources.data?.availability === 'available',
+  };
+}
 
-  const [notice] = useState(() => ({ connected, error }));
-  const hasCallbackParams = connected !== null || error !== null;
-  useEffect(() => {
-    if (!hasCallbackParams) return;
-    if (notice.connected) void refreshIntegrations(queryClient);
-    window.history.replaceState(null, '', '/settings?tab=integrations');
-  }, [hasCallbackParams, notice.connected, queryClient]);
+function Connected({
+  grants,
+  stores,
+  crawlSources,
+  crawlRows,
+  extras,
+}: Readonly<{
+  grants: readonly GrantModel[];
+  stores: readonly IntegrationConnection[];
+  crawlSources: number;
+  crawlRows: ReactNode;
+  extras: ReactNode;
+}>) {
+  const canManage = useWorkspaceCapability('manage_credentials');
+  const rows = grants.flatMap((grant) =>
+    grant.connections.map((connection) => (
+      <ConnectionRow key={connection.id} connection={connection} grant={grant} />
+    )),
+  );
+  const own = rows.length + stores.length;
+  if (own + crawlSources === 0) return extras;
+  return (
+    <SettingsGroup title="Connected" region={false} count={own + crawlSources}>
+      <DataTable label="Connected" columns={CONNECTED_COLUMNS}>
+        {rows}
+        {stores.map((store) => (
+          <StoreRow key={store.id} connection={store} canManage={canManage} />
+        ))}
+        {crawlRows}
+      </DataTable>
+      {extras}
+    </SettingsGroup>
+  );
+}
+
+export function IntegrationSettings() {
+  const workspaceId = useActiveWorkspaceId();
+  const notice = useOAuthReturn(refreshIntegrations);
+  const crawl = useCrawlLogState();
 
   const connectionsQuery = useQuery({
     ...integrationsQueries.connections(workspaceId),
@@ -107,50 +140,58 @@ export function IntegrationSettings() {
   });
 
   const all = connectionsQuery.data ?? [];
-  const connections = all.filter(isAnalyticsConnection);
-  const grants = groupIntoGrants(connections);
+  const grants = groupIntoGrants(all.filter(isAnalyticsConnection));
+  const familyGrants = FAMILY_ORDER.flatMap((family) => {
+    const grant = grants.find((item) => item.family === family);
+    return grant && grant.status !== 'revoked' ? [grant] : [];
+  });
+  const available = FAMILY_ORDER.filter(
+    (family) => !familyGrants.some((grant) => grant.family === family),
+  );
 
   if (!workspaceId)
     return <StateBlock kind="loading" label="Loading your workspace…" shape={{ kind: 'list' }} />;
 
   const settled = !connectionsQuery.isLoading && !connectionsQuery.isError;
-  const showCards = settled && connections.length > 0;
   return (
     <>
       <CallbackNotice notice={notice} />
-      {showCards ? null : (
-        <SettingsGroup title="Search and analytics">
-          {connectionsQuery.isError ? (
-            <StateBlock
-              kind="error"
-              title="Couldn't load integrations"
-              {...readErrorProps(connectionsQuery)}
-              fallback="Couldn't load integrations. The request failed or timed out."
-            />
-          ) : null}
-          {connectionsQuery.isLoading ? (
-            <StateBlock kind="loading" label="Loading integrations…" shape={{ kind: 'list' }} />
-          ) : null}
-          {settled ? <IntegrationsEmptyState workspaceId={workspaceId} /> : null}
-        </SettingsGroup>
-      )}
-      {showCards
-        ? FAMILY_ORDER.map((family) => (
-            <IntegrationCardView
-              workspaceId={workspaceId}
-              key={family}
-              family={family}
-              grant={grants.find((grant) => grant.family === family) ?? null}
-            />
-          ))
-        : null}
-      {settled ? (
-        <BigCommerceCard
-          workspaceId={workspaceId}
-          stores={all.filter((connection) => !isAnalyticsConnection(connection))}
+      {connectionsQuery.isError ? (
+        <StateBlock
+          kind="error"
+          title="Couldn't load integrations"
+          {...readErrorProps(connectionsQuery)}
+          fallback="Couldn't load integrations. The request failed or timed out."
         />
       ) : null}
-      <CrawlLogConnections />
+      {connectionsQuery.isLoading ? (
+        <StateBlock kind="loading" label="Loading integrations…" shape={{ kind: 'list' }} />
+      ) : null}
+      {settled ? (
+        <CrawlLogConnections
+          open={crawl.open}
+          onOpenChange={crawl.setOpen}
+          table={({ rows, extras }) => (
+            <Connected
+              grants={familyGrants}
+              stores={all.filter(
+                (connection) =>
+                  !isAnalyticsConnection(connection) && connection.grant_status !== 'revoked',
+              )}
+              crawlSources={crawl.live}
+              crawlRows={rows}
+              extras={extras}
+            />
+          )}
+        />
+      ) : null}
+      {settled ? (
+        <AvailableIntegrations
+          workspaceId={workspaceId}
+          families={available}
+          onConnectCrawlLogs={crawl.offer ? () => crawl.setOpen(true) : null}
+        />
+      ) : null}
     </>
   );
 }

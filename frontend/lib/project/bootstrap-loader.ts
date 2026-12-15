@@ -139,6 +139,7 @@ function guessScope(client: QueryClient, url: URL): Guess | null {
 function unansweredProjectRead(projectId: string) {
   return (query: Query) =>
     query.state.data === undefined &&
+    query.getObserversCount() === 0 &&
     query.queryKey.includes(projectId) &&
     !queryKeys.projects.isDetail(query.queryKey);
 }
@@ -147,17 +148,23 @@ async function settleGuess(client: QueryClient, guess: Guess | null, actual: Pro
   if (!guess?.project) return;
   const { id, issued } = guess.project;
   if (actual?.projectId === id && actual.workspaceId === guess.workspaceId) return;
-  await issued;
-  const predicate = unansweredProjectRead(id);
-  await client.cancelQueries({ predicate });
-  client.removeQueries({ predicate });
+  const withdraw = async () => {
+    await issued;
+    const predicate = unansweredProjectRead(id);
+    await client.cancelQueries({ predicate });
+    client.removeQueries({ predicate });
+  };
+  if (actual?.projectId === id) await withdraw();
+  else void withdraw();
 }
 
 function settleSelectedGuess(
   client: QueryClient,
-  guess: Guess | null,
-  { requestedProjectId, workspaceId }: Scope,
-  activeProjectId: string | null,
+  {
+    guess,
+    scope: { requestedProjectId, workspaceId },
+    activeProjectId,
+  }: Readonly<{ guess: Guess | null; scope: Scope; activeProjectId: string | null }>,
 ) {
   if (requestedProjectId) return Promise.resolve();
   return settleGuess(
@@ -275,7 +282,7 @@ export async function bootstrapPrivateRoutes({ request }: { request: Request }) 
   if (!listed) return null;
 
   const { activeProjectId, status } = resolveSelection(scope, listed);
-  await settleSelectedGuess(client, guess, scope, activeProjectId);
+  await settleSelectedGuess(client, { guess, scope, activeProjectId });
   const projectRequired = !isWorkspaceOnlyRoute(url.pathname);
   const decision = resolveGate(status, {
     projectRequired,

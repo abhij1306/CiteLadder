@@ -1,13 +1,16 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vite-plus/test';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { mswServer } from '@/test/msw-server';
 import { projectScope, renderWithProviders } from '@/test/render';
 import { makeProject } from '@/test/fixtures/project';
 import { TabsRoot } from '@/components/ui/tabs';
 import { TrafficActivity, TrafficCrawlers } from './traffic-views';
 import { TrafficSetupState } from './traffic-setup';
+import { hardNavigate } from '@/lib/navigation/hard-navigate';
+
+vi.mock('@/lib/navigation/hard-navigate', () => ({ hardNavigate: vi.fn() }));
 
 const project = makeProject({
   id: '88888888-8888-4888-8888-888888888888',
@@ -17,6 +20,7 @@ const project = makeProject({
 const root = '/api/v1/projects/' + project.id;
 
 beforeAll(() => mswServer.listen({ onUnhandledFrame: 'error' }));
+beforeEach(() => vi.mocked(hardNavigate).mockClear());
 afterEach(() => mswServer.resetHandlers());
 afterAll(() => mswServer.close());
 
@@ -149,11 +153,19 @@ it.each([
   const user = userEvent.setup();
   renderWithProviders(<TrafficSetupState ga4Missing={input.ga4Missing} crawlAvailable />, {
     projectSelection: projectScope(project),
+    initialEntries: ['/ai-traffic'],
   });
   expect(screen.getByRole('heading', { name: input.heading })).toBeVisible();
-  const ga4 = screen.queryByRole('link', { name: 'Connect Google Analytics 4' });
-  if (input.ga4Missing) expect(ga4?.getAttribute('href')).toMatch(/tab=referrals/);
-  else expect(ga4).toBeNull();
+  const ga4 = screen.queryByRole('button', { name: 'Connect Google Analytics 4' });
+  if (input.ga4Missing) {
+    await user.click(screen.getByRole('button', { name: 'Connect Google Analytics 4' }));
+    expect(vi.mocked(hardNavigate)).toHaveBeenCalledTimes(1);
+    const target = new URL(vi.mocked(hardNavigate).mock.calls[0]![0], 'https://app.test');
+    expect(target.pathname).toMatch(/\/oauth\/gsc\/start$/);
+    const back = new URL(target.searchParams.get('return_to')!, 'https://app.test');
+    expect(back.origin).toBe('https://app.test');
+    expect(back.pathname).toBe('/ai-traffic');
+  } else expect(ga4).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Connect crawl logs' }));
   expect(
     await within(screen.getByRole('dialog')).findByRole('radiogroup', {

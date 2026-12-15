@@ -3,23 +3,23 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 
 import { ReportPage } from '@/components/templates/report-page';
 import { Button } from '@/components/ui/button';
+import { AllFiltersMenu } from '@/components/ui/filter-bar';
 import { ExportAction } from '@/components/ui/export-action';
 import { Icon } from '@/components/ui/icon';
 import { Menu, MenuCheckboxItem, MenuContent, MenuLabel, MenuTrigger } from '@/components/ui/menu';
 import { SearchField } from '@/components/ui/search-field';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
-import { SegmentedControl } from '@/components/ui/tabs';
+import { TabPanel, TabRow, TabsRoot } from '@/components/ui/tabs';
 import { TextLink } from '@/components/ui/text-link';
 import { Text } from '@/components/ui/typography';
-import type { CommerceProductSource, CommerceTarget } from '@citeladder/contracts/commerce-suite';
+import type { CommerceProductSource } from '@citeladder/contracts/commerce-suite';
 import { Columns3, PackageOpen } from '@/lib/icons';
 import { commerceQueries } from '@/lib/api/commerce';
 import { promptsQueries } from '@/lib/api/prompts';
 import { downloadCsv } from '@/lib/csv/download';
 import { todayIso } from '@/lib/iso-day';
 import { useCatalogProjection } from '@/lib/products/use-catalog-projection';
-import { useCompetitorDiscovery } from '@/lib/products/competitor-discovery';
 import {
   PRODUCT_COLUMNS,
   productCsv,
@@ -39,20 +39,22 @@ import { TABLE_SEARCH_DEBOUNCE_MS } from '@/lib/config/operational';
 import { useDebounced } from '@/lib/use-debounced';
 import { useEngineCatalog } from '@/lib/providers/engines';
 import { useProjectScope } from '@/lib/project/active-project-scope';
-import { useWorkspaceCapability } from '@/lib/project/project-context';
 import { pageRange } from '@/lib/table/use-cursor-table';
 
-import { BulkActions } from './bulk-actions';
-import { categoryFilter, issuesFilter, productScopeFilters } from './product-scope-filters';
+import {
+  categoryFilter,
+  holderFilter,
+  issuesFilter,
+  productScopeFilters,
+} from './product-scope-filters';
 import { ConfirmBusinessModelLink, useCatalogHeader } from './catalog-header';
 import { ProductsTable, type ProductsEmpty } from './products-table';
 import { GenerateShoppingPrompts } from './generate-shopping-prompts';
 
-const SOURCES: readonly { value: CommerceProductSource; label: string }[] = [
+const VIEWS = [
   { value: 'catalog', label: 'My catalog' },
-  { value: 'all', label: 'All products' },
   { value: 'archived', label: 'Archived' },
-];
+] as const satisfies readonly { value: CommerceProductSource; label: string }[];
 
 function ColumnSettings({
   shown,
@@ -126,18 +128,25 @@ function noProducts({
   page,
   filters,
 }: Readonly<{
-  catalog: Pick<UseQueryResult<{ product_total: number }>, 'data' | 'isError'>;
+  catalog: Pick<
+    UseQueryResult<{ product_total: number; archived_total: number }>,
+    'data' | 'isError'
+  >;
   page: Pick<UseQueryResult<{ items: readonly unknown[] }>, 'data' | 'isError'>;
   filters: ProductFilters;
 }>) {
   if (catalog.isError || page.isError) return false;
   if (filters.source !== 'catalog' || narrowed(filters)) return false;
-  return catalog.data?.product_total === 0 && page.data?.items.length === 0;
+  return (
+    catalog.data?.product_total === 0 &&
+    catalog.data.archived_total === 0 &&
+    page.data?.items.length === 0
+  );
 }
 
 function NoProducts({ empty }: Readonly<{ empty: ReturnType<typeof useCatalogHeader>['empty'] }>) {
   return (
-    <ReportPage actions={empty.dialog}>
+    <>
       {empty.notices}
       <StateBlock
         kind="empty"
@@ -146,7 +155,7 @@ function NoProducts({ empty }: Readonly<{ empty: ReturnType<typeof useCatalogHea
         description={empty.businessModelUnconfirmed ? <ConfirmBusinessModelLink /> : undefined}
         action={empty.actions}
       />
-    </ReportPage>
+    </>
   );
 }
 
@@ -172,7 +181,6 @@ function ProductsContent({
   const projection = useCatalogProjection(projectId, catalog);
   const promptSets = useQuery(promptsQueries.sets(scope));
   const engines = useEngineCatalog();
-  const discovery = useCompetitorDiscovery(projectId);
   const header = useCatalogHeader({
     workspaceId,
     projectId,
@@ -181,16 +189,7 @@ function ProductsContent({
     tableReadFailed: page.isError,
   });
   const columns = useProductColumns();
-  const canRun = useWorkspaceCapability('run');
-  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const rows = page.data?.items ?? [];
-  const check = (ids: string[], next: boolean) =>
-    setChecked((current) => {
-      const updated = new Set(current);
-      ids.forEach((id) => (next ? updated.add(id) : updated.delete(id)));
-      return updated;
-    });
-  const targets: CommerceTarget[] = [...checked].map((id) => ({ kind: 'product', id }));
   const empty: ProductsEmpty = narrowed(filters)
     ? {
         kind: 'filtered',
@@ -205,131 +204,139 @@ function ProductsContent({
           }),
       }
     : { kind: 'empty', source: filters.source };
+  const archived = filters.source === 'archived';
   const selectedCategory = catalog.data?.categories.find((row) => row.id === filters.category);
   const exportRows = () => {
     const csv = productCsv(rows, columns.shown, page.data?.revenue_currency ?? null);
     downloadCsv(`citeladder-products-${todayIso()}`, csv.headers, csv.rows);
   };
-  if (noProducts({ catalog, page, filters })) return <NoProducts empty={header.empty} />;
+  const tableFilters = [
+    ...(archived ? [] : [holderFilter(filters.source, productFilters.setSource)]),
+    categoryFilter(filters.category, catalog.data, productFilters.setCategory),
+    issuesFilter(filters.issues, productFilters.setIssues),
+    ...productScopeFilters({
+      scope: productFilters,
+      engines,
+      promptSets: promptSets.data?.prompt_sets ?? [],
+    }),
+  ];
+  const none = noProducts({ catalog, page, filters });
+  const view = archived ? 'archived' : 'catalog';
   return (
-    <ReportPage
-      actions={
-        <>
-          <GenerateShoppingPrompts
-            projectId={projectId}
-            catalog={catalog}
-            buyerPrompts={buyerPrompts}
-          />
-          {header.actions}
-        </>
+    <TabsRoot
+      value={view}
+      onValueChange={(next) =>
+        productFilters.setSource(next === 'archived' ? 'archived' : 'catalog')
       }
-      filters={{
-        view: (
-          <SegmentedControl
-            ariaLabel="Products shown"
-            value={filters.source}
-            options={SOURCES}
-            onChange={productFilters.setSource}
-          />
-        ),
-        filters: [
-          categoryFilter(filters.category, catalog.data, productFilters.setCategory),
-          issuesFilter(filters.issues, productFilters.setIssues),
-          ...productScopeFilters({
-            scope: productFilters,
-            engines,
-            promptSets: promptSets.data?.prompt_sets ?? [],
-          }),
-        ],
-      }}
     >
-      {header.stats}
-      {header.notices}
-      {buyerPrompts.isError ? (
-        <Notice
-          kind="read"
-          {...readErrorProps(buyerPrompts)}
-          title="Couldn't load shopping prompts"
-          fallback="Shopping prompts could not be loaded."
-        />
-      ) : null}
-      {checked.size ? (
-        <BulkActions
-          count={checked.size}
-          pending={discovery.discover.isPending}
-          error={discovery.discover.error}
-          onDiscover={() => discovery.discover.mutate(targets)}
-          onClear={() => setChecked(new Set())}
-        />
-      ) : null}
-      <ProductsTable
-        query={page}
-        onRetry={() => {
-          void page.refetch();
-          header.retryReads();
-        }}
-        scope={filters}
-        empty={empty}
-        description={
-          selectedCategory ? (
-            <TextLink href={targetHref(selectedCategory.id)} text="caption">
-              Open {selectedCategory.name}
-            </TextLink>
-          ) : undefined
-        }
-        toolbar={{
-          search: (
-            <SearchField
-              value={filters.q}
-              onValueChange={productFilters.setQ}
-              onClear={() => productFilters.setQ('')}
-              placeholder="Search products"
-              aria-label="Search products"
-            />
-          ),
-        }}
+      <ReportPage
         actions={
           <>
-            <ColumnSettings shown={columns.shown} onToggle={columns.toggle} />
-            <ExportAction
-              scope="table"
-              formats={['csv']}
-              disabled={rows.length === 0}
-              onExport={async () => exportRows()}
+            <GenerateShoppingPrompts
+              projectId={projectId}
+              catalog={catalog}
+              buyerPrompts={buyerPrompts}
             />
+            {none ? header.empty.dialog : header.actions}
           </>
         }
-        trackable={filters.source === 'all'}
-        selectable={canRun && filters.source !== 'archived'}
-        columns={columns.shown}
-        sort={filters.sort}
-        onSort={productFilters.setSort}
-        checked={checked}
-        onCheck={check}
-        pageSize={pageSize}
-        pager={{
-          pageSize: {
-            value: pageSize,
-            onChange: (size) => {
-              if (isTablePageSize(size)) setPageSize(size);
-            },
-          },
-          range: productRange({
-            page: cursors.page,
-            pageSize,
-            shown: rows.length,
-            total: page.data?.total,
-          }),
-          canPrev: cursors.page > 1,
-          canNext: Boolean(page.data?.next_cursor),
-          onPrev: cursors.prev,
-          onNext: () => {
-            if (page.data?.next_cursor) cursors.next(page.data.next_cursor);
-          },
-          onFirst: cursors.first,
-          busy: page.isFetching,
-        }}
-      />
-    </ReportPage>
+        tabs={
+          <TabRow
+            ariaLabel="Products shown"
+            items={VIEWS.map((view) => ({
+              ...view,
+              count:
+                view.value === 'archived'
+                  ? catalog.data?.archived_total
+                  : catalog.data?.product_total,
+            }))}
+          />
+        }
+      >
+        <TabPanel value={view}>
+          {none ? (
+            <NoProducts empty={header.empty} />
+          ) : (
+            <>
+              {header.notices}
+              {buyerPrompts.isError ? (
+                <Notice
+                  kind="read"
+                  {...readErrorProps(buyerPrompts)}
+                  title="Couldn't load shopping prompts"
+                  fallback="Shopping prompts could not be loaded."
+                />
+              ) : null}
+              <ProductsTable
+                query={page}
+                onRetry={() => {
+                  void page.refetch();
+                  header.retryReads();
+                }}
+                scope={filters}
+                empty={empty}
+                description={
+                  selectedCategory ? (
+                    <TextLink href={targetHref(selectedCategory.id)} text="caption">
+                      Open {selectedCategory.name}
+                    </TextLink>
+                  ) : undefined
+                }
+                toolbar={{
+                  search: (
+                    <SearchField
+                      value={filters.q}
+                      onValueChange={productFilters.setQ}
+                      onClear={() => productFilters.setQ('')}
+                      placeholder="Search products"
+                      aria-label="Search products"
+                    />
+                  ),
+                }}
+                actions={
+                  <>
+                    <AllFiltersMenu filters={tableFilters} align="end" />
+                    <ColumnSettings shown={columns.shown} onToggle={columns.toggle} />
+                    <ExportAction
+                      scope="table"
+                      formats={['csv']}
+                      disabled={rows.length === 0}
+                      onExport={async () => exportRows()}
+                    />
+                  </>
+                }
+                trackable={!archived && filters.source !== 'catalog'}
+                columns={columns.shown}
+                sort={filters.sort}
+                onSort={productFilters.setSort}
+                pageSize={pageSize}
+                pager={{
+                  pageSize: {
+                    value: pageSize,
+                    onChange: (size) => {
+                      if (isTablePageSize(size)) setPageSize(size);
+                    },
+                  },
+                  range: productRange({
+                    page: cursors.page,
+                    pageSize,
+                    shown: rows.length,
+                    total: page.data?.total,
+                  }),
+                  canPrev: cursors.page > 1,
+                  canNext: Boolean(page.data?.next_cursor),
+                  onPrev: cursors.prev,
+                  onNext: () => {
+                    if (page.data?.next_cursor) cursors.next(page.data.next_cursor);
+                  },
+                  onFirst: cursors.first,
+                  busy: page.isFetching,
+                }}
+              />
+            </>
+          )}
+        </TabPanel>
+      </ReportPage>
+    </TabsRoot>
   );
 }

@@ -5,119 +5,91 @@ import { Button } from '@/components/ui/button';
 import { Disclosure } from '@/components/ui/disclosure';
 import { Textarea } from '@/components/ui/textarea';
 import { LedgerItem, LedgerList } from '@/components/ui/ledger-list';
-import { MessageSquare } from '@/lib/icons';
+import { MessageSquare, Plus } from '@/lib/icons';
 import { commerceMutations } from '@/lib/api/commerce';
-import type { CommerceTarget } from '@citeladder/contracts/commerce-suite';
 import { LaunchDialog } from '@/components/runs/launch-dialog';
 import { ProjectLink } from '@/components/ui/project-link';
 import { useRunEvents } from '@/lib/runs/use-run-events';
 import { CategoryMatrixSheet } from './category-matrix-sheet';
 import { sameTarget } from '@/lib/products/targets';
-import { useGenerateBuyerPrompts } from '@/lib/products/use-generate-buyer-prompts';
 
 import type { CommerceQueries } from './commerce-queries';
 import { useActiveWorkspaceId, useWorkspaceCapability } from '@/lib/project/project-context';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
+import { Icon } from '@/components/ui/icon';
 import { PromptApproval } from './prompt-approval';
-
-const HERO_COUNT = 3;
-
-function forTarget(
-  rows: NonNullable<CommerceQueries['buyerPrompts']['data']>,
-  target: CommerceTarget,
-) {
-  return rows.filter((row) => sameTarget(row.target, target));
-}
 
 export function SetupPrompts({
   projectId,
-  target,
-  targetLabel,
+  categoryId,
+  categoryLabel,
   query,
-  level = 2,
 }: Readonly<{
   projectId: string;
-  target: CommerceTarget;
-  targetLabel: string;
+  categoryId: string;
+  categoryLabel: string;
   query: CommerceQueries['buyerPrompts'];
-  level?: 2 | 3;
 }>) {
+  const target = { kind: 'category', id: categoryId } as const;
   const workspaceId = useActiveWorkspaceId();
   const [text, setText] = useState('');
   const [launchOpen, setLaunchOpen] = useState(false);
   const [launchedAuditId, setLaunchedAuditId] = useState<string | null>(null);
-  const [shortfall, setShortfall] = useState<number | null>(null);
   const [matrixOpen, setMatrixOpen] = useState(false);
   useRunEvents(launchedAuditId, projectId, Boolean(launchedAuditId));
   const scope = { workspaceId, projectId };
-  const { generate: generateFor, mutation: generate } = useGenerateBuyerPrompts(scope);
-  const generatePrompts = () =>
-    generateFor({ targets: [target], count: HERO_COUNT, hero: true }, (created) =>
-      setShortfall(created.length < HERO_COUNT ? created.length : null),
-    );
   const manual = useMutation(commerceMutations.addBuyerPrompt(scope));
   const addPrompt = () => manual.mutate({ target, text }, { onSuccess: () => setText('') });
   const decide = useMutation(commerceMutations.decideBuyerPrompt(scope));
-  const rows = query.data ? forTarget(query.data, target) : [];
+  const rows = query.data?.filter((row) => sameTarget(row.target, target)) ?? [];
   const approvedIds = rows.reduce<string[]>((ids, row) => {
     if (row.enabled) ids.push(row.id);
     return ids;
   }, []);
   const canRun = useWorkspaceCapability('run');
   const canWrite = useWorkspaceCapability('write');
-  const busy = [generate.isPending, manual.isPending, decide.isPending].some(Boolean);
+  const busy = manual.isPending || decide.isPending;
   const failed = [manual.isError, decide.isError].some(Boolean);
   return (
     <Section>
       <SectionHeader
         actions={
           <SetupPromptActions
-            kind={target.kind}
             busy={busy}
             loaded={Boolean(query.data)}
-            generating={generate.isPending}
             approved={approvedIds.length}
             canRun={canRun}
             onMatrix={() => setMatrixOpen(true)}
-            onGenerate={generatePrompts}
             onLaunch={() => setLaunchOpen(true)}
           />
         }
       >
-        <SectionTitle level={level}>Prompts that measure it</SectionTitle>
+        <SectionTitle>Prompts that measure it</SectionTitle>
       </SectionHeader>
-      <Notice kind="mutation" error={generate.error} act="generate the prompts" />
       {failed ? <Notice tone="negative">The buyer-prompt update failed. Try again.</Notice> : null}
-      {shortfall !== null ? (
-        <Notice tone="info">
-          {shortfall} of {HERO_COUNT} generated prompts were usable. Generate again for more.
-        </Notice>
-      ) : null}
       {launchedAuditId ? (
         <Notice tone="info">
           Audit launched. The metrics update when it finishes.{' '}
           <ProjectLink href={`/runs/${launchedAuditId}`}>View the run</ProjectLink>
         </Notice>
       ) : null}
-      {target.kind === 'category' ? (
-        <CategoryMatrixSheet
-          projectId={projectId}
-          categoryId={target.id}
-          categoryLabel={targetLabel}
-          rows={rows}
-          open={matrixOpen}
-          onOpenChange={setMatrixOpen}
-        />
-      ) : null}
+      <CategoryMatrixSheet
+        projectId={projectId}
+        categoryId={categoryId}
+        categoryLabel={categoryLabel}
+        rows={rows}
+        open={matrixOpen}
+        onOpenChange={setMatrixOpen}
+      />
       {canRun ? (
         <LaunchDialog
           open={launchOpen}
           onOpenChange={setLaunchOpen}
           projectId={projectId}
           fixedPromptIds={approvedIds}
-          promptSelectionLabel={`${approvedIds.length} approved prompts for ${targetLabel}`}
+          promptSelectionLabel={`${approvedIds.length} approved prompts for ${categoryLabel}`}
           auditScope="commerce"
           onLaunched={(audit) => setLaunchedAuditId(audit.id)}
         />
@@ -136,45 +108,25 @@ export function SetupPrompts({
 }
 
 function SetupPromptActions({
-  kind,
   busy,
   loaded,
-  generating,
   approved,
   canRun,
   onMatrix,
-  onGenerate,
   onLaunch,
 }: Readonly<{
-  kind: CommerceTarget['kind'];
   busy: boolean;
   loaded: boolean;
-  generating: boolean;
   approved: number;
   canRun: boolean;
   onMatrix: () => void;
-  onGenerate: () => void;
   onLaunch: () => void;
 }>) {
-  const matrix = (
-    <Button variant="secondary" disabled={busy || !loaded} onClick={onMatrix}>
-      Shopping prompts matrix
-    </Button>
-  );
-  const generate = canRun ? (
-    <Button
-      pending={generating}
-      pendingLabel="Generating…"
-      variant="secondary"
-      disabled={busy}
-      onClick={onGenerate}
-    >
-      {`Generate ${HERO_COUNT} for this hero product`}
-    </Button>
-  ) : null;
   return (
     <>
-      {kind === 'category' ? matrix : generate}
+      <Button variant="secondary" disabled={busy || !loaded} onClick={onMatrix}>
+        Shopping prompts matrix
+      </Button>
       {canRun ? (
         <Button variant="secondary" disabled={!approved || busy} onClick={onLaunch}>
           Review and launch
@@ -200,6 +152,7 @@ function ManualPrompt({
       />
       <div>
         <Button variant="secondary" disabled={!text.trim() || busy} onClick={onAdd}>
+          <Icon icon={Plus} />
           Add prompt
         </Button>
       </div>
@@ -234,7 +187,7 @@ function PromptRows({
       <StateBlock
         kind="empty"
         icon={MessageSquare}
-        heading="No prompts written for this product yet"
+        heading="No prompts written for this category yet"
         headingLevel={3}
       />
     );

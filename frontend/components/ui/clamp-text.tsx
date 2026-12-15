@@ -7,20 +7,27 @@ import {
   type StatusTextTone,
   type TextRole,
 } from '@/components/ui/text-role';
+import { MEDIA } from '@/lib/breakpoints';
 import { urlCut } from '@/lib/format';
+import { useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/lib/utils';
 
-const cutWatchers = new WeakMap<Element, () => void>();
+const cutWatchers = new WeakMap<Element, Set<() => void>>();
 let cutObserver: ResizeObserver | null = null;
 
 function watchCut(node: Element, onChange: () => void) {
   if (typeof ResizeObserver === 'undefined') return () => undefined;
   cutObserver ??= new ResizeObserver((entries) => {
-    for (const entry of entries) cutWatchers.get(entry.target)?.();
+    for (const entry of entries)
+      for (const watcher of cutWatchers.get(entry.target) ?? []) watcher();
   });
-  cutWatchers.set(node, onChange);
+  const watchers = cutWatchers.get(node) ?? new Set();
+  watchers.add(onChange);
+  cutWatchers.set(node, watchers);
   cutObserver.observe(node);
   return () => {
+    watchers.delete(onChange);
+    if (watchers.size > 0) return;
     cutWatchers.delete(node);
     cutObserver?.unobserve(node);
   };
@@ -37,7 +44,7 @@ export function useCut(
     const node = ref.current;
     if (!node) return;
     if (node.parentElement?.closest(INTERACTIVE) || node.querySelector(INTERACTIVE)) return;
-    const update = () => setCut(measure(node));
+    const update = () => setCut(node.clientWidth > 0 && measure(node));
     update();
     return watchCut(node, update);
   }, [ref, measure]);
@@ -68,6 +75,8 @@ const BOX = {
   measure: 'max-w-56!',
   'cell-title': 'flex min-w-0 items-baseline gap-2',
   'ledger-label': 'basis-[15rem] grow',
+  'fill-rest': 'w-0 grow',
+  figure: 'min-w-13 shrink-0 text-right',
 } as const;
 
 export function ClampText({
@@ -96,10 +105,12 @@ export function ClampText({
   wrapOnPublic?: boolean;
 }>) {
   const ref = useRef<HTMLSpanElement>(null);
-  const cut = useCut(ref);
+  const middle = useMiddleCut(children, lines === 1 && !phoneWrap);
+  const { measure } = middle;
+  const cut = useCut(ref, measure);
   const [fullText, setFullText] = useState('');
   const openWhenCut = (node: HTMLElement) => {
-    if (!isTextCut(node)) return false;
+    if (!measure(node)) return false;
     setFullText(node.textContent ?? '');
     return true;
   };
@@ -109,6 +120,7 @@ export function ClampText({
         ref={ref}
         data-truncated={cut || undefined}
         data-row-title={rowTitle || undefined}
+        data-cut-middle={middle.mark}
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={cut ? 0 : undefined}
         className={cn(
@@ -119,20 +131,102 @@ export function ClampText({
           tone && TEXT_TONE_CLASS[tone],
           box && BOX[box],
           wrapOnPublic && 'site:overflow-visible site:whitespace-normal site:wrap-anywhere',
+          middle.className,
         )}
       >
-        {children}
+        <ClampContent parts={middle.parts}>{children}</ClampContent>
       </span>
     </Tooltip>
   );
 }
 
-export function UrlCutParts({ text }: Readonly<{ text: string }>) {
-  const { head, tail } = urlCut(text);
+const ONE_TOKEN = /^(?:\/|\S[^\s.@/]*[.@/])\S+$/u;
+
+type CutParts = Readonly<{ head: string; tail: string }>;
+
+function useMiddleCut(children: ReactNode, single: boolean) {
+  const phone = useMediaQuery(MEDIA.phone);
+  const parts = phone && single ? middleCut(children) : null;
+  return parts
+    ? { parts, measure: isTextOrPartCut, mark: '', className: 'phone:flex' }
+    : { parts, measure: isTextCut, mark: undefined, className: undefined };
+}
+
+function ClampContent({
+  parts,
+  children,
+}: Readonly<{ parts: CutParts | null; children: ReactNode }>) {
+  if (!parts) return children;
   return (
     <>
-      {head ? <span className="min-w-4 truncate">{head}</span> : null}
-      <span className={cn('max-w-full min-w-0 truncate', head && 'shrink-0')}>{tail}</span>
+      <span className="phone:min-w-4 phone:truncate">{parts.head}</span>
+      <span className="phone:max-w-[calc(100%-1rem)] phone:min-w-0 phone:shrink-0 phone:truncate">
+        {parts.tail}
+      </span>
     </>
   );
+}
+
+function middleCut(children: ReactNode): CutParts | null {
+  if (typeof children !== 'string' || !ONE_TOKEN.test(children)) return null;
+  const at = children.indexOf('@');
+  if (at > 0) return { head: children.slice(0, at), tail: children.slice(at) };
+  const parts = urlCut(children);
+  return parts.head ? parts : null;
+}
+
+function isTextOrPartCut(node: HTMLElement) {
+  return isTextCut(node) || [...node.children].some(isTextCut);
+}
+
+const URL_KEEP = ['segment', 'words'] as const;
+const NO_NEED: readonly number[] = [];
+
+export function UrlCutParts({ text }: Readonly<{ text: string }>) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const step = useCutStep(ref, { text, split: urlCut(text).head !== '' });
+  const keep = URL_KEEP[step];
+  const { head, tail } = keep ? urlCut(text, keep) : { head: '', tail: text };
+  if (!head)
+    return (
+      <span ref={ref} className="max-w-full min-w-0 truncate">
+        {text}
+      </span>
+    );
+  return (
+    <>
+      <span className="min-w-4 truncate">{head}</span>
+      <span ref={ref} className="max-w-[calc(100%-1rem)] min-w-0 shrink-0 truncate">
+        {tail}
+      </span>
+    </>
+  );
+}
+
+type CutStep = Readonly<{ text: string; need: readonly number[] }>;
+
+function useCutStep(
+  ref: RefObject<HTMLSpanElement | null>,
+  { text, split }: Readonly<{ text: string; split: boolean }>,
+) {
+  const [cutStep, setCutStep] = useState<CutStep | null>(null);
+  const need = cutStep?.text === text ? cutStep.need : NO_NEED;
+  useEffect(() => {
+    const node = ref.current;
+    const frame = node?.parentElement;
+    if (!split || !node || !frame) return;
+    const update = () => {
+      const back = need.at(-1);
+      if (back !== undefined && frame.clientWidth >= back) {
+        setCutStep({ text, need: need.slice(0, -1) });
+        return;
+      }
+      if (need.length >= URL_KEEP.length || !isTextCut(node)) return;
+      const head = node.previousElementSibling?.clientWidth ?? 0;
+      setCutStep({ text, need: [...need, node.scrollWidth + head] });
+    };
+    update();
+    return watchCut(frame, update);
+  }, [ref, text, split, need]);
+  return need.length;
 }

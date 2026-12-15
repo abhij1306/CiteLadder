@@ -78,6 +78,8 @@ const NONE_ROLES = [
   'figure-strip.top-spread',
   'table-head.cut',
   'page.overflow-x',
+  'card.top-covered',
+  'band.control-covered',
 ] as const;
 const MIN_TARGET_SIZE = 24;
 
@@ -164,8 +166,10 @@ function measure({ route }: { route: string }) {
     add('select.height', element, element.getBoundingClientRect().height);
   for (const element of all('[data-page-band="tabs"] [role="tablist"]'))
     add('page-tab.height', element, element.getBoundingClientRect().height);
-  for (const element of all('[role="tab"]'))
+  for (const element of all('[role="tab"][data-tab-face="line"]'))
     add('tab.padding-x', element, px(getComputedStyle(element).paddingLeft));
+  for (const element of all('[data-tab-face="pill"]'))
+    add('segment.padding-x', element, px(getComputedStyle(element).paddingLeft));
   for (const element of all('[role="tablist"]'))
     add('tab.gap', element, px(getComputedStyle(element).columnGap));
   for (const element of all('[data-segmented-track] > [role="radiogroup"]'))
@@ -378,6 +382,36 @@ function measure({ route }: { route: string }) {
       Math.max(0, ...drawn.map((node) => node.scrollWidth - node.clientWidth)),
     );
   }
+  const shadowReach = (element: Element, side: 'top' | 'bottom') => {
+    const [, offsetY = 0, blur = 0, spread = 0] = (
+      getComputedStyle(element)
+        .boxShadow.replaceAll(/rgba?\([^)]*\)|oklch\([^)]*\)/g, '')
+        .match(/-?[\d.]+px/g) ?? []
+    ).map((value) => Number.parseFloat(value));
+    return Math.max(0, blur / 2 + spread + (side === 'top' ? -offsetY : offsetY));
+  };
+  const band = all('[data-page-strips]')[0];
+  if (band) {
+    const box = band.getBoundingClientRect();
+    const style = getComputedStyle(band);
+    const cover = getComputedStyle(band, '::after');
+    const clipped = style.backgroundClip === 'content-box' ? px(style.paddingBottom) : 0;
+    const painted = Math.max(
+      box.bottom - px(style.borderBottomWidth) - clipped,
+      cover.content !== 'none' && Number(cover.opacity) > 0 ? box.bottom : -Infinity,
+    );
+    for (const card of all('[data-panel="card"]')) {
+      const top = card.getBoundingClientRect().top;
+      if (top < box.top || top > box.bottom + 8) continue;
+      add('card.top-covered', card, Math.max(0, painted - (top - shadowReach(card, 'top'))));
+    }
+    const coverOnTop = cover.content !== 'none' && !(Number.parseInt(cover.zIndex, 10) < 0);
+    for (const control of all('[data-page-strips] :is(button, [role="tab"], input)')) {
+      const bottom = control.getBoundingClientRect().bottom + shadowReach(control, 'bottom');
+      const covered = coverOnTop ? bottom - (box.bottom - px(cover.height)) : 0;
+      add('band.control-covered', control, Math.max(0, covered));
+    }
+  }
   const root = document.documentElement;
   add('page.overflow-x', root, Math.max(0, root.scrollWidth - root.clientWidth));
   return records;
@@ -411,7 +445,11 @@ async function census(
       Promise.all(
         document
           .getAnimations()
-          .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
+          .filter(
+            (animation) =>
+              animation.timeline === document.timeline &&
+              animation.effect?.getComputedTiming().endTime !== Infinity,
+          )
           .map((animation) => animation.finished.catch(() => undefined)),
       ),
     );

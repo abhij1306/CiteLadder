@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
-import { testDatabase } from './support.ts';
+import { asOwner, testDatabase } from './support.ts';
 import { SiteFixtures } from './site-health-fixtures.ts';
 import { readAgentContext } from '../src/agent/context-adapter.ts';
 import { selectContentFragments } from '../src/site-health/reads/content-fragments.ts';
@@ -314,11 +314,10 @@ describe('Agent persisted context binding', () => {
         .execute();
     await finalize();
     const before = await selectContentFragments(db, seed, 'pricing plans');
-    for (
-      let index = 0;
-      index <= policy.agent_context.content_context_background_max_pages;
-      index++
-    ) {
+    const candidates =
+      policy.agent_context.content_context_max_pages +
+      policy.agent_context.content_context_candidate_margin;
+    for (let index = 0; index <= candidates; index++) {
       await fixtures.page(seed, `/background-${index}`, {
         title: 'Other content',
         body: { text: 'Background' },
@@ -327,9 +326,82 @@ describe('Agent persisted context binding', () => {
     await finalize();
     const after = await selectContentFragments(db, seed, 'pricing plans');
     expect(after.pages).toEqual(before.pages);
-    expect(after.summary.omissions).toContainEqual({
-      reason: 'background_candidate_limit',
-      count: 11,
+    expect(after.summary.omissions).toContainEqual({ reason: 'candidate_limit', count: 11 });
+  });
+  it('keeps pages without facts out of the shortlist', async () => {
+    const seed = await fixtures.crawl();
+    const { content_context_max_pages: max, content_context_candidate_margin: margin } =
+      policy.agent_context;
+    for (let index = 0; index <= max + margin; index++)
+      await fixtures.page(seed, `/a-failed-${index}`, {});
+    const page = await fixtures.page(seed, '/zz-about', { title: 'About us' });
+    await asOwner((owner) =>
+      owner
+        .updateTable('site_fetch_artifacts')
+        .set({ normalized_facts: null })
+        .where('crawl_id', '=', seed.crawlId)
+        .where('final_url', 'like', '%/a-failed-%')
+        .execute(),
+    );
+    await db
+      .updateTable('site_page_analyses')
+      .set({ finalized_at: new Date() })
+      .where('crawl_id', '=', seed.crawlId)
+      .execute();
+    const selection = await selectContentFragments(db, seed);
+    expect(selection.pages.map((row) => row.site_url_id)).toEqual([page.id]);
+  });
+  it('keeps the target first when other titles match more query terms than its score', async () => {
+    const seed = await fixtures.crawl();
+    const { content_context_max_pages: max, content_context_candidate_margin: margin } =
+      policy.agent_context;
+    const words = Array.from({ length: 60 }, (_, index) => `term${index}`).join(' ');
+    const target = await fixtures.page(seed, '/target', { title: 'Unrelated' });
+    for (let index = 0; index <= max + margin; index++)
+      await fixtures.page(seed, `/match-${index}`, { title: words });
+    await db
+      .updateTable('site_page_analyses')
+      .set({ finalized_at: new Date() })
+      .where('crawl_id', '=', seed.crawlId)
+      .execute();
+    const selection = await selectContentFragments(db, seed, words, 'https://example.test/target');
+    expect(selection.pages[0]?.site_url_id).toBe(target.id);
+  });
+  it('reads facts only for the pages ranked top on cheap columns, keeping the target', async () => {
+    const seed = await fixtures.crawl();
+    const { content_context_max_pages: max, content_context_candidate_margin: margin } =
+      policy.agent_context;
+    const candidates = max + margin + 1,
+      fillers = candidates * 3;
+    const target = await fixtures.page(seed, '/target', { title: 'Unrelated' });
+    const guide = await fixtures.page(seed, '/zz-guide', { title: 'Pricing plans' });
+    const unread: string[] = [];
+    for (let index = 0; index < fillers; index++) {
+      const late = index >= candidates;
+      const page = await fixtures.page(seed, `/filler-${String(index).padStart(3, '0')}`, {
+        title: 'Other content',
+        body: { text: late ? 'pricing plans pricing plans' : 'Background' },
+      });
+      if (late) unread.push(page.id);
+    }
+    await db
+      .updateTable('site_page_analyses')
+      .set({ finalized_at: new Date() })
+      .where('crawl_id', '=', seed.crawlId)
+      .execute();
+    const selection = await selectContentFragments(
+      db,
+      seed,
+      'pricing plans',
+      'https://example.test/target',
+    );
+    const ids = selection.pages.map((page) => page.site_url_id);
+    expect(ids.slice(0, 2)).toEqual([target.id, guide.id]);
+    expect(ids).toHaveLength(max);
+    expect(ids.filter((id) => unread.includes(id))).toEqual([]);
+    expect(selection.summary.omissions).toContainEqual({
+      reason: 'candidate_limit',
+      count: fillers + 2 - candidates,
     });
   });
   it('resolves an exact readiness gap to finalized evidence and refuses a conflicting target', async () => {

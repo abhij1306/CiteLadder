@@ -18,12 +18,17 @@ export type CellReading =
 
 const ORDER: readonly MatrixDimension[] = ['engine', 'topic', 'market', 'brand'];
 
-export function cellAt(
-  grids: VisibilityMatrix['grids'],
-  axes: { rows: MatrixDimension; columns: MatrixDimension },
-  row: number,
-  column: number,
-): MatrixCell | undefined {
+export function cellAt({
+  grids,
+  axes,
+  row,
+  column,
+}: Readonly<{
+  grids: VisibilityMatrix['grids'];
+  axes: { rows: MatrixDimension; columns: MatrixDimension };
+  row: number;
+  column: number;
+}>): MatrixCell | undefined {
   const flipped = ORDER.indexOf(axes.rows) > ORDER.indexOf(axes.columns);
   const [first, second] = flipped ? [axes.columns, axes.rows] : [axes.rows, axes.columns];
   const grid = grids[pairKey(first, second)];

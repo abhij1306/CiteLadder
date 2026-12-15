@@ -9,8 +9,8 @@ import { Notice } from '@/components/ui/notice';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { SettingRows } from '@/components/ui/setting-row';
 import { runsMutations } from '@/lib/api/runs';
-import { CalendarPlus } from '@/lib/icons';
 import type { PromptSet } from '@citeladder/contracts';
+import { Plus } from '@/lib/icons';
 import type { ProjectMarket } from '@citeladder/contracts/markets';
 
 export function ScheduleForm({
@@ -37,7 +37,7 @@ export function ScheduleForm({
       <SectionHeader
         actions={
           <Button variant="secondary" onClick={() => setConfirming(true)} disabled={!draft.ready}>
-            <Icon icon={CalendarPlus} />
+            <Icon icon={Plus} />
             Schedule audit
           </Button>
         }

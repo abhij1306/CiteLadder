@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 import { AUDIT_LIST_DEFAULT_MARKET, type Audit } from '@citeladder/contracts/audits';
-import { retainPreviousDataForScope, warmQuery } from '@/lib/api/query-client';
+import { keepScope, warmQuery } from '@/lib/api/query-client';
 import type { ProjectScope } from '@/lib/api/query-keys/scope';
 import { runsQueries, type RunsPageParams } from '@/lib/api/runs';
 import { refreshVisibility } from '@/lib/api/visibility-queries';
 import { TABLE_DEFAULT_PAGE_SIZE } from '@/lib/config/tables';
 import { useDisplayTimeZone } from '@/lib/display-timezone';
+import { useOnSettle } from '@/lib/jobs/use-on-settle';
 import type { ActiveProjectScope } from '@/lib/project/active-project-scope';
 import { ACTIVE_AUDIT_STATUSES, countedStatuses, pollAudits, statusCount } from '@/lib/runs/status';
 import { DASHBOARD_STATUSES, toRunOptions, type ActiveRun } from '@/lib/visibility/dashboard';
@@ -69,8 +70,7 @@ function useRunPicker(requestScope: RequestScope, market: string | null, active:
   const pageQuery = useQuery({
     ...runsQueries.list(requestScope, brandRunsParams(market, page)),
     enabled: active && page > 1,
-    placeholderData: (data, previous) =>
-      retainPreviousDataForScope(requestScope.projectId, data, previous),
+    placeholderData: keepScope(requestScope.projectId),
   });
   const shown = page > 1 ? pageQuery.data : latestQuery.data;
   const total = shown?.total ?? 0;
@@ -140,16 +140,11 @@ export function useVisibilityRuns({
   const activeRun = anyActive ? activeRunOf(activeQuery.data?.items[0]) : null;
   const rangeHasRuns = useRunWindow(requestScope, market, active ? window : null);
   const runSignal = `${measured}:${activeRun?.id ?? 'idle'}`;
-  const previousSignal = useRef<string | undefined>(undefined);
-  const loaded = auditsQuery.isSuccess;
-  useEffect(() => {
-    if (!loaded) return;
-    const previous = previousSignal.current;
-    previousSignal.current = runSignal;
-    if (previous !== undefined && previous !== runSignal) {
-      void refreshVisibility(queryClient, projectId);
-    }
-  }, [loaded, runSignal, queryClient, projectId]);
+  useOnSettle(
+    auditsQuery.isSuccess ? runSignal : null,
+    () => void refreshVisibility(queryClient, projectId),
+    { skipInitial: true },
+  );
   return {
     queryClient,
     auditsQuery,

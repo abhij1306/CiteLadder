@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import { SERIES_FILL, SERIES_STROKE, type SeriesTone } from '@/components/ui/series-palette';
 import { SERIES_WEIGHT } from '@/components/ui/chart-geometry';
@@ -62,7 +62,7 @@ export function chartPath(points: readonly (readonly [number, number] | null)[])
 export function useChartWidth<T extends HTMLElement>(fallback = 640) {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState(fallback);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return undefined;
     const measure = () => {

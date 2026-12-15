@@ -4,7 +4,7 @@ import { ReportPage } from '@/components/templates/report-page';
 import { AppGrid } from '@/components/ui/app-grid';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
-import { projectQueries } from '@/lib/api/projects';
+import { projectKnowledgeQueries } from '@/lib/api/project-knowledge';
 import type { CommandCenter, Project } from '@citeladder/contracts';
 import { channelRows, liveCount } from '@/lib/overview/channels';
 import { useOverviewReads } from '@/lib/overview/overview-queries';
@@ -22,7 +22,7 @@ export function DashboardScreen({
   onEditProject,
 }: Readonly<{ onEditProject?: (project: Project) => void }> = {}) {
   const { workspaceId, projectId, project } = useProjectScope();
-  const commandCenter = useQuery(projectQueries.commandCenter({ workspaceId, projectId }));
+  const commandCenter = useQuery(projectKnowledgeQueries.commandCenter({ workspaceId, projectId }));
   const reads = useOverviewReads(project);
 
   if (commandCenter.isLoading)

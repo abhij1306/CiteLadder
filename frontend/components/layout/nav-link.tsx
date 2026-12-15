@@ -1,9 +1,10 @@
-import { lazy } from 'react';
+import { lazy, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 
 import { LazyIsland } from '@/components/ui/lazy-island';
 import { SidebarNavRowContent, SidebarRowFace } from '@/components/ui/sidebar';
 import { SidebarRowTooltip } from '@/components/ui/sidebar-tooltip';
+import { NAV_HOVER_INTENT_MS } from '@/lib/config/operational';
 
 import type { NavItem } from './nav-items';
 
@@ -20,14 +21,20 @@ export function NavLink({
   active: boolean;
   onIntent: (href: string) => void;
 }>) {
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const cancelHover = () => window.clearTimeout(hoverTimer.current);
+  useEffect(() => cancelHover, []);
   return (
     <SidebarRowTooltip label={item.label}>
       <SidebarRowFace active={active} asChild>
         <Link
           to={item.href}
           onMouseEnter={() => {
-            if (!active) onIntent(item.href);
+            if (active) return;
+            cancelHover();
+            hoverTimer.current = window.setTimeout(() => onIntent(item.href), NAV_HOVER_INTENT_MS);
           }}
+          onMouseLeave={cancelHover}
           onFocus={() => {
             if (!active) onIntent(item.href);
           }}

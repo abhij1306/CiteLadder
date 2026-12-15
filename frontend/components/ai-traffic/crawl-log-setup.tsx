@@ -12,6 +12,7 @@ import {
 } from '@/lib/config/crawl-logs';
 import { Joined } from '@/components/ui/joined';
 import { Button } from '@/components/ui/button';
+import { FilePicker } from '@/components/ui/file-picker';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Field } from '@/components/ui/field';
@@ -247,16 +248,12 @@ function UploadForm({ model }: Readonly<{ model: ReturnType<typeof useCrawlConne
           />
         )}
       </Field>
-      <Field label="Log file">
-        {(field) => (
-          <Input
-            {...field}
-            type="file"
-            accept=".log,.txt,.json,.ndjson,.gz"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
-        )}
-      </Field>
+      <FilePicker
+        label="Log file"
+        accept=".log,.txt,.json,.ndjson,.gz"
+        fileName={file?.name ?? null}
+        onSelect={(next) => setFile(next ?? null)}
+      />
       <Field label="Resume upload ID (optional)">
         {(field) => <Input {...field} value={resume} onChange={(e) => setResume(e.target.value)} />}
       </Field>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   aiTrafficApi,
@@ -13,6 +13,8 @@ import {
   UPLOAD_PROCESSING_MAX_WAIT_MS,
   UPLOAD_PROCESSING_POLL_MS,
 } from '@/lib/config/crawl-logs';
+import { useOnSettle } from '@/lib/jobs/use-on-settle';
+import { useAfterDelay } from '@/lib/use-after-delay';
 import { uploadCrawlFile } from './upload';
 import type { z } from 'zod';
 import type { crawlSourceListSchema } from '@citeladder/contracts/ai-traffic';
@@ -101,21 +103,21 @@ export function useCrawlConnections({
   const client = useQueryClient(),
     options = { workspaceId },
     scope = { workspaceId, projectId };
-  const [awaiting, setAwaiting] = useState<Awaiting | null>(null);
+  const [uploaded, setUploaded] = useState<Omit<Awaiting, 'timedOut'> | null>(null);
+  const timedOut = useAfterDelay(
+    UPLOAD_PROCESSING_MAX_WAIT_MS,
+    uploaded !== null,
+    uploaded?.completedAt,
+  );
+  const awaiting = uploaded && { ...uploaded, timedOut };
   const sources = useCrawlSources(projectId, workspaceId, awaiting);
   const processing = awaiting ? uploadProcessing(sources.data, awaiting) : null;
-  useEffect(() => {
-    if (processing === 'processed') void refreshAiTraffic(client, projectId);
-  }, [processing, client, projectId]);
-  const waitingFor = awaiting && !awaiting.timedOut ? awaiting.completedAt : null;
-  useEffect(() => {
-    if (!waitingFor) return;
-    const timer = setTimeout(
-      () => setAwaiting((current) => current && { ...current, timedOut: true }),
-      UPLOAD_PROCESSING_MAX_WAIT_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [waitingFor]);
+  useOnSettle(
+    processing === 'processed' && awaiting
+      ? `${projectId}:${awaiting.sourceId}:${awaiting.completedAt}`
+      : null,
+    () => void refreshAiTraffic(client, projectId),
+  );
   const [localOpen, setLocalOpen] = useState(false),
     [setup, setSetup] = useState<(typeof CRAWL_LOG_SETUPS)[number]['value']>('cloudflare_worker');
   const open = controlledOpen ?? localOpen;
@@ -209,7 +211,7 @@ export function useCrawlConnections({
         options,
         onProgress: setProgress,
       });
-      setAwaiting({ sourceId, completedAt: result.completedAt, timedOut: false });
+      setUploaded({ sourceId, completedAt: result.completedAt });
       await refreshCrawlSources(client, projectId);
       return result;
     },

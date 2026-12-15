@@ -103,6 +103,18 @@ describe('analyze acquisition', () => {
     );
     const [analysis] = await analyses(seed, page.siteUrlId);
     expect(analysis).toMatchObject({ page_kind: 'product' });
+    const observation = await db
+      .selectFrom('site_url_observations')
+      .select(['status_code', 'title', 'final_url', 'source_artifact_id'])
+      .where('crawl_id', '=', seed.crawlId)
+      .where('id', '=', observationId)
+      .executeTakeFirstOrThrow();
+    expect(observation).toEqual({
+      status_code: null,
+      title: '',
+      final_url: page.url,
+      source_artifact_id: null,
+    });
     const evaluations = await db
       .selectFrom('site_rule_evaluations')
       .select(['rule_id', 'evidence', 'outcome', 'extractor_version'])
@@ -117,9 +129,11 @@ describe('analyze acquisition', () => {
     expect(evaluations[1]).toMatchObject({
       extractor_version: policy.site_health.versions.extractor,
     });
-    expect(record(evaluations[1]!.evidence)).toMatchObject({
-      reason: 'sitemap_lists_noindex',
-      context_sources: { sitemap_crawl_id: seed.crawlId, sitemap_observation_id: observationId },
+    expect(record(evaluations[1]!.evidence)).toMatchObject({ reason: 'sitemap_lists_noindex' });
+    expect(record(evaluations[1]!.evidence)).not.toHaveProperty('context_sources');
+    expect(analysis!.context_sources).toMatchObject({
+      sitemap_crawl_id: seed.crawlId,
+      sitemap_observation_id: observationId,
     });
     const issues = await db
       .selectFrom('site_issues')
@@ -204,36 +218,6 @@ describe('analyze acquisition', () => {
     expect(url).toMatchObject({ latest_title: 'Rich page about widgets' });
   });
 
-  it('reuses the discover artifact without refetching, and a rerun supersedes the current analysis', async () => {
-    const seed = await running();
-    const page = await fixtures.analyzable(seed, '/');
-    await fixtures.analyzable(seed, '/later');
-    const facts = {
-      has_html: true,
-      title: 'Home',
-      delivery: { final_url: page.url, status_code: 200 },
-    };
-    const discovered = await fixtures.discover(seed, page.hash, 'succeeded', facts);
-    const requests: string[] = [];
-    const fetcher = site({}, requests);
-    await analyze(fetcher, page.taskId);
-    expect(await task(page.taskId)).toMatchObject({
-      status: 'succeeded',
-      result_artifact_id: discovered.artifactId,
-      classification_expected: true,
-    });
-    expect(requests).toEqual([]);
-    expect(await attempts(page.taskId)).toEqual([]);
-
-    await analyze(fetcher, page.taskId);
-    const rows = await analyses(seed, page.siteUrlId);
-    expect(rows.map((row) => [row.artifact_id, row.is_current])).toEqual([
-      [discovered.artifactId, false],
-      [discovered.artifactId, true],
-    ]);
-    expect((await crawlCounters(db, await crawl(seed))).analyzed).toBe(1);
-  });
-
   const catalogPages = {
     product: {
       path: '/products/widget',
@@ -250,26 +234,15 @@ describe('analyze acquisition', () => {
     other: { path: '/plain', body: () => RICH },
   };
   it.each(['product', 'category', 'other'] as const)(
-    'hands %s analyses to Commerce only for catalog pages',
+    'classifies a %s page for the crawl-end catalog projection',
     async (kind) => {
       const seed = await running();
-      await fixtures.businessProfile(seed, { business_model: 'retail' });
       const { path } = catalogPages[kind];
       const page = await fixtures.analyzable(seed, path);
       const body = catalogPages[kind].body();
       await analyze(site({ [path]: { body } }), page.taskId);
       const [analysis] = await analyses(seed, page.siteUrlId);
       expect(analysis!.page_kind).toBe(kind);
-      const queued = await db
-        .selectFrom('analytics_tasks')
-        .select('payload')
-        .where('workspace_id', '=', seed.workspaceId)
-        .where('project_id', '=', seed.projectId)
-        .where('task_kind', '=', 'commerce_catalog_projection')
-        .execute();
-      expect(queued.map((row) => record(row.payload).source_analysis_id)).toEqual(
-        kind === 'other' ? [] : [analysis!.id],
-      );
     },
   );
 
@@ -293,10 +266,10 @@ describe('analyze acquisition', () => {
     expect(await kindWhile(JSON.stringify({ sitemap: { fetched: true } }))).toBe('other');
   });
 
-  it('waits for in-flight prerequisites without spending an attempt, then acquires past the bound', async () => {
+  it('waits for in-flight site setup without spending an attempt, then acquires past the bound', async () => {
     const seed = await running({ site_facts: null });
     const root = await fixtures.analyzable(seed, '/');
-    await fixtures.discover(seed, root.hash, 'running', null);
+    await fixtures.task(seed, 'site_setup');
     const requests: string[] = [];
     const fetcher = site({ '/': { body: RICH } }, requests);
     await analyze(fetcher, root.taskId);
@@ -304,12 +277,6 @@ describe('analyze acquisition', () => {
     expect(deferred).toMatchObject({ status: 'queued', attempt_count: 0, lease_owner: null });
     expect(deferred.available_at.getTime()).toBeGreaterThan(Date.now());
     expect(requests).toEqual([]);
-
-    const other = await running({ site_facts: null });
-    const otherRoot = await fixtures.analyzable(other, '/');
-    await fixtures.task(other, 'site_setup');
-    await analyze(fetcher, otherRoot.taskId);
-    expect((await task(otherRoot.taskId)).status).toBe('queued');
 
     const old = new Date(Date.now() - (siteWorkerSettings({}).dependencyMaxWait + 60) * 1000);
     await db
@@ -520,10 +487,7 @@ describe('analyze failures', () => {
           final_url: '',
           status_code: 200,
           content_type: 'text/html',
-          depth: 0,
           title: '',
-          rewrite_reason: '',
-          rewrite_version: '',
           value_kind: '',
           value_priority: 0,
           created_at: new Date(),
@@ -614,6 +578,25 @@ describe('analyze failures', () => {
     expect(requests).toEqual(['/robots.txt', '/promo']);
   });
 
+  it('counts a page as classification-expected when its analysis throws', async () => {
+    const seed = await running();
+    const page = await fixtures.analyzable(seed, '/broken');
+    const spy = vi
+      .spyOn(interpretation, 'analyzePageAsync')
+      .mockRejectedValueOnce(new Error('analysis crashed'));
+    try {
+      await analyze(site({ '/broken': { body: RICH } }), page.taskId);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await task(page.taskId)).toMatchObject({
+      status: 'retry_wait',
+      error_code: 'task_failed',
+      classification_expected: true,
+    });
+    expect(await analyses(seed, page.siteUrlId)).toEqual([]);
+  });
+
   it('keeps a bodyless success out of the classification cohort', async () => {
     const seed = await running();
     const page = await fixtures.analyzable(seed, '/empty');
@@ -670,9 +653,7 @@ describe('analyze guards', () => {
         .where('rule_id', '=', 'technical.robots_txt_present')
         .executeTakeFirstOrThrow();
       expect(evaluation.outcome).toBe('satisfied');
-      expect(record(evaluation.evidence).context_sources).toMatchObject({
-        site_facts_crawl_id: seed.crawlId,
-      });
+      expect(analysis!.context_sources).toMatchObject({ site_facts_crawl_id: seed.crawlId });
       expect(await attempts(page.taskId)).toHaveLength(1);
     } finally {
       spy.mockRestore();

@@ -11,12 +11,10 @@ import { AnchorMark, TextWell } from '@/components/ui/well';
 import { ClampText } from '@/components/ui/clamp-text';
 import { CopyButton } from '@/components/ui/copy-button';
 import { Drawer } from '@/components/ui/drawer';
-import { Icon } from '@/components/ui/icon';
 import { Inline, Stack, Columns } from '@/components/ui/layout';
 import { UrlText } from '@/components/ui/table';
 import { TextLink } from '@/components/ui/text-link';
 import { MarkActionImplemented } from '@/components/agent/action-declaration';
-import { FileSearch } from '@/lib/icons';
 import { pluralCount } from '@/lib/format';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
 import { Text } from '@/components/ui/typography';
@@ -131,7 +129,6 @@ export function InternalLinkReview({
                 aria-haspopup="dialog"
                 onClick={() => openPage?.({ crawlId, siteUrlId: link.source.site_url_id })}
               >
-                <Icon icon={FileSearch} />
                 Source page evidence
               </Button>
               {link.action_id ? (

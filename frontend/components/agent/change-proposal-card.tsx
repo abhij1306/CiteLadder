@@ -2,7 +2,6 @@ import { useMutation } from '@tanstack/react-query';
 import { useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { TextLink } from '@/components/ui/text-link';
 import { DraftSheet } from '@/components/ui/draft-sheet';
 import { FactList, type Fact } from '@/components/ui/facts';
 import { Notice } from '@/components/ui/notice';
@@ -11,6 +10,7 @@ import { Text } from '@/components/ui/typography';
 import { agentMutations, type AgentMessage } from '@/lib/api/agent';
 import { httpErrorStatus } from '@/lib/api/errors';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
+import { QuietLink } from '@/components/ui/actions';
 
 type ChangeProposal = Extract<AgentMessage['proposals'][number], { kind: 'change' }>;
 
@@ -46,11 +46,7 @@ function ProposalFacts({ proposal, open }: Readonly<{ proposal: ChangeProposal; 
 
 function OpensLink({ opens }: Readonly<{ opens: ChangeProposal['opens'] }>) {
   if (!opens) return null;
-  return (
-    <TextLink text="link" underline="hover" box="go" href={opens.path}>
-      {opens.label}
-    </TextLink>
-  );
+  return <QuietLink href={opens.path}>{opens.label}</QuietLink>;
 }
 
 function Refusal({

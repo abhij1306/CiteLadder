@@ -49,7 +49,7 @@ export function ActionUrls({
     else void extra.fetchNextPage();
   };
   return (
-    <TitledSection region title={`URLs · ${formatCount(first.total)}`}>
+    <TitledSection region title="URLs" count={first.total}>
       <LinkRows
         label="URLs"
         ticked

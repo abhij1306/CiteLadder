@@ -1,4 +1,4 @@
-import { siteHealthDashboardSchema } from '@citeladder/contracts/site-health';
+import { siteHealthDashboardSchema, TERMINAL_DISCOVERY } from '@citeladder/contracts/site-health';
 
 import type { Database } from '../../db/database.ts';
 import { WorkspaceScope } from '../../db/workspace-scope.ts';
@@ -7,13 +7,6 @@ import { crawlCounters } from './crawl-counters.ts';
 import { projectCrawl, scoreSummary } from './crawl-projection.ts';
 import { monitoredQuota } from './runtime.ts';
 
-const TERMINAL_DISCOVERY = new Set([
-  'completed',
-  'sample_completed',
-  'failed',
-  'cancelled',
-  'stopped',
-]);
 type Phase = 'empty' | 'discovering' | 'analyzing' | 'dashboard' | 'terminal';
 
 export function resolvePhase(
@@ -41,14 +34,8 @@ export async function dashboard(
 ) {
   const crawl = await dashboardCrawl(db, workspaceId, projectId, crawlId);
   const workspace = new WorkspaceScope(workspaceId);
-  const [quota, projectMonitored, details, snapshot] = await Promise.all([
-    monitoredQuota(db, workspaceId),
-    workspace
-      .selectFrom(db, 'monitored_site_urls')
-      .select('id')
-      .where('project_id', '=', projectId)
-      .where('active', '=', true)
-      .executeTakeFirst(),
+  const [quota, details, snapshot] = await Promise.all([
+    monitoredQuota(db, workspaceId, new Date()),
     crawl ? Promise.all([rootFailure(db, crawl), crawlCounters(db, crawl)]) : null,
     crawl
       ? workspace
@@ -66,7 +53,7 @@ export async function dashboard(
       crawl && counters ? projectCrawl(crawl, counters, { failureSummary: root.summary }) : null,
     score_summary: summary,
     snapshot_id: snapshot?.id ?? null,
-    phase: resolvePhase(crawl, summary, projectMonitored !== undefined),
+    phase: resolvePhase(crawl, summary, (counters?.selected ?? 0) > 0),
     quota,
     root_errors: root.errors,
   });

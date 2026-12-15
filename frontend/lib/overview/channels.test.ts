@@ -70,15 +70,19 @@ describe('channelRows', () => {
     });
     expect(
       rows.flatMap((row) =>
-        row.state.kind === 'missing' && row.state.action?.kind === 'link'
-          ? [[row.key, row.state.absence, row.state.action.label, row.state.action.href]]
+        row.state.kind === 'missing' && row.state.action
+          ? [[row.key, row.state.absence, row.state.action]]
           : [],
       ),
     ).toEqual([
-      ['shopping', 'not_run', 'Import Shopify store', '/products'],
-      ['search', 'not_connected', 'Connect Search Console', '/performance'],
-      ['referrals', 'not_connected', 'Connect Google Analytics', '/ai-traffic'],
-      ['crawlers', 'not_connected', 'Connect crawl logs', '/ai-traffic'],
+      [
+        'shopping',
+        'not_run',
+        { kind: 'link', verb: 'import', label: 'Import Shopify store', href: '/products' },
+      ],
+      ['search', 'not_connected', { kind: 'source', provider: 'gsc' }],
+      ['referrals', 'not_connected', { kind: 'source', provider: 'ga4' }],
+      ['crawlers', 'not_connected', { kind: 'crawl-logs' }],
     ]);
     expect(liveCount(rows)).toBe(4);
     expect(rows).toHaveLength(8);
@@ -90,7 +94,7 @@ describe('channelRows', () => {
     expect(stateOf(noPrompts, 'answers')).toEqual({
       kind: 'missing',
       absence: 'not_run',
-      action: { kind: 'link', label: 'Add prompts', href: '/prompts/build' },
+      action: { kind: 'link', verb: 'add', label: 'Add prompts', href: '/prompts/build' },
     });
     const ready = channelRows(inputs({ data: unrun }));
     expect(stateOf(ready, 'answers')).toEqual({

@@ -36,7 +36,12 @@ function loadedPages(issue: SiteIssueDetail | undefined): number {
   return issue ? new Set(issue.occurrences.map((occurrence) => occurrence.site_url_id)).size : 0;
 }
 
-function overviewOf(cohort: Cohort, title: string, shared: Shared[], loaded: number): string {
+function overviewOf({
+  cohort,
+  title,
+  shared,
+  loaded,
+}: Readonly<{ cohort: Cohort; title: string; shared: Shared[]; loaded: number }>): string {
   const count = cohort.page_count;
   const scope = cohort.whole_site
     ? `${title} across the whole site.`
@@ -89,7 +94,12 @@ export function issueFamilyBrief({
 }>): IssueFamilyBrief {
   const shared = sharedEvidence(issue);
   return {
-    overview: overviewOf(cohort, issue?.title || cohort.rule_label, shared, loadedPages(issue)),
+    overview: overviewOf({
+      cohort,
+      title: issue?.title || cohort.rule_label,
+      shared,
+      loaded: loadedPages(issue),
+    }),
     why: whyOf(cohort, grouping),
     steps: stepsOf(cohort, issue?.remediation || fix || '', shared),
   };

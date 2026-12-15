@@ -115,7 +115,30 @@ function readCollapsed(): boolean {
   }
 }
 
+let slidingShut = false;
+let slideTimer: ReturnType<typeof setTimeout> | undefined;
+
+function slideMs(): number {
+  if (typeof window.matchMedia !== 'function') return 0;
+  if (!window.matchMedia(MEDIA.rail).matches) return 0;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return 0;
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(
+    '--transition-duration-slide',
+  );
+  const ms = Number.parseFloat(raw);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
 export function setSidebarCollapsed(collapsed: boolean): void {
+  const hold = collapsed && !readCollapsed() ? slideMs() : 0;
+  clearTimeout(slideTimer);
+  slidingShut = hold > 0;
+  if (slidingShut) {
+    slideTimer = setTimeout(() => {
+      slidingShut = false;
+      notify();
+    }, hold);
+  }
   try {
     if (collapsed) window.localStorage.setItem(COLLAPSED_KEY, '1');
     else window.localStorage.removeItem(COLLAPSED_KEY);
@@ -128,4 +151,12 @@ export function setSidebarCollapsed(collapsed: boolean): void {
 
 export function useSidebarCollapsed(): boolean {
   return useSyncExternalStore(subscribe, readCollapsed, () => false);
+}
+
+function readRail(): boolean {
+  return readCollapsed() && !slidingShut;
+}
+
+export function useSidebarRail(): boolean {
+  return useSyncExternalStore(subscribe, readRail, () => false);
 }

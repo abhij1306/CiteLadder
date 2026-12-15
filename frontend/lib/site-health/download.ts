@@ -25,7 +25,7 @@ export async function downloadCrawlExport(
   }>,
   options?: ApiRequestOptions,
 ): Promise<void> {
-  const absolutePath = siteHealthApi.exportUrl(crawlId, format, view, filters);
+  const absolutePath = siteHealthApi.exportUrl({ crawlId, format, view, filters });
   const path = absolutePath.replace(/^\/api\/v1/, '');
   const blob = await apiClient.getBlob(path, options);
   saveBlob(blob, exportFilename(crawlId, format, view));

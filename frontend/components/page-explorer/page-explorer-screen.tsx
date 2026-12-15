@@ -12,18 +12,7 @@ export function PageExplorerScreen() {
   const sources = useCrawlSources(projectId, workspaceId);
   const crawlAvailable = sources.data ? crawlLogsAvailable(sources.data) : true;
   return (
-    <ReportPage
-      actions={
-        <ExportAction
-          scope="page"
-          formats={['csv']}
-          onExport={async () => {
-            await exporting.mutateAsync();
-          }}
-        />
-      }
-      filters={{ filters: pageExplorerFilters({ model, crawlAvailable }) }}
-    >
+    <ReportPage filters={{ filters: pageExplorerFilters({ model, crawlAvailable }) }}>
       {exporting.isError ? (
         <Notice
           kind="mutation"
@@ -39,6 +28,15 @@ export function PageExplorerScreen() {
         sort={selection.sort}
         onSort={selection.setSort}
         onClearFilters={model.clear}
+        actions={
+          <ExportAction
+            scope="table"
+            formats={['csv']}
+            onExport={async () => {
+              await exporting.mutateAsync();
+            }}
+          />
+        }
       />
     </ReportPage>
   );

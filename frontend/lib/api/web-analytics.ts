@@ -16,6 +16,7 @@ import { apiClient } from './client';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
 import { withQuery } from './shared';
+import { afterMutation } from './mutation-callbacks';
 
 export type WebAnalyticsReport = z.infer<typeof webAnalyticsReportSchema>;
 export type ReadyWebAnalyticsReport = Extract<WebAnalyticsReport, { kind: 'ready' }>;
@@ -74,8 +75,7 @@ export const webAnalyticsMutations = {
           }),
           'web-analytics.views.create',
         ),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_view, _input, _result, { client }) => refreshViews(client),
+      onSuccess: afterMutation(({ client }) => refreshViews(client)),
     }),
   deleteView: (scope: ProjectScope) =>
     mutationOptions({
@@ -83,7 +83,6 @@ export const webAnalyticsMutations = {
         apiClient.delete<void>(`${viewsPath(scope)}/${viewId}`, {
           workspaceId: scope.workspaceId,
         }),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_data, _viewId, _result, { client }) => refreshViews(client),
+      onSuccess: afterMutation(({ client }) => refreshViews(client)),
     }),
 };

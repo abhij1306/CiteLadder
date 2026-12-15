@@ -1,18 +1,9 @@
-import type { ReactNode } from 'react';
+import { useContext, type ComponentProps, type ReactNode } from 'react';
 
-import { Button, type ButtonProps, type ButtonVariant } from '@/components/ui/button';
+import { Button, ButtonLead, type ButtonProps, type ButtonVariant } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
-import { TextLink } from '@/components/ui/text-link';
-import {
-  CheckCircle2,
-  Copy,
-  ICONS,
-  Plug,
-  Plus,
-  Rocket,
-  Sparkles,
-  type IconGlyph,
-} from '@/lib/icons';
+import { ProjectLink } from '@/components/ui/project-link';
+import { Copy, ICONS, Plug, Plus, Rocket, type IconGlyph } from '@/lib/icons-shell';
 
 type ActionPreset = Readonly<{ label: string; variant: ButtonVariant; icon?: IconGlyph }>;
 
@@ -21,12 +12,12 @@ export const ACTIONS = {
   addPrompts: { label: 'Add prompts', variant: 'secondary', icon: Plus },
   addTopics: { label: 'Add topics', variant: 'secondary', icon: Plus },
   askAgent: { label: 'Ask agent', variant: 'secondary', icon: ICONS.agent },
-  workWithAgent: { label: 'Work with agent', variant: 'secondary', icon: Sparkles },
-  openAction: { label: 'Open Action', variant: 'secondary', icon: ICONS.opportunities },
-  viewEvidence: { label: 'View evidence', variant: 'secondary' },
-  markImplemented: { label: 'Mark implemented', variant: 'secondary', icon: CheckCircle2 },
-  runCrawl: { label: 'Run new crawl', variant: 'secondary' },
-  connectGoogle: { label: 'Connect Google', variant: 'secondary' },
+  workWithAgent: { label: 'Work with agent', variant: 'quiet' },
+  openAction: { label: 'Open Action', variant: 'quiet' },
+  viewEvidence: { label: 'View evidence', variant: 'quiet' },
+  markImplemented: { label: 'Mark implemented', variant: 'secondary' },
+  runCrawl: { label: 'Run new crawl', variant: 'secondary', icon: Rocket },
+  connectGoogle: { label: 'Connect Google', variant: 'secondary', icon: Plug },
   connectCrawlLogs: { label: 'Connect crawl logs', variant: 'secondary', icon: Plug },
   copy: { label: 'Copy', variant: 'secondary', icon: Copy },
 } as const satisfies Record<string, ActionPreset>;
@@ -45,25 +36,52 @@ export function ActionButton({
   secondary = false,
   ...props
 }: Readonly<ActionButtonProps>) {
+  const lead = useContext(ButtonLead);
   const named: ActionPreset = ACTIONS[action];
-  const preset: ActionPreset =
-    secondary && named.variant === 'primary' ? { ...named, variant: 'secondary' } : named;
+  const preset: ActionPreset = {
+    ...named,
+    variant: shownVariant(named.variant, { lead, secondary }),
+  };
   const content = (
     <>
       {preset.icon ? <Icon icon={preset.icon} /> : null}
       {preset.label}
     </>
   );
-  if (href !== undefined) {
+  if (href === undefined) {
     return (
-      <TextLink text="link" underline="hover" box="go" href={href} aria-label={props['aria-label']}>
+      <Button {...props} variant={preset.variant}>
+        {content}
+      </Button>
+    );
+  }
+  if (!lead) {
+    return (
+      <QuietLink href={href} aria-label={props['aria-label']}>
         {preset.label}
-      </TextLink>
+      </QuietLink>
     );
   }
   return (
-    <Button {...props} variant={preset.variant}>
-      {content}
+    <Button asChild variant={preset.variant} aria-label={props['aria-label']}>
+      <ProjectLink href={href}>{content}</ProjectLink>
+    </Button>
+  );
+}
+
+function shownVariant(
+  variant: ButtonVariant,
+  { lead, secondary }: Readonly<{ lead: boolean; secondary: boolean }>,
+): ButtonVariant {
+  if (secondary && variant === 'primary') return 'secondary';
+  if (lead && variant === 'quiet') return 'secondary';
+  return variant;
+}
+
+export function QuietLink(props: Readonly<ComponentProps<typeof ProjectLink>>) {
+  return (
+    <Button asChild variant="quiet">
+      <ProjectLink {...props} />
     </Button>
   );
 }

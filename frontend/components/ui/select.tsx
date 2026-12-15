@@ -6,6 +6,7 @@ import { MENU_PANEL, menuItemClasses } from '@/components/ui/menu';
 import { Check, ChevronDown, ChevronUp } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 import { Icon } from '@/components/ui/icon';
+import { textRoleClass } from '@/components/ui/text-role';
 
 const EMPTY_VALUE = '__citeladder_empty_value__';
 
@@ -130,13 +131,13 @@ export function Select<T extends string>({
                     <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
                   </span>
                   {option.description ? (
-                    <span className="text-caption text-ink-2">{option.description}</span>
+                    <span className={textRoleClass('caption')}>{option.description}</span>
                   ) : null}
                 </span>
                 {option.detail ? (
                   <span
                     id={`${detailId}-${index}`}
-                    className="text-caption text-ink-2 ms-auto tabular-nums"
+                    className={cn(textRoleClass('caption'), 'ms-auto tabular-nums')}
                   >
                     {option.detail}
                   </span>

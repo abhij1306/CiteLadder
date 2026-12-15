@@ -57,6 +57,8 @@ export function InsightStrip({
               </ClampText>
               <Inline gap="meta">
                 <TextLink
+                  text="plain"
+                  underline="hover"
                   box="target"
                   aria-label={`Inspect pages: ${patternLabel(r.pattern)}`}
                   href={projectDestination(

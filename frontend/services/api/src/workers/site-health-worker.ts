@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
+import { meterFor } from '../billing/metering.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { getLogger } from '../logging.ts';
+import { releaseOwnedLeases } from '../queue/recovery.ts';
 import {
   SITE_HEALTH_LANE,
   suspectFilter,
@@ -14,7 +16,6 @@ import {
 import { runLinkMetrics } from '../site-health/link-metrics.ts';
 import { runArchitecture } from '../site-health/architecture.ts';
 import { runAnalyze } from '../site-health/analyze-task.ts';
-import { runDiscover } from '../site-health/discover-task.ts';
 import { runSiteSetup } from '../site-health/site-setup-task.ts';
 import { runFinalize } from '../site-health/finalize-task.ts';
 import { runSiteTask, type SiteTaskWork } from '../site-health/site-task.ts';
@@ -31,15 +32,16 @@ import {
   reconcileStalled,
 } from '../site-health/lifecycle.ts';
 import { crawlCadences, type CrawlCadences } from '../site-health/refresh-cadence.ts';
+import { authorizeAcquisition } from '../web-evidence/acquisition.ts';
+import { urlMap, type MapSite } from '../web-evidence/url-map.ts';
 
 type TransactionRun = Extract<SiteTaskWork, { kind: 'transaction' }>['run'];
 export type PeersDue = () => Promise<boolean>;
 const WORK: Readonly<Record<string, SiteTaskWork>> = {
   analyze: { kind: 'acquire', run: runAnalyze },
-  discover: { kind: 'acquire', run: runDiscover },
   site_setup: { kind: 'acquire', run: runSiteSetup },
   finalize: { kind: 'acquire', run: runFinalize },
-  change_intel: { kind: 'transaction', run: runChangeIntel },
+  change_intel: { kind: 'acquire', run: runChangeIntel },
   link_metrics: { kind: 'acquire', run: runLinkMetrics },
   architecture: { kind: 'acquire', run: runArchitecture },
 };
@@ -50,17 +52,20 @@ export class SiteHealthWorker {
   readonly settings: ReturnType<typeof siteWorkerSettings>;
   readonly queue: TaskQueue<'site_crawl_tasks'>;
   readonly fetcher: SitePageFetcher;
+  readonly mapSite: (workspaceId: string) => MapSite;
   readonly #work: Readonly<Record<string, SiteTaskWork>>;
   readonly taskScope?: { workspaceId: string; crawlId: string };
   readonly #where?: ClaimFilter;
   readonly signal?: AbortSignal;
   readonly #suspects?: Suspects;
   readonly #cadence: CrawlCadences;
+  readonly #upkeeps: boolean;
   #upkeep: Promise<number> | null = null;
   readonly #upkeepFailures: unknown[] = [];
   #nextRecovery = 0;
   #nextMaintenance = 0;
   readonly #reconciles = new Map<string, Promise<void>>();
+  readonly #pagesRunning = new Map<string, number>();
   constructor(
     db: Database,
     options: {
@@ -68,10 +73,12 @@ export class SiteHealthWorker {
       settings?: ReturnType<typeof siteWorkerSettings>;
       executors?: Readonly<Record<string, TransactionRun>>;
       fetcher?: SitePageFetcher;
+      mapSite?: (workspaceId: string) => MapSite;
       taskScope?: { workspaceId: string; crawlId: string };
       signal?: AbortSignal;
       suspects?: Suspects;
       leaseDb?: Database;
+      upkeep?: boolean;
     } = {},
   ) {
     this.db = db;
@@ -83,6 +90,7 @@ export class SiteHealthWorker {
     }
     this.signal = options.signal;
     this.#suspects = options.suspects;
+    this.#upkeeps = options.upkeep ?? true;
     this.owner = options.owner ?? `site-worker-ts-${randomUUID().slice(0, 12)}`;
     this.settings = options.settings ?? siteWorkerSettings();
     this.queue = new TaskQueue(db, SITE_HEALTH_LANE, {
@@ -92,6 +100,13 @@ export class SiteHealthWorker {
     this.#cadence = crawlCadences(this.settings.scoreRefresh);
     // One fetcher for the worker: robots caching and per-host pacing span every task.
     this.fetcher = options.fetcher ?? new SitePageFetcher(db);
+    this.mapSite =
+      options.mapSite ??
+      ((workspaceId) =>
+        urlMap({
+          authorize: (url) => authorizeAcquisition(db, url),
+          meter: meterFor(db, workspaceId),
+        }));
     const replaced = Object.entries(options.executors ?? {}).map(
       ([kind, run]): [string, SiteTaskWork] => [kind, { kind: 'transaction', run }],
     );
@@ -126,41 +141,95 @@ export class SiteHealthWorker {
     };
     const inFlight = new Set<Promise<void>>();
     const failures: unknown[] = [];
-    let claimed = 0;
-    const claim = async () => {
-      let tasks: SiteTask[];
+    const buffer: { task: SiteTask; at: number }[] = [];
+    const { lease, heartbeat } = this.settings;
+    const freshMs = Math.max(lease - 2 * heartbeat, heartbeat) * 1000;
+    let started = 0;
+    const start = (task: SiteTask) => {
+      started++;
+      const running: Promise<void> = this.#settle(task)
+        .then(() => undefined)
+        .catch((error: unknown) => {
+          failures.push(error);
+        })
+        .finally(() => inFlight.delete(running));
+      inFlight.add(running);
+    };
+    const fill = async () => {
+      const batch = options.refillWhile() ? 2 * limit : limit;
       try {
-        tasks = await this.queue.claim({
+        const tasks = await this.queue.claim({
           owner: this.owner,
           kinds: policy.site_health.ts_owned_task_kinds,
-          limit: limit - inFlight.size,
+          limit: batch - inFlight.size,
           where: this.#where,
           suspects: this.#suspects,
         });
+        const at = performance.now();
+        buffer.push(...tasks.map((task) => ({ task, at })));
+        return tasks.length > 0;
       } catch (error) {
         failures.push(error);
-        return;
-      }
-      claimed += tasks.length;
-      for (const task of tasks) {
-        const running: Promise<void> = this.#settle(task)
-          .then(() => undefined)
-          .catch((error: unknown) => {
-            failures.push(error);
-          })
-          .finally(() => inFlight.delete(running));
-        inFlight.add(running);
+        return false;
       }
     };
-    await claim();
-    while (inFlight.size) {
-      await Promise.race(inFlight); // NOSONAR
-      if (failures.length) continue;
-      if (!inFlight.size) await this.#reconciled(); // NOSONAR
-      if (await refill()) await claim(); // NOSONAR
+    const handBack = async (held: { task: SiteTask }[]) => {
+      try {
+        await this.#release(held.map((entry) => entry.task));
+      } catch (error) {
+        failures.push(error);
+      }
+    };
+    const aged = () => {
+      const now = performance.now();
+      const fresh = buffer.findIndex((held) => now - held.at < freshMs);
+      return buffer.splice(0, fresh < 0 ? buffer.length : fresh);
+    };
+    const claim = async () => {
+      const stale = aged();
+      while (inFlight.size < limit) {
+        const next = buffer.shift() ?? ((await fill()) ? buffer.shift() : undefined);
+        if (!next) break;
+        start(next.task);
+      }
+      await handBack(stale);
+    };
+    const settledOrAged = async () => {
+      const oldest = buffer[0];
+      if (!oldest) {
+        await Promise.race(inFlight);
+        return;
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const ageing = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, Math.max(0, oldest.at + freshMs - performance.now()));
+      });
+      try {
+        await Promise.race([...inFlight, ageing]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    try {
+      await claim();
+      while (inFlight.size) {
+        await settledOrAged(); // NOSONAR
+        if (failures.length) {
+          await handBack(buffer.splice(0)); // NOSONAR
+          continue;
+        }
+        if (!inFlight.size) await this.#reconciled(); // NOSONAR
+        if (await refill()) await claim(); // NOSONAR
+        else await handBack(buffer.splice(0)); // NOSONAR
+      }
+    } finally {
+      await this.#release(buffer.splice(0).map((held) => held.task));
     }
     if (failures.length) throw failures[0];
-    return claimed;
+    return started;
+  }
+  async #release(tasks: SiteTask[]) {
+    await releaseOwnedLeases(this.db, SITE_HEALTH_LANE, { owner: this.owner, tasks });
   }
   async #peersDue(peersDue: PeersDue) {
     try {
@@ -199,7 +268,7 @@ export class SiteHealthWorker {
     return result;
   }
   #kickUpkeep() {
-    if (this.#upkeep) return;
+    if (this.#upkeep || !this.#upkeeps) return;
     const now = Date.now();
     if (now < this.#nextRecovery && now < this.#nextMaintenance) return;
     this.#upkeep = this.#runUpkeep()
@@ -262,7 +331,7 @@ export class SiteHealthWorker {
         reconcileOverdue(this.db, lifecycle),
       );
       await this.#guard('cancelled crawl publication failed', () =>
-        publishCancelledCrawls(this.db, lifecycle.batch),
+        publishCancelledCrawls(this.db, lifecycle),
       );
       await this.#guard('cancelled task prune failed', () =>
         pruneSupersededCancelledTasks(this.db, lifecycle.pruneBatch),
@@ -307,26 +376,41 @@ export class SiteHealthWorker {
           kind: 'transaction',
           run: () => Promise.reject(new Error(`Site Health task '${kind}' has no executor`)),
         };
-    await runSiteTask(
-      {
-        db: this.db,
-        owner: this.owner,
-        queue: this.queue,
-        fetcher: this.fetcher,
-        settings: this.settings,
-        cadence: this.#cadence,
-        signal: this.signal,
-      },
-      claimed,
-      work,
-    );
+    const page = kind === 'analyze';
+    if (page) this.#trackPage(claimed.crawl_id, 1);
+    try {
+      await runSiteTask(
+        {
+          db: this.db,
+          owner: this.owner,
+          queue: this.queue,
+          fetcher: this.fetcher,
+          mapSite: this.mapSite,
+          settings: this.settings,
+          cadence: this.#cadence,
+          signal: this.signal,
+        },
+        claimed,
+        work,
+      );
+    } finally {
+      if (page) this.#trackPage(claimed.crawl_id, -1);
+    }
     return { reconciled: work.kind === 'acquire' ? this.#reconcile(claimed) : Promise.resolve() };
+  }
+  #trackPage(crawlId: string, change: 1 | -1) {
+    const running = (this.#pagesRunning.get(crawlId) ?? 0) + change;
+    if (running > 0) this.#pagesRunning.set(crawlId, running);
+    else this.#pagesRunning.delete(crawlId);
   }
   #reconcile(task: SiteTask) {
     const previous = this.#reconciles.get(task.crawl_id) ?? Promise.resolve();
     const next = previous.then(() =>
       this.#guard('site health crawl reconcile failed', () =>
-        reconcileAfterTask(this.db, task, this.#cadence),
+        reconcileAfterTask(this.db, task, {
+          cadence: this.#cadence,
+          pagesInFlight: task.task_kind === 'analyze' && this.#pagesRunning.has(task.crawl_id),
+        }),
       ),
     );
     this.#reconciles.set(task.crawl_id, next);

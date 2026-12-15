@@ -57,7 +57,7 @@ export function HeatTable({ labelledBy, corner, columns, rows }: HeatTableProps)
                 >
                   {cell.kind === 'void' ? (
                     <div className="rounded-mark bg-hatch flex min-h-10 flex-col items-center justify-center">
-                      <i className="text-caption text-ink-2">
+                      <i className={textRoleClass('caption')}>
                         <Absence state={cell.state} label={cell.label} />
                       </i>
                     </div>
@@ -144,7 +144,7 @@ export function GridTableSkeleton({
 
 export function HeatScale({ note }: Readonly<{ note: string }>) {
   return (
-    <div className="text-caption text-ink-2 flex items-center gap-2">
+    <div className={cn(textRoleClass('caption'), 'flex items-center gap-2')}>
       <span className="flex-1">{note}</span>
       <span>Low</span>
       <i aria-hidden className="bg-heat-scale h-1.5 w-30 rounded-full" />
@@ -205,8 +205,11 @@ export function RankTable({
                             className={cn(
                               RANK_CHIP,
                               chip.own
-                                ? 'text-caption-strong bg-accent-wash text-accent-text'
-                                : 'text-caption bg-well text-ink',
+                                ? cn(
+                                    textRoleClass('caption-strong', 'accent-text'),
+                                    'bg-accent-wash',
+                                  )
+                                : cn(textRoleClass('caption', 'ink'), 'bg-well'),
                             )}
                           >
                             {chip.mark}
@@ -229,7 +232,7 @@ export function RankTable({
 
 export function RankLegend() {
   return (
-    <div className="text-caption text-ink-2 flex items-center gap-4">
+    <div className={cn(textRoleClass('caption'), 'flex items-center gap-4')}>
       <span className="inline-flex items-center gap-2">
         <i aria-hidden className="rounded-mark bg-well size-2.5" />
         <span>Other brands</span>
@@ -260,7 +263,7 @@ export function AxisItemLabel({
       {trail}
       {note ? (
         <Tooltip content={note.tip} reach="tap">
-          <button type="button" className="text-caption text-ink-2 whitespace-nowrap">
+          <button type="button" className={cn(textRoleClass('caption'), 'whitespace-nowrap')}>
             {note.label}
           </button>
         </Tooltip>

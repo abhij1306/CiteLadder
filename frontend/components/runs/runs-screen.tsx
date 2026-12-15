@@ -7,7 +7,7 @@ import {
 import { RunsTable, useRunsPage, type RunsTablePage } from '@/components/runs/runs-table';
 import { ReportPage } from '@/components/templates/report-page';
 import { Spinner } from '@/components/ui/spinner';
-import { TabPanel, TabRow, TabsRoot } from '@/components/ui/tabs';
+import { HeldTabRow, TabPanel, TabRow, TabsRoot } from '@/components/ui/tabs';
 import { Play } from '@/lib/icons';
 import type { Audit, AuditStatus } from '@citeladder/contracts';
 import { auditStatusSchema } from '@citeladder/contracts/audits';
@@ -60,7 +60,7 @@ export function RunsScreen() {
     </MastheadPrimary>
   );
   const tabs =
-    counts === undefined || runCount === 0 ? undefined : (
+    counts === undefined ? undefined : (
       <TabRow
         ariaLabel="Filter by status"
         items={STATUS_FILTER_IDS.map((id) => ({
@@ -73,7 +73,16 @@ export function RunsScreen() {
 
   if (runsQuery.isLoading) {
     return (
-      <ReportPage actions={actions}>
+      <ReportPage
+        actions={actions}
+        tabs={
+          <HeldTabRow
+            labels={STATUS_FILTER_IDS.map((id) => STATUS_FILTERS[id].label)}
+            selected={filter.label}
+            counted
+          />
+        }
+      >
         <StateBlock kind="loading" label="Loading runs…" shape={{ kind: 'table' }} />
       </ReportPage>
     );

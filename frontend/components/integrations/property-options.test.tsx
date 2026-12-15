@@ -51,12 +51,12 @@ const entries = [
   {
     name: 'Settings dialog',
     element: <SettingsEntry />,
-    opener: 'Select Search Console property',
+    opener: 'Choose property for Search Console',
   },
   {
     name: 'onboarding data sources',
     element: <DataSourceSetup required={['gsc']} title="Connect Search Console" />,
-    opener: 'Choose Search Console property',
+    opener: 'Choose property for Search Console',
   },
 ];
 

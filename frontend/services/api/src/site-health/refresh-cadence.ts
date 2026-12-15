@@ -10,12 +10,9 @@ export class RefreshCadence {
   }
   admits(crawlId: string, at: { now?: number; pages?: number } = {}) {
     const { now = performance.now(), pages = 0 } = at;
-    const { pageInterval, pageFraction, largePages, largeIntervalSeconds } = this.#settings;
-    const minIntervalSeconds =
-      largePages > 0 && pages >= largePages
-        ? Math.max(largeIntervalSeconds, this.#settings.minIntervalSeconds)
-        : this.#settings.minIntervalSeconds;
-    if (pageInterval <= 0 && minIntervalSeconds <= 0) return true;
+    const { largePages, largeIntervalSeconds } = this.#settings;
+    const spacingMs = largePages > 0 && pages >= largePages ? largeIntervalSeconds * 1000 : 0;
+    if (this.#untriggered() && spacingMs <= 0) return true;
     const mark = this.#marks.get(crawlId);
     if (!mark) {
       this.#marks.set(crawlId, { refreshedAt: now, observed: 1, pending: 0 });
@@ -24,19 +21,29 @@ export class RefreshCadence {
     }
     mark.observed++;
     mark.pending++;
-    const growing = Math.max(
-      pageInterval,
-      Math.ceil((mark.observed - mark.pending) * pageFraction),
-    );
-    const due =
-      (pageInterval > 0 && mark.pending >= growing) ||
-      (minIntervalSeconds > 0 && now - mark.refreshedAt >= minIntervalSeconds * 1000);
+    const elapsed = now - mark.refreshedAt;
+    const due = elapsed >= spacingMs && this.#triggered(mark, elapsed);
     if (due) {
       mark.refreshedAt = now;
       mark.pending = 0;
     }
     this.#prune();
     return due;
+  }
+  #untriggered() {
+    return this.#settings.pageInterval <= 0 && this.#settings.minIntervalSeconds <= 0;
+  }
+  #triggered(mark: { observed: number; pending: number }, elapsed: number) {
+    const { pageInterval, pageFraction, minIntervalSeconds } = this.#settings;
+    const growing = Math.max(
+      pageInterval,
+      Math.ceil((mark.observed - mark.pending) * pageFraction),
+    );
+    return (
+      this.#untriggered() ||
+      (pageInterval > 0 && mark.pending >= growing) ||
+      (minIntervalSeconds > 0 && elapsed >= minIntervalSeconds * 1000)
+    );
   }
   #prune() {
     const cap = this.#settings.maxTrackedCrawls;
@@ -49,14 +56,10 @@ export class RefreshCadence {
 export function crawlCadences(settings: SiteWorkerSettings['scoreRefresh']) {
   return {
     score: new RefreshCadence(settings),
-    discovery: new RefreshCadence(settings),
-    analysisEvent: new RefreshCadence(settings),
-    discoveryEvent: new RefreshCadence(settings),
     issues: new RefreshCadence({
       ...settings,
       pageInterval: settings.issuePages,
       pageFraction: 0,
-      largePages: 0,
       minIntervalSeconds: 0,
     }),
     counters: new RefreshCadence({
@@ -65,6 +68,7 @@ export function crawlCadences(settings: SiteWorkerSettings['scoreRefresh']) {
       largePages: 0,
       minIntervalSeconds: settings.countersSeconds,
     }),
+    admitted: new Map<string, number>(),
   };
 }
 export type CrawlCadences = ReturnType<typeof crawlCadences>;

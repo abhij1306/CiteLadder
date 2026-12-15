@@ -24,6 +24,8 @@ import type { ActionDeclaration, MeasurementLeg } from '@/lib/api/actions';
 import { siteHealthMutations } from '@/lib/api/site-health-queries';
 import { promptHistoryHref } from '@/lib/prompts/history';
 import { useProjectContext, useWorkspaceCapability } from '@/lib/project/project-context';
+import { Rocket } from '@/lib/icons';
+import { Icon } from '@/components/ui/icon';
 import { Notice } from '@/components/ui/notice';
 
 const LEG_OWNER: Record<MeasurementLeg['leg'], { href: string; label: string } | null> = {
@@ -240,6 +242,7 @@ function RunCrawl({ workspaceId }: Readonly<{ workspaceId: string }>) {
           pendingLabel="Starting…"
           onClick={() => start.mutate({ project_id: activeProjectId })}
         >
+          <Icon icon={Rocket} />
           Run crawl now
         </Button>
       </div>

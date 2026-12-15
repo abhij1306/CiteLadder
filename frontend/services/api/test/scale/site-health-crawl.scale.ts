@@ -6,7 +6,9 @@ import { policy } from '../../src/config.ts';
 import type { Database } from '../../src/db/database.ts';
 import { issueFixes } from '../../src/site-health/issue-fixes.ts';
 import { publishRunningIssues } from '../../src/site-health/issue-catalog.ts';
+import { loadActiveCrawl } from '../../src/site-health/site-task.ts';
 import { issues, unfilteredIssues } from '../../src/site-health/reads/issues.ts';
+import { loadCrawl } from '../../src/site-health/reads/crawl.ts';
 import { pages } from '../../src/site-health/reads/pages.ts';
 import { SiteHealthWorker } from '../../src/workers/site-health-worker.ts';
 import { acquisitionHarness } from '../site-health-acquisition-support.ts';
@@ -334,11 +336,14 @@ describe('Site Health crawl at scale', () => {
     expect(tracked.count).toBe(PAGES);
 
     const half = await analyze(seed, Math.floor(PAGES / 2));
-    await publishRunningIssues(db, { workspace_id: seed.workspaceId, crawl_id: seed.crawlId });
+    const active = await loadActiveCrawl(db, {
+      workspace_id: seed.workspaceId,
+      crawl_id: seed.crawlId,
+    });
+    await publishRunningIssues(db, active!);
     const paging = { limit: 50, cursor: null };
-    const running = await timed(() =>
-      issues(db, seed.workspaceId, seed.crawlId, unfilteredIssues(), paging),
-    );
+    const scaled = await loadCrawl(db, seed.workspaceId, seed.crawlId);
+    const running = await timed(() => issues(db, scaled, unfilteredIssues(), paging));
     expect(
       running.value.items.find((item) => item.rule_id === 'technical.title_present')
         ?.affected_url_count,
@@ -349,10 +354,11 @@ describe('Site Health crawl at scale', () => {
       ),
     );
     const [w, c] = [seed.workspaceId, seed.crawlId];
+    const scanCrawl = await loadCrawl(db, w, c);
     const runningScans = {
       pages: await scanned((trx) => pages(trx, w, c, {}, 'status', paging)),
       issues_high: await scanned((trx) =>
-        issues(trx, w, c, { ...unfilteredIssues(), severity: 'high' }, paging),
+        issues(trx, scanCrawl, { ...unfilteredIssues(), severity: 'high' }, paging),
       ),
       issue_fixes: await scanned((trx) => issueFixes(trx, w, c)),
     };
@@ -379,9 +385,8 @@ describe('Site Health crawl at scale', () => {
       Math.max(batch.projection_pages, batch.read_pages, batch.batch_pages),
     );
 
-    const final = await timed(() =>
-      issues(db, seed.workspaceId, seed.crawlId, unfilteredIssues(), paging),
-    );
+    const settled = await loadCrawl(db, seed.workspaceId, seed.crawlId);
+    const final = await timed(() => issues(db, settled, unfilteredIssues(), paging));
     expect(
       final.value.items.find((item) => item.rule_id === 'technical.title_present')
         ?.affected_url_count,

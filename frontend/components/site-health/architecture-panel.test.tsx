@@ -32,14 +32,12 @@ function architecture(overrides: Record<string, unknown> = {}) {
       {
         page_kind: 'product',
         page_count: 2,
-        median_depth: 1,
         indexable_count: 2,
         orphan_count: 1,
       },
       {
         page_kind: 'homepage',
         page_count: 1,
-        median_depth: 0,
         indexable_count: 1,
         orphan_count: 0,
       },
@@ -52,7 +50,6 @@ function architecture(overrides: Record<string, unknown> = {}) {
         page_kind: 'homepage',
         parent_site_url_id: null,
         parent_source: 'unknown',
-        depth_from_home: 0,
       },
       ...[
         [BAGS, 'https://acme.test/shop/bags'],
@@ -64,7 +61,6 @@ function architecture(overrides: Record<string, unknown> = {}) {
         page_kind: 'product',
         parent_site_url_id: HOME,
         parent_source: 'breadcrumb',
-        depth_from_home: 1,
       })),
     ],
     internal_linking: {
@@ -80,16 +76,6 @@ function architecture(overrides: Record<string, unknown> = {}) {
           title: 'Boots',
           page_kind: 'product',
         },
-      ],
-    },
-    structure_depth: {
-      measured_page_count: 3,
-      unmeasured_page_count: 0,
-      buckets: [
-        { key: 'depth_0', page_count: 1, percentage: 0.3333 },
-        { key: 'depth_1', page_count: 2, percentage: 0.6667 },
-        { key: 'depth_2', page_count: 0, percentage: 0 },
-        { key: 'depth_3_plus', page_count: 0, percentage: 0 },
       ],
     },
     architecture_formula_version: 'sh-architecture-1',
@@ -154,7 +140,6 @@ describe('Architecture panel', () => {
       page_kind: 'product',
       parent_site_url_id: HOME,
       parent_source: 'url_parent',
-      depth_from_home: 1,
     }));
     stubArchitecture({ nodes: [home, ...pages] });
     renderWithProviders(<ArchitecturePanel projectId={PROJECT} crawlId={CRAWL} />);
@@ -221,13 +206,13 @@ describe('Architecture panel', () => {
   it('names why coverage fell short instead of only that it did', async () => {
     stubArchitecture({
       coverage_state: 'unknown',
-      coverage_reasons: ['discovery_failed', 'frontier_not_exhausted'],
+      coverage_reasons: ['url_map_failed', 'tracked_pages_below_site'],
     });
     renderWithProviders(<ArchitecturePanel projectId={PROJECT} crawlId={CRAWL} />);
 
     expect(await screen.findByText('Coverage unknown')).toBeInTheDocument();
-    expect(screen.getByText(/a discovery request failed/)).toBeInTheDocument();
-    expect(screen.getByText(/the crawl finished with URLs still queued/)).toBeInTheDocument();
+    expect(screen.getByText(/the site map request failed/)).toBeInTheDocument();
+    expect(screen.getByText(/the site lists more pages than the crawl tracks/)).toBeInTheDocument();
   });
 
   it('opens the pages the orphan count refers to from the count itself', async () => {

@@ -37,7 +37,7 @@ export function finalizeAudit(
       .selectAll()
       .where('workspace_id', '=', workspaceId)
       .where('id', '=', auditId)
-      .forUpdate()
+      .forNoKeyUpdate()
       .executeTakeFirst();
     if (!audit || policy.audits.constants.audit_terminal_statuses.includes(audit.status))
       return null;

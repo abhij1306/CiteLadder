@@ -18,7 +18,7 @@ import {
 import { SettingsPage } from '@/components/templates/settings-page';
 import { TabPanel, TabRail, TabsRoot } from '@/components/ui/tabs';
 import { readErrorProps } from '@/components/ui/notice';
-import { projectQueries } from '@/lib/api/projects';
+import { projectKnowledgeQueries } from '@/lib/api/project-knowledge';
 import type { BrandProfile, Project } from '@citeladder/contracts';
 import { CONTEXT_FILL_TAB, CONTEXT_TABS, type ContextTab } from '@/lib/agent/context-tabs';
 import { stringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
@@ -46,7 +46,9 @@ function ContextWorkspace({
   project,
 }: Readonly<{ workspaceId: string; project: Project }>) {
   const [requestedTab, setTab] = useUrlState('tab', CONTEXT_TAB_CODEC);
-  const profile = useQuery(projectQueries.brandProfile({ workspaceId, projectId: project.id }));
+  const profile = useQuery(
+    projectKnowledgeQueries.brandProfile({ workspaceId, projectId: project.id }),
+  );
   const facts = useBrandFacts();
   const form = useBrandProfileForm({
     projectId: project.id,

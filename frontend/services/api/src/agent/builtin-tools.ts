@@ -284,6 +284,16 @@ function staged(
 const saved = (title: string) => ` saved ('${title}'). Reply now.`;
 const sameTitle = (left: string, right: string) =>
   left.trim().toLocaleLowerCase() === right.trim().toLocaleLowerCase();
+const TITLE_HEADING = /^\s*#[ \t]+([^\n]+?)[ \t]*(?:\n+|$)/u;
+
+function withoutTitleHeading(title: string, body: string): string {
+  let rest = body;
+  for (let heading = TITLE_HEADING.exec(rest); heading; heading = TITLE_HEADING.exec(rest)) {
+    if (!sameTitle(heading[1] ?? '', title)) break;
+    rest = rest.slice(heading[0].length);
+  }
+  return rest.trim() ? rest : body;
+}
 
 function repeatedSave(state: DocumentState, requested: number | null | undefined, title: string) {
   const repeat =
@@ -340,7 +350,10 @@ export function saveDocument(
         ...fields,
         format_id: format,
         title: scrubRecordRefs(fields.title, state.personIds),
-        body: scrubRecordRefs(fields.body, state.personIds),
+        body: scrubRecordRefs(
+          usesFormats(skill) ? fields.body : withoutTitleHeading(fields.title, fields.body),
+          state.personIds,
+        ),
       },
     },
     bounds,

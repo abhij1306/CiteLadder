@@ -137,13 +137,12 @@ describe('CompetitorSuggestions', () => {
   it('shows the reason the server gives when an accept is refused, without Try again', async () => {
     const user = userEvent.setup({ delay: null });
     acceptCompetitorSuggestion.mockRejectedValueOnce(
-      new ApiError(
-        'This project tracks the maximum of 5 competitors. Remove one to add another.',
-        409,
-        '',
-        undefined,
-        { code: 'competitor_limit' },
-      ),
+      new ApiError({
+        message: 'This project tracks the maximum of 5 competitors. Remove one to add another.',
+        status: 409,
+        body: '',
+        code: 'competitor_limit',
+      }),
     );
     renderSuggestions();
     await user.click(screen.getByRole('button', { name: 'Accept Northstar as a competitor' }));

@@ -52,7 +52,7 @@ const DETAIL = {
   spread: VALUE,
   columns: cn(
     textRoleClass('caption'),
-    'flex min-h-tag min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap tabular-nums',
+    'flex min-h-6 min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap tabular-nums',
   ),
   record: 'flex min-w-0 items-center justify-between gap-3',
   prose: cn(textRoleClass('body'), 'min-w-0 max-w-prose text-pretty'),

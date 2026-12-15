@@ -15,7 +15,7 @@ afterAll(async () => {
 });
 
 async function failed(seed: SiteSeed, errorCode: string, status: number | null) {
-  const id = await fixtures.task(seed, 'discover');
+  const id = await fixtures.task(seed, 'analyze');
   await db
     .updateTable('site_crawl_tasks')
     .set({ status: 'failed', error_code: errorCode })

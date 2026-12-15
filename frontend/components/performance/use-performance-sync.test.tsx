@@ -103,6 +103,31 @@ describe('Performance sync refresh', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sync now' }));
     expect(await screen.findByText('2/2')).toBeVisible();
   });
+
+  it('does not refresh again when the screen reopens after the batch settled', async () => {
+    syncNow.mockResolvedValue([
+      {
+        connection_id: '33333333-3333-4333-8333-333333333333',
+        sync_run_id: '44444444-4444-4444-8444-444444444444',
+      },
+    ]);
+    getSync.mockResolvedValue({ status: 'succeeded', processing: false });
+    const queryClient = testQueryClient();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const first = renderWithProviders(<Sync projectId="11111111-1111-4111-8111-111111111111" />, {
+      queryClient,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sync now' }));
+    await waitFor(() => expect(invalidate).toHaveBeenCalled());
+    const settledRefreshes = invalidate.mock.calls.length;
+    first.unmount();
+
+    renderWithProviders(<Sync projectId="11111111-1111-4111-8111-111111111111" />, {
+      queryClient,
+    });
+    expect(await screen.findByRole('button', { name: 'Sync now' })).toBeVisible();
+    expect(invalidate).toHaveBeenCalledTimes(settledRefreshes);
+  });
 });
 
 describe('Performance sync scope', () => {

@@ -225,8 +225,6 @@ for (const width of [1280, 390]) {
       .filter({ hasText: /^Explain the first recommendation\.$/ });
     await expect(followUp).toBeVisible();
     const result = page.getByRole('region', { name: 'Pricing page edits' });
-    // Polled: the list can still be settling the refetched turn when the sent
-    // message first paints (about 1 run in 50 under parallel load).
     await expect
       .poll(() =>
         result.evaluate((element) => {

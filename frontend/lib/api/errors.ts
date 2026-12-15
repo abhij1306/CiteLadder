@@ -19,21 +19,31 @@ export class ApiError extends Error {
   readonly retryable?: boolean;
   readonly retryAfterSeconds?: number;
 
-  constructor(
-    message: string,
-    status: number,
-    body: string,
-    requestId?: string,
-    options?: { code?: string; retryable?: boolean; retryAfterSeconds?: number },
-  ) {
+  constructor({
+    message,
+    status,
+    body,
+    requestId,
+    code,
+    retryable,
+    retryAfterSeconds,
+  }: Readonly<{
+    message: string;
+    status: number;
+    body: string;
+    requestId?: string;
+    code?: string;
+    retryable?: boolean;
+    retryAfterSeconds?: number;
+  }>) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.body = body;
     this.requestId = requestId;
-    this.code = options?.code;
-    this.retryable = options?.retryable;
-    this.retryAfterSeconds = options?.retryAfterSeconds;
+    this.code = code;
+    this.retryable = retryable;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 

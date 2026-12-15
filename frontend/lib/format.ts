@@ -114,33 +114,37 @@ export const GRANULARITY_OPTIONS: readonly { value: BucketGranularity; label: st
 export function formatShortDate(isoDay: string): string {
   const date = new Date(`${isoDay}T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return isoDay;
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return dateFormat('short-date', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(date);
 }
 
 export function formatWindowDate(isoDay: string): string {
   const date = new Date(`${isoDay}T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return isoDay;
-  return date.toLocaleDateString('en-US', {
+  return dateFormat('window-date', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
     timeZone: 'UTC',
-  });
+  }).format(date);
 }
 
 export function formatMonth(isoMonth: string): string {
   const date = new Date(`${isoMonth.slice(0, 7)}-01T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return isoMonth;
-  return date.toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  return dateFormat('month', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date);
 }
 
 const dateFormats = new Map<string, Intl.DateTimeFormat>();
 
-function dateFormat(variant: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  const key = `${variant}\u0000${options.timeZone}`;
+export function dateFormat(
+  variant: string,
+  options: Intl.DateTimeFormatOptions,
+  locale = 'en-US',
+): Intl.DateTimeFormat {
+  const key = `${variant}\u0000${options.timeZone}\u0000${locale}`;
   let format = dateFormats.get(key);
   if (!format) {
-    format = new Intl.DateTimeFormat('en-US', options);
+    format = new Intl.DateTimeFormat(locale, options);
     dateFormats.set(key, format);
   }
   return format;
@@ -315,10 +319,13 @@ function wordStart(text: string, start: number): number {
   return next < 0 || text.length - moved < URL_TAIL_MIN ? start : moved;
 }
 
-export function urlCut(text: string): { head: string; tail: string } {
+export function urlCut(
+  text: string,
+  keep: 'segment' | 'words' = 'segment',
+): { head: string; tail: string } {
   if (/\s/u.test(text) && !text.includes('/')) return { head: '', tail: text };
   const slash = text.replace(/\/$/u, '').lastIndexOf('/');
-  const keepSegment = slash > 0 && text.length - slash <= URL_SEGMENT_KEPT;
+  const keepSegment = keep === 'segment' && slash > 0 && text.length - slash <= URL_SEGMENT_KEPT;
   const start = keepSegment ? slash : wordStart(text, Math.max(0, text.length - URL_TAIL_KEPT));
   return { head: text.slice(0, start), tail: text.slice(start) };
 }

@@ -238,7 +238,7 @@ function ScoredInventoryState({
   exportPages: ExportPages | undefined;
 }>) {
   const { view, pageKind, query } = usePagesInventoryState();
-  const { rule, indexable, depth, score } = usePagesFilterState();
+  const { rule, indexable, score } = usePagesFilterState();
   const [sort, setSort] = useState<PagesSort>(() => initialPagesSort(requestedSort));
 
   const activeViewParams: PagesParams =
@@ -246,7 +246,7 @@ function ScoredInventoryState({
       ? { ...VIEW_PARAMS.monitored, status: 'completed' }
       : VIEW_PARAMS[view];
   const filters: PageFilterParams = {
-    ...pagesFilterParams({ rule, indexable, depth, score }),
+    ...pagesFilterParams({ rule, indexable, score }),
     ...activeViewParams,
     page_kind: pageKind || undefined,
     query: query || undefined,

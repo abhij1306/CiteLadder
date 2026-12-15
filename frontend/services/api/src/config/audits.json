@@ -26,31 +26,18 @@
     "entity_matching_version": "entity-matching-1",
     "context_window_tokens": 12,
     "alias_connector_part_min_chars": 3,
-    "entity_context_seed_max": 12,
     "entity_terms_max": 20,
-    "common_noun_names": [
-      "apple",
-      "dove",
-      "gap",
-      "indeed",
-      "jaguar",
-      "linear",
-      "mercury",
-      "monday",
-      "nest",
-      "next",
-      "notion",
-      "oracle",
-      "orange",
-      "puma",
-      "ring",
-      "shell",
-      "slack",
-      "square",
-      "subway",
-      "target",
-      "zoom"
-    ],
+    "inline_link_skip_hosts": ["google.com", "images.openai.com", "localhost", "127.0.0.1"],
+    "common_word": {
+      "threshold": 0.3,
+      "deadline_seconds": 10,
+      "judge_max": 24,
+      "question": "state.name is a brand name. Written in lowercase inside an ordinary English sentence, would this exact word normally be read as a common English word rather than as a brand?",
+      "choices": {
+        "common_word": "Read as a common English word",
+        "distinctive": "Read as a brand name"
+      }
+    },
     "fanout_feature_rules": {
       "community": ["reddit", "forum", "discussion", "experiences"],
       "review": ["review", "reviews", "rating", "ratings", "customer feedback"],
@@ -123,6 +110,12 @@
       "env": ["AUDIT_CAPACITY_CONCURRENCY_RETRY_SECONDS"],
       "type": "float",
       "default": 2.0,
+      "exclusive_minimum": 0
+    },
+    "capacity_wait_park_seconds": {
+      "env": ["AUDIT_CAPACITY_WAIT_PARK_SECONDS"],
+      "type": "float",
+      "default": 30.0,
       "exclusive_minimum": 0
     },
     "poll_interval_seconds": {
@@ -288,9 +281,9 @@
   },
   "commerce_versions": {
     "template_version": "commerce-buyer-prompts-1",
-    "parser_version": "commerce-recommendation-parser-1",
-    "matcher_version": "commerce-recommendation-matcher-1",
+    "parser_version": "commerce-recommendation-parser-5",
+    "matcher_version": "commerce-recommendation-matcher-3",
     "formula_version": "commerce-shelf-formulas-1",
-    "resolver_template_version": "commerce-shelf-resolver-1"
+    "resolver_template_version": "commerce-shelf-resolver-2"
   }
 }

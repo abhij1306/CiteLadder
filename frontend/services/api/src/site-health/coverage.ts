@@ -8,16 +8,11 @@ import { failedAs } from './task-outcome.ts';
 import { kindPriority } from './url-admission.ts';
 
 export type CoverageSignals = {
-  sampleMode: boolean;
   cancelled: boolean;
   discoveryStatus: string;
   requestedPageLimit: number;
-  frontierLimit: number;
   admittedUrlCount: number;
   observationCount: number;
-  pendingFrontierCount: number;
-  discoveryTaskCount: number;
-  failedDiscoveryTaskCount: number;
   analyzedUrlCount: number;
   failedUrlCount: number;
   /** This crawl's automatic analysis allowance (the monitored-URL limit); null when none was recorded. */
@@ -29,47 +24,33 @@ export type CoverageSignals = {
     unreadDocuments: number;
     tracked: number;
   } | null;
+  map?: { failed: boolean; partial: boolean; discovered: number; tracked: number } | null;
 };
 export type ValueKindCoverage = { kind: string; found: number; analyzed: number };
 
-const BOUNDED_DISCOVERY = new Set(['cancelled', 'sample_completed', 'stopped']);
-
-function sitemapPartialReasons(
-  signals: CoverageSignals,
-  sitemap: NonNullable<CoverageSignals['sitemap']>,
-) {
-  const reasons: string[] = [];
-  if (sitemap.limitReached) reasons.push('sitemap_limit_reached');
-  if (sitemap.unreadDocuments > 0) reasons.push('sitemap_documents_unread');
-  if (sitemap.tracked < sitemap.discovered) reasons.push('tracked_pages_below_site');
-  if (signals.cancelled) reasons.push('discovery_bounded_or_stopped');
-  return reasons;
-}
-
-function partialReasons(signals: CoverageSignals) {
-  if (signals.sitemap) return sitemapPartialReasons(signals, signals.sitemap);
-  const reasons: string[] = [];
-  if (
-    signals.requestedPageLimit > 0 &&
-    signals.admittedUrlCount >= signals.requestedPageLimit &&
-    signals.pendingFrontierCount > 0
-  )
-    reasons.push('requested_page_limit_reached');
-  if (signals.frontierLimit > 0 && signals.admittedUrlCount >= signals.frontierLimit)
-    reasons.push('frontier_limit_reached');
-  if (signals.pendingFrontierCount > 0) reasons.push('frontier_not_exhausted');
-  const bounded =
-    signals.sampleMode ||
-    signals.cancelled ||
-    BOUNDED_DISCOVERY.has(signals.discoveryStatus) ||
-    !signals.discoveryTaskCount;
-  if (bounded) reasons.push('discovery_bounded_or_stopped');
-  return reasons;
+function partialReasons({ sitemap, map, cancelled }: CoverageSignals) {
+  if (!sitemap && !map) return ['discovery_bounded_or_stopped'];
+  const reasons = new Set<string>();
+  const add = (reason: string, when: boolean) => {
+    if (when) reasons.add(reason);
+  };
+  if (sitemap) {
+    add('sitemap_limit_reached', sitemap.limitReached);
+    add('sitemap_documents_unread', sitemap.unreadDocuments > 0);
+    add('tracked_pages_below_site', sitemap.tracked < sitemap.discovered);
+    add('discovery_bounded_or_stopped', cancelled);
+  }
+  if (map) {
+    add('url_map_failed', map.failed);
+    add('url_map_partial', map.partial);
+    add('tracked_pages_below_site', map.tracked < map.discovered);
+    add('discovery_bounded_or_stopped', cancelled);
+  }
+  return [...reasons];
 }
 
 function unknownReasons(signals: CoverageSignals) {
   const reasons: string[] = [];
-  if (signals.failedDiscoveryTaskCount) reasons.push('discovery_failed');
   if (!signals.observationCount) reasons.push('no_observed_urls');
   if (signals.discoveryStatus !== 'completed') reasons.push('discovery_not_completed');
   return reasons;
@@ -81,24 +62,21 @@ export function assessCoverage(signals: CoverageSignals) {
   let state = 'complete';
   if (partial.length) state = 'partial';
   else if (unknown.length) state = 'unknown';
-  const exhausted = signals.sitemap ? 'sitemap_exhausted' : 'frontier_exhausted';
+  const exhausted = signals.sitemap ? 'sitemap_exhausted' : 'url_map_exhausted';
   const reasons = state === 'complete' ? [exhausted] : [...partial, ...unknown];
   return {
     state,
     evidence: {
       reasons,
       requested_page_limit: signals.requestedPageLimit,
-      frontier_limit: signals.frontierLimit,
       admitted_url_count: signals.admittedUrlCount,
       observation_count: signals.observationCount,
-      pending_frontier_count: signals.pendingFrontierCount,
-      discovery_task_count: signals.discoveryTaskCount,
-      failed_discovery_task_count: signals.failedDiscoveryTaskCount,
       analyzed_url_count: signals.analyzedUrlCount,
       failed_url_count: signals.failedUrlCount,
       automatic_limit: signals.automaticLimit,
       value_kinds: signals.valueKinds ?? [],
       sitemap: signals.sitemap ?? null,
+      url_map: signals.map ?? null,
     },
   };
 }
@@ -113,28 +91,22 @@ const EXPECTED_KINDS: readonly string[] = policy.site_health.crawl.coverage_expe
 
 export async function valueKindCoverage(db: Database, crawl: Crawl): Promise<ValueKindCoverage[]> {
   const rows = await db
-    .selectFrom('site_discovery_frontier as f')
-    .leftJoin('site_urls as u', (join) =>
-      join
-        .onRef('u.url_hash', '=', 'f.url_hash')
-        .onRef('u.workspace_id', '=', 'f.workspace_id')
-        .on('u.project_id', '=', crawl.project_id),
-    )
+    .selectFrom('site_url_observations as o')
     .leftJoin('site_page_analyses as a', (join) =>
       join
-        .onRef('a.site_url_id', '=', 'u.id')
-        .onRef('a.workspace_id', '=', 'u.workspace_id')
+        .onRef('a.site_url_id', '=', 'o.site_url_id')
+        .onRef('a.workspace_id', '=', 'o.workspace_id')
         .on('a.crawl_id', '=', crawl.id)
         .on('a.is_current', '=', true),
     )
     .select([
-      'f.value_kind as kind',
-      sql<number>`count(distinct f.url_hash)::int`.as('found'),
+      'o.value_kind as kind',
+      sql<number>`count(distinct o.site_url_id)::int`.as('found'),
       sql<number>`count(distinct a.site_url_id)::int`.as('analyzed'),
     ])
-    .where('f.workspace_id', '=', crawl.workspace_id)
-    .where('f.crawl_id', '=', crawl.id)
-    .groupBy('f.value_kind')
+    .where('o.workspace_id', '=', crawl.workspace_id)
+    .where('o.crawl_id', '=', crawl.id)
+    .groupBy('o.value_kind')
     .execute();
   if (!rows.length) return [];
   const seen = new Set(rows.map((row) => row.kind));
@@ -188,46 +160,41 @@ async function sitemapCoverage(db: Database, crawl: Crawl) {
   };
 }
 
+function mapCoverage(crawl: Crawl, tracked: number) {
+  if (crawl.sample_mode) return null;
+  const map = record(record(crawl.site_facts).url_map);
+  if (map.state !== 'mapped' && map.state !== 'failed') return null;
+  return {
+    failed: map.state === 'failed',
+    partial: map.partial === true,
+    discovered: Number(map.url_count) || 0,
+    tracked,
+  };
+}
+
 async function coverageSignals(db: Database, crawl: Crawl): Promise<CoverageSignals> {
-  const discovery = await db
-    .selectFrom('site_crawl_tasks')
-    .select([
-      sql<number>`count(*)::int`.as('total'),
-      sql<number>`count(*) filter (where status = 'failed' and not ${expectedTaskFailure})::int`.as(
-        'failed',
-      ),
-    ])
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('crawl_id', '=', crawl.id)
-    .where('task_kind', '=', 'discover')
-    .executeTakeFirstOrThrow();
-  const frontier = await db
-    .selectFrom('site_discovery_frontier')
-    .select(sql<number>`count(*)::int`.as('count'))
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('crawl_id', '=', crawl.id)
-    .where('status', '=', 'pending')
-    .executeTakeFirstOrThrow();
   const observations = await db
-    .selectFrom('site_url_observations')
-    .select(sql<number>`count(*)::int`.as('count'))
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('project_id', '=', crawl.project_id)
-    .where('crawl_id', '=', crawl.id)
+    .selectFrom('site_url_observations as o')
+    .select([
+      sql<number>`count(*)::int`.as('count'),
+      sql<number>`count(*) filter (where o.source_kind = 'map' and exists (
+        select 1 from site_crawl_tasks t
+        where t.workspace_id = o.workspace_id and t.crawl_id = o.crawl_id
+          and t.site_url_id = o.site_url_id and t.task_kind = 'analyze'))::int`.as('mapTracked'),
+    ])
+    .where('o.workspace_id', '=', crawl.workspace_id)
+    .where('o.project_id', '=', crawl.project_id)
+    .where('o.crawl_id', '=', crawl.id)
     .executeTakeFirstOrThrow();
   const config = record(crawl.configuration);
   return {
     sitemap: await sitemapCoverage(db, crawl),
-    sampleMode: crawl.sample_mode,
+    map: mapCoverage(crawl, observations.mapTracked),
     cancelled: crawl.status === 'cancelled',
     discoveryStatus: crawl.discovery_status,
     requestedPageLimit: Number(crawl.discovery_requested_count || config.requested_page_limit || 0),
-    frontierLimit: Number(config.max_frontier_urls || 0),
     admittedUrlCount: crawl.admitted_url_count,
     observationCount: observations.count,
-    pendingFrontierCount: frontier.count,
-    discoveryTaskCount: discovery.total,
-    failedDiscoveryTaskCount: discovery.failed,
     analyzedUrlCount: crawl.analyzed_url_count,
     failedUrlCount: crawl.failed_url_count,
     automaticLimit: allowance(config[policy.site_health.crawl.automatic_monitor_limit_key]),

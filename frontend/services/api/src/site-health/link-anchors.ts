@@ -1,13 +1,10 @@
 import { policy } from '../config.ts';
-import { record } from '../db/json.ts';
 import { compareText } from '../text-order.ts';
-import type { LinkEdge, LinkPage } from './link-graph.ts';
+import { normalizedText as normalized, type CompactPage } from './link-compact.ts';
+import type { LinkEdges } from './link-edges.ts';
 
 const p = policy.site_health.link_metrics;
 const stopWords = new Set(policy.content_differentiation.stop_words);
-function normalized(text: string) {
-  return text.toLowerCase().trim().replaceAll(/\s+/gu, ' ');
-}
 function tokens(text: string) {
   return new Set(
     normalized(text)
@@ -30,7 +27,7 @@ type Diagnostic = {
   title_coverage: number | null;
   h1_coverage: number | null;
 };
-function diagnoses(text: string, target: LinkPage | undefined, destinations: Set<string>) {
+function diagnoses(text: string, target: CompactPage | undefined, destinations: Set<string>) {
   const rows: { kind: string; title: number | null; h1: number | null }[] = [];
   if (p.generic_texts.includes(text) || /^(?:https?:\/\/|www\.)/u.test(text))
     rows.push({ kind: 'generic', title: null, h1: null });
@@ -38,12 +35,8 @@ function diagnoses(text: string, target: LinkPage | undefined, destinations: Set
     rows.push({ kind: 'repeated_destination', title: null, h1: null });
   if (!target) return rows;
   const terms = tokens(text);
-  const title = coverage(terms, typeof target.facts.title === 'string' ? target.facts.title : '');
-  const headings = record(target.facts.headings).h1_texts;
-  const h1 = coverage(
-    terms,
-    Array.isArray(headings) ? headings.filter((value) => typeof value === 'string').join(' ') : '',
-  );
+  const title = coverage(terms, target.title);
+  const h1 = coverage(terms, target.h1);
   if (
     title !== null &&
     h1 !== null &&
@@ -57,17 +50,14 @@ function diagnoses(text: string, target: LinkPage | undefined, destinations: Set
     });
   return rows;
 }
-export function anchorDestinations(outgoing: Map<string, LinkEdge[]>) {
+export function anchorDestinations(edges: LinkEdges) {
   const destinations = new Map<string, Set<string>>();
-  for (const sourceEdges of outgoing.values())
-    for (const edge of sourceEdges)
-      for (const fact of edge.anchors) {
-        const text = normalized(fact.text);
-        if (!text) continue;
-        const urls = destinations.get(text) ?? new Set<string>();
-        urls.add(edge.targetUrl);
-        destinations.set(text, urls);
-      }
+  for (let edge = 0; edge < edges.size; edge += 1)
+    for (const { text } of edges.anchors(edge)) {
+      const urls = destinations.get(text) ?? new Set<string>();
+      urls.add(edges.targetUrl(edge));
+      destinations.set(text, urls);
+    }
   return destinations;
 }
 type Diagnosis = ReturnType<typeof diagnoses>[number];
@@ -98,19 +88,17 @@ function group(
   grouped.set(key, row);
 }
 export function anchorDiagnostics(
-  edges: LinkEdge[],
-  pages: Map<string, LinkPage>,
+  outs: number[],
+  { edges, pages }: { edges: LinkEdges; pages: CompactPage[] },
   destinations: Map<string, Set<string>>,
 ) {
   const grouped = new Map<string, Diagnostic>();
-  for (const edge of edges) {
-    const target = edge.target ? pages.get(edge.target) : undefined;
-    for (const fact of edge.anchors) {
-      const text = normalized(fact.text);
-      if (!text) continue;
-      const urls = destinations.get(text)!;
+  for (const edge of outs) {
+    const target = edges.target(edge) >= 0 ? pages[edges.target(edge)] : undefined;
+    for (const { text, region } of edges.anchors(edge)) {
+      const urls = destinations.get(text) ?? new Set<string>();
       for (const spec of diagnoses(text, target, urls))
-        group(grouped, spec, text, edge.targetUrl, fact.region, urls);
+        group(grouped, spec, text, edges.targetUrl(edge), region, urls);
     }
   }
   return [...grouped]

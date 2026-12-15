@@ -17,7 +17,7 @@ const architectureShape = {
 
 const pageListEvidenceSchema = z.object({
   ...architectureShape,
-  pages: z.array(evidencePageSchema.extend({ depth_from_home: count().nullable() })),
+  pages: z.array(evidencePageSchema),
 });
 
 const unreachablePagesEvidenceSchema = pageListEvidenceSchema.extend({
@@ -78,7 +78,6 @@ export type UnhubbedPageKindEvidence = z.input<typeof unhubbedPageKindEvidenceSc
 export type SitewideLinkEvidence = z.input<typeof sitewideLinkEvidenceSchema>;
 
 export const siteLevelRuleSchema = z.enum([
-  'architecture.excessive_depth',
   'architecture.breadcrumb_hierarchy_conflict',
   'architecture.orphan_pages',
   'architecture.parentless_detail_pages',
@@ -95,7 +94,6 @@ export type SiteLevelRule = z.infer<typeof siteLevelRuleSchema>;
 export const siteLevelFindingSchema = z.discriminatedUnion('rule_id', [
   z.object({
     rule_id: siteLevelRuleSchema.extract([
-      'architecture.excessive_depth',
       'architecture.breadcrumb_hierarchy_conflict',
       'architecture.orphan_pages',
       'architecture.parentless_detail_pages',

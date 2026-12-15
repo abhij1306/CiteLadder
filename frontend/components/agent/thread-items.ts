@@ -57,7 +57,10 @@ function repeatedFailure(
     : null;
 }
 
-export function threadItems(detail: AgentChatDetail, placed: ReadonlySet<string>): ThreadItem[] {
+export function threadItems(
+  detail: Pick<AgentChatDetail, 'messages' | 'latest_run'>,
+  placed: ReadonlySet<string>,
+): ThreadItem[] {
   const items: ThreadItem[] = [];
   const last = detail.messages.at(-1);
   const latest = endedOutcome(detail.latest_run);

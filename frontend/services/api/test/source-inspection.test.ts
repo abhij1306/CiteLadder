@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { afterAll, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 import { policy } from '../src/config.ts';
 import { record } from '../src/db/json.ts';
 import { enqueueTask } from '../src/queue/enqueue.ts';
 import { createWebsiteFetcher } from '../src/safe-fetch.ts';
 import { authorizeAcquisition } from '../src/web-evidence/acquisition.ts';
+import { nimbleSettings } from '../src/web-evidence/nimble-client.ts';
 import { pageIdentity } from '../src/source-pages/identity.ts';
 import { claimPages, spendRedirect } from '../src/source-pages/admission.ts';
 import { assessPage } from '../src/source-pages/assessment.ts';
@@ -73,6 +75,7 @@ async function seed(urls = ['https://publisher.test/review']) {
 const inspectedFetch = (url: string): FetchOutcome => ({
   outcome: 'inspected',
   requestedUrl: url,
+  via: { provider: 'nimble', driver: 'vx6' },
   response: {
     finalUrl: url,
     status: 200,
@@ -274,61 +277,108 @@ it('stops counting a reading judged against an outdated roster until the page is
   ]);
   expect(await gaps()).toEqual([]);
 });
-it('runs recorded acquisition through persisted admission, robots refusal and batch handoff without resending fresh evidence', async () => {
-  const own = await seed(['https://publisher.test/review', 'https://publisher.test/private']);
-  const send = vi.fn(async (url: URL) => {
-    expect(
-      await db
-        .selectFrom('source_page_inspection_spend')
-        .select('id')
-        .where('project_id', '=', own.projectId)
-        .execute(),
-    ).toHaveLength(2);
-    return url.pathname === '/robots.txt'
-      ? {
-          status: 200,
-          location: undefined,
-          type: 'text/plain',
-          body: Buffer.from('User-agent: *\nDisallow: /private'),
-        }
-      : {
-          status: 200,
-          location: undefined,
-          type: 'text/html',
-          body: Buffer.from(
-            `<h1>Acme review</h1><p>${'Acme tools are measured here. '.repeat(30)}</p>`,
-          ),
-        };
+it('inspects claimed pages through one provider batch, keeps a provider block distinct and does not resend fresh evidence', async () => {
+  const own = await seed(['https://publisher.test/review', 'https://publisher.test/walled']);
+  const html = `<h1>Acme review</h1><p>${'Acme tools are measured here. '.repeat(30)}</p>`;
+  const submitted: unknown[] = [];
+  const transport = vi.fn(async (url: unknown, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/v2/extract/batch') {
+      expect(
+        await db
+          .selectFrom('source_page_inspection_spend')
+          .select('id')
+          .where('project_id', '=', own.projectId)
+          .execute(),
+      ).toHaveLength(2);
+      const body = z
+        .object({ inputs: z.array(z.object({ url: z.string() })) })
+        .parse(JSON.parse(String(init?.body)));
+      submitted.push(...body.inputs.map((input) => input.url));
+      return Response.json({
+        batch_id: 'batch-1',
+        batch_size: body.inputs.length,
+        tasks: body.inputs.map((input) => ({
+          id: new URL(input.url).pathname,
+          state: 'pending',
+          input,
+        })),
+      });
+    }
+    if (path === '/v2/batches/batch-1/progress')
+      return Response.json({
+        status: 'success',
+        id: 'batch-1',
+        completed: true,
+        completed_count: 2,
+        progress: 1,
+      });
+    if (path === '/v2/batches/batch-1')
+      return Response.json({
+        tasks: [
+          { id: '/review', state: 'success', status_code: 200 },
+          { id: '/walled', state: 'error', status_code: 403, error_type: 'blocked' },
+        ],
+      });
+    if (path === '/v2/tasks/%2Freview/results')
+      return Response.json({
+        url: 'https://publisher.test/review',
+        status: 'success',
+        status_code: 200,
+        data: { html, headers: { 'content-type': 'text/html' } },
+        metadata: { driver: 'vx8' },
+      });
+    throw new Error(`unexpected ${path}`);
   });
-  const execute = sourcePageInspector(
-    createWebsiteFetcher(async () => [{ address: '93.184.216.34', family: 4 }], send),
-  );
+  const execute = sourcePageInspector({
+    transport,
+    settings: { ...nimbleSettings({}), nimble_api_key: 'test-only', web_extract_poll_seconds: 0 },
+  });
   const context = { db, maxAttempts: 2, checkCancelled: async () => {} };
   await execute(own.task, context);
   await execute(own.task, context);
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(submitted.toSorted()).toEqual([
+    'https://publisher.test/review',
+    'https://publisher.test/walled',
+  ]);
   const pages = await db
     .selectFrom('source_pages')
     .select(['canonical_url', 'inspection_state'])
     .where('project_id', '=', own.projectId)
     .orderBy('canonical_url')
     .execute();
-  expect(pages.map((row) => row.inspection_state)).toEqual(['blocked', 'inspected']);
+  expect(pages.map((row) => row.inspection_state)).toEqual(['inspected', 'blocked']);
   expect(
     await db
       .selectFrom('source_page_snapshots')
-      .select(['outcome', 'outcome_reason', 'robots_state', 'status_code'])
+      .select([
+        'outcome',
+        'outcome_reason',
+        'robots_state',
+        'status_code',
+        'fetch_provider',
+        'fetch_driver',
+      ])
       .where('project_id', '=', own.projectId)
       .orderBy('outcome')
       .execute(),
   ).toEqual([
     {
       outcome: 'blocked',
-      outcome_reason: 'robots_disallowed',
-      robots_state: 'disallowed',
-      status_code: null,
+      outcome_reason: 'provider_blocked',
+      robots_state: null,
+      status_code: 403,
+      fetch_provider: 'nimble',
+      fetch_driver: null,
     },
-    { outcome: 'inspected', outcome_reason: null, robots_state: 'allowed', status_code: 200 },
+    {
+      outcome: 'inspected',
+      outcome_reason: null,
+      robots_state: null,
+      status_code: 200,
+      fetch_provider: 'nimble',
+      fetch_driver: 'vx8',
+    },
   ]);
   expect(
     await db

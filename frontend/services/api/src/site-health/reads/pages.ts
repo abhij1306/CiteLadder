@@ -3,7 +3,7 @@ import {
   pageDetailSchema,
   pagesPageSchema,
 } from '@citeladder/contracts/site-health';
-import { sql } from 'kysely';
+import { sql, type RawBuilder } from 'kysely';
 
 import { policy } from '../../config.ts';
 import type { Database } from '../../db/database.ts';
@@ -13,7 +13,6 @@ import { notFound } from '../../errors.ts';
 import { loadCrawl, rootFailure, type Crawl } from './crawl.ts';
 import { pageFilterFingerprint, type PageRowFilters } from './page-filters.ts';
 import {
-  linkedFrom,
   measurementFields,
   pageCursor,
   pageRows,
@@ -21,7 +20,6 @@ import {
   shownIssueFilter,
   type PageRow,
   type PageSort,
-  type Referrer,
 } from './page-rows.ts';
 import {
   issueGroupId,
@@ -32,11 +30,12 @@ import {
   type IssueRow,
 } from './rules.ts';
 import { hash } from '../../crypto-text.ts';
+import { readFactsOnce } from '../facts-sql.ts';
 
 type Paging = { limit: number; cursor: string | null };
 const MAX_EVALUATIONS = policy.site_health.reads.max_detail_evaluations;
 
-const pageSummary = (row: PageRow, referrers: Map<string, Referrer[]>) => ({
+const pageSummary = (row: PageRow) => ({
   site_url_id: row.site_url_id,
   crawl_id: row.crawl_id,
   normalized_url: row.normalized_url,
@@ -45,11 +44,9 @@ const pageSummary = (row: PageRow, referrers: Map<string, Referrer[]>) => ({
   monitored: row.monitored,
   analysis_status: row.analysis_status,
   error_code: row.error_code,
-  linked_from: referrers.get(row.site_url_id) ?? [],
   ...measurementFields(row),
   inbound_count: row.inbound_count,
   main_content_inbound_count: row.main_content_inbound_count,
-  depth_from_home: row.depth_from_home,
 });
 
 const inventoryRow = (row: PageRow) => ({
@@ -59,7 +56,6 @@ const inventoryRow = (row: PageRow) => ({
   title: row.title,
   content_type: row.content_type,
   source: row.source,
-  depth: row.depth,
   monitored: row.monitored,
   first_seen_at: row.first_seen_at?.toISOString() ?? null,
   last_seen_at: row.last_seen_at?.toISOString() ?? null,
@@ -109,19 +105,12 @@ export async function pages(
   paging: Paging,
 ) {
   const crawl = await loadCrawl(db, workspaceId, crawlId);
-  const [{ items, next, referrers }, root] = await Promise.all([
-    window(db, crawl, 'pages', filters, sort, paging).then(async (page) => ({
-      ...page,
-      referrers: await linkedFrom(
-        db,
-        crawl,
-        page.items.map((row) => row.site_url_id),
-      ),
-    })),
+  const [{ items, next }, root] = await Promise.all([
+    window(db, crawl, 'pages', filters, sort, paging),
     rootFailure(db, crawl),
   ]);
   return pagesPageSchema.parse({
-    items: items.map((row) => pageSummary(row, referrers)),
+    items: items.map(pageSummary),
     next_cursor: next,
     root_errors: root.errors,
   });
@@ -136,6 +125,26 @@ export async function requireAdmitted(db: Database, crawl: Crawl, siteUrlId: str
     .executeTakeFirst();
   if (observed === undefined) throw notFound('Site URL');
 }
+
+const detailFacts = (facts: RawBuilder<unknown>) =>
+  sql<Record<string, unknown>>`jsonb_build_object(
+    'title', ${facts} -> 'title',
+    'meta_description', ${facts} -> 'meta_description',
+    'canonical_url', ${facts} -> 'canonical_url',
+    'robots', ${facts} -> 'robots',
+    'headings', jsonb_build_object('h1_count', ${facts} -> 'headings' -> 'h1_count',
+      'counts', ${facts} -> 'headings' -> 'counts'),
+    'links', jsonb_build_object('anchors',
+      case when jsonb_typeof(${facts} -> 'links' -> 'anchors') = 'array' then (
+        select coalesce(jsonb_agg(jsonb_build_object('is_internal', x -> 'is_internal')), '[]')
+        from jsonb_array_elements(${facts} -> 'links' -> 'anchors') x) end),
+    'images', jsonb_build_object('count', ${facts} -> 'images' -> 'count',
+      'missing_alt', ${facts} -> 'images' -> 'missing_alt'),
+    'body', jsonb_build_object('word_count', ${facts} -> 'body' -> 'word_count'),
+    'structured_data', jsonb_build_object('types', ${facts} -> 'structured_data' -> 'types'),
+    'delivery', ${facts} -> 'delivery',
+    'blocking_resources', jsonb_build_object('total', ${facts} -> 'blocking_resources' -> 'total')
+  )`;
 
 function pageFacts(facts: Record<string, unknown>) {
   const headings = record(facts.headings);
@@ -196,12 +205,26 @@ export async function pageDetail(
   siteUrlId: string,
 ) {
   const crawl = await loadCrawl(db, workspaceId, crawlId);
-  await requireAdmitted(db, crawl, siteUrlId);
-  const [row] = await pageRows(db, crawl, { filters: { siteUrlId }, sort: 'url', limit: 1 });
-  if (row === undefined) throw notFound('Site URL');
   const workspace = new WorkspaceScope(workspaceId);
-  const [analysis, metric, referrers] = await Promise.all([
-    row.analysis_id === null
+  const [, [row], metric] = await Promise.all([
+    requireAdmitted(db, crawl, siteUrlId),
+    pageRows(db, crawl, { filters: { siteUrlId }, sort: 'url', limit: 1 }),
+    workspace
+      .selectFrom(db, 'site_page_link_metrics')
+      .selectAll()
+      .where('project_id', '=', crawl.project_id)
+      .where('crawl_id', '=', crawl.id)
+      .where('site_url_id', '=', siteUrlId)
+      .where('extractor_version', '=', crawl.extractor_version)
+      .orderBy('created_at')
+      .orderBy('formula_version')
+      .limit(1)
+      .executeTakeFirst(),
+  ]);
+  if (row === undefined) throw notFound('Site URL');
+  const analysisId = row.analysis_id;
+  const [analysis, issues, evaluations] = await Promise.all([
+    analysisId === null
       ? undefined
       : workspace
           .selectFrom(db, 'site_page_analyses')
@@ -221,51 +244,42 @@ export async function pageDetail(
             'audited.rule_catalog_version',
             'audited.scoring_version',
             'site_page_analyses.id',
-            'site_page_analyses.source_evaluation_ids',
             'site_page_analyses.page_kind_evidence',
             'site_page_analyses.page_traits',
             'f.id as artifact_id',
-            'f.normalized_facts',
+            readFactsOnce('f.normalized_facts', detailFacts).as('normalized_facts'),
             'f.decoded_bytes',
           ])
-          .where('site_page_analyses.id', '=', row.analysis_id)
+          .where('site_page_analyses.id', '=', analysisId)
           .executeTakeFirstOrThrow(),
-    workspace
-      .selectFrom(db, 'site_page_link_metrics')
-      .selectAll()
-      .where('project_id', '=', crawl.project_id)
-      .where('crawl_id', '=', crawl.id)
-      .where('site_url_id', '=', siteUrlId)
-      .where('extractor_version', '=', crawl.extractor_version)
-      .orderBy('created_at')
-      .orderBy('formula_version')
-      .limit(1)
-      .executeTakeFirst(),
-    linkedFrom(db, crawl, [siteUrlId]),
-  ]);
-  const evaluationIds = analysis ? strings(analysis.source_evaluation_ids) : [];
-  const [issues, evaluations] = await Promise.all([
-    analysis
-      ? sql<IssueRow>`
+    analysisId === null
+      ? []
+      : sql<IssueRow>`
           select i.*, e.reason_code from site_issues i
           join site_rule_evaluations e on e.analysis_id = i.analysis_id and e.id = i.evaluation_id
-          join site_page_analyses a on a.id = ${analysis.id}
+          join site_page_analyses a on a.id = ${analysisId}
           where i.workspace_id = ${workspaceId} and ${shownIssueFilter('i', 'a')}
           order by i.created_at, i.id`
           .execute(db)
-          .then((result) => result.rows)
-      : [],
-    evaluationIds.length
-      ? workspace
+          .then((result) => result.rows),
+    analysisId === null
+      ? []
+      : workspace
           .selectFrom(db, 'site_rule_evaluations')
           .selectAll()
-          .where((eb) => eb('id', '=', eb.fn.any(eb.val(evaluationIds))))
+          .where((eb) =>
+            eb(
+              'id',
+              '=',
+              eb.fn.any(sql<string[]>`(select a.source_evaluation_ids from site_page_analyses a
+                where a.workspace_id = ${workspaceId} and a.id = ${analysisId})::uuid[]`),
+            ),
+          )
           .orderBy(severityOrder('severity'))
           .orderBy(sql`rule_id collate "C"`)
           .orderBy('id')
           .limit(MAX_EVALUATIONS)
-          .execute()
-      : [],
+          .execute(),
   ]);
   const facts = record(analysis?.normalized_facts);
   const page = {
@@ -284,7 +298,6 @@ export async function pageDetail(
           main_content_inbound_count: metric.main_content_inbound_count,
           main_content_outbound_count: metric.main_content_outbound_count,
           nofollow_inbound_count: metric.nofollow_inbound_count,
-          depth_from_home: metric.depth_from_home,
           source_page_count: metric.source_page_count,
           authority_share: metric.authority_share,
           authority_rank: metric.authority_rank,
@@ -304,7 +317,6 @@ export async function pageDetail(
     title: row.title,
     analysis_status: row.analysis_status,
     error_code: row.error_code,
-    linked_from: referrers.get(siteUrlId) ?? [],
     field_cwv_available: false,
     page_kind_evidence: analysis ? record(analysis.page_kind_evidence) : null,
     page_traits: analysis ? strings(analysis.page_traits) : null,

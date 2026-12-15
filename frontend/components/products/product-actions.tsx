@@ -23,7 +23,7 @@ export function ProductActions({ detail }: Readonly<{ detail: CommerceProductDet
           ) : null
         }
       >
-        <SectionTitle level={3}>Actions</SectionTitle>
+        <SectionTitle>Actions</SectionTitle>
       </SectionHeader>
       {actions.length ? (
         <LedgerList>

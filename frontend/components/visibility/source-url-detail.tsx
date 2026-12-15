@@ -5,7 +5,7 @@ import { Inline, Stack } from '@/components/ui/layout';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { BusyRung } from '@/components/ui/rung-meter';
 import { Section, SectionHeader, SectionStack, SectionTitle } from '@/components/ui/section';
-import { Skeleton } from '@/components/ui/skeleton';
+import { ShapeSkeleton } from '@/components/ui/skeleton-block';
 import { UrlText } from '@/components/ui/table';
 import { TextLink } from '@/components/ui/text-link';
 import { UsageCard } from '@/components/visibility/source-charts';
@@ -49,7 +49,7 @@ export function SourceUrlDetail({
             fallback="The request failed or timed out."
           />
         ) : null}
-        {pending ? <Skeleton variant="facts" /> : null}
+        {pending ? <ShapeSkeleton label="Loading" shape={{ kind: 'facts' }} /> : null}
         {data ? <Overview data={data} /> : null}
       </Section>
 

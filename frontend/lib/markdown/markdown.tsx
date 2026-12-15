@@ -23,6 +23,7 @@ import { phraseChipsPlugin } from './phrase-chips';
 import { leavesForUnknownHost, safeUrlTransform } from './safe-url';
 
 const NO_CHIPS: readonly PhraseChip[] = [];
+const NO_HIGHLIGHTS: readonly Highlight[] = [];
 
 type LeaveGuard = Readonly<{
   knownHosts: readonly string[];
@@ -218,7 +219,7 @@ const MarkdownBody = memo(function MarkdownBody({
 export function ContentMarkdown({
   markdown,
   density = 'default',
-  highlights = [],
+  highlights = NO_HIGHLIGHTS,
   chips = NO_CHIPS,
   knownHosts,
   linkChip,

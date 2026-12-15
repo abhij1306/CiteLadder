@@ -2,20 +2,32 @@ import { describe, expect, it } from 'vite-plus/test';
 
 import {
   hasPageTitle,
+  heldTabLabel,
   isWorkspaceOnlyRoute,
   isAgentPath,
   navigationMode,
   projectSwitchPathname,
   recoveryRoute,
   resolveTitle,
+  routeLoading,
 } from './app-routes';
 import { routeTrail } from './route-trail';
 
 describe('app route manifest', () => {
+  it('holds the fallback tab while a tab address matches no tab', () => {
+    const loading = routeLoading('/site');
+    if (loading.kind !== 'cards' || !loading.tabs) throw new Error('/site holds its tabs');
+    const { tabs } = loading;
+    expect(heldTabLabel(tabs, '?tab=bogus')).toBe('Pages');
+    expect(heldTabLabel(tabs, '?tab=')).toBe('Pages');
+    expect(heldTabLabel(tabs, '')).toBe('Pages');
+    expect(heldTabLabel(tabs, '?tab=overview')).toBe('Overview');
+  });
+
   it('titles a page by its own route, else by the section it sits below', () => {
     expect(resolveTitle('/runs/1f0c')).toBe('Run');
     expect(resolveTitle('/agent/chats/c1')).toBe('Chat');
-    expect(resolveTitle('/products/overview')).toBe('Shopping');
+    expect(resolveTitle('/products/overview')).toBe('Overview');
     expect(resolveTitle('/settings/unknown')).toBe('Settings');
     expect(resolveTitle('/nowhere')).toBe('CiteLadder');
   });

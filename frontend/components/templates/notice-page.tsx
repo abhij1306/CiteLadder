@@ -7,7 +7,7 @@ import { Section } from '@/components/ui/section';
 import { StateBlock } from '@/components/ui/state-block';
 import { CopyStack, Text } from '@/components/ui/typography';
 import { NOTICE_TONE } from '@/components/ui/notice';
-import type { IconGlyph } from '@/lib/icons';
+import type { IconGlyph } from '@/lib/icons-shell';
 
 import { PageFrame } from './page-frame';
 

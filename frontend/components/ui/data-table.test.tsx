@@ -106,6 +106,44 @@ describe('DataTable', () => {
     expect(rules()).not.toContain('width: 200px');
   });
 
+  it('keeps a dragged first column at its width by giving the slack to the last column', () => {
+    const { container } = render(
+      <DataTable
+        title="Prompts"
+        columns={[
+          { key: 'prompt', label: 'Prompt', kind: 'identity' },
+          { key: 'engine', label: 'Engine', width: 'category' },
+          { key: 'runs', label: 'Runs', kind: 'number' },
+        ]}
+      >
+        <TableRow>
+          <TableCell>{PROMPTS[0]}</TableCell>
+          <TableCell>ChatGPT</TableCell>
+          <TableCell>3</TableCell>
+        </TableRow>
+      </DataTable>,
+    );
+    const rules = () =>
+      document.adoptedStyleSheets
+        .flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText))
+        .join('\n');
+    const column = (position: number) =>
+      rules()
+        .split('\n')
+        .find((rule) => rule.includes(`:nth-child(${position}) {`) && rule.includes('text-align'));
+    expect(column(3)).toContain('width: 1px');
+    const handle = container.querySelector<HTMLElement>('th:first-child [data-column-resizer]')!;
+    handle.setPointerCapture = () => undefined;
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 100 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 300 });
+    fireEvent.lostPointerCapture(handle, { pointerId: 1 });
+    expect(column(1)).toContain('width: 200px');
+    expect(column(1)).toContain('max-width: 200px');
+    expect(column(2)).toContain('width: 1px');
+    expect(column(3)).toContain('width: var(--data-table-share)');
+    expect(rules()).toContain('--data-table-share: 100.000%');
+  });
+
   it('pages its rows ten at a time and sorts across pages with missing values last', () => {
     render(<SortedRuns />);
     const firstCells = () =>

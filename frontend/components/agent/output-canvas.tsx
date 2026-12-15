@@ -8,7 +8,7 @@ import { Inline, Stack } from '@/components/ui/layout';
 import { Textarea } from '@/components/ui/textarea';
 import { HoverActions } from '@/components/ui/actions';
 import { JumpList } from '@/components/ui/tree-branch';
-import { Pencil, Sparkles, X } from '@/lib/icons';
+import { Pencil, Sparkles } from '@/lib/icons';
 import { scrollBehavior } from '@/lib/accessibility/use-reduced-motion';
 import { agentWriteFailure } from '@/lib/agent/errors';
 import { replaceSection, splitSections, type OutputSection } from '@/lib/agent/sections';
@@ -204,7 +204,6 @@ function ReviseForm({
         Ask agent
       </Button>
       <Button type="button" variant="quiet" onClick={onCancel}>
-        <Icon icon={X} />
         Cancel
       </Button>
     </Inline>
@@ -261,7 +260,6 @@ function SectionEditor({
       ) : null}
       <Inline justify="end">
         <Button type="button" variant="quiet" onClick={done} disabled={save.isPending}>
-          <Icon icon={X} />
           Cancel
         </Button>
         <Button

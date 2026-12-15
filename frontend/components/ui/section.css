@@ -147,12 +147,14 @@
   pointer-events: none;
 }
 
-:root:not([data-public-surface]) [data-tray] {
+:root:not([data-public-surface]) :is([data-tray], [data-panel='card'][data-data-table]) {
   border: var(--spacing-tray-frame) solid var(--color-tray);
-  border-top-width: 0;
   border-radius: var(--radius-tray);
   --card-edge: transparent;
   --card-frame: var(--spacing-tray-frame);
+}
+:root:not([data-public-surface]) [data-panel][data-tray] {
+  border-top-width: 0;
 }
 :root:not([data-public-surface]) [data-tray='head-only'] {
   padding-bottom: 0;
@@ -172,8 +174,8 @@
   margin: calc(-1 * var(--spacing-panel-inset)) calc(-1 * var(--spacing-panel-inset)) 0;
   min-height: var(--spacing-row);
   align-content: center;
-  padding: var(--spacing-row-inset) var(--spacing-tray-head-end) var(--spacing-row-inset)
-    var(--spacing-tray-head-start);
+  padding: var(--spacing-row-inset) var(--tray-head-end, var(--spacing-tray-head-end))
+    var(--spacing-row-inset) var(--spacing-tray-head-start);
   background: var(--color-tray);
 }
 :root:not([data-public-surface])
@@ -204,6 +206,9 @@
 }
 :root:not([data-public-surface]) [data-tray='head-only'] > header::after {
   display: none;
+}
+:root:not([data-public-surface]) :is([data-settings-group], [data-rail-section]) {
+  --tray-head-end: var(--spacing-panel-inset);
 }
 :root:not([data-public-surface])
   :is(

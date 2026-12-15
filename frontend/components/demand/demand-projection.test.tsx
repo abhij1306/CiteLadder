@@ -458,7 +458,9 @@ describe('Demand tab', () => {
   });
 
   it('answers a revisit without a snapshot from cache instead of reloading the skeleton', async () => {
-    vi.mocked(demandApi.getLatest).mockRejectedValue(new ApiError('No demand snapshot', 404, ''));
+    vi.mocked(demandApi.getLatest).mockRejectedValue(
+      new ApiError({ message: 'No demand snapshot', status: 404, body: '' }),
+    );
     const first = renderProjection();
     expect(
       await screen.findByRole('region', { name: 'Connect Search Console' }),
@@ -473,7 +475,9 @@ describe('Demand tab', () => {
   });
 
   it('offers Search Console setup in place when no snapshot exists', async () => {
-    vi.mocked(demandApi.getLatest).mockRejectedValue(new ApiError('No demand snapshot', 404, ''));
+    vi.mocked(demandApi.getLatest).mockRejectedValue(
+      new ApiError({ message: 'No demand snapshot', status: 404, body: '' }),
+    );
     renderProjection();
 
     expect(

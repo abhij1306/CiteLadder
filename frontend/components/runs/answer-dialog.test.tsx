@@ -128,6 +128,57 @@ describe('Answer dialog', () => {
     expect(await within(dialog).findByText('From the second engine.')).toBeInTheDocument();
   }, 20_000);
 
+  it('switches the answer highlights off and on from the header', async () => {
+    mswServer.use(
+      http.get(`/api/v1/executions/${ID}`, () =>
+        HttpResponse.json({
+          ...evidence,
+          answer_text: 'Acme support is slow.',
+          perception: [
+            {
+              entity: 'Acme',
+              is_brand: true,
+              state: 'classified',
+              reason: null,
+              label: 'negative',
+              confidence: 0.9,
+              extractor_version: 'x1',
+              template_version: 't1',
+              aspects: [
+                {
+                  theme: 'Support',
+                  attribute: { kind: 'labelled', name: 'Slow support' },
+                  polarity: 'negative',
+                  quote: 'support is slow',
+                  start: 5,
+                  end: 20,
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(
+      <AnswerDialog
+        execution={{ id: ID, prompt_index: 0, prompt_text: 'best plumber' }}
+        open
+        onOpenChange={() => {}}
+      />,
+      runRoute,
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'best plumber' });
+    const marked = () => dialog.querySelector('mark')?.textContent ?? null;
+    expect(await within(dialog).findByText('support is slow')).toBeVisible();
+    expect(marked()).toBe('support is slow');
+    const toggle = within(dialog).getByRole('switch', { name: 'Highlights' });
+    await user.click(toggle);
+    expect(marked()).toBeNull();
+    await user.click(toggle);
+    expect(marked()).toBe('support is slow');
+  });
+
   describe('opened from Past answers', () => {
     const project = makeProject();
     const PROMPT = '33333333-3333-4333-8333-333333333333';

@@ -1,11 +1,15 @@
 import { getDomain } from 'tldts';
+import { fragmentText } from '../web-evidence/html.ts';
 import { z } from 'zod';
 import { policy } from '../config.ts';
 import { jsonObject, record, strings } from '../db/json.ts';
-import { onlyOf } from '../lists.ts';
 import { catalogFactsSchema, type CatalogFacts } from '../site-health/analysis/catalog-facts.ts';
 import { canonicalUrl } from '../site-health/url-identity.ts';
 import type { CatalogVariant } from './catalog-rows.ts';
+import { productPrice } from './projection-prices.ts';
+import { metaFallback, productAttributes, productGtin, productImage } from './projection-stated.ts';
+
+export { AMOUNT_CHARACTERS, localizedPrice } from './projection-prices.ts';
 
 export const readFacts = (value: unknown): CatalogFacts =>
   catalogFactsSchema.parse(jsonObject(value, 'site_fetch_artifacts.normalized_facts'));
@@ -18,7 +22,10 @@ export const isCategoryName = (name: string) =>
 
 const site = (url: string) => getDomain(url, { allowPrivateDomains: true });
 
-export function pageIdentity(facts: CatalogFacts, base: string): string | null {
+export function pageIdentity(
+  facts: Pick<CatalogFacts, 'canonical_url'>,
+  base: string,
+): string | null {
   const declared = facts.canonical_url ? canonicalUrl(facts.canonical_url, base) : null;
   const domain = site(base);
   return declared && domain && site(declared) === domain ? declared : canonicalUrl(base);
@@ -33,113 +40,19 @@ export function productAlias(value: string): string {
   return url.href;
 }
 
-function finitePrice(value: unknown): number | null {
-  if ((typeof value !== 'string' && typeof value !== 'number') || value === '') return null;
-  const number = Number(value);
-  return Number.isFinite(number) && number >= 0 && number <= 999999999999.99 ? number : null;
-}
-
-const GROUPING_MARKS = String.fromCodePoint(0xa0, 0x2009, 0x202f, 0x27, 0x2019);
-export const AMOUNT_CHARACTERS = String.raw`\d,.` + GROUPING_MARKS;
-const GROUPING_MARK = new RegExp(`[${GROUPING_MARKS}]`, 'u');
-const isAmountPunctuation = (char: string) =>
-  char === ',' || char === '.' || GROUPING_MARKS.includes(char);
-
-function withoutTrailingPunctuation(raw: string): string {
-  let end = raw.length;
-  while (end > 0 && isAmountPunctuation(raw.charAt(end - 1))) end -= 1;
-  return raw.slice(0, end);
-}
-
-export function localizedPrice(raw: string): number | null {
-  const amount = withoutTrailingPunctuation(raw);
-  if (GROUPING_MARK.test(amount)) return markGroupedPrice(amount);
-  const lastDot = amount.lastIndexOf('.');
-  const lastComma = amount.lastIndexOf(',');
-  const separator = lastDot > lastComma ? '.' : ',';
-  const parts = amount.split(separator);
-  const [integer, fraction] = parts;
-  if (
-    parts.length === 2 &&
-    integer !== undefined &&
-    fraction !== undefined &&
-    /^\d{1,2}$/u.test(fraction)
-  ) {
-    const groups = integer.split(separator === '.' ? ',' : '.');
-    if (groups.length > 1 && !validGroups(groups)) return null;
-    return finitePrice(`${groups.join('')}.${fraction}`);
-  }
-  if (parts.length > 1) return validGroups(parts) ? finitePrice(parts.join('')) : null;
-  return /^\d+$/u.test(amount) ? finitePrice(amount) : null;
-}
-function markGroupedPrice(amount: string): number | null {
-  const [, integer, fraction] = /^([^,.]+)(?:[,.](\d{1,2}))?$/u.exec(amount) ?? [];
-  if (integer === undefined) return null;
-  const groups = integer.split(GROUPING_MARK);
-  if (!validGroups(groups)) return null;
-  const digits = groups.join('');
-  return finitePrice(fraction === undefined ? digits : `${digits}.${fraction}`);
-}
-function validGroups(groups: string[]): boolean {
-  const [head, ...rest] = groups;
-  if (head === undefined || !rest.length) return false;
-  if (/^\d{1,3}$/u.test(head) && rest.every((group) => /^\d{3}$/u.test(group))) return true;
-  return (
-    /^\d{1,2}$/u.test(head) &&
-    rest.every((group, index) => /^\d{2}$/u.test(group) || index === rest.length - 1) &&
-    /^\d{3}$/u.test(rest.at(-1) ?? '')
-  );
-}
-const markerSource = policy.commerce.price_markers
-  .map(([marker]) => marker!.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`))
-  .join('|');
-const visiblePattern = new RegExp(markerSource, 'giu');
-
-const amountCharacter = new RegExp(`[${AMOUNT_CHARACTERS}]`, 'u');
-
-function adjacentAmount(text: string, start: number, direction: 1 | -1): string {
-  let index = start;
-  while (index >= 0 && index < text.length && /\s/u.test(text[index]!)) index += direction;
-  const boundary = index;
-  while (index >= 0 && index < text.length && amountCharacter.test(text[index]!))
-    index += direction;
-  return direction === 1 ? text.slice(boundary, index) : text.slice(index + 1, boundary + 1);
-}
-
-function visiblePrice(facts: CatalogFacts) {
-  const { visible_price: text, visible_price_context: context = '' } = facts.commerce;
-  const surrounding = `${text} ${context}`.toLowerCase();
-  if (policy.commerce.ambiguous_price_tokens.some((token) => surrounding.includes(token)))
-    return { price: null, currency: '' };
-  const amounts = [...text.matchAll(visiblePattern)].flatMap((match) => {
-    const marker = match[0].toUpperCase();
-    return [
-      adjacentAmount(text, match.index + match[0].length, 1),
-      adjacentAmount(text, match.index - 1, -1),
-    ]
-      .filter((amount) => /\d/u.test(amount))
-      .map((amount) => ({ marker, amount }));
-  });
-  const only = onlyOf(amounts);
-  if (!only) return { price: null, currency: '' };
-  const { marker, amount } = only;
-  return {
-    price: localizedPrice(amount),
-    currency:
-      policy.commerce.price_markers.find(([value]) => value!.toUpperCase() === marker)?.[1] ?? '',
-  };
-}
-
-const baseProductName = (name: string) => (name.split(/\s+[-–—|]\s+/u)[0] ?? '').trim();
-
 const pageSchema = z.object({
   title: z.string(),
   sku: z.string(),
   gtin: z.string(),
   price: z.number().nullable(),
   url: z.string(),
+  price_max: z.number().nullable().optional(),
+  list_price: z.number().nullable().optional(),
+  group_id: z.string().optional(),
+  image_url: z.string().optional(),
 });
-export function productPages(variants: unknown): CatalogVariant[] {
+export type CatalogPage = z.output<typeof pageSchema> & CatalogVariant;
+export function productPages(variants: unknown): CatalogPage[] {
   return Array.isArray(variants)
     ? variants.flatMap((row) => {
         const parsed = pageSchema.safeParse(row);
@@ -163,49 +76,153 @@ export const PRODUCT_FIELDS = [
   'variants',
   'attributes',
   'image_count',
+  'image_url',
 ] as const;
 type ProductField = (typeof PRODUCT_FIELDS)[number];
 
+const plainText = (value: string) => {
+  const text = fragmentText(value);
+  return /[<&]/u.test(text) ? fragmentText(text) : text;
+};
+
+const SEPARATOR = /(?<!\s)\s+[-–—|]\s+/u;
+function undoubled(title: string) {
+  const parts = title.split(SEPARATOR).map((part) => part.trim());
+  const kept = parts.filter(
+    (part, index) => !index || part.toLowerCase() !== parts[index - 1]!.toLowerCase(),
+  );
+  return kept.length === parts.length ? title : kept.join(' - ');
+}
+
 const productTitle = (facts: CatalogFacts) =>
-  facts.structured_data.product.name[0] || facts.headings.h1_texts[0] || facts.title;
+  undoubled(
+    plainText(facts.structured_data.product.name[0] ?? '') ||
+      facts.headings.h1_texts[0] ||
+      facts.title,
+  );
+
+const nameWords = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const projection = policy.commerce.projection;
+const hasPhrase = (text: string, phrases: readonly string[]) => {
+  const spaced = ` ${nameWords(text).join(' ')} `;
+  return phrases.some((phrase) => spaced.includes(` ${nameWords(phrase).join(' ')} `));
+};
+const namesLine = (text: string) => hasPhrase(text, projection.line_terms);
+
+function subBrand(base: string, brand: string) {
+  const own = nameWords(brand);
+  const words = nameWords(base);
+  return (
+    own.length > 0 &&
+    words.length > own.length &&
+    own.every((word, index) => words[index] === word) &&
+    words.slice(own.length).some((word) => projection.sub_brand_terms.includes(word))
+  );
+}
+
+function headedSource(facts: CatalogFacts, title: string, brand: string) {
+  const words = new Set(nameWords(title));
+  const heading = (facts.headings.h1_texts[0] ?? '').trim();
+  const headed = nameWords(heading);
+  const fits =
+    headed.length > 0 &&
+    headed.every((word) => words.has(word)) &&
+    headed.join(' ') !== nameWords(brand).join(' ');
+  return fits ? heading : title;
+}
+
+function baseName(base: string, next: string | undefined, brand: string) {
+  if (!next) return base;
+  if (nameWords(base).join(' ') === nameWords(brand).join(' ')) return `${base} ${next}`;
+  return subBrand(base, brand) ? `${base} - ${next}` : base;
+}
+
+function productName(facts: CatalogFacts, title: string, brand: string) {
+  const [base = '', ...rest] = headedSource(facts, title, brand)
+    .split(SEPARATOR)
+    .map((part) => part.trim());
+  const name = baseName(base, rest[0], brand);
+  const tail = name === base ? rest : rest.slice(1);
+  if (namesLine(name)) return name;
+  const line = tail.find((part) => namesLine(part));
+  return line ? `${name} - ${line}` : name;
+}
+
+const productDescription = (facts: CatalogFacts) =>
+  plainText(facts.structured_data.product.description[0] ?? '') ||
+  plainText(facts.meta_description);
+
+function productBrand(declared: string, ownBrand: string) {
+  if (!ownBrand || !declared) return ownBrand || declared;
+  return hasPhrase(declared, [ownBrand]) ? ownBrand : declared;
+}
 
 export function productFacts(facts: CatalogFacts, url: string, ownBrand = '') {
   const p = facts.structured_data.product;
-  const structuredPrice = finitePrice(p.price[0]);
-  const visible = visiblePrice(facts);
-  const price = structuredPrice ?? visible.price;
-  const currency = p.price_currency[0] || visible.currency;
-  const evidencePaths: Record<string, string> = {};
-  if (price !== null)
-    evidencePaths.price =
-      structuredPrice === null ? 'commerce.visible_price' : 'structured_data.product.price';
-  if (currency)
-    evidencePaths.currency = p.price_currency[0]
-      ? 'structured_data.product.price_currency'
-      : 'commerce.visible_price';
-  if (!p.brand[0] && ownBrand) evidencePaths.brand = 'project.brand_name';
+  const { price, price_max, list_price, currency, paths } = productPrice(facts, url);
+  const evidencePaths: Record<string, string> = { ...paths };
+  const declared = metaFallback(facts, {
+    structured: plainText(p.brand[0] ?? ''),
+    path: 'structured_data.product.brand',
+    meta: 'product:brand',
+  });
+  const brand = productBrand(declared.value, ownBrand);
+  if (brand) evidencePaths.brand = brand === ownBrand ? 'project.brand_name' : declared.path;
+  const stated = metaFallback(facts, {
+    structured: (p.sku[0] ?? '').trim(),
+    path: 'structured_data.product.sku',
+    meta: 'product:retailer_item_id',
+  });
+  if (stated.value) evidencePaths.sku = stated.path;
   const title = productTitle(facts);
-  const sku = p.sku[0] || '',
-    gtin = p.gtin[0] || '';
+  const sku = stated.value,
+    gtin = productGtin(facts);
+  const image_url = productImage(facts, { fetched: facts.delivery.final_url || url, url });
+  const group_id = p.group_id[0] ?? '';
   const values = {
     canonical_url: url,
-    name: baseProductName(title),
-    description: p.description[0] || facts.meta_description,
-    brand: p.brand[0] || ownBrand,
+    name: productName(facts, title, brand),
+    description: productDescription(facts),
+    brand,
     price,
     currency,
     sku,
     gtin,
     mpn: p.mpn[0] || '',
-    variants: [{ title, sku, gtin, price, url }],
-    attributes: p.availability.length ? { availability: p.availability } : {},
+    variants: [{ title, sku, gtin, price, url, price_max, list_price, group_id, image_url }],
+    attributes: productAttributes(facts),
     image_count: p.image_count,
+    image_url,
   } satisfies Record<ProductField, unknown>;
   return {
     values,
     evidencePaths,
     identified: Boolean(values.sku || values.gtin || values.mpn || (values.name && price !== null)),
   };
+}
+
+const pathSegments = (url: string) =>
+  new URL(url).pathname.toLowerCase().split('/').filter(Boolean);
+
+export function excludedPage(
+  facts: CatalogFacts,
+  url: string,
+  values: { name: string; variants: { title: string }[] },
+): 'collection' | 'hidden' | null {
+  const names = [values.name, ...values.variants.map((variant) => variant.title)];
+  const segments = pathSegments(url);
+  const handle = segments.at(-1) ?? '';
+  const collection =
+    segments.some((segment) => projection.collection_path_segments.includes(segment)) &&
+    !segments.some((segment) => projection.product_path_segments.includes(segment));
+  if (collection) return 'collection';
+  const hidden =
+    facts.robots.noindex ||
+    names.some((name) =>
+      projection.hidden_name_markers.some((marker) => name.toLowerCase().includes(marker)),
+    ) ||
+    [...names, handle].some((name) => hasPhrase(name, projection.non_product_terms));
+  return hidden ? 'hidden' : null;
 }
 
 export function categoryTitle(facts: CatalogFacts, fallback: string): string {

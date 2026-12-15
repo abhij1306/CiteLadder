@@ -3,6 +3,8 @@ import { sql } from 'kysely';
 import {
   internalLinkAnalysisSchema,
   internalLinkAnalysisStateSchema,
+  internalLinkFailureSchema,
+  type InternalLinkFailure,
   type InternalLinkAnalysis,
   USABLE_CRAWL_STATUSES,
 } from '@citeladder/contracts/site-health';
@@ -17,8 +19,7 @@ import { statusView } from '../opportunities/action-status.ts';
 import { enqueueTask } from '../queue/enqueue.ts';
 import { payloadString } from '../queue/executor.ts';
 import type { QueueTask } from '../queue/task-queue.ts';
-import { linkCandidates, linkRequests } from './internal-link-candidates.ts';
-import { loadLinkPages, type LinkScope } from './internal-link-pages.ts';
+import type { LinkScope } from './internal-link-pages.ts';
 import { pageRerunSql } from './page-rerun.ts';
 import { currentSiteCrawlQuery } from './reads/crawl.ts';
 import { widen } from '../widen.ts';
@@ -59,7 +60,9 @@ export async function linkRun(db: Database, scope: LinkScope, id?: string) {
     .select(
       sql<unknown>`jsonb_build_object(
       'page_count', manifest->'page_count',
-      'omitted_pages', manifest->'omitted_pages'
+      'omitted_pages', manifest->'omitted_pages',
+      'selection', manifest->'selection',
+      'failure_reason', manifest->'failure_reason'
     )`.as('manifest'),
     )
     .where('workspace_id', '=', scope.workspaceId)
@@ -101,6 +104,10 @@ export async function linkRun(db: Database, scope: LinkScope, id?: string) {
     },
   );
   analysis.stale = crawl?.id !== row.crawl_id;
+  analysis.failure_reason = internalLinkFailureSchema
+    .nullable()
+    .parse(manifest.failure_reason ?? null);
+  analysis.selection = internalLinkAnalysisSchema.shape.selection.parse(manifest.selection ?? null);
   await attachActions(db, scope, analysis);
   if (row.state === 'cancelled' || row.state === 'failed') analysis.state = row.state;
   return { ...read, analysis };
@@ -145,7 +152,7 @@ export async function admitLinkRun(
       .select('id')
       .where('workspace_id', '=', scope.workspaceId)
       .where('project_id', '=', scope.projectId)
-      .where('task_kind', '=', 'internal_link_judgment')
+      .where('task_kind', 'in', ['internal_link_prepare', 'internal_link_judgment'])
       .where('status', 'not in', terminalTaskStatuses)
       .executeTakeFirst();
     if (settling) throw new ApiError(409, 'The previous internal link analysis is still stopping');
@@ -160,9 +167,6 @@ export async function admitLinkRun(
       .where(pageRerunSql, '=', false)
       .executeTakeFirst();
     if (!crawl) throw new ApiError(404, 'Completed crawl not found');
-    const { pages, omittedPages } = await loadLinkPages(trx, scope, crawl.id);
-    if (pages.length < 2) throw new ApiError(409, 'The crawl captured too few pages to link');
-    const candidates = linkCandidates(pages);
     const runId = randomUUID();
     await trx
       .insertInto('site_internal_link_runs')
@@ -176,19 +180,12 @@ export async function admitLinkRun(
         state: 'queued',
         policy_version: policy.internal_links.policy_version,
         created_at: new Date(),
-        manifest: JSON.stringify({
-          pages,
-          candidates,
-          requests: linkRequests(pages, candidates),
-          page_count: pages.length,
-          omitted_pages: omittedPages,
-          policy: policy.internal_links,
-        }),
+        manifest: JSON.stringify({ page_count: 0, omitted_pages: 0 }),
       })
       .execute();
     await enqueueTask(trx, {
       ...scope,
-      kind: 'internal_link_judgment',
+      kind: 'internal_link_prepare',
       payload: { run_id: runId },
       keyParts: [runId],
       maxAttempts: policy.internal_links.task_max_attempts,
@@ -198,12 +195,15 @@ export async function admitLinkRun(
   return linkRun(db, scope, id);
 }
 
-export async function failLinkRun(db: Database, task: QueueTask) {
+export async function endLinkRun(db: Database, task: QueueTask, reason: InternalLinkFailure) {
   const runId = payloadString(task, 'run_id');
   if (!runId || !task.project_id) return;
   const ended = await db
     .updateTable('site_internal_link_runs')
-    .set({ state: 'failed' })
+    .set({
+      state: 'failed',
+      manifest: sql`manifest || jsonb_build_object('failure_reason', ${reason}::text)`,
+    })
     .where('id', '=', runId)
     .where('workspace_id', '=', task.workspace_id)
     .where('project_id', '=', task.project_id)
@@ -214,9 +214,39 @@ export async function failLinkRun(db: Database, task: QueueTask) {
     logger.warning('internal_link_run_failed', {
       run_id: runId,
       task_id: task.id,
+      reason,
       error_code: task.error_code,
     });
 }
+
+export async function freezeLinkPlan(
+  trx: Database,
+  task: QueueTask,
+  manifest: Record<string, unknown>,
+) {
+  const runId = payloadString(task, 'run_id');
+  if (!runId || !task.project_id) return false;
+  const run = await trx
+    .selectFrom('site_internal_link_runs')
+    .select('state')
+    .select(sql<boolean>`jsonb_exists(manifest, 'requests')`.as('frozen'))
+    .where('id', '=', runId)
+    .where('workspace_id', '=', task.workspace_id)
+    .where('project_id', '=', task.project_id)
+    .forUpdate()
+    .executeTakeFirst();
+  if (run?.state !== 'queued' || run.frozen) return false;
+  await trx
+    .updateTable('site_internal_link_runs')
+    .set({ manifest: JSON.stringify(manifest) })
+    .where('id', '=', runId)
+    .where('workspace_id', '=', task.workspace_id)
+    .execute();
+  return true;
+}
+
+export const failLinkRun = (reason: InternalLinkFailure) => (db: Database, task: QueueTask) =>
+  endLinkRun(db, task, reason);
 
 export async function cancelLinkRun(db: Database, scope: LinkScope, id: string) {
   await db

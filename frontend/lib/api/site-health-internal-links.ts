@@ -10,6 +10,7 @@ import type { ProjectScope } from './query-keys/scope';
 import { strictValidate } from '@citeladder/contracts/validation';
 import { SITE_HEALTH_EXECUTION_REQUEST_TIMEOUT_MS } from '@/lib/config/operational';
 import { startInteractiveWork } from './interactive-work';
+import { afterMutation } from './mutation-callbacks';
 
 const root = (projectId: string) => `/projects/${projectId}/site-health/internal-links`;
 
@@ -61,8 +62,7 @@ export const internalLinksMutations = {
     mutationOptions({
       mutationFn: (input: InternalLinksInput) =>
         internalLinksApi.analyze(scope.projectId, input, scoped(scope)),
-      // oxlint-disable-next-line max-params
-      onSuccess: (result, _input, _result, { client }) => {
+      onSuccess: afterMutation(({ client, data: result }) => {
         void client.invalidateQueries({
           queryKey: queryKeys.siteHealth.internalLinks(scope),
           exact: true,
@@ -73,14 +73,14 @@ export const internalLinksMutations = {
             queryKeys.siteHealth.internalLinks(scope, result.analysis.id),
             result,
           );
-      },
+      }),
     }),
   cancel: (scope: ProjectScope, shownAnalysisId?: string) =>
     mutationOptions({
       mutationFn: (analysisId: string) =>
         internalLinksApi.cancel(scope.projectId, analysisId, scoped(scope)),
-      // oxlint-disable-next-line max-params
-      onSuccess: (result, _analysisId, _result, { client }) =>
+      onSuccess: afterMutation(({ client, data: result }) =>
         client.setQueryData(queryKeys.siteHealth.internalLinks(scope, shownAnalysisId), result),
+      ),
     }),
 };

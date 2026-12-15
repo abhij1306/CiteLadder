@@ -1,5 +1,5 @@
 import { normalizeAlias } from '../analysis/aliases.ts';
-import { countedMatches } from '../analysis/entity-assessment.ts';
+import { countedMatches } from '../analysis/aliases.ts';
 import type { PerceptionPolicy } from '../config/perception.ts';
 import type { PerceptionPackage } from './passages.ts';
 

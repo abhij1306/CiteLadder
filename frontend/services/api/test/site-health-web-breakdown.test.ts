@@ -13,7 +13,6 @@ it('breaks the Web fundamentals score down by the category of every rule that sc
     row('technical.canonical_present', 'missing'),
     row('technical.title_present', 'missing'),
     row('technical.ttfb_band', 'satisfied'),
-    row('architecture.excessive_depth', 'missing'),
   ] as unknown as Rows);
 
   const areas = fold.result([]).areas.map((area) => ({

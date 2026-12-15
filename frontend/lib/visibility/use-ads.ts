@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import type { VisibilityAdsResponse } from '@citeladder/contracts/visibility-ads';
 
-import { retainPreviousDataForScope } from '@/lib/api/query-client';
+import { keepScope } from '@/lib/api/query-client';
 import { visibilityQueries } from '@/lib/api/visibility-queries';
 import type { SourceFilters } from '@/components/visibility/source-rows';
 import {
@@ -31,9 +31,7 @@ export function useAds(filters: Pick<SourceFilters, 'engine' | 'cohort'>, querie
   const query = useInfiniteQuery({
     ...visibilityQueries.ads({ workspaceId: queries.workspaceId, projectId }, params),
     enabled,
-    placeholderData: enabled
-      ? (data, previous) => retainPreviousDataForScope(projectId, data, previous)
-      : undefined,
+    placeholderData: enabled ? keepScope(projectId) : undefined,
   });
   return query;
 }

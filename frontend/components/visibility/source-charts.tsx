@@ -2,7 +2,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 
 import { BusyRung } from '@/components/ui/rung-meter';
 import { ChartFrame } from '@/components/ui/chart-frame';
-import { Skeleton } from '@/components/ui/skeleton';
+import { ShapeSkeleton } from '@/components/ui/skeleton-block';
 import { PartDonut, type Part } from '@/components/ui/part-donut';
 import { AreaChart } from '@/components/ui/area-chart';
 import { type TrendSeries } from '@/components/ui/series-data';
@@ -56,7 +56,7 @@ function UsagePlot({
       />
     );
   }
-  if (query.isPending) return <Skeleton variant="chart" />;
+  if (query.isPending) return <ShapeSkeleton label="Loading" shape={{ kind: 'chart' }} />;
   const series = toChartSeries(query.data);
   const [first, ...rest] = series;
   if (!first) {
@@ -191,7 +191,7 @@ function TypesMix({
       />
     );
   }
-  if (query.isPending) return <Skeleton variant="chart" />;
+  if (query.isPending) return <ShapeSkeleton label="Loading" shape={{ kind: 'chart' }} />;
   if (!slices.length && total <= 0) {
     return (
       <ChartFrame centred>

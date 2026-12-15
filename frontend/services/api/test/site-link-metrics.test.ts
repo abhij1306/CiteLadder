@@ -1,5 +1,7 @@
 import { afterAll, expect, it, vi } from 'vitest';
-import { buildLinkMetrics, type LinkPage } from '../src/site-health/link-graph.ts';
+import { buildLinkMetrics, decodedLinkMetrics } from '../src/site-health/link-graph.ts';
+import { LinkCompactor, type LinkPage } from '../src/site-health/link-compact.ts';
+import { computeOffThread } from '../src/workers/compute-thread.ts';
 import { SiteHealthWorker } from '../src/workers/site-health-worker.ts';
 import { siteWorkerSettings } from '../src/site-health/runtime.ts';
 import { SITE_HEALTH_LANE, TaskQueue } from '../src/queue/task-queue.ts';
@@ -45,8 +47,8 @@ it('collapses repeated destinations, retains off-crawl links and only follows el
   ]);
   expect(rows.get('home')!.outbound_count).toBe(2);
   expect(rows.get('category')!.top_inbound[0]!.anchor_count).toBe(2);
-  expect(rows.get('category')!.depth_from_home).toBe(1);
-  expect(rows.get('product')!.depth_from_home).toBeNull();
+  expect(rows.get('category')!.reachable_from_home).toBe(true);
+  expect(rows.get('product')!.reachable_from_home).toBe(false);
   expect(rows.get('product')!.nofollow_inbound_count).toBe(1);
   expect(rows.get('product')!.source_artifact_ids).toEqual([
     'artifact-category',
@@ -60,7 +62,7 @@ it('links a page through an encoded tracking query, as discovery admitted it', (
     page('swim', '/swim'),
   ]);
   expect(rows.get('swim')!.inbound_count).toBe(1);
-  expect(rows.get('swim')!.depth_from_home).toBe(1);
+  expect(rows.get('swim')!.reachable_from_home).toBe(true);
 });
 it('exact nodes win redirect aliases and ambiguous aliases remain unobserved', () => {
   const pages = [
@@ -97,14 +99,15 @@ it('mixed follow/nofollow edges retain their individual weights and dangling aut
   expect(rows.get('disconnected')!.authority_share).toBeGreaterThan(0);
   expect(rows.get('mixed')!.nofollow_inbound_count).toBe(1);
 });
-it('page nofollow prevents downstream depth and empty crawls have no fabricated metrics', () => {
+it('page nofollow stops reachability and empty crawls have no fabricated metrics', () => {
   const rows = graph([
     page('home', '/', [anchor('/child')], {
       facts: { robots: { nofollow: true }, links: { anchors: [anchor('/child')] } },
     }),
     page('child', '/child'),
   ]);
-  expect(rows.get('child')!.depth_from_home).toBeNull();
+  expect(rows.get('child')!.reachable_from_home).toBe(false);
+  expect(graph([page('child', '/child')]).get('child')!.reachable_from_home).toBeNull();
   expect(buildLinkMetrics([], 'https://example.test/')).toEqual([]);
 });
 it('groups generic and reused labels while retaining destination-specific lexical evidence', () => {
@@ -161,8 +164,8 @@ it('counts links in a hidden menu for reachability but never as main content', (
   const monitors = rows.get('monitors')!;
   expect(monitors.inbound_count).toBe(1);
   expect(monitors.main_content_inbound_count).toBe(0);
-  expect(monitors.depth_from_home).toBe(1);
-  expect(rows.get('gc3')!.depth_from_home).toBe(2);
+  expect(monitors.reachable_from_home).toBe(true);
+  expect(rows.get('gc3')!.reachable_from_home).toBe(true);
   expect(rows.get('featured')!.top_inbound[0]).toEqual({
     site_url_id: 'home',
     url: 'https://example.test/',
@@ -171,6 +174,37 @@ it('counts links in a hidden menu for reachability but never as main content', (
     nofollow: false,
     rel: [],
   });
+});
+it('computes a 200-page storefront link graph inside a 64 MB computation thread', async () => {
+  const paths = Array.from({ length: 200 }, (_, index) => (index ? `/products/p${index}` : '/'));
+  const menu = paths.slice(0, 140);
+  const compactor = new LinkCompactor();
+  paths.forEach((path, index) =>
+    compactor.add(
+      page(`p${String(index).padStart(4, '0')}`, path, [], {
+        facts: {
+          title: `Product ${index}`,
+          links: {
+            anchors: [
+              ...menu.slice(0, 40).map((target, at) => anchor(target, 'nav', '', `Menu ${at}`)),
+              ...Array.from({ length: 14 }, (_, at) =>
+                anchor(paths[(index * 7 + at) % paths.length]!, 'main', '', `Related ${at}`),
+              ),
+            ],
+            unrendered_anchors: menu.slice(40).map((target) => anchor(target)),
+          },
+        },
+      }),
+    ),
+  );
+  const encoded = await computeOffThread<Uint8Array>(
+    new URL('../src/site-health/link-metrics-thread.ts', import.meta.url),
+    { links: compactor.result(), homeUrl: 'https://example.test/' },
+    { memoryMb: 64, signal: new AbortController().signal },
+  );
+  const rows = [...decodedLinkMetrics(encoded)];
+  expect(rows).toHaveLength(200);
+  expect(rows[0]).toMatchObject({ site_url_id: 'p0000', outbound_count: 140, inbound_count: 200 });
 });
 
 const db = testDatabase();
@@ -188,6 +222,7 @@ const settings = {
   conflictBase: 0,
   conflictJitter: 0,
 };
+const oneAtATime = { ...settings, concurrency: 1 };
 it('persists scoped current-page metrics and admits one architecture successor in the same commit', async () => {
   const seed = await fixtures.crawl();
   const other = await fixtures.crawl();
@@ -208,7 +243,7 @@ it('persists scoped current-page metrics and admits one architecture successor i
     .execute();
   expect(rows).toHaveLength(2);
   const target = rows.find((row) => row.site_url_id === product.id)!;
-  expect(target.depth_from_home).toBe(1);
+  expect(target.reachable_from_home).toBe(true);
   expect(target.nofollow_inbound_count).toBe(1);
   expect(new Set(target.source_artifact_ids)).toEqual(
     new Set([home.artifactId, product.artifactId]),
@@ -257,7 +292,7 @@ it("reads a crawl's link metrics at the formula the crawl wrote, not the current
     .where('crawl_id', '=', seed.crawlId)
     .execute();
   await fixtures.task(seed);
-  expect(await fixtures.worker(seed, { owner: 'pinned', settings }).runOnce()).toBe(1);
+  expect(await fixtures.worker(seed, { owner: 'pinned', settings: oneAtATime }).runOnce()).toBe(1);
   await db
     .updateTable('site_page_link_metrics')
     .set({ formula_version: 'historical' })
@@ -266,7 +301,6 @@ it("reads a crawl's link metrics at the formula the crawl wrote, not the current
   const detail = await pageDetail(db, seed.workspaceId, seed.crawlId, product.id);
   expect(detail.internal_links).toMatchObject({
     inbound_count: 1,
-    depth_from_home: 1,
     formula_version: 'historical',
   });
   const listed = await pages(db, seed.workspaceId, seed.crawlId, {}, 'url', {
@@ -402,7 +436,11 @@ it('requeues database contention without spending a page attempt and fences expi
   const execute = vi.fn(async () => {
     throw Object.assign(new Error('recorded lock conflict'), { code: '40P01' });
   });
-  const worker = fixtures.worker(seed, { settings, executors: { link_metrics: execute } });
+  const worker = fixtures.worker(seed, {
+    settings: { ...settings, conflictBase: 60 },
+    executors: { link_metrics: execute },
+  });
+  const before = Date.now();
   expect(await worker.runOnce()).toBe(1);
   const task = await db
     .selectFrom('site_crawl_tasks')
@@ -412,6 +450,7 @@ it('requeues database contention without spending a page attempt and fences expi
   expect(task.status).toBe('retry_wait');
   expect(task.attempt_count).toBe(0);
   expect(task.conflict_count).toBe(1);
+  expect(new Date(task.available_at).getTime()).toBeGreaterThanOrEqual(before + 59_000);
   await db
     .updateTable('site_crawl_tasks')
     .set({

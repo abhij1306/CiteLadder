@@ -35,8 +35,7 @@ export async function marketplaces(
       SELECT DISTINCT sp.task_id, coalesce(s.prompt_id::text, s.text) AS prompt_key,
              s.prompt_id, s.text, tp.name AS topic
       FROM scoped_passes sp
-      JOIN audit_tasks t ON t.id = sp.task_id AND t.workspace_id = ${ws}
-      JOIN audit_prompt_snapshots s ON s.id = t.prompt_snapshot_id AND s.audit_id = t.audit_id
+      JOIN audit_prompt_snapshots s ON s.id = sp.prompt_snapshot_id AND s.audit_id = sp.audit_id
       LEFT JOIN prompts pr ON pr.id = s.prompt_id AND pr.workspace_id = ${ws}
       LEFT JOIN topics tp ON tp.id = pr.topic_id AND tp.workspace_id = ${ws}
     ),
@@ -44,7 +43,10 @@ export async function marketplaces(
       SELECT o.task_id, o.merchant_domain AS domain, h.kind,
              CASE WHEN o.order_observable THEN o.rank END AS rank
       FROM observed o JOIN holders h ON h.holder_id = o.holder_id
-      WHERE o.merchant_domain <> ''
+      WHERE o.merchant_domain <> '' AND EXISTS (
+        SELECT 1 FROM unnest(${sql.val(limits.retailer_domains)}::text[]) AS r(domain)
+        WHERE o.merchant_domain = r.domain OR o.merchant_domain LIKE '%.' || r.domain
+      )
     ),
     merchants AS (
       SELECT domain, count(DISTINCT task_id)::int AS answers FROM placed

@@ -20,11 +20,11 @@ export function CompetitorTrend({
   const lines = (points: readonly VisibilityTrendPoint[], timeZone: string): TrendLines => ({
     name: 'You',
     markName: null,
-    lead: toChartPoints(points, metric, timeZone),
+    lead: toChartPoints({ points, metric, timeZone }),
     series: [
       {
         label: name,
-        values: toNamedChartPoints(points, metric, name, timeZone).map((point) => point.value),
+        values: toNamedChartPoints({ points, metric, name, timeZone }).map((point) => point.value),
       },
     ],
   });

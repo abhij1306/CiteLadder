@@ -2,6 +2,8 @@ import type { Selectable } from 'kysely';
 import type { Database } from '../db/database.ts';
 import type { AuditTasks } from '../generated/db-schema.ts';
 import { record } from '../db/json.ts';
+import { normalizeDomain } from '../analysis/domains.ts';
+import { withInlineLinks } from '../analysis/inline-citations.ts';
 import { executionFrozenProvenance, modelProvenanceFor } from '../analysis/provenance.ts';
 import { tableCsv } from '../http/table-export.ts';
 import { engineSnapshots } from '../visibility/runs.ts';
@@ -103,8 +105,8 @@ function csvExport(tasks: ExportTask[], audit: ExportAudit) {
         unintended_domain_cited: bool(score.unintended_domain_cited),
         citation_count: score.citation_count,
         citation_domains: joined(
-          array(task.citations)
-            .map((value) => record(value).domain)
+          withInlineLinks(array(task.citations).map(record), task.answer_text)
+            .map((value) => scalarText(value.domain) || normalizeDomain(value.url))
             .filter(Boolean),
         ),
         competitors_mentioned: joined(score.competitors_mentioned),
@@ -171,7 +173,7 @@ async function markdownExport(db: Database, tasks: ExportTask[], audit: ExportAu
     `- **Prompt panel:** ${panel} Brand and competitor data is applied only during scoring.`,
     `- **Panel fingerprint:** \`${md(config.panel_id ?? 'unavailable')}\`; prompt text hashes are frozen in the audit configuration.`,
     `- **Design:** ${audit.requested_count} executions (${audit.repetitions} repetition(s) per prompt x engine), execution order randomized (seed \`${audit.random_seed}\`).`,
-    '- **Citations:** only explicit source citations returned by the API are counted. Publisher domains prefer resolved/direct URLs and use the citation title only as fallback; this is not a complete ledger of every page the model read.',
+    '- **Citations:** the citation records returned by the API are counted, plus links written in the answer text, which are marked as inline links. Publisher domains prefer resolved/direct URLs and use the citation title only as fallback; this is not a complete ledger of every page the model read.',
     `- **Scoring:** deterministic alias/domain matching (\`${audit.analyzer_version || 'unversioned'}\`). No LLM is used for headline metrics. Answer perception (sentiment) is classified separately by a model over the passages that name each business, keeps only quotes found verbatim in the answer, and is reported with its coverage in the Perception view, not in these metrics.`,
     `- **Result:** ${scalarText(summary.total_completed ?? 0)} completed, ${audit.failed_count} failed.`,
     '',
@@ -242,8 +244,8 @@ async function markdownExport(db: Database, tasks: ExportTask[], audit: ExportAu
     '',
     '- A single grounded API surface is not a proxy for all AI answer engines; provider APIs and consumer applications retrieve and route differently.',
     '- Grounded answers vary by date, index freshness and location; results are a point-in-time snapshot. Immediate repetitions measure short-term stability, not long-term visibility.',
-    '- Search queries and citations reflect only explicit provider evidence. Missing query text is unavailable evidence.',
-    '- Citations are response annotations, not proof of every page the model read.',
+    '- Search queries reflect only explicit provider evidence. Missing query text is unavailable evidence.',
+    "- Citations are the provider's citation records plus links written in the answer text, each marked with its origin; neither proves every page the model read.",
     '',
   );
   return lines.join('\n');

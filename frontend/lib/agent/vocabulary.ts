@@ -114,6 +114,7 @@ const TARGET_KIND_LABEL: Record<ActionTargetKind, string> = {
   prompt: 'Prompt',
   planned_page: 'Planned page',
   issue_family: 'Issue across pages',
+  catalog: 'Catalog',
 };
 
 const isTargetKind = (kind: unknown): kind is ActionTargetKind =>

@@ -61,7 +61,6 @@ async function siteUrl(owner: Tenant, url: string) {
       display_url: url,
       url_hash: hash(url),
       host: new URL(url).hostname,
-      depth: 0,
       corpus_disposition: 'analyze',
       disposition_reason: 'html_content',
       disposition_version: '1',

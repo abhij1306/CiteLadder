@@ -22,6 +22,8 @@ import './section.css';
 
 type SurfaceDepth = 'page' | 'surface';
 
+export const ACTIONS_MIN_W = 'min-w-[min(100%,16rem)]';
+
 export const SurfaceContext = createContext<SurfaceDepth>('page');
 
 export const useOnPage = () => useContext(SurfaceContext) === 'page';
@@ -103,7 +105,8 @@ export function SectionHeader({
     <div
       data-section-actions=""
       className={cn(
-        'min-h-control-md phone:min-w-fit flex max-w-full min-w-[min(100%,16rem)] grow basis-0 flex-wrap items-center justify-end gap-2',
+        'min-h-control-md phone:min-w-fit flex max-w-full grow basis-0 flex-wrap items-center justify-end gap-2',
+        ACTIONS_MIN_W,
         search && 'phone:justify-start',
       )}
     >
@@ -155,7 +158,7 @@ export function TitleCount({ count }: Readonly<{ count: number | undefined }>) {
   return (
     <>
       {' '}
-      <span className="text-ink-2 tabular-nums">{formatCount(count)}</span>
+      <span className="text-ink-2 tabular-nums">({formatCount(count)})</span>
     </>
   );
 }
@@ -165,7 +168,7 @@ export function SectionDescription({
   ...props
 }: Readonly<Omit<ComponentPropsWithoutRef<'p'>, 'className' | 'style'>>) {
   return (
-    <p {...props} data-section-description="" className="text-body text-ink-2">
+    <p {...props} data-section-description="" className={textRoleClass('description')}>
       <span>{children}</span>
     </p>
   );
@@ -255,12 +258,14 @@ export function SectionFooter({ children }: Readonly<{ children: ReactNode }>) {
 
 export function TitledSection({
   title,
+  count,
   description,
   actions,
   region = false,
   children,
 }: Readonly<{
   title: ReactNode;
+  count?: number;
   description?: ReactNode;
   actions?: ReactNode;
   region?: boolean;
@@ -270,7 +275,9 @@ export function TitledSection({
   return (
     <Section aria-labelledby={region ? titleId : undefined}>
       <SectionHeader actions={actions}>
-        <SectionTitle id={region ? titleId : undefined}>{title}</SectionTitle>
+        <SectionTitle id={region ? titleId : undefined} count={count}>
+          {title}
+        </SectionTitle>
         {description ? <SectionDescription>{description}</SectionDescription> : null}
       </SectionHeader>
       {children}

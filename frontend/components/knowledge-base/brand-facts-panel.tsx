@@ -18,7 +18,7 @@ import { useToast } from '@/components/ui/toast';
 import { Tag } from '@/components/ui/tag';
 import { TableActionsCell, TableCell, TableRow } from '@/components/ui/table';
 import { mutationNoticeForError } from '@/lib/api/mutation-notice';
-import { projectMutations } from '@/lib/api/projects';
+import { projectKnowledgeMutations } from '@/lib/api/project-knowledge';
 import { shortUrlTitle } from '@/lib/format';
 import { Archive, Check, Pencil, Plus } from '@/lib/icons';
 import { TOPIC_LABELS } from '@/lib/visibility/accuracy';
@@ -41,8 +41,8 @@ export function BrandFactsPanel({
   mayEdit,
 }: Readonly<{ workspaceId: string; projectId: string; list: BrandFactList; mayEdit: boolean }>) {
   const scope = { workspaceId, projectId };
-  const change = useMutation(projectMutations.updateBrandFact(scope));
-  const restore = useMutation(projectMutations.createBrandFact(scope));
+  const change = useMutation(projectKnowledgeMutations.updateBrandFact(scope));
+  const restore = useMutation(projectKnowledgeMutations.createBrandFact(scope));
   const toast = useToast();
   const [editing, setEditing] = useState<FactEdit | null>(null);
   const [retiring, setRetiring] = useState<BrandFact | null>(null);

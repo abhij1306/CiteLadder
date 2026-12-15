@@ -37,8 +37,11 @@
     "INTEGRATION_OAUTH_CALLBACK_PATH": "/api/v1/integrations/oauth/{provider}/callback",
     "INTEGRATION_OAUTH_LANDING_PATH": "/settings?tab=integrations",
     "INTEGRATION_OAUTH_RETURN_PATHS": [
+      "/projects",
       "/performance",
       "/search-intelligence",
+      "/web-analytics",
+      "/prompts",
       "/ai-traffic",
       "/products",
       "/settings",

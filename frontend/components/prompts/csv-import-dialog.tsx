@@ -1,18 +1,17 @@
 import { useMemo, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Download, X } from '@/lib/icons';
+import { Download } from '@/lib/icons';
 import type { MutationNotice as MutationNoticeData } from '@/lib/api/mutation-notice';
 import {
-  CsvImportFileInput,
   CsvImportPreview,
   CsvPreviewTable,
   CsvRowStatus,
   useCsvImportFile,
 } from '@/components/ui/csv-import';
+import { FilePicker } from '@/components/ui/file-picker';
 import { Dialog } from '@/components/ui/dialog';
 import { Icon } from '@/components/ui/icon';
-import { Stack } from '@/components/ui/layout';
 import type {
   PromptCheckRequest,
   PromptImportRowRequest,
@@ -49,8 +48,9 @@ export function CsvImportDialog({
   error?: MutationNoticeData;
   limits: PromptCsvLimits;
 }>) {
-  const { fileName, inputRef, parsed, readError, reading, reset, selectFile } =
-    useCsvImportFile<ParsedCsv>((raw) => parsePromptCsv(raw, limits));
+  const { fileName, parsed, readError, reading, reset, selectFile } = useCsvImportFile<ParsedCsv>(
+    (raw) => parsePromptCsv(raw, limits),
+  );
 
   const importable = useMemo(() => (parsed ? validRows(parsed) : []), [parsed]);
   const importNoun = importable.length === 1 ? 'prompt' : 'prompts';
@@ -95,7 +95,6 @@ export function CsvImportDialog({
       footer={
         <>
           <Button variant="quiet" onClick={() => handleOpenChange(false)}>
-            <Icon icon={X} />
             Cancel
           </Button>
           <Button
@@ -118,13 +117,18 @@ export function CsvImportDialog({
     >
       {error ? <Notice kind="mutation" notice={error} /> : null}
 
-      <Stack gap="compact">
-        <CsvImportFileInput inputRef={inputRef} onSelect={(file) => void choose(file)} />
-        <Button variant="secondary" box="start" onClick={downloadSample}>
-          <Icon icon={Download} />
-          Download sample CSV
-        </Button>
-      </Stack>
+      <FilePicker
+        label="CSV file"
+        accept=".csv,text/csv"
+        fileName={fileName}
+        onSelect={(file) => void choose(file)}
+        action={
+          <Button variant="quiet" onClick={downloadSample}>
+            <Icon icon={Download} />
+            Download sample CSV
+          </Button>
+        }
+      />
 
       {readError ? <Notice tone="negative">{readError}</Notice> : null}
 

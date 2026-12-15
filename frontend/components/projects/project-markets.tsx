@@ -7,10 +7,11 @@ import { Button, IconButton } from '@/components/ui/button';
 import { Columns, Inline } from '@/components/ui/layout';
 import { MarketSelect } from '@/components/ui/market-select';
 import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
-import { X } from '@/lib/icons';
+import { X, Plus } from '@/lib/icons';
 import { projectMutations } from '@/lib/api/projects';
 import { useProjectMarkets } from '@/lib/project/use-project-markets';
 import { Notice } from '@/components/ui/notice';
+import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/typography';
 
 export function ProjectMarkets({
@@ -78,6 +79,7 @@ export function ProjectMarkets({
           disabled={!country || !language || add.isPending}
           onClick={addMarket}
         >
+          <Icon icon={Plus} />
           Add market
         </Button>
       </Columns>

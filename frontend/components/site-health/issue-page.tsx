@@ -245,7 +245,7 @@ export function PendingIssuePage({
   return (
     <ReportPage
       actions={
-        <Button variant="secondary" onClick={onClose}>
+        <Button variant="quiet" onClick={onClose}>
           Back to issues
         </Button>
       }
@@ -415,11 +415,6 @@ function SiteLevelList({
               url={page.url}
               pageKind={page.pageKind}
             />
-            {page.clicksFromHome === null ? null : (
-              <Text variant="caption" numeric>
-                {page.clicksFromHome} clicks from the homepage
-              </Text>
-            )}
           </Stack>
         ))}
       </SectionBleed>

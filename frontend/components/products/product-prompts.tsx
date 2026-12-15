@@ -1,19 +1,24 @@
+import { useState } from 'react';
+
 import { useAnswerDialog } from '@/components/runs/answer-link';
 import { Absence } from '@/components/ui/absence';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+import { Drawer } from '@/components/ui/drawer';
 import { EngineBrandMark } from '@/components/ui/engine-mark';
 import { Inline } from '@/components/ui/layout';
 import { Pressable } from '@/components/ui/pressable';
 import { StatusMark, type StatusTone } from '@/components/ui/status-mark';
 import { TableCell, TableCellLines, TableRow } from '@/components/ui/table';
-import { formatCount } from '@/lib/format';
-import { meanValue, rateValue } from './product-values';
-import type {
-  ProductPromptOutcomes,
-  ProductRun,
-  PromptEngineCell,
-} from '@/lib/products/prompt-outcomes';
+import { TextLink } from '@/components/ui/text-link';
+import type { CommerceProductDetail } from '@citeladder/contracts/commerce-suite';
+import { useDisplayTimeZone } from '@/lib/display-timezone';
+import { formatCount, formatDisplayDate } from '@/lib/format';
+import { engineOutcomes, type ProductRun } from '@/lib/products/prompt-outcomes';
 import { useEngineCatalog } from '@/lib/providers/engines';
+
+import { meanValue, rateValue } from './product-values';
+
+type Detail = Readonly<{ detail: CommerceProductDetail }>;
 
 const OUTCOME_TONE: Record<ProductRun['outcome'], StatusTone> = {
   won: 'positive',
@@ -21,10 +26,20 @@ const OUTCOME_TONE: Record<ProductRun['outcome'], StatusTone> = {
   unranked: 'info',
 };
 
-const outcomeLabel = (run: ProductRun) => (run.rank === null ? 'Unranked' : `#${run.rank}`);
+const newestRuns = ({ answers, answer_total }: CommerceProductDetail) =>
+  answers.length < answer_total
+    ? `Newest ${formatCount(answers.length)} of ${formatCount(answer_total)} runs`
+    : undefined;
 
-const sampleLabel = ({ shown, total }: ProductPromptOutcomes['runs']) =>
-  shown < total ? `Newest ${formatCount(shown)} of ${formatCount(total)} runs` : undefined;
+function EngineName({ engine }: Readonly<{ engine: string }>) {
+  const engines = useEngineCatalog();
+  return (
+    <Inline as="span" gap="item">
+      <EngineBrandMark engine={engine} />
+      {engines.label(engine)}
+    </Inline>
+  );
+}
 
 const ENGINE_COLUMNS: readonly DataTableColumn[] = [
   { key: 'engine', label: 'Engine', kind: 'identity' },
@@ -41,26 +56,23 @@ const ENGINE_COLUMNS: readonly DataTableColumn[] = [
   { key: 'position', label: 'Position', kind: 'number' },
 ];
 
-export function EngineOutcomes({ outcomes }: Readonly<{ outcomes: ProductPromptOutcomes }>) {
-  const engines = useEngineCatalog();
+export function EngineOutcomes({ detail }: Detail) {
+  const rows = engineOutcomes(detail.answers);
   return (
     <DataTable
       title="By engine"
-      description={sampleLabel(outcomes.runs)}
+      description={newestRuns(detail)}
       columns={ENGINE_COLUMNS}
       state={
-        outcomes.engines.length
+        rows.length
           ? undefined
           : { kind: 'empty', inline: true, message: 'No engine named it in this window.' }
       }
     >
-      {outcomes.engines.map((row) => (
+      {rows.map((row) => (
         <TableRow key={row.engine}>
           <TableCell>
-            <Inline as="span" gap="item">
-              <EngineBrandMark engine={row.engine} />
-              {engines.label(row.engine)}
-            </Inline>
+            <EngineName engine={row.engine} />
           </TableCell>
           <TableCell numeric>{formatCount(row.named)}</TableCell>
           <TableCell numeric>{formatCount(row.won)}</TableCell>
@@ -77,95 +89,142 @@ const PROMPT_COLUMNS: readonly DataTableColumn[] = [
   { key: 'prompt', label: 'Prompt', kind: 'identity' },
   { key: 'visibility', label: 'Visibility', kind: 'number' },
   { key: 'appearances', label: 'Named in', kind: 'number', priority: 'low' },
-  { key: 'win', label: 'Win rate', kind: 'number', priority: 'low' },
+  { key: 'win', label: 'Win rate', kind: 'number' },
   { key: 'position', label: 'Position', kind: 'number' },
 ];
 
-function EngineOutcome({
-  cell,
-  sampled,
-  engine,
-  prompt,
-  onOpen,
-}: Readonly<{
-  cell: PromptEngineCell | undefined;
-  sampled: boolean;
-  engine: string;
-  prompt: string;
-  onOpen: (run: ProductRun) => void;
-}>) {
-  if (!cell)
-    return sampled ? (
-      <Absence state="unavailable" label="Not in the newest runs" />
-    ) : (
-      <Absence state="none" label="Not named" />
-    );
-  const { latest } = cell;
-  const tally = `won ${formatCount(cell.won)} of ${formatCount(cell.named)} runs`;
-  return (
-    <Pressable
-      look="chip"
-      title={`${engine}: ${tally}`}
-      aria-label={`Open the latest ${engine} run for ${prompt}: ${outcomeLabel(latest)}, ${tally}`}
-      onClick={() => onOpen(latest)}
-    >
-      <StatusMark tone={OUTCOME_TONE[latest.outcome]}>{outcomeLabel(latest)}</StatusMark>
-    </Pressable>
-  );
-}
+type PromptRow = CommerceProductDetail['prompts'][number];
+const promptKey = (row: PromptRow) => row.prompt_id ?? row.text;
+const runKey = (run: ProductRun) => run.prompt_id ?? run.prompt_text;
 
-export function ProductPrompts({ outcomes }: Readonly<{ outcomes: ProductPromptOutcomes }>) {
-  const engines = useEngineCatalog();
-  const dialog = useAnswerDialog();
-  const engineKeys = outcomes.engines.map((row) => row.engine);
-  const columns: DataTableColumn[] = [
-    ...PROMPT_COLUMNS,
-    ...engineKeys.map((engine): DataTableColumn => ({
-      key: `engine-${engine}`,
-      label: engines.label(engine),
-      kind: 'status',
-      hint: 'Its rank in the latest run that named it.',
-    })),
-  ];
+export function ProductPrompts({ detail }: Detail) {
+  const [openedKey, setOpenedKey] = useState<string | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const opened = detail.prompts.find((row) => promptKey(row) === openedKey);
+  const open = (row: PromptRow) => {
+    setOpenedKey(promptKey(row));
+    setDrawerOpen(true);
+  };
   return (
     <>
       <DataTable
         paging={{ noun: 'prompts' }}
         title="Prompts"
-        description={sampleLabel(outcomes.runs)}
-        columns={columns}
+        columns={PROMPT_COLUMNS}
         state={
-          outcomes.prompts.length
+          detail.prompts.length
             ? undefined
             : { kind: 'empty', inline: true, message: 'No prompt named it in this window.' }
         }
       >
-        {outcomes.prompts.map((row) => (
-          <TableRow key={row.key}>
+        {detail.prompts.map((row) => (
+          <TableRow key={promptKey(row)} onOpen={() => open(row)}>
             <TableCell>
-              <TableCellLines primary={row.text} />
+              <TableCellLines
+                primary={
+                  <Pressable aria-haspopup="dialog" onClick={() => open(row)}>
+                    {row.text}
+                  </Pressable>
+                }
+              />
             </TableCell>
-            <TableCell numeric>{rateValue(row.metrics?.visibility ?? null)}</TableCell>
+            <TableCell numeric>{rateValue(row.visibility)}</TableCell>
             <TableCell numeric>
-              {row.metrics ? (
-                `${formatCount(row.metrics.appearances)} of ${formatCount(row.metrics.executions)}`
+              {formatCount(row.appearances)} of {formatCount(row.executions)}
+            </TableCell>
+            <TableCell numeric>{rateValue(row.win_rate)}</TableCell>
+            <TableCell numeric>{meanValue(row.position)}</TableCell>
+          </TableRow>
+        ))}
+      </DataTable>
+      {opened ? (
+        <Drawer
+          open={drawerOpen}
+          onOpenChange={setDrawerOpen}
+          title={opened.text}
+          eyebrow={detail.product.name}
+        >
+          <PromptAnswers
+            prompt={opened}
+            answers={detail.answers.filter((run) => runKey(run) === openedKey)}
+            loaded={detail.answers.length}
+          />
+        </Drawer>
+      ) : null}
+    </>
+  );
+}
+
+const ANSWER_COLUMNS: readonly DataTableColumn[] = [
+  { key: 'date', label: 'Date', kind: 'date', order: 'descending' },
+  { key: 'engine', label: 'Engine', width: 'category' },
+  { key: 'rank', label: 'Rank', kind: 'status', hint: 'Its rank in that answer.' },
+];
+
+function PromptAnswers({
+  prompt,
+  answers,
+  loaded,
+}: Readonly<{ prompt: PromptRow; answers: CommerceProductDetail['answers']; loaded: number }>) {
+  const engines = useEngineCatalog();
+  const timeZone = useDisplayTimeZone();
+  const dialog = useAnswerDialog();
+  const openAnswer = (run: ProductRun) =>
+    dialog.open({
+      id: run.task_id,
+      prompt_text: run.prompt_text,
+      prompt_id: run.prompt_id,
+    });
+  return (
+    <>
+      <DataTable
+        paging={{ noun: 'answers' }}
+        label="Answers"
+        description={
+          answers.length && answers.length < prompt.appearances
+            ? `Newest ${formatCount(answers.length)} of ${formatCount(prompt.appearances)} answers`
+            : undefined
+        }
+        columns={ANSWER_COLUMNS}
+        state={
+          answers.length
+            ? undefined
+            : {
+                kind: 'empty',
+                inline: true,
+                message: prompt.appearances
+                  ? `Not in the newest ${formatCount(loaded)} answers.`
+                  : 'No answer named it in this window.',
+              }
+        }
+      >
+        {answers.map((run) => (
+          <TableRow key={run.task_id} onOpen={() => openAnswer(run)}>
+            <TableCell>
+              <TextLink asChild underline="hover">
+                <Pressable
+                  aria-haspopup="dialog"
+                  aria-label={`Open the ${engines.label(run.engine)} answer from ${formatDisplayDate(run.completed_at, timeZone)}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    openAnswer(run);
+                  }}
+                  box="target-shrink"
+                >
+                  {formatDisplayDate(run.completed_at, timeZone)}
+                </Pressable>
+              </TextLink>
+            </TableCell>
+            <TableCell>
+              <EngineName engine={run.engine} />
+            </TableCell>
+            <TableCell>
+              {run.rank === null ? (
+                <Absence state="none" label="Unranked" />
               ) : (
-                <Absence state="unavailable" />
+                <StatusMark tone={OUTCOME_TONE[run.outcome]}>#{run.rank}</StatusMark>
               )}
             </TableCell>
-            <TableCell numeric>{rateValue(row.metrics?.win_rate ?? null)}</TableCell>
-            <TableCell numeric>{meanValue(row.metrics?.position ?? null)}</TableCell>
-            {engineKeys.map((engine) => (
-              <TableCell key={engine}>
-                <EngineOutcome
-                  cell={row.engines.get(engine)}
-                  sampled={outcomes.runs.shown < outcomes.runs.total}
-                  engine={engines.label(engine)}
-                  prompt={row.text}
-                  onOpen={(run) => dialog.open({ id: run.task_id, prompt_text: run.prompt_text })}
-                />
-              </TableCell>
-            ))}
           </TableRow>
         ))}
       </DataTable>

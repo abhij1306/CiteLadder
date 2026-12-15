@@ -196,7 +196,6 @@ describe('InventorySection', () => {
       ...makePageSummary({ site_url_id, display_url, normalized_url: display_url }),
       content_type: 'text/html',
       source: 'sitemap',
-      depth: 1,
       first_seen_at: null,
       last_seen_at: null,
     });

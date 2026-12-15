@@ -2,9 +2,10 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 
 import { MastheadOverflow, MastheadPrimarySlot } from '@/components/ui/masthead-actions';
 import { isTextCut, Tooltip } from '@/components/ui/tooltip';
-import { ChevronRight } from '@/lib/icons';
+import { ChevronRight } from '@/lib/icons-shell';
 import { cn } from '@/lib/utils';
 import './masthead.css';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export function Masthead({
   title,
@@ -43,7 +44,12 @@ export function Masthead({
       <div data-masthead-title="" className="rail:min-w-0 me-2 flex flex-1 items-center gap-2">
         {lead}
         {section ? (
-          <span className="text-body text-ink-2 rail:flex hidden shrink-0 items-center gap-2">
+          <span
+            className={cn(
+              textRoleClass('description'),
+              'rail:flex hidden shrink-0 items-center gap-2',
+            )}
+          >
             {section.title}
             <CrumbSeparator />
           </span>
@@ -55,7 +61,8 @@ export function Masthead({
               data-masthead-name=""
               tabIndex={cut ? 0 : undefined}
               className={cn(
-                'text-label text-ink w-0 min-w-28 flex-1 truncate',
+                textRoleClass('label'),
+                'phone:line-clamp-2 phone:whitespace-normal w-0 min-w-28 flex-1 truncate',
                 cut && 'focus-ring',
               )}
             >

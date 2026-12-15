@@ -108,6 +108,7 @@
     "citations": ["src/analysis/execution.ts", "src/source-pages/sync.ts"],
     "claim_verdict_overrides": ["src/perception/verdict-overrides.ts"],
     "claim_verdicts": ["src/perception/fact-verification.ts"],
+    "commerce_answer_extractions": ["src/commerce/shelf.ts"],
     "commerce_catalog_revisions": ["src/commerce/catalog-revisions.ts"],
     "commerce_categories": ["src/commerce/catalog-store.ts", "src/commerce/projection.ts"],
     "commerce_competitor_attempts": ["src/commerce/discovery.ts"],
@@ -132,7 +133,7 @@
       "src/commerce/projection.ts"
     ],
     "commerce_prompt_targets": ["src/commerce/buyer-prompts.ts", "src/commerce/decisions.ts"],
-    "commerce_recommendation_observations": ["src/commerce/shelf.ts"],
+    "commerce_recommendation_observations": ["src/commerce/shelf-records.ts"],
     "commerce_shelf_snapshots": ["src/commerce/shelf-metrics.ts"],
     "competitor_mentions": ["src/analysis/execution.ts"],
     "competitors": ["src/projects/competitors.ts", "src/projects/logo-refresh.ts"],
@@ -273,14 +274,12 @@
     "site_crawl_tasks": [
       "src/site-health/admission-writes.ts",
       "src/site-health/controls.ts",
-      "src/site-health/discover-task.ts",
       "src/site-health/lifecycle.ts",
       "src/site-health/site-task.ts"
     ],
     "site_crawls": [
       "src/site-health/controls.ts",
       "src/site-health/crawl-assessment.ts",
-      "src/site-health/discover-task.ts",
       "src/site-health/planner.ts",
       "src/site-health/site-setup-task.ts",
       "src/site-health/site-task.ts",
@@ -288,10 +287,6 @@
       "src/site-health/terminal-counters.ts"
     ],
     "page_meta_suggestions": ["src/site-health/meta-suggestions.ts"],
-    "site_discovery_frontier": [
-      "src/site-health/admission-writes.ts",
-      "src/site-health/frontier.ts"
-    ],
     "site_fetch_artifacts": ["src/site-health/analysis-rows.ts"],
     "site_fetch_attempts": ["src/site-health/analysis-rows.ts"],
     "site_health_profiles": ["src/site-health/planner.ts"],
@@ -322,15 +317,11 @@
       "src/site-health/architecture.ts"
     ],
     "site_sitemap_entries": ["src/site-health/admission-writes.ts"],
-    "site_url_observations": [
-      "src/site-health/admission-writes.ts",
-      "src/site-health/analysis-rows.ts"
-    ],
+    "site_url_observations": ["src/site-health/admission-writes.ts"],
     "site_urls": [
       "src/site-health/admission-writes.ts",
       "src/site-health/analysis-rows.ts",
       "src/site-health/canonical-alias.ts",
-      "src/site-health/discover-task.ts",
       "src/site-health/frontier.ts"
     ],
     "source_page_entity_presences": ["src/source-pages/persistence.ts"],

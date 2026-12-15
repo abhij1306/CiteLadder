@@ -35,12 +35,6 @@ export const emptyIssueFilters: IssueFilters = {
   page_kind: '',
 };
 
-export const ISSUE_SECTIONS: ReadonlyArray<{ value: IssueSection; label: string }> = [
-  { value: 'technical', label: 'Technical' },
-  { value: 'content', label: 'Content' },
-  { value: 'aeo', label: 'AEO' },
-];
-
 const textCodec: UrlCodec<string> = {
   parse: (raw) => raw ?? '',
   serialize: (value) => value.trim() || null,

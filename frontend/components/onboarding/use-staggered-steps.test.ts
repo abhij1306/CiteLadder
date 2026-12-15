@@ -78,6 +78,28 @@ describe('useStaggeredSteps', () => {
     expect(statuses(result.current.steps)).toEqual(['running', 'failed']);
   });
 
+  it('reveals steps one by one again after a step restarts', () => {
+    const restarted: TrailStep[] = PERSISTED.map((step, index) =>
+      index === 0 ? step : { ...step, status: 'pending' },
+    );
+    const { result, rerender } = renderHook(({ steps }) => useStaggeredSteps(steps, true), {
+      initialProps: { steps: PERSISTED },
+    });
+    act(() => vi.advanceTimersByTime(360));
+    act(() => vi.advanceTimersByTime(360));
+    act(() => vi.advanceTimersByTime(360));
+    expect(result.current.done).toBe(3);
+
+    rerender({ steps: restarted });
+    expect(result.current.done).toBe(1);
+    act(() => vi.advanceTimersByTime(360));
+
+    rerender({ steps: PERSISTED });
+    expect(statuses(result.current.steps)).toEqual(['done', 'running', 'pending', 'pending']);
+    act(() => vi.advanceTimersByTime(360));
+    expect(statuses(result.current.steps)).toEqual(['done', 'done', 'running', 'pending']);
+  });
+
   it('counts completed steps when nothing is in progress', () => {
     const steps: TrailStep[] = [
       { id: 'save', label: 'Saving your project', status: 'done' },

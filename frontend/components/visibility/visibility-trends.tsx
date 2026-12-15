@@ -212,8 +212,8 @@ export function BrandTrendPanel({
     markName: focusedBrand === null || focusedIsBrand ? null : focusedBrand,
     lead:
       focusedBrand === null || focusedIsBrand
-        ? toChartPoints(points, metric, timeZone)
-        : toNamedChartPoints(points, metric, focusedBrand, timeZone),
+        ? toChartPoints({ points, metric, timeZone })
+        : toNamedChartPoints({ points, metric, name: focusedBrand, timeZone }),
     series: focusedBrand === null ? toCompetitorSeries(points, metric) : [],
   });
   return (

@@ -60,7 +60,12 @@ export function PerformanceMatrix({
   const columnText = data ? axisText(data.axes, columns) : [];
   const readings: CellReading[][] = data
     ? rowText.map((_, i) =>
-        columnText.map((_, j) => cellReading(cellAt(data.grids, { rows, columns }, i, j), metric)),
+        columnText.map((_, j) =>
+          cellReading(
+            cellAt({ grids: data.grids, axes: { rows, columns }, row: i, column: j }),
+            metric,
+          ),
+        ),
       )
     : [];
   const place = heatScale(

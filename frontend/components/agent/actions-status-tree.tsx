@@ -42,7 +42,7 @@ export function StatusSection({
 }: Readonly<{ status: ActionStatus; count: number | undefined }>) {
   const { scope, view, levels } = useActionsPageContext();
   const open = levels.isOpen(levelKey.status(status));
-  const tree = useStatusTree(scope, view, status, open);
+  const tree = useStatusTree({ scope, view, status, enabled: open });
   const shown = count === undefined ? '' : formatCount(count);
   return (
     <section aria-label={ACTION_STATUS_LABEL[status]}>

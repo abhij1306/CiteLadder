@@ -13,3 +13,12 @@
 export function hardNavigate(url: string): void {
   window.location.assign(url);
 }
+
+export function replaceUrl(url: string | URL): void {
+  window.history.replaceState(null, '', url);
+}
+
+export function scrubUrlFragment(): void {
+  if (window.location.hash)
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+}

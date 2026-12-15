@@ -1,25 +1,28 @@
 import { useMutation } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
-import { CONNECT_ADMIN_ONLY } from '@/components/settings/connect-provider-button';
 import { isGrantGone } from '@/components/settings/grant-model';
-import { GRANT_STATUS_LABEL, GRANT_STATUS_TONE } from '@/components/settings/integration-card-view';
-import { Button } from '@/components/ui/button';
+import {
+  ConnectButton,
+  GrantState,
+  NameCell,
+  StatusCell,
+  SyncedCell,
+} from '@/components/settings/integration-row-parts';
+import { Button, IconButton } from '@/components/ui/button';
 import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
-import { Inline, Stack } from '@/components/ui/layout';
-import { ItemRow } from '@/components/ui/list-row';
+import { Stack } from '@/components/ui/layout';
 import { Notice } from '@/components/ui/notice';
-import { SectionBleed } from '@/components/ui/section';
-import { SettingRow, SettingRows, SettingsGroup } from '@/components/ui/setting-row';
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/menu';
 import { StatusMark } from '@/components/ui/status-mark';
+import { TableActionsCell, TableRow } from '@/components/ui/table';
 import { integrationsMutations, type IntegrationConnection } from '@/lib/api/integrations';
-import { Plug, ShoppingBag } from '@/lib/icons';
-import { useWorkspaceCapability } from '@/lib/project/project-context';
+import { MoreHorizontal, PlugZap, ShoppingBag, Unplug } from '@/lib/icons';
 
-function ConnectStore({ workspaceId }: Readonly<{ workspaceId: string }>) {
+export function ConnectBigCommerce({ workspaceId }: Readonly<{ workspaceId: string }>) {
   const [open, setOpen] = useState(false);
   const [storeHash, setStoreHash] = useState('');
   const [token, setToken] = useState('');
@@ -33,10 +36,7 @@ function ConnectStore({ workspaceId }: Readonly<{ workspaceId: string }>) {
   const ready = storeHash.trim().length > 0 && token.trim().length > 0;
   return (
     <>
-      <Button variant="secondary" onClick={() => setOpen(true)}>
-        <Icon icon={Plug} />
-        Connect BigCommerce
-      </Button>
+      <ConnectButton name="BigCommerce" onConnect={() => setOpen(true)} />
       <Dialog
         open={open}
         onOpenChange={(next) => {
@@ -94,48 +94,68 @@ function ConnectStore({ workspaceId }: Readonly<{ workspaceId: string }>) {
   );
 }
 
-function StoreRow({
+function storeStatus(
+  connection: IntegrationConnection,
+  test: ReturnType<typeof useStoreTest>,
+): ReactNode {
+  if (test.isPending)
+    return (
+      <StatusMark variant="run-status" value="running">
+        Testing…
+      </StatusMark>
+    );
+  if (test.isError) return <StatusMark tone="negative">Test failed</StatusMark>;
+  if (test.data && connection.grant_status === 'connected')
+    return test.data.status === 'ok' ? (
+      <StatusMark tone="positive">Connection succeeded</StatusMark>
+    ) : (
+      <StatusMark tone="negative">{test.data.detail || 'Connection failed'}</StatusMark>
+    );
+  return <GrantState status={connection.grant_status} />;
+}
+
+function useStoreTest(connection: IntegrationConnection) {
+  return useMutation(integrationsMutations.test(connection.workspace_id, connection.id));
+}
+
+export function StoreRow({
   connection,
   canManage,
 }: Readonly<{ connection: IntegrationConnection; canManage: boolean }>) {
   const [confirming, setConfirming] = useState(false);
-  const test = useMutation(integrationsMutations.test(connection.workspace_id, connection.id));
+  const test = useStoreTest(connection);
   const disconnect = useMutation(integrationsMutations.disconnect(connection.workspace_id));
   const gone = isGrantGone(connection.grant_status);
-  let status = (
-    <StatusMark tone={GRANT_STATUS_TONE[connection.grant_status]}>
-      {GRANT_STATUS_LABEL[connection.grant_status]}
-    </StatusMark>
-  );
-  if (test.isError) status = <StatusMark tone="negative">Test failed</StatusMark>;
-  if (test.data && connection.grant_status === 'connected')
-    status =
-      test.data.status === 'ok' ? (
-        <StatusMark tone="positive">Connection succeeded</StatusMark>
-      ) : (
-        <StatusMark tone="negative">{test.data.detail || 'Connection failed'}</StatusMark>
-      );
   return (
-    <ItemRow
-      data-testid="connection-row-bigcommerce"
-      icon={<Icon icon={ShoppingBag} tone="ink-2" />}
-      title={connection.label}
-      caption={connection.account_ref}
-      status={status}
-      actions={
-        canManage && !gone ? (
-          <Inline gap="compact">
-            <Button
-              variant="quiet"
-              pending={test.isPending}
-              pendingLabel="Testing…"
-              onClick={() => test.mutate()}
-            >
-              Test
-            </Button>
-            <Button variant="danger" onClick={() => setConfirming(true)}>
-              Disconnect
-            </Button>
+    <TableRow data-testid="connection-row-bigcommerce">
+      <NameCell
+        icon={<Icon icon={ShoppingBag} tone="ink-2" />}
+        name={connection.label}
+        detail={connection.account_ref}
+      />
+      <StatusCell>{storeStatus(connection, test)}</StatusCell>
+      <SyncedCell value={connection.last_synced_at} />
+      <TableActionsCell>
+        {canManage && !gone ? (
+          <>
+            <Menu>
+              <MenuTrigger asChild>
+                <IconButton
+                  icon={MoreHorizontal}
+                  label={`${connection.label} actions`}
+                  disabled={test.isPending}
+                />
+              </MenuTrigger>
+              <MenuContent align="end">
+                <MenuItem icon={<Icon icon={PlugZap} />} onSelect={() => test.mutate()}>
+                  Test
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem icon={<Icon icon={Unplug} />} danger onSelect={() => setConfirming(true)}>
+                  Disconnect
+                </MenuItem>
+              </MenuContent>
+            </Menu>
             <ConfirmDialog
               request={
                 confirming
@@ -154,50 +174,9 @@ function StoreRow({
             >
               <Notice kind="mutation" error={disconnect.error} act="disconnect the store" />
             </ConfirmDialog>
-          </Inline>
-        ) : null
-      }
-    />
-  );
-}
-
-export function BigCommerceCard({
-  workspaceId,
-  stores,
-}: Readonly<{ workspaceId: string; stores: readonly IntegrationConnection[] }>) {
-  const canManage = useWorkspaceCapability('manage_credentials');
-  const connected = stores.some((store) => store.grant_status === 'connected');
-  const attention = stores.find(
-    (store) => store.grant_status !== 'connected' && !isGrantGone(store.grant_status),
-  );
-  let summary = <StatusMark tone="neutral">Not connected</StatusMark>;
-  if (attention)
-    summary = (
-      <StatusMark tone={GRANT_STATUS_TONE[attention.grant_status]}>
-        {GRANT_STATUS_LABEL[attention.grant_status]}
-      </StatusMark>
-    );
-  else if (connected) summary = <StatusMark tone="positive">Connected</StatusMark>;
-  return (
-    <div data-testid="grant-card-bigcommerce">
-      <SettingsGroup
-        title="BigCommerce"
-        status={summary}
-        action={canManage ? <ConnectStore workspaceId={workspaceId} /> : null}
-      >
-        {canManage ? null : (
-          <SettingRows>
-            <SettingRow label={CONNECT_ADMIN_ONLY} />
-          </SettingRows>
-        )}
-        {stores.length ? (
-          <SectionBleed as="ul" rows>
-            {stores.map((store) => (
-              <StoreRow key={store.id} connection={store} canManage={canManage} />
-            ))}
-          </SectionBleed>
+          </>
         ) : null}
-      </SettingsGroup>
-    </div>
+      </TableActionsCell>
+    </TableRow>
   );
 }

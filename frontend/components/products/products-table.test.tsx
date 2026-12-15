@@ -7,7 +7,7 @@ import { mswServer } from '@/test/msw-server';
 import { makeProject } from '@/test/fixtures/project';
 import { renderWithProviders } from '@/test/render';
 import { commerceQueries } from '@/lib/api/commerce';
-import type { CommerceProductRow } from '@citeladder/contracts/commerce-suite';
+import type { CommerceProductListRow as CommerceProductRow } from '@citeladder/contracts/commerce-suite';
 import type { ProductColumnKey } from '@/lib/products/product-columns';
 
 import { ProductsTable, type ProductsEmpty } from './products-table';
@@ -23,6 +23,7 @@ const ALL_COLUMNS: ProductColumnKey[] = [
   'win_rate',
   'position',
   'mentioned_price',
+  'rating',
   'catalog_price',
   'merchants',
   'ai_revenue',
@@ -42,14 +43,19 @@ function row(overrides: Partial<CommerceProductRow>): CommerceProductRow {
     win_rate: 2 / 3,
     position: 4 / 3,
     mentioned_price: { median: 120, currency: 'USD', quoted: 2, other_currency: 1 },
-    catalog_price: { min: 120, max: 120, currency: 'USD' },
+    catalog_price: { min: 120, max: 120, list: null, currency: 'USD' },
+    rating: { median: 4.75, reviews: 537 },
     merchants: [
-      { domain: 'runnerstore.com', count: 2 },
-      { domain: 'shoes.example.eu', count: 1 },
+      { name: 'Runner Store', domain: 'runnerstore.com', count: 2 },
+      { name: 'shoes.example.eu', domain: 'shoes.example.eu', count: 1 },
     ],
     feed: { gtin: true, brand: true, description_chars: 1240, category_depth: 3, image_count: 0 },
     ai_revenue: 40,
     merchant_issues: 2,
+    image_url: null,
+    summary: '',
+    competing: { products: [], product_count: 0, brands: [], brand_count: 0 },
+    fan_out: { top: null, total: 0, reported: 0 },
     ...overrides,
   };
 }
@@ -67,6 +73,7 @@ const ITEMS = [
     win_rate: null,
     position: null,
     mentioned_price: { median: null, currency: '', quoted: 0, other_currency: 0 },
+    rating: { median: null, reviews: null },
     catalog_price: null,
     merchants: [],
     feed: null,
@@ -81,6 +88,7 @@ const ITEMS = [
     win_rate: null,
     position: null,
     mentioned_price: { median: null, currency: '', quoted: 0, other_currency: 0 },
+    rating: { median: null, reviews: null },
     catalog_price: null,
     merchants: [],
     ai_revenue: 0,
@@ -90,19 +98,13 @@ const ITEMS = [
 
 function Harness({
   columns = ALL_COLUMNS,
-  checked = new Set<string>(),
-  onCheck = vi.fn(),
   onSort = vi.fn(),
   trackable = false,
-  selectable,
   empty = { kind: 'empty', source: 'catalog' },
 }: Readonly<{
   empty?: ProductsEmpty;
   trackable?: boolean;
-  selectable?: boolean;
   columns?: ProductColumnKey[];
-  checked?: ReadonlySet<string>;
-  onCheck?: (ids: string[], checked: boolean) => void;
   onSort?: (sort: string) => void;
 }>) {
   const query = useQuery(
@@ -115,11 +117,8 @@ function Harness({
       columns={columns}
       trackable={trackable}
       empty={empty}
-      {...(selectable === undefined ? {} : { selectable })}
       sort="visibility"
       onSort={onSort}
-      checked={checked}
-      onCheck={onCheck}
       pageSize={10}
       pager={{
         canPrev: false,
@@ -156,7 +155,7 @@ const rowOf = (name: string) => screen.getByText(name).closest('tr')!;
 const cells = (name: string) =>
   within(rowOf(name))
     .getAllByRole('cell')
-    .slice(2)
+    .slice(1)
     .map((cell) => cell.textContent);
 
 describe('ProductsTable', () => {
@@ -186,14 +185,16 @@ describe('ProductsTable', () => {
       '3',
       '66.7%',
       '1.3',
-      '$120.00+1 in other currencies',
+      '$120.00+1 in other or unknown currencies',
+      '4.8 (537 reviews)',
       '$120.00',
-      'runnerstore.com (2)+1 more',
+      'Runner Store (2)+1 more',
       '$40.00',
     ]);
     expect(cells('Zoom Glide')).toEqual([
       '0.0%',
       '0',
+      '—Not measured',
       '—Not measured',
       '—Not measured',
       '—Not measured',
@@ -207,16 +208,16 @@ describe('ProductsTable', () => {
       '—Not measured',
       '—Not measured',
       '—Not measured',
+      '—Not measured',
       '—Unknown',
       '—None',
       '$0.00',
     ]);
   });
 
-  it('links every product to its page in the same window, and keeps competitors out of bulk selection', async () => {
+  it('links every product to its page in the same window, with no row selection', async () => {
     serve(ITEMS);
-    const onCheck = vi.fn();
-    renderWithProviders(<Harness onCheck={onCheck} />, projectRoute);
+    renderWithProviders(<Harness />, projectRoute);
 
     const page = (name: string) => {
       const href = screen.getByRole('link', { name }).getAttribute('href')!;
@@ -226,21 +227,7 @@ describe('ProductsTable', () => {
     await screen.findByRole('link', { name: 'Acme Road Runner' });
     expect(page('Acme Road Runner')).toBe(`/products/${ROAD}?window=90&engine=chatgpt`);
     expect(page('Zoom Glide')).toBe(`/products/${RIVAL}?window=90&engine=chatgpt`);
-    expect(screen.getByRole('checkbox', { name: 'Select Zoom Glide' })).toBeDisabled();
-
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all products on this page' }));
-    expect(onCheck).toHaveBeenCalledWith([ROAD, TRAIL], true);
-  });
-
-  it('lets no archived product be checked for bulk discovery', async () => {
-    serve(ITEMS);
-    const onCheck = vi.fn();
-    renderWithProviders(<Harness selectable={false} onCheck={onCheck} />, projectRoute);
-
-    await screen.findByText('Acme Road Runner');
-    expect(screen.getByRole('checkbox', { name: 'Select Acme Road Runner' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all products on this page' }));
-    expect(onCheck).toHaveBeenCalledWith([], true);
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
   it('offers Add to tracking on AI-observed competitor rows only, approving the candidate', async () => {
@@ -282,7 +269,6 @@ describe('ProductsTable', () => {
 
     await screen.findByText('Acme Road Runner');
     expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual([
-      '',
       'Product',
       'Win rate',
     ]);

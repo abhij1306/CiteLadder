@@ -44,6 +44,7 @@ export function siteWorkerSettings(env: SettingSource = process.env) {
       noProgressSeconds: number('crawl_no_progress_seconds'),
       batch: number('stalled_crawl_reconcile_batch'),
       pruneBatch: number('cancelled_task_prune_batch'),
+      cancelledWindowSeconds: number('cancelled_crawl_publication_window_seconds'),
     },
     scoreRefresh: {
       pageInterval: number('live_score_refresh_page_interval'),

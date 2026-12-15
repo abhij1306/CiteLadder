@@ -1,7 +1,7 @@
 import { sql, type RawBuilder } from 'kysely';
 
 import type { Database } from '../../db/database.ts';
-import { adjacentSiteCrawls, viewIssuesSql, type Crawl } from './crawl.ts';
+import { adjacentSiteCrawls, pageAuditsSql, viewIssuesSql, type Crawl } from './crawl.ts';
 import { isSiteLevelRule, siteLevelRule } from './rules.ts';
 
 export type IssueChange = { new_url_count: number | null; resolved_url_count: number | null };
@@ -21,9 +21,10 @@ export async function issueChanges(
   const page = scope.siteUrlId ? sql`and s.site_url_id = ${scope.siteUrlId}::uuid` : sql``;
   const [fresh, resolved] = await Promise.all([
     sql<Counts>`
-      with prior as materialized (
+      with prior_pages as materialized (${pageAuditsSql(previous)}),
+      prior as materialized (
         select distinct p.rule_id, p.site_url_id from site_issues p
-        where ${viewIssuesSql(previous, 'p')})
+        where ${viewIssuesSql(previous, 'p', sql`prior_pages`)})
       select i.rule_id, count(distinct i.site_url_id)::int as count
       from site_issues i
       where ${scope.matching} and not ${siteLevelRule}

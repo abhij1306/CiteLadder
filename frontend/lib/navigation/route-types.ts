@@ -44,13 +44,19 @@ export type RouteLoading =
       kind: 'cards';
       tabs?: HeldTabs;
       rail?: HeldRail;
-      filters?: boolean;
+      filters?: true | 'toolbar';
+      actions?: number;
       shapes: readonly LoadingShape[];
     }>
-  | Readonly<{ kind: 'overview' | 'issues' | 'thread' | 'new-chat' }>;
+  | Readonly<{
+      kind: 'overview' | 'issues' | 'performance' | 'skills' | 'thread' | 'new-chat';
+      actions?: number;
+    }>;
 
 export type HeldTabs = Readonly<{
   param: string;
+  fallback?: string;
+  counted?: true;
   items: readonly Readonly<{ value: string; label: string }>[];
 }>;
 

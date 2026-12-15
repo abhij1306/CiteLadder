@@ -88,6 +88,7 @@ export function PageFrame({
           {headed ? (
             <PageHeading
               title={resolved}
+              named={parents.length > 0}
               narrow={narrow}
               actions={variant === 'page' ? actions : undefined}
               strips={strips}
@@ -174,12 +175,14 @@ function usePageLayout({
 
 function PageHeading({
   title,
+  named,
   narrow,
   actions,
   strips,
   width,
 }: Readonly<{
   title: string;
+  named: boolean;
   narrow: boolean;
   actions?: ReactNode;
   strips: boolean;
@@ -191,7 +194,13 @@ function PageHeading({
   if (narrow)
     return (
       <PageHeadingRow ref={block} width={width} strips={strips}>
-        <h1 className="sr-only">{title}</h1>
+        {named ? (
+          <div className="phone:not-sr-only sr-only min-w-0">
+            <PageTitle>{title}</PageTitle>
+          </div>
+        ) : (
+          <h1 className="sr-only">{title}</h1>
+        )}
       </PageHeadingRow>
     );
   return (

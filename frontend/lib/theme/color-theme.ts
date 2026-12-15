@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import { readCookie, withoutTransitions, writeSharedCookie } from './theme';
+import { crossFadeTheme, readCookie, writeSharedCookie } from './theme';
 
 export const COLOR_THEMES = [
   'default',
@@ -33,7 +33,7 @@ function storedColorTheme(): ColorTheme {
 export function previewColorTheme(theme: ColorTheme) {
   const root = document.documentElement;
   if (parseColorTheme(root.dataset.colorTheme) === theme) return;
-  withoutTransitions(() => {
+  crossFadeTheme(() => {
     if (theme === 'default') delete root.dataset.colorTheme;
     else root.dataset.colorTheme = theme;
   });

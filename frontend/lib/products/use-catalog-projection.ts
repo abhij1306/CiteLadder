@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { useEffect } from 'react';
 
 import type { CommerceCatalog, CommerceProjection } from '@citeladder/contracts/commerce-suite';
 import { commerceQueries, refreshCatalog } from '@/lib/api/commerce';
 import { ACTIVE_RUN_POLL_MS } from '@/lib/config/operational';
+import { useOnSettle } from '@/lib/jobs/use-on-settle';
 import { useActiveWorkspaceId } from '@/lib/project/project-context';
 
 export function useCatalogProjection(
@@ -20,9 +20,8 @@ export function useCatalogProjection(
   });
   const newer = poll.data !== undefined && poll.dataUpdatedAt >= catalog.dataUpdatedAt;
   const terminalized = catalogInFlight && newer && poll.data?.in_flight === 0;
-  const pollReadAt = poll.dataUpdatedAt;
-  useEffect(() => {
-    if (terminalized) void refreshCatalog(client, projectId, { joinInFlight: true });
-  }, [terminalized, pollReadAt, client, projectId]);
+  useOnSettle(terminalized ? `${projectId}:${poll.dataUpdatedAt}` : null, () => {
+    void refreshCatalog(client, projectId, { joinInFlight: true });
+  });
   return newer ? poll.data : catalog.data?.projection;
 }

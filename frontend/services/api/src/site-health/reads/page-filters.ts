@@ -19,8 +19,6 @@ export type PageRowFilters = {
   rule?: string | null;
   withIssues?: boolean | null;
   indexable?: boolean | null;
-  minDepth?: number | null;
-  maxDepth?: number | null;
   score?: { role: PageScoreRole; max: number } | null;
 };
 
@@ -33,30 +31,42 @@ export function pageFilterFingerprint(filters: PageRowFilters) {
     rule: filters.rule ?? null,
     with_issues: filters.withIssues ?? null,
     indexable: filters.indexable ?? null,
-    min_depth: filters.minDepth ?? null,
-    max_depth: filters.maxDepth ?? null,
     score_role: filters.score?.role ?? null,
     max_score: filters.score?.max ?? null,
   };
 }
 
-function identityClauses(filters: PageRowFilters) {
+const joined = (clauses: (RawBuilder<unknown> | null)[]) => {
+  const present = clauses.filter((clause) => clause !== null);
+  return present.length ? sql.join(present, sql` `) : sql``;
+};
+
+export function pageSetFilterSql(filters: PageRowFilters) {
   const search = filters.query?.trim().toLowerCase();
   const pattern = search ? containsPattern(search) : null;
-  return [
-    filters.siteUrlId ? sql`and u.id = ${filters.siteUrlId}` : null,
+  return joined([
+    filters.siteUrlId ? sql`and u.id = ${filters.siteUrlId}::uuid` : null,
     pattern
       ? sql`and (lower(u.normalized_url) like ${pattern} or lower(u.display_url) like ${pattern})`
       : null,
-    filters.pageKind ? sql`and a.page_kind = ${filters.pageKind}` : null,
     filters.monitored === false ? sql`and m.site_url_id is null` : null,
-  ];
+  ]);
 }
+
+export const pageAnalysisFilters = (filters: PageRowFilters) =>
+  Boolean(filters.pageKind) ||
+  Boolean(filters.rule) ||
+  Boolean(filters.withIssues) ||
+  typeof filters.indexable === 'boolean' ||
+  Boolean(filters.score);
+
+export const pageSetDecides = (filters: PageRowFilters) =>
+  !filters.status && !pageAnalysisFilters(filters);
 
 function issueClauses(filters: PageRowFilters, shownIssue: RawBuilder<unknown>) {
   const issueExists = (rule: string | null) => sql`and exists (
     select 1 from site_issues i
-    where i.workspace_id = u.workspace_id ${rule === null ? sql`` : sql`and i.rule_id = ${rule}`}
+    where i.workspace_id = a.workspace_id ${rule === null ? sql`` : sql`and i.rule_id = ${rule}`}
       and ${shownIssue})`;
   return [
     filters.rule ? issueExists(filters.rule) : null,
@@ -65,20 +75,14 @@ function issueClauses(filters: PageRowFilters, shownIssue: RawBuilder<unknown>) 
 }
 
 function measureClauses(filters: PageRowFilters) {
-  const { indexable, minDepth, maxDepth, score } = filters;
+  const { indexable, score } = filters;
   return [
+    filters.pageKind ? sql`and a.page_kind = ${filters.pageKind}` : null,
     typeof indexable === 'boolean' ? sql`and a.main_content_indexable = ${indexable}` : null,
-    typeof minDepth === 'number' ? sql`and l.depth_from_home >= ${minDepth}` : null,
-    typeof maxDepth === 'number' ? sql`and l.depth_from_home <= ${maxDepth}` : null,
     score ? sql`and round(${sql.ref(SCORE_COLUMNS[score.role])}) <= ${score.max}` : null,
   ];
 }
 
 export function pageFilterSql(filters: PageRowFilters, shownIssue: RawBuilder<unknown>) {
-  const present = [
-    ...identityClauses(filters),
-    ...issueClauses(filters, shownIssue),
-    ...measureClauses(filters),
-  ].filter((clause) => clause !== null);
-  return present.length ? sql.join(present, sql` `) : sql``;
+  return joined([...issueClauses(filters, shownIssue), ...measureClauses(filters)]);
 }

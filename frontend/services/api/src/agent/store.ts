@@ -1,11 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
-import { z } from 'zod';
-import { fingerprint } from '../crypto-text.ts';
 import { subjectXactLock } from '../db/advisory-lock.ts';
 import { inTransaction, type Database } from '../db/database.ts';
 import { notFound } from '../errors.ts';
-import { jsonObject } from '../db/json.ts';
 import { acceptForAgent } from '../opportunities/action-decisions.ts';
 import { authorize } from './access.ts';
 import {
@@ -27,20 +24,20 @@ import {
   type PageFetchPayload,
 } from '../page-documents/keys.ts';
 import { resolvePageTarget } from '../page-documents/target.ts';
-import { buildManifest, type ApprovedRef, type ContextReader, type Manifest } from './context.ts';
+import {
+  buildManifest,
+  type ContextPackage,
+  type ContextReader,
+  type Manifest,
+} from './context.ts';
 import { active, endInterrupted, terminal } from './queue.ts';
 import { appendMessage, appendRecoveryReply, getChat } from './messages.ts';
 import { requestedPageUrl } from './page-url.ts';
 import { fetchesPage } from './skills.ts';
 import type { WorkflowCatalog } from './workflows.ts';
-import type { AgentAttachment } from '@citeladder/contracts/agent';
 import { agentReasoningEffortSchema } from '@citeladder/contracts/agent';
-import {
-  newChatChoice,
-  turnChoice,
-  type ModelChoice,
-  type RequestedChoice,
-} from './model-choice.ts';
+import { newChatChoice, turnChoice, type ModelChoice } from './model-choice.ts';
+import { admitTurn, chatRefs, replayedRun, sameRefs, type TurnInput } from './turn-request.ts';
 
 export type AdmittedModel = Pick<Run, 'requested_model'>;
 /** Admission owns the model configuration check and abuse capacity, in this transaction.
@@ -51,22 +48,9 @@ export type Admission = (db: Database, scope: Scope, model: string) => Promise<A
  * transaction, so a refused admission leaves no Action behind. Returns its id.
  */
 type AttachChatAction = (trx: Database) => Promise<string>;
-const messageSchema = z.string().trim().min(1).max(agentPolicy.message_max_chars);
-export type TurnInput = {
-  chatId?: string;
-  message: string;
-  key: string;
-  skillId?: string | null;
-  workflowId?: string;
-  actionId?: string;
-  refs?: Record<string, Json>;
-  mentionIds?: string[];
-  attachments?: AgentAttachment[];
-  choice?: RequestedChoice;
-  connectorsOff?: string[];
-  approved?: ApprovedRef;
-};
-
+type TurnContext = { refs: Record<string, Json>; package: ContextPackage };
+type Admitted = ReturnType<typeof admitTurn> & { chosen: Workflow | undefined };
+type AdmittedTurn = Admitted & { context: TurnContext };
 async function requireNoActiveRun(db: Database, chat: Chat) {
   const run = await db
     .selectFrom('agent_runs')
@@ -83,51 +67,6 @@ export async function requireIdle(db: Database, chat: Chat) {
     throw new AgentError('agent_run_active');
 }
 
-function choiceIdentity(choice: RequestedChoice = {}) {
-  return { model: choice.model ?? null, effort: choice.effort ?? null };
-}
-function connectorIdentity(input: TurnInput) {
-  return { connectors_off: input.connectorsOff ?? null, approved: input.approved ?? null };
-}
-function requestIdentity(scope: Scope, input: TurnInput) {
-  const choice = { ...choiceIdentity(input.choice), ...connectorIdentity(input) };
-  if (input.chatId)
-    return {
-      op: 'send_message',
-      chat: input.chatId,
-      content: input.message,
-      skill: input.skillId === undefined ? { mode: 'inherit' } : input.skillId,
-      workflow: input.workflowId ?? null,
-      mentions: input.mentionIds ?? [],
-      attachments: input.attachments ?? [],
-      ...choice,
-    };
-  return {
-    op: 'create_chat',
-    project: scope.projectId,
-    content: input.message,
-    skill: input.skillId === undefined ? { mode: 'inherit' } : input.skillId,
-    workflow: input.workflowId ?? null,
-    action: input.actionId ?? null,
-    context: input.refs ?? {},
-    mentions: input.mentionIds ?? [],
-    attachments: input.attachments ?? [],
-    ...choice,
-  };
-}
-async function replayedRun(db: Database, scope: Scope, key: string, hash: string) {
-  const replay = await db
-    .selectFrom('agent_runs')
-    .selectAll()
-    .where('workspace_id', '=', scope.workspaceId)
-    .where('idempotency_key', '=', key)
-    .executeTakeFirst();
-  if (!replay) return undefined;
-  if (replay.project_id !== scope.projectId) throw notFound('Run');
-  if (replay.user_id !== scope.userId) throw new AgentError('agent_idempotency_conflict');
-  if (replay.request_fingerprint !== hash) throw new AgentError('agent_idempotency_conflict');
-  return replay;
-}
 type Workflow = NonNullable<ReturnType<WorkflowCatalog['byId']['get']>>;
 function mentionsOf(manifest: Manifest) {
   return manifest.mentions.map((action) => ({
@@ -175,14 +114,13 @@ export class AgentStore {
     const skill = workflow ? this.dependencies.catalog.skills.get(workflow.skill_id) : undefined;
     return skill !== undefined && fetchesPage(skill);
   }
-  private admitted(scope: Scope, raw: TurnInput, chosen: Workflow | undefined) {
-    const input = {
-      ...raw,
-      message: messageSchema.parse(raw.message),
-      ...(chosen ? { skillId: chosen.skill_id } : {}),
-    };
-    z.string().trim().min(1).max(agentPolicy.idempotency_key_max_chars).parse(input.key);
-    return { input, hash: fingerprint(requestIdentity(scope, input)) };
+  private admitted(scope: Scope, raw: TurnInput, chosen: Workflow | undefined): Admitted {
+    return { ...admitTurn(scope, chosen ? { ...raw, skillId: chosen.skill_id } : raw), chosen };
+  }
+  private admittedTurn(scope: Scope, raw: TurnInput) {
+    const chosen = this.workflowFor(raw.workflowId);
+    if (this.startsWithFetch(chosen)) throw new AgentError('agent_workflow_unavailable');
+    return this.admitted(scope, raw, chosen);
   }
   private async lockWorkspace(trx: Database, scope: Scope) {
     await authorize(trx, scope);
@@ -207,34 +145,66 @@ export class AgentStore {
     const run = await this.enqueue(scope, raw);
     return { chatId: run.chat_id, run };
   }
-  enqueue(scope: Scope, raw: TurnInput): Promise<Run> {
-    return this.db.transaction().execute((trx) => this.enqueueWith(trx, scope, raw));
+  async enqueue(scope: Scope, raw: TurnInput): Promise<Run> {
+    const admitted = this.admittedTurn(scope, raw);
+    const read = await this.turnContext(this.db, scope, admitted);
+    if (read.kind === 'replay') return read.run;
+    return inTransaction(this.db, (trx) =>
+      this.queueAdmitted(trx, scope, { ...admitted, context: read.context }),
+    );
   }
   async enqueueWith(trx: Database, scope: Scope, raw: TurnInput): Promise<Run> {
-    const chosen = this.workflowFor(raw.workflowId);
-    if (this.startsWithFetch(chosen)) throw new AgentError('agent_workflow_unavailable');
-    const { input, hash } = this.admitted(scope, raw, chosen);
+    const admitted = this.admittedTurn(scope, raw);
+    const read = await this.turnContext(trx, scope, admitted);
+    if (read.kind === 'replay') return read.run;
+    return this.queueAdmitted(trx, scope, { ...admitted, context: read.context });
+  }
+  private async turnContext(
+    db: Database,
+    scope: Scope,
+    { input, hash }: Admitted,
+  ): Promise<{ kind: 'replay'; run: Run } | { kind: 'fresh'; context: TurnContext }> {
+    await authorize(db, scope);
+    const run = await replayedRun(db, scope, { key: input.key, hash });
+    if (run) return { kind: 'replay', run };
+    let refs = input.refs ?? {};
+    if (input.chatId) {
+      const chat = await getChat(db, scope, input.chatId);
+      try {
+        await this.requireOpenTurn(db, chat);
+      } catch (error) {
+        const raced = await replayedRun(db, scope, { key: input.key, hash });
+        if (raced) return { kind: 'replay', run: raced };
+        throw error;
+      }
+      refs = chatRefs(chat);
+    }
+    const pack = await this.dependencies.context(db, scope, refs, input.message);
+    return { kind: 'fresh', context: { refs, package: pack } };
+  }
+  private async queueAdmitted(trx: Database, scope: Scope, turn: AdmittedTurn) {
     await this.lockWorkspace(trx, scope);
-    const replay = await replayedRun(trx, scope, input.key, hash);
-    if (replay) return replay;
-    return this.newTurn(trx, scope, { input, hash, chosen });
+    const replay = await replayedRun(trx, scope, { key: turn.input.key, hash: turn.hash });
+    return replay ?? this.newTurn(trx, scope, turn);
+  }
+  private async requireOpenTurn(db: Database, chat: Chat) {
+    if (chat.archived_at) throw notFound('Chat');
+    await requireIdle(db, chat);
+    if (chat.turn_count >= agentPolicy.chat_turn_limit) throw new AgentError('agent_turn_limit');
   }
   private async newTurn(
     trx: Database,
     scope: Scope,
-    { input, hash, chosen }: { input: TurnInput; hash: string; chosen: Workflow | undefined },
+    { input, hash, chosen, context }: AdmittedTurn,
   ) {
     const chat = input.chatId
       ? await getChat(trx, scope, input.chatId, true)
       : await this.createChat(trx, scope, input);
-    if (chat.archived_at) throw notFound('Chat');
-    await requireIdle(trx, chat);
-    if (chat.turn_count >= agentPolicy.chat_turn_limit) throw new AgentError('agent_turn_limit');
+    await this.requireOpenTurn(trx, chat);
+    const refs = chatRefs(chat);
+    if (!sameRefs(refs, context.refs)) throw new AgentError('agent_run_active');
     const choice = await turnChoice(trx, scope, chat, input.choice ?? {});
-    const admitted = await this.dependencies.admission(trx, scope, choice.model);
-    const refs = z
-      .record(z.string(), z.json())
-      .parse(jsonObject(chat.context_refs, 'agent_chats.context_refs'));
+    await this.dependencies.admission(trx, scope, choice.model);
     const manifest = await buildManifest(
       trx,
       scope,
@@ -244,7 +214,7 @@ export class AgentStore {
         actionId: chat.action_id,
         mentionIds: input.mentionIds ?? [],
       },
-      this.dependencies.context,
+      context.package,
     );
     const skill = this.turnSkill(chat, input.skillId, manifest.action?.skill_id ?? null);
     const workflow =
@@ -390,13 +360,21 @@ export class AgentStore {
       .executeTakeFirst();
     return { chatId: payload.chat_id, run: run ?? null };
   }
-  /**
-   * A page chat: the page must be one of the latest crawl's content pages or
-   * the Action's own target. Admission (model configuration, abuse budget) runs
-   * now, so a refused workspace fetches nothing; the admitted model is frozen
-   * into the fetch for the turn it queues.
-   */
-  private startPageChat(
+  private async replayedCreate(db: Database, scope: Scope, request: { key: string; hash: string }) {
+    const run = await replayedRun(db, scope, request);
+    if (run) return { chatId: run.chat_id, run };
+    return this.replayedPageChat(db, scope, request.key, request.hash);
+  }
+  private async pageContext(db: Database, scope: Scope, input: TurnInput) {
+    const page = await resolvePageTarget(db, scope, {
+      url: await this.requestedPage(db, scope, input),
+      actionId: input.actionId ?? null,
+    });
+    const refs = { ...input.refs, target_url: page.url };
+    const pack = await this.dependencies.context(db, scope, refs, input.message);
+    return { page, context: { refs, package: pack } satisfies TurnContext };
+  }
+  private async startPageChat(
     scope: Scope,
     raw: TurnInput,
     chosen: Workflow,
@@ -404,32 +382,33 @@ export class AgentStore {
   ) {
     const admitted = this.admitted(scope, raw, chosen);
     const { hash } = admitted;
+    const request = { key: admitted.input.key, hash };
+    if (!attach) {
+      await authorize(this.db, scope);
+      const replayed = await this.replayedCreate(this.db, scope, request);
+      if (replayed) return replayed;
+    }
+    const early = attach ? undefined : await this.pageContext(this.db, scope, admitted.input);
     return inTransaction(this.db, async (trx) => {
       await this.lockWorkspace(trx, scope);
-      const replay = await replayedRun(trx, scope, admitted.input.key, hash);
-      if (replay) return { chatId: replay.chat_id, run: replay };
-      const replayed = await this.replayedPageChat(trx, scope, admitted.input.key, hash);
+      const replayed = await this.replayedCreate(trx, scope, request);
       if (replayed) return replayed;
       const input = attach ? { ...admitted.input, actionId: await attach(trx) } : admitted.input;
-      const page = await resolvePageTarget(trx, scope, {
-        url: await this.requestedPage(trx, scope, input),
-        actionId: input.actionId ?? null,
-      });
+      const { page, context } = early ?? (await this.pageContext(trx, scope, input));
       const choice = newChatChoice(input.choice ?? {});
-      const { requested_model } = await this.dependencies.admission(trx, scope, choice.model);
-      const refs = { ...input.refs, target_url: page.url };
+      await this.dependencies.admission(trx, scope, choice.model);
       const manifest = await buildManifest(
         trx,
         scope,
         {
-          refs,
+          refs: context.refs,
           request: input.message,
           actionId: input.actionId ?? null,
           mentionIds: input.mentionIds ?? [],
         },
-        this.dependencies.context,
+        context.package,
       );
-      const chat = await this.createChat(trx, scope, { ...input, refs });
+      const chat = await this.createChat(trx, scope, { ...input, refs: context.refs });
       const message = await appendMessage(trx, chat, {
         role: 'user',
         content: input.message,
@@ -472,24 +451,23 @@ export class AgentStore {
       projectId: fetch.projectId,
       userId: payload.user_id,
     };
-    await this.lockWorkspace(trx, scope);
     const workflow = this.workflowFor(payload.workflow_id);
-    const chat = await getChat(trx, scope, payload.chat_id, true);
-    if (chat.archived_at) throw notFound('Chat');
-    await requireNoActiveRun(trx, chat);
+    await authorize(trx, scope);
+    const read = await getChat(trx, scope, payload.chat_id);
     const message = await trx
       .selectFrom('agent_messages')
       .select(['id', 'content'])
       .where('workspace_id', '=', scope.workspaceId)
-      .where('chat_id', '=', chat.id)
+      .where('chat_id', '=', read.id)
       .where('id', '=', payload.user_message_id)
       .executeTakeFirstOrThrow();
-    const refs = {
-      ...z
-        .record(z.string(), z.json())
-        .parse(jsonObject(chat.context_refs, 'agent_chats.context_refs')),
-      page_snapshot_reference: { snapshot_id: snapshotId },
-    };
+    const refs = { ...chatRefs(read), page_snapshot_reference: { snapshot_id: snapshotId } };
+    const pack = await this.dependencies.context(trx, scope, refs, message.content);
+    await this.lockWorkspace(trx, scope);
+    const chat = await getChat(trx, scope, payload.chat_id, true);
+    if (chat.archived_at) throw notFound('Chat');
+    await requireNoActiveRun(trx, chat);
+    if (!sameRefs(chatRefs(chat), chatRefs(read))) throw new AgentError('agent_run_active');
     await trx
       .updateTable('agent_chats')
       .set({ context_refs: refs })
@@ -505,7 +483,7 @@ export class AgentStore {
         actionId: chat.action_id,
         mentionIds: payload.mention_ids,
       },
-      this.dependencies.context,
+      pack,
     );
     return this.queueTurn(trx, scope, {
       chat,

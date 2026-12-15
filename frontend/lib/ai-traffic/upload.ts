@@ -128,9 +128,7 @@ function mappedLine(line: string, format: string, mapping: LogMapping) {
 }
 async function headerSample(
   iterator: AsyncIterator<string>,
-  format: string,
-  mapping: LogMapping,
-  limit: number,
+  { format, mapping, limit }: Readonly<{ format: string; mapping: LogMapping; limit: number }>,
 ) {
   const sample: string[] = [];
   for (let i = 0; i < limit; i++) {
@@ -169,10 +167,17 @@ export async function uploadCrawlFile(input: {
   const { file, format, mapping, catalog, projectId, sourceId, options } = input;
   const iterator = fileLines(file, format, catalog.max_line_bytes)[Symbol.asyncIterator]();
   try {
-    const sample = await headerSample(iterator, format, mapping, catalog.upload_sample_lines);
+    const sample = await headerSample(iterator, {
+      format,
+      mapping,
+      limit: catalog.upload_sample_lines,
+    });
     const upload = input.resumeId
-      ? await aiTrafficApi.uploadStatus(projectId, sourceId, input.resumeId, options)
-      : await aiTrafficApi.createUpload(projectId, sourceId, file.name, file.size, options);
+      ? await aiTrafficApi.uploadStatus({ projectId, sourceId, uploadId: input.resumeId }, options)
+      : await aiTrafficApi.createUpload(
+          { projectId, sourceId, filename: file.name, size: file.size },
+          options,
+        );
     if (upload.status !== 'open') throw new Error('Upload is closed');
     if (input.resumeId && (upload.filename !== file.name || upload.size_bytes !== file.size))
       throw new Error('Resume requires the original file');
@@ -191,7 +196,10 @@ export async function uploadCrawlFile(input: {
     const flush = async () => {
       if (!batch.length) return;
       if (seq > upload.last_ack_seq)
-        await aiTrafficApi.uploadBatch(projectId, sourceId, upload.id, seq, batch, options);
+        await aiTrafficApi.uploadBatch(
+          { projectId, sourceId, uploadId: upload.id, seq, lines: batch },
+          options,
+        );
       seq++;
       envelope = envelopeBytes();
       batch = [];
@@ -228,14 +236,16 @@ export async function uploadCrawlFile(input: {
       throw new Error(`No log lines from the last ${catalog.max_backdate_days} days to upload`);
     await flush();
     const completed = await aiTrafficApi.completeUpload(
-      projectId,
-      sourceId,
-      upload.id,
       {
-        scanned_lines: scanned,
-        first_line_at: scan.first,
-        last_line_at: scan.last,
-        scanned_dates: [...scan.dates],
+        projectId,
+        sourceId,
+        uploadId: upload.id,
+        input: {
+          scanned_lines: scanned,
+          first_line_at: scan.first,
+          last_line_at: scan.last,
+          scanned_dates: [...scan.dates],
+        },
       },
       options,
     );

@@ -77,7 +77,10 @@ describe('onboardingErrorMessage', () => {
   });
 
   it('treats a client timeout as still working, not as a failure', () => {
-    const timeout = new ApiError('Request timed out', 0, '', undefined, {
+    const timeout = new ApiError({
+      message: 'Request timed out',
+      status: 0,
+      body: '',
       code: 'request_timeout',
       retryable: true,
     });

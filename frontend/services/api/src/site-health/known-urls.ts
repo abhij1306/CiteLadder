@@ -8,11 +8,13 @@ import type { Crawl } from './site-task.ts';
 function latestKinds(crawl: Crawl) {
   const lineage = inventoryCrawlIds(crawl);
   return sql`
-    select distinct on (o.site_url_id) o.site_url_id, o.value_kind
-    from site_url_observations o
-    where o.workspace_id = ${crawl.workspace_id} and o.project_id = ${crawl.project_id}
-      and o.crawl_id = any(${lineage}::uuid[]) and o.value_kind <> ''
-    order by o.site_url_id, array_position(${lineage}::uuid[], o.crawl_id)`;
+    with o as materialized (
+      select o.site_url_id, o.value_kind, array_position(${lineage}::uuid[], o.crawl_id) as position
+      from site_url_observations o
+      where o.workspace_id = ${crawl.workspace_id} and o.project_id = ${crawl.project_id}
+        and o.crawl_id = any(${lineage}::uuid[]) and o.value_kind <> '')
+    select distinct on (o.site_url_id) o.site_url_id, o.value_kind from o
+    order by o.site_url_id, o.position`;
 }
 
 export function urlKindSql(crawl: Crawl, siteUrlId: RawBuilder<unknown>) {

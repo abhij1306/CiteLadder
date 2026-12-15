@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vite-plus/test';
 
@@ -185,13 +185,17 @@ describe('Answer transcript', () => {
         .map((item) => item.textContent),
     ).toEqual(['Position 1AAcmeYou', 'Position 2RRival Co', '—Position not recordedOOther Brand']);
 
-    const link = within(conversation).getByRole('link', { name: /plumb\.example/u });
+    const link = conversation.querySelector('[data-source-chip]');
     expect(link).toHaveAttribute('href', 'https://plumb.example/guide');
     expect(link).toHaveAttribute('data-source-chip', 'plumb.example');
-    const sources = screen.getByRole('list', { name: 'Sources' });
-    expect(within(sources).getAllByRole('listitem')).toHaveLength(2);
-    expect(within(sources).getByText('(2)')).toBeVisible();
-    expect(within(sources).getAllByText('You')).toHaveLength(1);
+    const cards = within(screen.getByRole('list', { name: 'Sources' })).getAllByRole('listitem');
+    expect(cards.map((card) => card.dataset.cardKey)).toEqual([
+      'https://acme.example/',
+      'https://plumb.example/guide',
+    ]);
+    expect(within(cards[0] as HTMLElement).getByText('You')).toBeVisible();
+    expect(within(cards[1] as HTMLElement).getByText('Cited 2 times')).toBeVisible();
+    expect(screen.getByText('No web search · 2 sources')).toBeVisible();
 
     const searches = await screen.findByRole('list', { name: 'Searches the engine ran' });
     expect(
@@ -201,39 +205,91 @@ describe('Answer transcript', () => {
     ).toEqual(['plumbers near me']);
   });
 
-  it('lists each address the answer text links to once, with its count and a You on your own site', () => {
-    const { unmount } = renderAnswer({
+  it('adds a card marked In text for each address only the answer text links to, once, after the citations of its kind', () => {
+    renderAnswer({
       answer_text: [
         'See [Rival](https://rival.example/a), [our page](https://www.acme.example/plans)',
-        'and [Rival [again](https://rival.example/a), not ![a picture](https://img.example/p.png)',
-        'or [a script](javascript:alert(1)).',
+        'and [Rival [again](https://rival.example/a), [cited](https://plumb.example/guide),',
+        'not ![a picture](https://img.example/p.png) or [a script](javascript:alert(1)).',
       ].join(' '),
-      answer_formats: { kind: 'observed', formats: [], in_text_links: 2 },
+      citations: [citation('https://plumb.example/guide', 'plumb.example', 1)],
     });
-    const links = screen.getByRole('list', { name: 'Links in the answer' });
+    const cards = within(screen.getByRole('list', { name: 'Sources' })).getAllByRole('listitem');
     expect(
-      within(links)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
+      cards.map((card) => [
+        card.dataset.cardKey,
+        within(card).queryByText('In text') !== null,
+        card.querySelector('.ms-auto')?.textContent,
+      ]),
     ).toEqual([
-      'Rrival.example(2)https://rival.example/a (opens in a new tab)',
-      'Aacme.exampleYou(1)https://www.acme.example/plans (opens in a new tab)',
+      ['https://www.acme.example/plans', true, 'Linked once'],
+      ['https://rival.example/a', true, 'Linked 2 times'],
+      ['https://plumb.example/guide', false, 'Cited once'],
     ]);
-    unmount();
-
-    const { unmount: second } = renderAnswer({
-      answer_text: 'No links here.',
-      answer_formats: { kind: 'observed', formats: [], in_text_links: 0 },
-    });
-    expect(screen.getByRole('heading', { name: 'Sources' })).toBeVisible();
+    expect(within(cards[1] as HTMLElement).getByText('Competitor')).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Links' })).toBeNull();
-    second();
+  });
+
+  it('offers View all and arrows only when the cards overflow, expands and back, and a drag does not open a card', () => {
     renderAnswer({
-      answer_text: 'See [Rival](https://rival.example/a).',
-      answer_formats: { kind: 'unavailable' },
+      citations: [
+        citation('https://plumb.example/guide', 'plumb.example', 1),
+        citation('https://acme.example/', 'acme.example', 2, true),
+      ],
     });
-    const section = screen.getByRole('heading', { name: 'Links' }).closest('section');
-    expect(section?.textContent).toBe('Links—Unavailable');
+    expect(screen.queryByRole('button', { name: 'View all (2)' })).toBeNull();
+    const rail = document.querySelector<HTMLElement>('[data-scroll-content]')!;
+    Object.defineProperty(rail, 'clientWidth', { configurable: true, value: 300 });
+    Object.defineProperty(rail, 'scrollWidth', { configurable: true, value: 460 });
+    fireEvent.scroll(rail);
+    expect(screen.getByRole('button', { name: 'Next cards' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'View all (2)' }));
+    expect(screen.queryByRole('button', { name: 'Next cards' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+    const card = screen.getByRole('link', { name: /plumb\.example/u });
+    fireEvent.pointerDown(card, { button: 0, clientX: 100 });
+    fireEvent.pointerMove(document, { clientX: 40 });
+    fireEvent.pointerUp(document);
+    expect(fireEvent.click(card)).toBe(false);
+    expect(fireEvent.click(card)).toBe(true);
+  });
+
+  it('counts citations by type, keeping unintended owned pages apart from your site', () => {
+    renderAnswer({
+      citations: [
+        citation('https://acme.example/', 'acme.example', 1, true),
+        {
+          ...citation('https://acme.example/old', 'acme.example', 2),
+          classification: 'unintended',
+        },
+        citation('https://plumb.example/guide', 'plumb.example', 3),
+      ],
+    });
+    const counts = document.querySelector('dl[aria-label="Citations by type"]');
+    expect(
+      [...(counts?.querySelectorAll('dt') ?? [])].map(
+        (term) => `${term.textContent} ${term.nextElementSibling?.textContent}`,
+      ),
+    ).toEqual(['Your site 1', 'Your site (unintended) 1', 'Competitors 0', 'Third-party 1']);
+  });
+
+  it('marks the card of a source while its link in the answer is hovered', () => {
+    renderAnswer({
+      answer_text: 'See [plumb.example](https://plumb.example/guide).',
+      citations: [citation('https://plumb.example/guide', 'plumb.example', 1)],
+    });
+    const conversation = screen.getByRole('list', { name: 'Conversation' });
+    const chip = conversation.querySelector<HTMLElement>('[data-source-chip]')!;
+    const card = () => screen.getByRole('list', { name: 'Sources' }).querySelector('[data-active]');
+    expect(card()).toBeNull();
+    fireEvent.pointerEnter(chip);
+    expect(card()?.closest('li')?.dataset.cardKey).toBe('https://plumb.example/guide');
+    fireEvent.pointerLeave(chip);
+    expect(card()).toBeNull();
   });
 
   it('says when no searches ran, apart from withheld wording and wording never read', async () => {
@@ -263,28 +319,16 @@ describe('Answer transcript', () => {
   });
 });
 
-describe('Search evidence', () => {
-  it('keeps a search the engine never reported apart from one it did not run', () => {
-    const searchCheck = () =>
-      screen.getByText('Grounded with search').nextElementSibling?.textContent;
-    const { unmount } = renderAnswer({ search: 'not_used' });
-    expect(searchCheck()).toBe('The engine ran no web search');
-    unmount();
-    renderAnswer({ search: 'not_reported' });
-    expect(searchCheck()).toBe(
-      'Not reported: this engine does not say whether it searched the web',
-    );
-  });
-});
-
-describe('Brand match evidence', () => {
+describe('Answer meta line', () => {
   it.each([
-    [true, null, 'Brand detected; match position unavailable'],
-    [true, 0, 'First match at character 0'],
-    [false, null, 'No tracked brand alias appeared in the answer'],
-  ] as const)('keeps mention %s and offset %s distinct', (mentioned, offset, label) => {
-    renderAnswer({ brand_mentioned: mentioned, brand_first_offset: offset });
-    expect(screen.getByText(label)).toBeInTheDocument();
+    [{ search: 'used', search_query_count: 3 }, 'Searched the web · 3 queries · 0 sources'],
+    [{ search: 'used', search_query_count: 0 }, 'Searched the web · 0 sources'],
+    [{ search: 'not_used', search_query_count: 0 }, 'No web search · 0 sources'],
+    [{ search: 'not_reported', search_query_count: 0 }, '0 sources'],
+  ] as const)('keeps an unreported search apart from none: %o', (subject, line) => {
+    renderAnswer(subject);
+    expect(screen.getByText(line)).toBeVisible();
+    expect(screen.queryByText('Why it scored this way')).toBeNull();
   });
 });
 

@@ -7,7 +7,6 @@ import {
   aeoReadinessSchema,
   cursorPageSchema,
   inventoryRowSchema,
-  monitoredUrlsResponseSchema,
   pageDetailSchema,
   rerunPageResponseSchema,
   robotsFactsSchema,
@@ -17,11 +16,7 @@ import {
 } from '@citeladder/contracts/site-health';
 import { strictValidate } from '@citeladder/contracts/validation';
 import { siteHealthApi } from './site-health';
-import {
-  refreshCrawlViews,
-  refreshMonitoredUrls,
-  refreshSiteHealthDashboard,
-} from './site-health-queries';
+import { refreshCrawlViews, refreshSiteHealthDashboard } from './site-health-queries';
 import { mswServer } from '@/test/msw-server';
 import {
   SITE_HEALTH_CRAWL as crawl,
@@ -36,8 +31,7 @@ const inventoryRow = {
   display_url: 'https://example.com/a',
   title: null,
   content_type: null,
-  source: 'link' as const,
-  depth: 1,
+  source: 'map' as const,
   monitored: false,
   first_seen_at: null,
   last_seen_at: null,
@@ -197,66 +191,6 @@ describe('cursorPageSchema', () => {
   });
 });
 
-describe('monitoredUrlSchema', () => {
-  it('accepts bootstrap selections created during onboarding', () => {
-    const parsed = strictValidate(
-      monitoredUrlsResponseSchema,
-      {
-        project_id: UUID,
-        monitored_urls: [
-          {
-            site_url_id: UUID2,
-            normalized_url: 'https://example.com/',
-            display_url: 'https://example.com/',
-            title: null,
-            active: true,
-            selection_source: 'bootstrap',
-            selected_at: null,
-            deselected_at: null,
-          },
-        ],
-        quota: { used: 1, limit: 50 },
-      },
-      'monitored',
-    );
-    expect(parsed.monitored_urls[0]?.selection_source).toBe('bootstrap');
-  });
-});
-
-describe('monitoredUrlsResponseSchema', () => {
-  const response = {
-    project_id: UUID,
-    monitored_urls: [
-      {
-        site_url_id: UUID2,
-        normalized_url: 'https://example.com/',
-        display_url: 'https://example.com/',
-        title: 'Home',
-        active: true,
-        selection_source: 'free_sample' as const,
-        selected_at: '2026-07-15T00:00:00Z',
-        deselected_at: null,
-      },
-    ],
-    quota: { used: 1, limit: 50 },
-  };
-
-  it('accepts a monitored set with quota', () => {
-    const parsed = strictValidate(monitoredUrlsResponseSchema, response, 'mon');
-    expect(parsed.quota.limit).toBe(50);
-  });
-
-  it('rejects a selection_source nothing can write any more', () => {
-    for (const source of ['admin', 'user']) {
-      const bad = {
-        ...response,
-        monitored_urls: [{ ...response.monitored_urls[0], selection_source: source }],
-      };
-      expect(() => strictValidate(monitoredUrlsResponseSchema, bad, 'mon')).toThrow();
-    }
-  });
-});
-
 describe('pageDetailSchema (field_cwv_available literal false)', () => {
   const detail = {
     site_url_id: UUID,
@@ -266,7 +200,6 @@ describe('pageDetailSchema (field_cwv_available literal false)', () => {
     title: 'Home',
     analysis_status: 'completed' as const,
     error_code: '',
-    linked_from: [],
     field_cwv_available: false as const,
     web_fundamentals_score: 90,
     web_fundamentals_coverage: 1,
@@ -507,12 +440,6 @@ describe('query key isolation (project / crawl / filter)', () => {
     expect(a).not.toEqual(b);
     expect(a).not.toEqual(c);
   });
-
-  it('keeps monitored keyed per project', () => {
-    expect(queryKeys.siteHealth.monitored(p1)).not.toEqual(
-      queryKeys.siteHealth.monitored({ ...p1, projectId: 'p2' }),
-    );
-  });
 });
 
 describe('what a crawl change refreshes', () => {
@@ -531,7 +458,6 @@ describe('what a crawl change refreshes', () => {
     cursor: null,
   });
   const DASHBOARD = queryKeys.siteHealth.dashboard(scope);
-  const MONITORED = queryKeys.siteHealth.monitored(scope);
 
   function seeded() {
     const client = new QueryClient();
@@ -539,7 +465,6 @@ describe('what a crawl change refreshes', () => {
     client.setQueryData(DEEP_PAGE, { items: [] });
     client.setQueryData(FIRST_INVENTORY, { items: [] });
     client.setQueryData(DASHBOARD, { crawl: null });
-    client.setQueryData(MONITORED, { monitored_urls: [] });
     return client;
   }
 
@@ -570,16 +495,6 @@ describe('what a crawl change refreshes', () => {
     void refreshSiteHealthDashboard(client, PROJECT);
 
     expect(invalidated(client, DASHBOARD)).toBe(true);
-    expect(invalidated(client, MONITORED)).toBe(false);
-  });
-
-  it('refreshes the project monitored projection without invalidating the dashboard', () => {
-    const client = seeded();
-
-    void refreshMonitoredUrls(client, PROJECT);
-
-    expect(invalidated(client, MONITORED)).toBe(true);
-    expect(invalidated(client, DASHBOARD)).toBe(false);
   });
 });
 

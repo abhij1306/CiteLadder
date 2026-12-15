@@ -19,11 +19,10 @@ import { DataSourceSetup } from '@/components/integrations/data-source-setup';
 import { usePerformanceSelection } from './use-performance-selection';
 import { usePerformanceSync } from './use-performance-sync';
 import { useRangeProjection } from './use-range-projection';
-import { RESERVED_CONTROLS } from '@/components/layout/page-shell';
+import { PerformanceLoading } from './performance-loading';
 import { ReportPage } from '@/components/templates/report-page';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { HeadControls, type FilterBarProps } from '@/components/ui/filter-bar';
-import { Skeleton } from '@/components/ui/skeleton';
 import { ChartNoAxesColumn } from '@/lib/icons';
 import { integrationsQueries } from '@/lib/api/integrations';
 import {
@@ -32,7 +31,7 @@ import {
   type PerformanceGranularity,
   type ProjectReadiness,
 } from '@/lib/api/performance';
-import { retainPreviousDataForScope } from '@/lib/api/query-client';
+import { keepScope } from '@/lib/api/query-client';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import {
   COMPARE_OPTIONS,
@@ -244,20 +243,6 @@ function performanceControls({
   };
 }
 
-function PerformanceLoading() {
-  return (
-    <ReportPage filters={RESERVED_CONTROLS}>
-      <Section aria-labelledby="performance-search-console-loading">
-        <SectionHeader>
-          <SectionTitle id="performance-search-console-loading">Google Search</SectionTitle>
-        </SectionHeader>
-        <Skeleton variant="stat" count={4} label="Loading performance" />
-        <Skeleton variant="chart" height="md" />
-      </Section>
-    </ReportPage>
-  );
-}
-
 function answeredNoConnections(
   read: Readonly<{ isSuccess: boolean; data: readonly unknown[] | undefined }>,
 ): boolean {
@@ -287,8 +272,7 @@ export function PerformanceScreen() {
 
   const dashboard = useQuery({
     ...performanceQueries.dashboard(scope, dashboardParams(selection, granularity)),
-    placeholderData: (previousData, previousQuery) =>
-      retainPreviousDataForScope(projectId, previousData, previousQuery),
+    placeholderData: keepScope(projectId),
   });
   const connections = useQuery(integrationsQueries.connections(workspaceId));
   const sync = usePerformanceSync();
@@ -324,21 +308,17 @@ export function PerformanceScreen() {
   return (
     <ReportPage
       actions={coverage.firstUse ? undefined : syncAction}
-      filters={
-        coverage.firstUse
-          ? undefined
-          : performanceControls({
-              selection,
-              onSelectRange: setSelection,
-              onOpenDialog: (tab) => {
-                setDialogTab(tab);
-                setDialogOpen(true);
-              },
-              onReset: resetFilters,
-              windowLabel: selectedLabel,
-              latestDate: data.coverage.latest_date,
-            })
-      }
+      filters={performanceControls({
+        selection,
+        onSelectRange: setSelection,
+        onOpenDialog: (tab) => {
+          setDialogTab(tab);
+          setDialogOpen(true);
+        },
+        onReset: resetFilters,
+        windowLabel: selectedLabel,
+        latestDate: data.coverage.latest_date,
+      })}
     >
       <>
         <DataSourceSetup

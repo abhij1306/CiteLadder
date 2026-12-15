@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
-import { countedMatches, trackedEntities } from '../analysis/entity-assessment.ts';
+import { countedMatches } from '../analysis/aliases.ts';
+import { trackedEntities } from '../analysis/entity-assessment.ts';
 import { namedByPrompt, type ScoringConfig } from '../analysis/scoring.ts';
 import type { PerceptionPolicy } from '../config/perception.ts';
 import { canonicalJson } from '../canonical-json.ts';

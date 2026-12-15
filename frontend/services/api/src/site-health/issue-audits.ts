@@ -76,7 +76,11 @@ export async function eachPageAuditBatch(
   }
 }
 
-async function pageAudits(db: Database, crawl: Crawl, pageIds: string[]): Promise<PageAudit[]> {
+export async function pageAudits(
+  db: Database,
+  crawl: Crawl,
+  pageIds: string[],
+): Promise<PageAudit[]> {
   const analyses = await db
     .selectFrom('site_page_analyses as a')
     .innerJoin('site_fetch_artifacts as f', (join) =>
@@ -129,21 +133,28 @@ async function analyzedAudits(
   const pageIds = [...current.keys()];
   const evaluations = await db
     .selectFrom('site_rule_evaluations as e')
-    .innerJoin('site_page_analyses as p', (join) =>
-      join.onRef('p.id', '=', 'e.analysis_id').onRef('p.workspace_id', '=', 'e.workspace_id'),
-    )
-    .select([
+    .select((eb) => [
       'e.id',
       'e.analysis_id',
       'e.rule_id',
       'e.outcome',
       'e.rule_version',
       'e.source_architecture_id',
-      'p.site_url_id',
+      eb
+        .selectFrom('site_page_analyses as p')
+        .select('p.site_url_id')
+        .whereRef('p.id', '=', 'e.analysis_id')
+        .as('site_url_id'),
     ])
     .where('e.workspace_id', '=', crawl.workspace_id)
-    .where('p.crawl_id', '=', crawl.id)
-    .where('p.site_url_id', '=', sql<string>`any(${pageIds}::uuid[])`)
+    .where(
+      'e.analysis_id',
+      '=',
+      sql<string>`any(array(
+        select p.id from site_page_analyses p
+        where p.workspace_id = ${crawl.workspace_id} and p.crawl_id = ${crawl.id}
+          and p.site_url_id = any(${pageIds}::uuid[])))`,
+    )
     .orderBy('e.id')
     .execute();
   const issues = await db
@@ -178,8 +189,9 @@ async function analyzedAudits(
   }
   const namedIds = new Set(analyses.flatMap((row) => row.source_evaluation_ids ?? []));
   for (const row of evaluations) {
-    const analysis = current.get(row.site_url_id);
-    const audit = audits.get(row.site_url_id);
+    const pageId = row.site_url_id ?? '';
+    const analysis = current.get(pageId);
+    const audit = audits.get(pageId);
     const named =
       namedIds.has(row.id) ||
       (row.source_architecture_id !== null && row.analysis_id === analysis?.id);

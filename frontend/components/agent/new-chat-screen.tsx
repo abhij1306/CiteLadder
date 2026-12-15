@@ -67,12 +67,12 @@ function NewChat({
   const commands = useComposerCommands({ workspaceId, projectId });
   const connectors = useChatConnectors('new', []);
   const model = useModelPicker();
-  const { actionId, action, message, attachment, unavailable } = useAttachedAction(
+  const { actionId, action, message, attachment, unavailable } = useAttachedAction({
     workspaceId,
-    handoff.actionId,
+    handoffActionId: handoff.actionId,
     typed,
-    setTyped,
-  );
+    setMessage: setTyped,
+  });
   const handoffScope = useHandoffScope({
     scope: { workspaceId, projectId },
     context,
@@ -170,12 +170,17 @@ function NewChat({
   );
 }
 
-function useAttachedAction(
-  workspaceId: string,
-  handoffActionId: string | undefined,
-  typed: string | undefined,
-  setMessage: (message: string) => void,
-) {
+function useAttachedAction({
+  workspaceId,
+  handoffActionId,
+  typed,
+  setMessage,
+}: Readonly<{
+  workspaceId: string;
+  handoffActionId: string | undefined;
+  typed: string | undefined;
+  setMessage: (message: string) => void;
+}>) {
   const [attachedId, setAttachedId] = useState(handoffActionId);
   const attached = useQuery({
     ...actionsQueries.detail(workspaceId, handoffActionId ?? ''),

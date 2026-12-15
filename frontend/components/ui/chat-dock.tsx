@@ -19,6 +19,7 @@ import { Tag } from '@/components/ui/tag';
 import { UserBubble } from '@/components/ui/user-bubble';
 import { ArrowDown, FileText } from '@/lib/icons';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export function DockedThread({
   children,
@@ -183,7 +184,7 @@ export function UserTurn({ text, footer }: Readonly<{ text: string; footer?: Rea
   return (
     <div className="flex justify-end">
       <UserBubble>
-        <p className="text-body text-ink wrap-anywhere whitespace-pre-wrap">{text}</p>
+        <p className={cn(textRoleClass('plain'), 'wrap-anywhere whitespace-pre-wrap')}>{text}</p>
         {footer}
       </UserBubble>
     </div>
@@ -204,9 +205,9 @@ export function AgentTurn({
     >
       <div className="flex min-h-6 flex-wrap items-center gap-2">
         <LogoMark wordmark={false} variant="compact" />
-        <span className="text-body text-ink-2">Agent</span>
-        {time ? <span className="text-caption text-ink-2 tabular-nums">{time}</span> : null}
-        {meta ? <span className="text-caption text-ink-2">{meta}</span> : null}
+        <span className={textRoleClass('description')}>Agent</span>
+        {time ? <span className={cn(textRoleClass('caption'), 'tabular-nums')}>{time}</span> : null}
+        {meta ? <span className={textRoleClass('caption')}>{meta}</span> : null}
       </div>
       <div data-turn-rail="" className="border-rule ms-3 flex min-w-0 flex-col gap-3 border-s ps-4">
         {children}
@@ -259,7 +260,9 @@ export function PastedTextChip({
         </Pressable>
       </ChipTag>
       <Dialog open={open} onOpenChange={setOpen} title={name ?? 'Pasted text'} width="wide">
-        <pre className="text-body text-ink font-mono break-words whitespace-pre-wrap">{text}</pre>
+        <pre className={cn(textRoleClass('plain'), 'font-mono break-words whitespace-pre-wrap')}>
+          {text}
+        </pre>
       </Dialog>
     </li>
   );
@@ -326,7 +329,7 @@ export function SuggestionList({
               <span className="truncate">{option.label}</span>
             )}
             {option.detail ? (
-              <span className="text-caption text-ink-2 truncate">{option.detail}</span>
+              <span className={cn(textRoleClass('caption'), 'truncate')}>{option.detail}</span>
             ) : null}
           </button>
         </li>

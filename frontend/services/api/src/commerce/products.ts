@@ -20,6 +20,13 @@ import {
   InvalidCursorError,
 } from '../http/keyset-cursor.ts';
 import { merchantIssueCounts } from './merchant-center.ts';
+import {
+  MERCHANT_DOMAIN,
+  MERCHANT_LABEL,
+  merchantSeen,
+  ratedRows,
+  SLOT_RANKING,
+} from './shelf-read-sql.ts';
 import { UNCATEGORIZED_KEY } from './projection-facts.ts';
 import type { CommerceScope } from './reads.ts';
 
@@ -54,10 +61,18 @@ const SORT_KEYS: Record<CommerceProductSort, RawBuilder<number>> = {
 
 export const holderKindSchema = commerceProductRowSchema.shape.kind;
 
+const COMPETITOR_IDENTITY = sql`CASE WHEN c.canonical_url <> '' THEN c.canonical_url
+  ELSE jsonb_build_array(lower(c.brand_name), lower(c.product_name))::text END`;
+
 export function listedCompetitor(alias: string) {
-  const state = sql.ref(alias + '.state');
-  const source = sql.ref(alias + '.source_kind');
-  return sql`(${state} = 'approved' OR (${state} = 'pending' AND ${source} = 'ai_observed'))`;
+  const ref = (column: string) => sql.ref(`${alias}.${column}`);
+  const brand = sql`lower(btrim(${ref('brand_name')}))`;
+  const ownBrand = sql`(EXISTS (SELECT 1 FROM brands b WHERE b.workspace_id = ${ref('workspace_id')}
+      AND b.project_id = ${ref('project_id')} AND lower(btrim(b.name)) = ${brand})
+    OR EXISTS (SELECT 1 FROM projects p WHERE p.workspace_id = ${ref('workspace_id')}
+      AND p.id = ${ref('project_id')} AND lower(btrim(p.brand_name)) = ${brand}))`;
+  return sql`(${ref('state')} = 'approved' OR (${ref('state')} = 'pending'
+    AND ${ref('source_kind')} = 'ai_observed' AND NOT ${ownBrand}))`;
 }
 
 const rowSchema = z.object({
@@ -77,12 +92,17 @@ const rowSchema = z.object({
   position: z.number().nullable(),
   catalog_price: z.number().nullable(),
   catalog_price_max: z.number().nullable(),
+  catalog_list_price: z.number().nullable(),
   catalog_currency: z.string().nullable(),
   price_currency: z.string().nullable(),
   price_median: z.number().nullable(),
   price_quoted: z.number().int().nullable(),
   price_other: z.number().int().nullable(),
-  merchants: z.array(z.object({ domain: z.string(), count: z.number().int() })).nullable(),
+  rating_median: z.number().nullable(),
+  rating_reviews: z.number().int().nullable(),
+  merchants: z
+    .array(z.object({ name: z.string(), domain: z.string(), count: z.number().int() }))
+    .nullable(),
   category_ids: z.array(z.uuid()).nullable(),
   feed_gtin: z.boolean().nullable(),
   feed_brand: z.boolean().nullable(),
@@ -180,9 +200,6 @@ function requireWindow(windowDays: number) {
     });
 }
 
-const SLOT_RANKING = sql`(o.order_observable AND o.rank IS NOT NULL) DESC,
-      (o.surface_kind = 'shopping_result') DESC, o.rank ASC NULLS LAST, o.created_at, o.id`;
-
 export function scopedSlots(scope: CommerceScope, executions: ExecutionScope) {
   requireWindow(executions.windowDays);
   const ws = scope.workspaceId,
@@ -200,7 +217,8 @@ export function scopedSlots(scope: CommerceScope, executions: ExecutionScope) {
     : NOTHING;
   return sql`
     scoped_passes AS (
-      SELECT DISTINCT ON (p.artifact_id) p.id AS pass_id, p.task_id, p.artifact_id
+      SELECT DISTINCT ON (p.artifact_id) p.id AS pass_id, p.task_id, p.artifact_id,
+             t.audit_id, t.prompt_snapshot_id, t.logical_engine, t.completed_at
       FROM commerce_match_passes p
       JOIN audit_tasks t ON t.id = p.task_id AND t.workspace_id = p.workspace_id
       JOIN audit_prompt_snapshots s ON s.id = t.prompt_snapshot_id AND s.audit_id = t.audit_id
@@ -219,7 +237,7 @@ export function scopedSlots(scope: CommerceScope, executions: ExecutionScope) {
     executions AS (SELECT count(DISTINCT task_id)::int AS n FROM scoped_passes),
     competitor_holders AS (
       SELECT c.id AS candidate_id,
-             first_value(c.id) OVER (PARTITION BY c.canonical_url
+             first_value(c.id) OVER (PARTITION BY ${COMPETITOR_IDENTITY}
                ORDER BY (c.state = 'approved') DESC, c.created_at, c.id) AS holder_id
       FROM commerce_competitor_candidates c
       WHERE c.workspace_id = ${ws} AND c.project_id = ${project} AND ${listedCompetitor('c')}
@@ -236,7 +254,8 @@ export function scopedSlots(scope: CommerceScope, executions: ExecutionScope) {
     ),
     slots AS (
       SELECT DISTINCT ON (o.task_id, o.holder_id) o.task_id, o.holder_id, o.surface_kind,
-             CASE WHEN o.order_observable THEN o.rank END AS best_rank
+             CASE WHEN o.order_observable THEN o.rank END AS best_rank,
+             json_build_array(o.surface_kind, o.rank, o.observed_title)::text AS slot_key
       FROM observed o WHERE o.holder_id IS NOT NULL
       ORDER BY o.task_id, o.holder_id, ${SLOT_RANKING}
     )`;
@@ -262,11 +281,12 @@ export function holderRows(
                OR (c.target_kind = 'product' AND ${inCategory(COMPETITOR_TARGET)})))`
     : NOTHING;
   const competitors =
-    source === 'all'
+    source === 'all' || source === 'competitors'
       ? sql`UNION ALL
         SELECT CASE WHEN c.state = 'approved' THEN 'approved_competitor'
                     ELSE 'ai_observed_competitor' END,
-               c.id, c.product_name, c.brand_name, c.canonical_url, NULL::float8, NULL::float8, '',
+               c.id, c.product_name, c.brand_name, c.canonical_url, NULL::float8, NULL::float8,
+               NULL::float8, '',
                g.members
         FROM (SELECT holder_id, array_agg(candidate_id ORDER BY candidate_id) AS members
               FROM competitor_holders GROUP BY holder_id) g
@@ -278,14 +298,17 @@ export function holderRows(
   const listedState = source === 'archived' ? 'archived' : 'active';
   const anyState = holder !== undefined && source === 'all';
   const ownedLifecycle = anyState ? NOTHING : sql`AND p.lifecycle_state = ${listedState}`;
+  const ownedShown = source === 'competitors' ? sql`AND false` : NOTHING;
   return sql`
       SELECT 'owned'::text AS kind, p.id AS holder_id, p.name, p.brand, p.canonical_url AS url,
              p.price::float8 AS catalog_price,
-             coalesce(p.price_max, p.price)::float8 AS catalog_price_max, p.currency AS catalog_currency,
+             coalesce(p.price_max, p.price)::float8 AS catalog_price_max,
+             p.list_price::float8 AS catalog_list_price, p.currency AS catalog_currency,
              ARRAY[p.id] AS members
       FROM commerce_products p
       WHERE p.workspace_id = ${ws} AND p.project_id = ${project}
         ${ownedLifecycle}
+        ${ownedShown}
         ${ownedInCategory}
       ${competitors}`;
 }
@@ -358,11 +381,13 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
       FROM observed o WHERE o.holder_id IS NOT NULL AND o.observed_price IS NOT NULL
       ORDER BY o.task_id, o.holder_id, ${SLOT_RANKING}
     ),
+    ${merchantSeen()},
     merchant_counts AS (
-      SELECT o.holder_id, o.merchant_domain AS domain, count(DISTINCT o.task_id)::int AS n
-      FROM observed o WHERE o.holder_id IS NOT NULL AND o.merchant_domain <> ''
-      GROUP BY o.holder_id, o.merchant_domain
+      SELECT holder_id, ${MERCHANT_LABEL} AS name, ${MERCHANT_DOMAIN} AS domain,
+             count(DISTINCT task_id)::int AS n
+      FROM merchant_seen WHERE holder_id IS NOT NULL GROUP BY holder_id, key
     ),
+    ${ratedRows()},
     ${revenueRows(scope, query)},
     holders AS (${holderRows(scope, query)}),
     filtered AS (
@@ -385,9 +410,10 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
     LEFT JOIN LATERAL (
       SELECT k.holder_id, k.kind, k.name, k.name_key, k.brand, k.url, k.sort_key,
              k.appearances, k.ordered_appearances, k.visibility, k.win_rate, k.position,
-             k.catalog_price, k.catalog_price_max, k.catalog_currency,
+             k.catalog_price, k.catalog_price_max, k.catalog_list_price, k.catalog_currency,
              cur.currency AS price_currency, price.median AS price_median,
              price.quoted AS price_quoted, price.other AS price_other,
+             rating.median AS rating_median, rating.reviews AS rating_reviews,
              merch.merchants, cats.category_ids,
              feed.gtin AS feed_gtin, feed.brand AS feed_brand,
              feed.description_chars AS feed_description_chars,
@@ -404,16 +430,21 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
       ) cur ON true
       LEFT JOIN LATERAL (
         SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY pq.price)
-                 FILTER (WHERE pq.currency = cur.currency) AS median,
-               count(*) FILTER (WHERE pq.currency = cur.currency)::int AS quoted,
-               count(*) FILTER (WHERE pq.currency <> cur.currency)::int AS other
+                 FILTER (WHERE pq.currency = cur.currency AND cur.currency <> '') AS median,
+               count(*) FILTER (WHERE pq.currency = cur.currency AND cur.currency <> '')::int AS quoted,
+               count(*) FILTER (WHERE pq.currency <> cur.currency OR cur.currency = '')::int AS other
         FROM priced pq WHERE pq.holder_id = k.holder_id
       ) price ON true
       LEFT JOIN LATERAL (
-        SELECT coalesce(json_agg(json_build_object('domain', mc.domain, 'count', mc.n)
-                                 ORDER BY mc.n DESC, mc.domain), '[]'::json) AS merchants
+        SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY r.rating) AS median,
+               max(r.reviews)::int AS reviews
+        FROM rated r WHERE r.holder_id = k.holder_id
+      ) rating ON true
+      LEFT JOIN LATERAL (
+        SELECT coalesce(json_agg(json_build_object('name', mc.name, 'domain', mc.domain, 'count', mc.n)
+                                 ORDER BY mc.n DESC, mc.name), '[]'::json) AS merchants
         FROM (SELECT * FROM merchant_counts mc WHERE mc.holder_id = k.holder_id
-              ORDER BY mc.n DESC, mc.domain LIMIT ${merchantLimit}) mc
+              ORDER BY mc.n DESC, mc.name LIMIT ${merchantLimit}) mc
       ) merch ON true
       LEFT JOIN LATERAL (
         SELECT coalesce(array_agg(m.category_id::text ORDER BY m.category_id), '{}') AS category_ids
@@ -465,12 +496,14 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
         quoted: row.price_quoted ?? 0,
         other_currency: row.price_other ?? 0,
       },
+      rating: { median: row.rating_median, reviews: row.rating_reviews },
       catalog_price:
         row.catalog_price === null
           ? null
           : {
               min: row.catalog_price,
               max: row.catalog_price_max ?? row.catalog_price,
+              list: row.catalog_list_price,
               currency: row.catalog_currency ?? '',
             },
       merchants: row.merchants ?? [],

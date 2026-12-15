@@ -5,6 +5,7 @@ import { strictValidate } from '@citeladder/contracts/validation';
 import { API_BASE_URL } from '@/lib/config/operational';
 import { apiClient } from './client';
 import { queryKeys } from './query-keys';
+import { afterMutation } from './mutation-callbacks';
 
 const base = '/agent/connectors';
 const member = (workspaceId: string, connectorId: string) =>
@@ -49,10 +50,9 @@ export const agentConnectorQueries = {
 const refreshing = <Input>(run: (input: Input) => Promise<void>) =>
   mutationOptions({
     mutationFn: run,
-    // oxlint-disable-next-line max-params
-    onSuccess: (_data, _id, _result, { client }) => {
+    onSuccess: afterMutation(({ client }) => {
       void client.invalidateQueries({ queryKey: queryKeys.agentConnectors.all });
-    },
+    }),
   });
 
 export const agentConnectorMutations = {

@@ -5,7 +5,10 @@ import {
   formatCountry,
   formatDisplayDate,
   formatDisplayTimestamp,
+  formatMonth,
   formatPercent,
+  formatShortDate,
+  formatWindowDate,
   isOwnHost,
   ownOrigin,
   readableUrl,
@@ -69,6 +72,18 @@ describe('counts', () => {
 });
 
 describe('dates and times', () => {
+  it('prints UTC calendar days, windows and months in one en-US shape', () => {
+    expect(['2026-01-05', '2025-12-31'].map(formatShortDate)).toEqual(['Jan 5', 'Dec 31']);
+    expect(formatWindowDate('2026-03-02')).toBe('Mar 2, 2026');
+    expect(formatMonth('2026-11-14')).toBe('Nov 2026');
+    expect(formatMonth('2026-02')).toBe('Feb 2026');
+    expect([formatShortDate('bad'), formatWindowDate('bad'), formatMonth('bad')]).toEqual([
+      'bad',
+      'bad',
+      'bad',
+    ]);
+  });
+
   it('prints a date and a date-time in the display zone, never naming the zone', () => {
     const at = '2026-11-14T11:33:00Z';
     expect(formatDisplayDate(at, 'Asia/Kolkata')).toBe('Nov 14, 2026');

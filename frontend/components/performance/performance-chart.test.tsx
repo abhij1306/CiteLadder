@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vite-plus/test';
 
-import { axisPlacement, PerformanceChart, type ChartSeries } from './performance-chart';
+import { PerformanceChart, type ChartSeries } from './performance-chart';
 
 const day = (index: number, date: string | null, value: number | null) => ({
   index,
@@ -60,20 +60,6 @@ describe('PerformanceChart', () => {
       'Clicks (comparison)1014',
     ]);
   });
-
-  it.each([
-    [1, ['left']],
-    [2, ['left', 'right']],
-    [3, ['hidden', 'hidden', 'hidden']],
-    [4, ['hidden', 'hidden', 'hidden', 'hidden']],
-  ])(
-    'anchors the first metric on the left axis, the second on the right, and hides both for %i metrics',
-    (count, placements) => {
-      expect(Array.from({ length: count }, (_, index) => axisPlacement(index, count))).toEqual(
-        placements,
-      );
-    },
-  );
 
   it('states which absence it is when nothing can be plotted', () => {
     const { rerender } = render(<PerformanceChart series={[]} />);

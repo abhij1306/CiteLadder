@@ -5,6 +5,7 @@ import { FirstFrame } from '@/components/layout/first-frame';
 import { NoticePage, NoticeScreen } from '@/components/templates/notice-page';
 import { Button } from '@/components/ui/button';
 import { ProjectLink } from '@/components/ui/project-link';
+import { SiteAnchor } from '@/components/ui/text-link';
 import { isChunkLoadError, reloadOnceForChunkLoad, reportClientError } from '@/lib/client-errors';
 
 function useReportedRouteError(kind: 'render' | 'route') {
@@ -17,7 +18,7 @@ function useReportedRouteError(kind: 'render' | 'route') {
   }, [caught, kind]);
 }
 
-function OverviewLink({ variant }: Readonly<{ variant?: 'secondary' }>) {
+function OverviewLink({ variant }: Readonly<{ variant?: 'quiet' }>) {
   return (
     <Button asChild variant={variant ?? 'primary'}>
       <ProjectLink href="/projects">Go to Overview</ProjectLink>
@@ -52,7 +53,7 @@ export function ScreenError() {
       actions={
         <>
           <ReloadButton />
-          <OverviewLink variant="secondary" />
+          <OverviewLink variant="quiet" />
         </>
       }
     />
@@ -84,8 +85,8 @@ export function ShellRouteError() {
         actions={
           <>
             <ReloadButton />
-            <Button asChild variant="secondary">
-              <a href="/projects">Go to Overview</a>
+            <Button asChild variant="quiet">
+              <SiteAnchor href="/projects">Go to Overview</SiteAnchor>
             </Button>
           </>
         }

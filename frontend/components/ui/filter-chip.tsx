@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/all-filters';
 import { IconButton } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
-import { TRIGGER_BOX } from '@/components/ui/input';
+import { TRIGGER_BOX, TRIGGER_FACE } from '@/components/ui/input';
 import {
   Menu,
   MenuContent,
@@ -40,8 +40,9 @@ import {
   UserRound,
   X,
   type IconGlyph,
-} from '@/lib/icons';
+} from '@/lib/icons-shell';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export function FilterTrigger({
   label,
@@ -75,13 +76,13 @@ export function FilterTrigger({
           'focus-input flex w-auto max-w-full min-w-0 shrink-0 items-center text-left',
           'press',
           'disabled:cursor-not-allowed disabled:opacity-disabled',
-          iconOnly ? 'gap-1 px-0 pe-2' : 'gap-2 ps-control-x pe-2',
+          iconOnly ? 'gap-1 px-0 pe-control-x' : 'gap-2',
           className,
         )}
         {...props}
       >
         {lead ? (
-          <span className={cn('text-ink-2 flex shrink-0 items-center', iconOnly && 'ps-2')}>
+          <span className={cn('text-ink-2 flex shrink-0 items-center', iconOnly && 'ps-control-x')}>
             {lead}
           </span>
         ) : null}
@@ -171,7 +172,13 @@ export function FilterChip({
 export function ValueChip({ filter }: Readonly<{ filter: FilterDefinition }>) {
   return (
     <Tooltip content={filter.label}>
-      <span className="rounded-control text-body text-ink bg-raised app:shadow-[var(--shadow-field,0_0_transparent)] min-h-control-md pe-tray-inset inline-flex max-w-full min-w-0 shrink-0 items-center gap-1 border border-transparent ps-3">
+      <span
+        className={cn(
+          TRIGGER_FACE,
+          textRoleClass('plain'),
+          'rounded-control min-h-control-md pe-tray-inset inline-flex max-w-full min-w-0 shrink-0 items-center gap-1 ps-control-x',
+        )}
+      >
         <span className="min-w-0 truncate">{filter.valueLabel}</span>
         <IconButton
           icon={X}
@@ -227,7 +234,7 @@ export function ChoiceOptions({ filter }: Readonly<{ filter: ChoiceFilter }>) {
   return (
     <>
       {isSearchable(filter) ? (
-        <div className="bg-raised z-raised app:px-(--spacing-list-item-x) app:pb-2 sticky top-0 pb-1">
+        <div className="bg-raised z-raised app:px-list-item-x app:pb-2 sticky top-0 pb-1">
           <SearchField
             value={query}
             onValueChange={setQuery}
@@ -265,7 +272,9 @@ export function ChoiceOptions({ filter }: Readonly<{ filter: ChoiceFilter }>) {
         ))}
       </MenuRadioGroup>
       {groups.length === 0 ? (
-        <p className="text-body text-ink-2 app:px-(--spacing-list-item-x) px-2 py-2">No matches</p>
+        <p className={cn(textRoleClass('description'), 'app:px-list-item-x px-2 py-2')}>
+          No matches
+        </p>
       ) : null}
       {filter.pages ? <PageSteps pages={filter.pages} /> : null}
     </>
@@ -296,7 +305,10 @@ export function DefaultHint() {
     <span
       aria-hidden
       data-hint="Default"
-      className="text-ink-2 text-caption ms-auto shrink-0 ps-4 after:content-[attr(data-hint)]"
+      className={cn(
+        textRoleClass('caption'),
+        'ms-auto shrink-0 ps-4 after:content-[attr(data-hint)]',
+      )}
     />
   );
 }

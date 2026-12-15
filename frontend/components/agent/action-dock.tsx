@@ -7,20 +7,18 @@ import {
 } from '@/components/agent/action-declaration';
 import { ACTIONS } from '@/components/ui/actions';
 import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
 import { ProjectLink } from '@/components/ui/project-link';
 import { DockLabel, PageDock } from '@/components/ui/selection-dock';
 import { useToast } from '@/components/ui/toast';
-import { Check, RotateCcw, Sparkles, X, type IconGlyph } from '@/lib/icons';
 import { actionsApi, actionsQueries, type ActionDetail } from '@/lib/api/actions';
 import { queryKeys } from '@/lib/api/query-keys';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
 import type { ActionUserStatus } from '@citeladder/contracts/actions';
 
-type Decision = Readonly<{ label: string; icon: IconGlyph; to: ActionUserStatus }>;
-const ACCEPT: Decision = { label: 'Accept', icon: Check, to: 'in_progress' };
-const DECLINE: Decision = { label: 'Decline', icon: X, to: 'dismissed' };
-const RESTORE: Decision = { label: 'Restore', icon: RotateCcw, to: 'open' };
+type Decision = Readonly<{ label: string; to: ActionUserStatus }>;
+const ACCEPT: Decision = { label: 'Accept', to: 'in_progress' };
+const DECLINE: Decision = { label: 'Decline', to: 'dismissed' };
+const RESTORE: Decision = { label: 'Restore', to: 'open' };
 
 const DOCK_SLOTS: Record<
   ActionDetail['status'],
@@ -63,14 +61,12 @@ export function ActionDock({
           if (!decide.isPending) decide.mutate(decision.to);
         }}
       >
-        <Icon icon={decision.icon} />
         {decision.label}
       </Button>
     ) : null;
   const declarable = second === 'declare' && isDeclarable(action);
   const markButton = (
     <Button variant="quiet" onClick={markImplemented.start}>
-      <Icon icon={ACTIONS.markImplemented.icon} />
       {ACTIONS.markImplemented.label}
     </Button>
   );
@@ -83,7 +79,6 @@ export function ActionDock({
       {second === 'declare' ? declared : decisionButton(second)}
       <Button asChild variant="primary" box="shrink">
         <ProjectLink href={agentHref}>
-          <Icon icon={Sparkles} />
           <DockLabel>{agentLabel}</DockLabel>
         </ProjectLink>
       </Button>

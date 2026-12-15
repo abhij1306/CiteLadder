@@ -5,7 +5,13 @@ import { record } from '../src/db/json.ts';
 import { sitemapPresent, sitemapValid } from '../src/site-health/analysis/finalize.ts';
 import { crawlCoverage } from '../src/site-health/coverage.ts';
 import { setupSettings } from '../src/site-health/site-setup-task.ts';
-import { acquisitionHarness, url, urlset } from './site-health-acquisition-support.ts';
+import {
+  acquisitionHarness,
+  mapOf,
+  url,
+  urlset,
+  type MapCall,
+} from './site-health-acquisition-support.ts';
 import { SiteFixtures } from './site-health-fixtures.ts';
 import { testDatabase } from './support.ts';
 
@@ -16,60 +22,49 @@ afterAll(async () => {
   await db.destroy();
 });
 
-const { crawl, queued, worker, walkSetup, task, tasks, crawlRow, entries } = acquisitionHarness(
-  db,
-  fixtures,
-);
+const { crawl, queued, worker, walkSetup, task, crawlRow, entries, observations } =
+  acquisitionHarness(db, fixtures);
 const index = (...paths: string[]) => ({
   contentType: 'application/xml',
   body: `<sitemapindex>${paths.map((path) => `<sitemap><loc>${url(path)}</loc></sitemap>`).join('')}</sitemapindex>`,
 });
 
 describe('stale sitemap index', () => {
-  it('walks a stale sitemap again, then audits what it knows without an HTML walk', async () => {
+  it('lists an unread sitemap through one provider map in the same run, marked partial', async () => {
     const seed = await crawl({ discovery: 'pending', config: { automatic_monitor_limit: 5 } });
     const setup = await queued(seed, 'site_setup');
     const requests: string[] = [];
+    const calls: MapCall[] = [];
     const site = worker(
       {
         '/robots.txt': { body: 'User-agent: *\n', contentType: 'text/plain' },
-        '/sitemap.xml': index('/gone.xml'),
+        '/sitemap.xml': index('/pages.xml', '/gone.xml'),
+        '/pages.xml': urlset(url('/a')),
       },
       requests,
+      mapOf([url('/a'), url('/b')], calls),
     );
-    const settings = { ...setupSettings({}), walkRetries: 1, walkRetryDelay: 0 };
-    await walkSetup(site, setup, settings);
-    expect(await task(setup)).toMatchObject({ status: 'queued' });
-    expect(record(record((await crawlRow(seed)).site_facts).sitemap)).toMatchObject({
-      pending: true,
-      retries: 1,
-    });
-    await walkSetup(site, setup, settings);
-    expect(requests.filter((path) => path.endsWith('.xml'))).toEqual([
-      '/sitemap.xml',
-      '/gone.xml',
-      '/sitemap.xml',
-      '/sitemap.xml',
-      '/gone.xml',
-      '/sitemap.xml',
-    ]);
-    expect(record(record((await crawlRow(seed)).site_facts).sitemap)).toEqual({
+    await walkSetup(site, setup, setupSettings({}));
+    expect(calls).toEqual([{ origin: 'https://example.test', sitemap: 'only', limit: 100_000 }]);
+    expect(await task(setup)).toMatchObject({ status: 'succeeded' });
+    const row = await crawlRow(seed);
+    expect(record(row.site_facts).sitemap).toEqual({
       fetched: true,
-      file_count: 1,
-      discovered_count: 0,
+      file_count: 2,
+      discovered_count: 1,
       discovered_complete: false,
       limit_reached: false,
       unread_count: 1,
       invalid_count: 0,
       invalid_documents: [],
-      retries: 1,
     });
-    expect(await task(setup)).toMatchObject({ status: 'succeeded' });
-    expect((await crawlRow(seed)).discovery_status).toBe('completed');
-    expect(await tasks(seed, 'discover')).toEqual([]);
-    expect((await crawlCoverage(db, await crawlRow(seed))).evidence.reasons).toEqual([
-      'sitemap_documents_unread',
+    expect(record(row.site_facts).url_map).toMatchObject({ state: 'mapped', url_count: 1 });
+    expect(row).toMatchObject({ discovery_status: 'completed', discovered_url_count: 2 });
+    expect(await observations(seed)).toEqual([
+      { observed_url: url('/a'), source_kind: 'sitemap' },
+      { observed_url: url('/b'), source_kind: 'map' },
     ]);
+    expect((await crawlCoverage(db, row)).evidence.reasons).toEqual(['sitemap_documents_unread']);
   });
 
   it('records a served sitemap that does not parse as invalid, not as no sitemap', async () => {
@@ -82,7 +77,7 @@ describe('stale sitemap index', () => {
         body: `<urlset><url><loc>${url('/a')}</loc></urlset>`,
       },
     });
-    await walkSetup(site, setup, { ...setupSettings({}), walkRetries: 0 });
+    await walkSetup(site, setup, setupSettings({}));
     const sitemap = record(record((await crawlRow(seed)).site_facts).sitemap);
     expect(sitemap).toMatchObject({
       fetched: false,
@@ -125,7 +120,7 @@ describe('stale sitemap index', () => {
         },
         requests,
       );
-      await walkSetup(site, setup, { ...setupSettings({}), concurrency: 1, walkRetries: 0 });
+      await walkSetup(site, setup, { ...setupSettings({}), concurrency: 1 });
       expect(requests.filter((path) => path.includes('.xml'))).toEqual([
         '/sitemap.xml',
         '/fine.xml',

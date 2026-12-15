@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 
+import { SkillsLoading } from '@/components/agent/skills-loading';
 import { useAgentCatalog } from '@/components/agent/use-agent-catalog';
 import { ReportPage } from '@/components/templates/report-page';
 import { LinkListRow } from '@/components/ui/list-row';
@@ -41,7 +42,7 @@ export function SkillsScreen() {
         fallback="Skills could not be loaded."
       />
     );
-  else if (!query.data) body = <StateBlock kind="loading" shape={{ kind: 'list' }} />;
+  else if (!query.data) body = <SkillsLoading />;
   else body = <SkillGroups skills={query.data.skills} />;
 
   return <ReportPage>{body}</ReportPage>;

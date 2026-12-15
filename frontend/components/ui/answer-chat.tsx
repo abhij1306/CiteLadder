@@ -3,11 +3,12 @@ import type { ReactNode } from 'react';
 import { ExternalHttpLink } from '@/components/ui/external-http-link';
 import { CHIP_FACE } from '@/components/ui/link-look';
 import { TitleCount } from '@/components/ui/section';
-import { TextLink } from '@/components/ui/text-link';
 import { UserBubble } from '@/components/ui/user-bubble';
 
-import { ArrowUpRight } from '@/lib/icons';
+import { Icon } from '@/components/ui/icon';
+import { ArrowUpRight, UserRound } from '@/lib/icons';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export function AnswerLayout({
   main,
@@ -21,9 +22,11 @@ export function AnswerLayout({
       </div>
       <aside
         aria-label={railLabel}
-        className="desktop:border-s desktop:ps-panel-inset border-rule gap-workspace flex min-w-0 flex-col"
+        className="desktop:border-s desktop:ps-panel-inset border-rule min-w-0"
       >
-        {rail}
+        <div className="desktop:sticky desktop:top-0 gap-workspace flex min-w-0 flex-col">
+          {rail}
+        </div>
       </aside>
     </div>
   );
@@ -37,47 +40,88 @@ export function ChatThread({ label, children }: Readonly<{ label: string; childr
   );
 }
 
-export function ChatAvatar({
-  tone,
-  children,
-}: Readonly<{ tone: 'you' | 'engine'; children: ReactNode }>) {
+export function UserMessage({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <span
-      aria-hidden
-      className={cn(
-        'grid size-8 shrink-0 place-items-center rounded-full',
-        tone === 'you' ? 'bg-primary text-on-primary' : 'bg-well text-ink',
-      )}
-    >
-      {children}
-    </span>
-  );
-}
-
-export function UserMessage({
-  avatar,
-  children,
-}: Readonly<{ avatar: ReactNode; children: ReactNode }>) {
-  return (
-    <li className="flex items-start justify-end gap-3">
-      <UserBubble>{children}</UserBubble>
-      {avatar}
+    <li className="flex min-w-0 items-start justify-end gap-3">
+      <UserBubble>
+        <span className="font-emphasis">{children}</span>
+      </UserBubble>
+      <span
+        aria-hidden
+        className="bg-primary text-on-primary grid size-8 shrink-0 place-items-center rounded-full"
+      >
+        <Icon icon={UserRound} />
+      </span>
     </li>
   );
 }
 
 export function AssistantMessage({
-  avatar,
-  name,
+  identity,
+  meta,
   children,
-}: Readonly<{ avatar: ReactNode; name: ReactNode; children: ReactNode }>) {
+}: Readonly<{ identity: ReactNode; meta?: ReactNode; children: ReactNode }>) {
   return (
-    <li className="flex min-w-0 items-start gap-3">
-      {avatar}
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <span className="text-label text-ink-2">{name}</span>
-        {children}
+    <li className="flex min-w-0 flex-col gap-4">
+      <div className="flex min-w-0 flex-col gap-1">
+        <span
+          className={cn(textRoleClass('label'), 'min-h-control-md flex min-w-0 items-center gap-2')}
+        >
+          {identity}
+        </span>
+        {meta ? <p className={textRoleClass('caption')}>{meta}</p> : null}
       </div>
+      {children}
+    </li>
+  );
+}
+
+export function SourceCard({
+  cardKey,
+  href,
+  active,
+  you,
+  mark,
+  domain,
+  title,
+  url,
+  tag,
+  count,
+}: Readonly<{
+  cardKey: string;
+  href: string | null;
+  active: boolean;
+  you: boolean;
+  mark: ReactNode;
+  domain: string;
+  title: string;
+  url: string;
+  tag: ReactNode;
+  count: ReactNode;
+}>) {
+  return (
+    <li data-card-key={cardKey} className="flex w-56 max-w-full min-w-0 shrink-0 snap-start">
+      <ExternalHttpLink
+        href={href}
+        title={url}
+        data-active={active || undefined}
+        data-you={you || undefined}
+        look="source-card"
+      >
+        <span className={cn(textRoleClass('caption'), 'flex min-w-0 items-center gap-2')}>
+          {mark}
+          <span className="min-w-0 truncate">{domain}</span>
+          {you ? <YouMark /> : null}
+        </span>
+        <span className={cn(textRoleClass('label'), 'line-clamp-2 min-h-10 text-pretty')}>
+          {title}
+        </span>
+        <span className="mt-auto flex min-w-0 flex-wrap items-center gap-2">
+          {tag}
+          <span className={cn(textRoleClass('caption'), 'ms-auto tabular-nums')}>{count}</span>
+        </span>
+        {href ? <span className="sr-only">(opens in a new tab)</span> : null}
+      </ExternalHttpLink>
     </li>
   );
 }
@@ -120,17 +164,29 @@ export function CitationChip({
   href,
   mark,
   you,
+  onActive,
   children,
   ...data
 }: Readonly<{
   href: string | null;
   mark: ReactNode;
   you: boolean;
+  onActive?: (active: boolean) => void;
   children: ReactNode;
   'data-source-chip'?: string;
 }>) {
+  const on = () => onActive?.(true);
+  const off = () => onActive?.(false);
   return (
-    <ExternalHttpLink {...data} href={href} look="source-chip">
+    <ExternalHttpLink
+      {...data}
+      href={href}
+      look="source-chip"
+      onPointerEnter={on}
+      onPointerLeave={off}
+      onFocus={on}
+      onBlur={off}
+    >
       {mark}
       <span className="min-w-0 wrap-anywhere">{children}</span>
       {you ? <YouMark /> : null}
@@ -176,40 +232,21 @@ export function RailItem({ children }: Readonly<{ children: ReactNode }>) {
   return <li className="flex min-w-0 flex-col gap-1">{children}</li>;
 }
 
-export function RailUrl({
-  href,
-  text,
-  trailing,
-}: Readonly<{ href: string | null; text: string; trailing?: ReactNode }>) {
-  return (
-    <span className="flex min-w-0 items-center justify-between gap-2">
-      <TextLink
-        variant="external"
-        text="caption"
-        underline="hover"
-        href={href}
-        title={text}
-        box="row-glyph"
-      >
-        <span className="min-w-0 truncate">{text}</span>
-      </TextLink>
-      {trailing ? <span className="shrink-0">{trailing}</span> : null}
-    </span>
-  );
-}
-
 export function RailRank({ children }: Readonly<{ children: ReactNode }>) {
-  return <span className="text-caption text-ink-2 w-6 shrink-0 tabular-nums">{children}</span>;
-}
-
-export function RailCount({ label, children }: Readonly<{ label: string; children: number }>) {
   return (
-    <span title={label} className="text-caption text-ink-2 shrink-0 tabular-nums">
-      ({children})
-    </span>
+    <span className={cn(textRoleClass('caption'), 'w-6 shrink-0 tabular-nums')}>{children}</span>
   );
 }
 
 export function QueryItem({ children }: Readonly<{ children: ReactNode }>) {
-  return <li className="text-body text-ink bg-well rounded-mark px-2 py-1">{children}</li>;
+  return (
+    <li
+      className={cn(
+        textRoleClass('plain'),
+        'border-rule flex min-h-10 items-center border-t py-2 first:border-t-0',
+      )}
+    >
+      {children}
+    </li>
+  );
 }

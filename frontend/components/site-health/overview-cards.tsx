@@ -17,6 +17,7 @@ import { siteHealthQueries } from '@/lib/api/site-health-queries';
 import { formatCount } from '@/lib/format';
 import { ICONS } from '@/lib/icons';
 import { byPageKindRows, pageKindLabel } from '@/lib/site-health/page-kinds';
+import { QuietLink } from '@/components/ui/actions';
 
 const TOP_ISSUE_PARAMS = { limit: 8, sort: 'severity' } satisfies IssuesParams;
 
@@ -39,11 +40,7 @@ export function IssueTable({
     <DataTable
       title={title}
       toolbar={{
-        actions: (
-          <TextLink text="link" underline="hover" box="go" href="/issues">
-            View all issues
-          </TextLink>
-        ),
+        actions: <QuietLink href="/issues">View all issues</QuietLink>,
       }}
       columns={ISSUE_COLUMNS}
       {...table}

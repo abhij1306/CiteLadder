@@ -5,18 +5,16 @@ import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { expectedTaskFailure, inventoryComplete } from './coverage.ts';
 import type { Crawl } from './site-task.ts';
-import { failedAs } from './task-outcome.ts';
+import { botBlockCounts, botBlockShareReached, failedAs } from './task-outcome.ts';
 
 const TERMINAL_TASK = policy.task_queue.terminal;
-export const LIFECYCLE_KINDS = ['discover', 'site_setup', 'analyze'];
+export const LIFECYCLE_KINDS = ['site_setup', 'analyze'];
 const EXCLUDED = failedAs('site_crawl_tasks', ['excluded']);
-const LATEST_GENERATION = sql<boolean>`not exists (
-  select 1 from site_crawl_tasks newer
-  where newer.workspace_id = site_crawl_tasks.workspace_id
-    and newer.crawl_id = site_crawl_tasks.crawl_id
-    and newer.task_kind = site_crawl_tasks.task_kind
-    and newer.url_hash = site_crawl_tasks.url_hash
-    and newer.generation > site_crawl_tasks.generation)`;
+const LATEST_GENERATION = sql<boolean>`site_crawl_tasks.generation = (
+  select max(latest.generation) from site_crawl_tasks latest
+  where latest.crawl_id = site_crawl_tasks.crawl_id
+    and latest.task_kind = site_crawl_tasks.task_kind
+    and latest.url_hash = site_crawl_tasks.url_hash)`;
 
 type Counts = {
   total: number;
@@ -26,6 +24,8 @@ type Counts = {
   failed: number;
   excluded: number;
   expected: number;
+  attempted: number;
+  blocked: number;
 };
 const NONE: Counts = {
   total: 0,
@@ -35,6 +35,8 @@ const NONE: Counts = {
   failed: 0,
   excluded: 0,
   expected: 0,
+  attempted: 0,
+  blocked: 0,
 };
 
 type Summary = {
@@ -45,6 +47,7 @@ type Summary = {
   analyzeSucceeded: number;
   analyzeApplicable: number;
   analyzeShortfall: number;
+  botBlockStopped: boolean;
 };
 
 async function taskSummary(
@@ -64,6 +67,7 @@ async function taskSummary(
       sql<number>`count(*) filter (where status = 'failed' and ${expectedTaskFailure})::int`.as(
         'expected',
       ),
+      ...botBlockCounts('site_crawl_tasks'),
     ])
     .where('workspace_id', '=', crawl.workspace_id)
     .where('crawl_id', '=', crawl.id)
@@ -72,15 +76,16 @@ async function taskSummary(
     .groupBy('task_kind')
     .execute();
   const kind = (name: string): Counts => rows.find((row) => row.task_kind === name) ?? NONE;
-  const [discover, setup, analyze] = [kind('discover'), kind('site_setup'), kind('analyze')];
+  const [setup, analyze] = [kind('site_setup'), kind('analyze')];
   return {
-    discoverOpen: discover.open + setup.open,
-    discoverFailed: Math.max(discover.failed - discover.expected, 0) + setup.failed,
+    discoverOpen: setup.open,
+    discoverFailed: setup.failed,
     analyzeOpen: analyze.open,
     analyzeTotal: analyze.total,
     analyzeSucceeded: analyze.succeeded,
     analyzeApplicable: analyze.total - analyze.cancelled - analyze.excluded,
     analyzeShortfall: analyze.total - analyze.cancelled - analyze.succeeded - analyze.expected,
+    botBlockStopped: botBlockShareReached(analyze),
   };
 }
 
@@ -91,7 +96,7 @@ async function failedUrlCount(db: Database, crawl: Crawl) {
     .where('workspace_id', '=', crawl.workspace_id)
     .where('crawl_id', '=', crawl.id)
     .where('status', '=', 'failed')
-    .where('task_kind', 'in', ['discover', 'analyze'])
+    .where('task_kind', '=', 'analyze')
     .where('url_hash', '!=', '')
     .where(sql<boolean>`not ${EXCLUDED}`)
     .where(LATEST_GENERATION)
@@ -119,7 +124,8 @@ async function refreshCounters(db: Database, crawl: Crawl, summary: Summary) {
 function reconcileDiscovery(crawl: Crawl, summary: Summary) {
   const discoveryFailed = crawl.discovered_url_count === 0;
   const fullyFailed =
-    summary.analyzeSucceeded === 0 && (discoveryFailed || summary.analyzeApplicable > 0);
+    summary.botBlockStopped ||
+    (summary.analyzeSucceeded === 0 && (discoveryFailed || summary.analyzeApplicable > 0));
   if (!summary.discoverOpen && ['pending', 'running'].includes(crawl.discovery_status))
     crawl.discovery_status = discoveryFailed ? 'failed' : 'completed';
   return {

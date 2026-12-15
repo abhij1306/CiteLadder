@@ -1,6 +1,8 @@
-import type { ReactNode } from 'react';
+import { useContext, useMemo, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 
+import { SkillsLoading } from '@/components/agent/skills-loading';
+import { PerformanceLoading } from '@/components/performance/performance-loading';
 import { OverviewLoading } from '@/components/projects/overview-loading';
 import { IssuesPageLoading } from '@/components/site-health/issues-summary-loading';
 import { PageFrame } from '@/components/templates/page-frame';
@@ -9,63 +11,136 @@ import { NewChatLoading, ThreadPageLoading } from '@/components/templates/thread
 import type { FilterBarProps } from '@/components/ui/filter-bar';
 import { RailColumns } from '@/components/ui/page-chrome';
 import { HeldTabRail, HeldTabRow } from '@/components/ui/tabs';
-import { ShapeBlocks, SkeletonFrame, type LoadingShape } from '@/components/ui/skeleton-block';
-import { Section, SectionBleed } from '@/components/ui/section';
-import { routeLoading } from '@/lib/navigation/app-routes';
+import { PageShape, SkeletonBlock, SkeletonFrame } from '@/components/ui/skeleton-block';
+import { MEDIA } from '@/lib/breakpoints';
+import { heldTabLabel, isAgentPath, routeLoading } from '@/lib/navigation/app-routes';
 import type { HeldTabs, RouteLoading } from '@/lib/navigation/route-types';
+import { useMediaQuery } from '@/lib/use-media-query';
 
-export const RESERVED_CONTROLS: FilterBarProps = {};
+import { ShellContext } from './shell-context';
+
+function PhoneBandBlocks({ rows }: Readonly<{ rows: number }>) {
+  return (
+    <span className="phone:contents hidden">
+      {Array.from({ length: rows }, (_, row) => (
+        <SkeletonBlock key={row} height="control" width="64" shape="control" />
+      ))}
+    </span>
+  );
+}
+
+export const RESERVED_CONTROLS: FilterBarProps = { actions: <PhoneBandBlocks rows={1} /> };
+
+const RESERVED_TOOLBAR: FilterBarProps = { actions: <PhoneBandBlocks rows={3} /> };
+
+function HeldControls({ count }: Readonly<{ count: number }>) {
+  return Array.from({ length: count }, (_, index) => (
+    <SkeletonBlock key={index} height="control" width="28" shape="control" />
+  ));
+}
+
+function HeldShell({ pathname, children }: Readonly<{ pathname: string; children: ReactNode }>) {
+  const shell = useContext(ShellContext);
+  const compact = useMediaQuery(MEDIA.compact);
+  const agentPage = isAgentPath(pathname);
+  const held = useMemo(
+    () =>
+      shell?.searchTrigger === null && !compact
+        ? {
+            ...shell,
+            searchTrigger: <SkeletonBlock height="control" width="40-fit" shape="control" />,
+            agentTrigger: agentPage ? null : <HeldControls count={1} />,
+          }
+        : null,
+    [shell, compact, agentPage],
+  );
+  return held ? <ShellContext value={held}>{children}</ShellContext> : children;
+}
 
 export function RouteLoadingScreen() {
-  const location = useLocation();
-  const loading = routeLoading(location.pathname);
+  const { pathname } = useLocation();
+  return (
+    <HeldShell pathname={pathname}>
+      <RouteLoadingBody />
+    </HeldShell>
+  );
+}
+
+function useHeldActions(count: number | undefined) {
+  const compact = useMediaQuery(MEDIA.compact);
+  return count && !compact ? <HeldControls count={count} /> : undefined;
+}
+
+function RouteLoadingBody() {
+  const { pathname } = useLocation();
+  const loading = routeLoading(pathname);
+  const actions = useHeldActions(loading.actions);
   switch (loading.kind) {
     case 'overview':
       return (
-        <ReportPage>
+        <ReportPage actions={actions}>
           <OverviewLoading />
         </ReportPage>
       );
     case 'issues':
       return (
-        <ReportPage>
+        <ReportPage actions={actions}>
           <IssuesPageLoading />
+        </ReportPage>
+      );
+    case 'performance':
+      return <PerformanceLoading actions={actions} />;
+    case 'skills':
+      return (
+        <ReportPage actions={actions}>
+          <SkillsLoading />
         </ReportPage>
       );
     case 'thread':
       return <ThreadPageLoading />;
     case 'new-chat':
       return <NewChatLoading />;
-    case 'cards': {
-      const skeleton = (
-        <SkeletonFrame label="Loading…" variant="route" layout="section">
-          {loading.shapes.map((shape, index) => (
-            <ShapeBox key={index} shape={shape} />
-          ))}
-        </SkeletonFrame>
-      );
-      return (
-        <PageFrame
-          tabs={
-            loading.tabs ? <RouteTabs tabs={loading.tabs} search={location.search} /> : undefined
-          }
-          filters={loading.filters ? RESERVED_CONTROLS : undefined}
-        >
-          {loading.rail ? (
-            <RouteRail rail={loading.rail} search={location.search}>
-              {skeleton}
-            </RouteRail>
-          ) : (
-            skeleton
-          )}
-        </PageFrame>
-      );
-    }
+    case 'cards':
+      return <CardsLoading loading={loading} actions={actions} />;
     default: {
       const exhaustive: never = loading;
       return exhaustive;
     }
   }
+}
+
+function CardsLoading({
+  loading,
+  actions,
+}: Readonly<{ loading: Extract<RouteLoading, { kind: 'cards' }>; actions: ReactNode }>) {
+  const location = useLocation();
+  const skeleton = (
+    <SkeletonFrame label="Loading…" variant="route" layout="section">
+      {loading.shapes.map((shape, index) => (
+        <PageShape key={index} shape={shape} />
+      ))}
+    </SkeletonFrame>
+  );
+  return (
+    <PageFrame
+      actions={actions}
+      tabs={loading.tabs ? <RouteTabs tabs={loading.tabs} search={location.search} /> : undefined}
+      filters={reservedBand(loading.filters)}
+    >
+      {loading.rail ? (
+        <RouteRail rail={loading.rail} search={location.search}>
+          {skeleton}
+        </RouteRail>
+      ) : (
+        skeleton
+      )}
+    </PageFrame>
+  );
+}
+
+function reservedBand(filters: true | 'toolbar' | undefined) {
+  if (filters === undefined) return undefined;
+  return filters === 'toolbar' ? RESERVED_TOOLBAR : RESERVED_CONTROLS;
 }
 
 function RouteRail({
@@ -90,34 +165,11 @@ function RouteRail({
 }
 
 function RouteTabs({ tabs, search }: Readonly<{ tabs: HeldTabs; search: string }>) {
-  const value = new URLSearchParams(search).get(tabs.param);
   return (
     <HeldTabRow
       labels={tabs.items.map((item) => item.label)}
-      selected={tabs.items.find((item) => item.value === value)?.label}
+      selected={heldTabLabel(tabs, search)}
+      counted={tabs.counted}
     />
   );
-}
-
-function ShapeBox({ shape }: Readonly<{ shape: LoadingShape }>) {
-  const blocks = <ShapeBlocks shape={shape} />;
-  switch (shape.kind) {
-    case 'thread':
-      return (
-        <div data-loading-shape={shape.kind} className="min-w-0">
-          {blocks}
-        </div>
-      );
-    case 'table':
-      return <SectionBleed data-loading-shape={shape.kind}>{blocks}</SectionBleed>;
-    case 'figures':
-    case 'facts':
-    case 'list':
-    case 'chart':
-      return <Section data-loading-shape={shape.kind}>{blocks}</Section>;
-    default: {
-      const exhaustive: never = shape;
-      return exhaustive;
-    }
-  }
 }

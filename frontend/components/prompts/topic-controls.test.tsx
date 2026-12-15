@@ -165,8 +165,8 @@ describe('ManageTopicsDialog', () => {
 
     const list = within(screen.getByRole('list', { name: 'Topics' }));
     expect(list.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'Footwear3',
-      'Trail1',
+      'Footwear(3)',
+      'Trail(1)',
     ]);
     await user.click(list.getByRole('button', { name: 'Delete topic Footwear › Trail' }));
     expect(onDelete).toHaveBeenCalledWith(child);

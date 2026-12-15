@@ -5,14 +5,12 @@ import { GapEvidence, type GapMember } from '@/components/agent/content-gap-evid
 import { StatusMark } from '@/components/ui/status-mark';
 import { Button } from '@/components/ui/button';
 import { Disclosure } from '@/components/ui/disclosure';
-import { Icon } from '@/components/ui/icon';
 import { Inline, Stack } from '@/components/ui/layout';
 import { Pressable } from '@/components/ui/pressable';
 import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { SegmentedControl } from '@/components/ui/tabs';
 import { TextLink } from '@/components/ui/text-link';
 import { Text } from '@/components/ui/typography';
-import { X } from '@/lib/icons';
 import { agentWriteFailure, isOutputConflict } from '@/lib/agent/errors';
 import { groupByPassage } from '@/lib/agent/page-workspace';
 import {
@@ -177,7 +175,6 @@ function Actions({
         aria-describedby={textId}
         onClick={() => onChange(suggestion, 'dismiss')}
       >
-        <Icon icon={X} />
         Dismiss
       </Button>
     </Inline>
@@ -361,7 +358,6 @@ function BulkActions({
         Apply all
       </Button>
       <Button variant="quiet" disabled={disabled} onClick={changes.dismissAll}>
-        <Icon icon={X} />
         Dismiss all
       </Button>
     </Inline>

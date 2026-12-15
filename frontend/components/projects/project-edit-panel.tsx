@@ -141,7 +141,6 @@ export function ProjectEditPanel({
       footer={
         <>
           <Button variant="quiet" onClick={() => onOpenChange(false)} disabled={save.isPending}>
-            <Icon icon={X} />
             Cancel
           </Button>
           <Button

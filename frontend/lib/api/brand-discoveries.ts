@@ -2,6 +2,7 @@ import { mutationOptions, queryOptions, type QueryClient } from '@tanstack/react
 import { z } from 'zod';
 
 import { apiClient, type ApiRequestOptions } from './client';
+import { afterSettled } from './mutation-callbacks';
 import { queryKeys } from './query-keys';
 import { ONBOARDING_RESEARCH_REQUEST_TIMEOUT_MS } from '@/lib/config/operational';
 import type {
@@ -56,9 +57,11 @@ export const brandDiscoveriesApi = {
     return strictValidate(brandDiscoverySchema, value, 'brandDiscovery.rerun');
   },
   complete: async (
-    id: string,
-    input: BrandDiscoveryCompleteRequest,
-    idempotencyKey: string,
+    {
+      id,
+      input,
+      idempotencyKey,
+    }: { id: string; input: BrandDiscoveryCompleteRequest; idempotencyKey: string },
     options?: ApiRequestOptions,
   ) => {
     const value = await apiClient.post(`/brand-discoveries/${id}/complete`, input, {
@@ -98,7 +101,8 @@ export const brandDiscoveryMutations = {
     mutationOptions({
       mutationFn: ({ id, workspace }: { id: string; workspace: string | null }) =>
         brandDiscoveriesApi.run(id, { workspaceId: workspace }),
-      onSettled: (_data, _error, { id, workspace }, _result, { client }) =>
+      onSettled: afterSettled(({ client, variables: { id, workspace } }) =>
         refreshBrandDiscovery(client, workspace, id),
+      ),
     }),
 };

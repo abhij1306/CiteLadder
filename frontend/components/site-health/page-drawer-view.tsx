@@ -198,7 +198,6 @@ function statusMark(code: number | null): ReactNode {
 }
 
 function urlFacts(detail: PageDetail, timeZone: string): FactRow[] {
-  const depth = detail.internal_links?.depth_from_home ?? null;
   const canonical = detail.facts?.canonical_url;
   let canonicalValue: ReactNode = notMeasured;
   if (canonical) canonicalValue = <UrlText url={canonical} />;
@@ -208,7 +207,6 @@ function urlFacts(detail: PageDetail, timeZone: string): FactRow[] {
     { label: 'HTTP status', value: statusMark(detail.delivery.status_code) },
     { label: 'Indexable', value: yesNo(detail.main_content_indexable) },
     { label: 'Canonical', value: canonicalValue },
-    { label: 'Depth', value: depth === null ? notMeasured : formatCount(depth) },
     {
       label: 'Audited',
       value: detail.last_audited

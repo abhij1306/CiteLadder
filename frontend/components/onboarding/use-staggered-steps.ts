@@ -24,27 +24,24 @@ export function useStaggeredSteps(
   const reduceMotion = useReducedMotion();
   const animate = stagger && !reduceMotion;
 
+  const revealed = Math.min(shownDone, target);
+
   useEffect(() => {
-    if (!animate) return;
-    if (shownDone > target) {
-      const resetTimer = window.setTimeout(() => setShownDone(target), 0);
-      return () => window.clearTimeout(resetTimer);
-    }
-    if (shownDone === target) return;
+    if (!animate || shownDone === target) return;
     const timer = window.setTimeout(
-      () => setShownDone((current) => Math.min(current + 1, target)),
-      STEP_REVEAL_MS,
+      () => setShownDone(Math.min(shownDone + 1, target)),
+      shownDone > target ? 0 : STEP_REVEAL_MS,
     );
     return () => window.clearTimeout(timer);
   }, [animate, shownDone, target]);
 
   const shown = useMemo(() => {
-    if (!animate || shownDone >= target) return steps;
+    if (!animate || revealed === target) return steps;
     return steps.map((step, index): TrailStep => {
       if (step.status === 'failed') return step;
-      return { ...step, status: statusAt(index, shownDone) };
+      return { ...step, status: statusAt(index, revealed) };
     });
-  }, [animate, shownDone, steps, target]);
+  }, [animate, revealed, steps, target]);
 
   const done = shown.filter((step) => step.status === 'done').length;
   const current = shown.find((step) => step.status === 'running' || step.status === 'failed');

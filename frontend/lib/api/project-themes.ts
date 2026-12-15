@@ -8,6 +8,7 @@ import { strictValidate } from '@citeladder/contracts/validation';
 import { apiClient, type ApiRequestOptions } from './client';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
+import { afterMutation } from './mutation-callbacks';
 
 const themeListSchema = z.array(projectThemeSchema);
 
@@ -21,9 +22,11 @@ const themesApi = {
     return strictValidate(projectThemeSchema, res, 'themes.create');
   },
   rename: async (
-    projectId: string,
-    themeId: string,
-    input: ProjectThemeRequest,
+    {
+      projectId,
+      themeId,
+      input,
+    }: { projectId: string; themeId: string; input: ProjectThemeRequest },
     options?: ApiRequestOptions,
   ) => {
     const res = await apiClient.patch(`/projects/${projectId}/themes/${themeId}`, input, options);
@@ -52,18 +55,21 @@ export const themeMutations = {
   create: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (name: string) => themesApi.create(scope.projectId, { name }, scoped(scope)),
-      onSuccess: (_theme, _name, _result, { client }) => refresh(client, scope.projectId),
+      onSuccess: afterMutation(({ client }) => refresh(client, scope.projectId)),
     }),
   rename: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: ({ theme, name }: { theme: ProjectTheme; name: string }) =>
-        themesApi.rename(scope.projectId, theme.id, { name }, scoped(scope)),
-      onSuccess: (_theme, _input, _result, { client }) => refresh(client, scope.projectId),
+        themesApi.rename(
+          { projectId: scope.projectId, themeId: theme.id, input: { name } },
+          scoped(scope),
+        ),
+      onSuccess: afterMutation(({ client }) => refresh(client, scope.projectId)),
     }),
   remove: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (theme: ProjectTheme) =>
         themesApi.remove(scope.projectId, theme.id, scoped(scope)),
-      onSuccess: (_data, _theme, _result, { client }) => refresh(client, scope.projectId),
+      onSuccess: afterMutation(({ client }) => refresh(client, scope.projectId)),
     }),
 };

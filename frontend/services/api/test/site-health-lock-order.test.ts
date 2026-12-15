@@ -17,6 +17,9 @@ import { admissionRuntime, createCrawl } from '../src/site-health/planner.ts';
 import { reconcileCrawl } from '../src/site-health/lifecycle.ts';
 import { rerunPage } from '../src/site-health/selection.ts';
 import { cancelTask, commitTask } from '../src/site-health/site-task.ts';
+import { loadCrawl } from '../src/site-health/reads/crawl.ts';
+import { catalogItems, issueSummary, unfilteredIssues } from '../src/site-health/reads/issues.ts';
+import { siteWorkerSettings } from '../src/site-health/runtime.ts';
 import { canonicalIdentity } from '../src/site-health/url-identity.ts';
 import { SiteFixtures, type SiteSeed } from './site-health-fixtures.ts';
 import { testConfig, testDatabase } from './support.ts';
@@ -27,10 +30,13 @@ const db = testDatabase(config);
 const fixtures = new SiteFixtures(db);
 
 const statements: string[] = [];
+let afterStatement: ((statement: string) => Promise<void>) | null = null;
 const logged: Database = new Kysely<DB>({
   dialect: new PostgresDialect({ pool: new pg.Pool(poolOptions(config)) }),
-  log: (event) => {
-    if (event.level === 'query') statements.push(event.query.sql);
+  log: async (event) => {
+    if (event.level !== 'query') return;
+    statements.push(event.query.sql);
+    await afterStatement?.(event.query.sql);
   },
 });
 
@@ -112,7 +118,6 @@ function foundUrl(seed: SiteSeed, path: string) {
     display_url: identity.url,
     host: 'example.test',
     item_kind: 'page',
-    depth: 1,
     corpus_disposition: 'eligible',
     disposition_reason: '',
     disposition_version: 'fixture',
@@ -247,7 +252,7 @@ describe('Site Health lock order', () => {
       .set({ discovery_status: 'running', analysis_status: 'running', discovered_url_count: 0 })
       .where('id', '=', seed.crawlId)
       .execute();
-    const discover = await fixtures.task(seed, 'discover');
+    const setup = await fixtures.task(seed, 'site_setup');
     await fixtures.analyzable(seed, '/a');
     const writer = await db.startTransaction().execute();
     try {
@@ -257,7 +262,7 @@ describe('Site Health lock order', () => {
       await writer
         .updateTable('site_crawl_tasks')
         .set({ status: 'succeeded', completed_at: new Date() })
-        .where('id', '=', discover)
+        .where('id', '=', setup)
         .execute();
       await writer
         .updateTable('site_crawls')
@@ -311,6 +316,75 @@ describe('Site Health lock order', () => {
       if (!writer.isCommitted) await writer.rollback().execute();
     }
     expect(await running()).toBe(0);
+  });
+
+  it('computes the architecture issue catalog outside the crawl and issue-state locks, reading the page view once', async () => {
+    const seed = await fixtures.crawl();
+    const settings = { ...siteWorkerSettings({}), concurrency: 1 };
+    await fixtures.snapshot(seed, 'complete');
+    await fixtures.page(seed, '/', {});
+    await fixtures.page(seed, '/orphan/product', {});
+    await fixtures.task(seed, 'link_metrics');
+    expect(await fixtures.worker(seed, { settings }).runOnce()).toBe(1);
+    const taken: string[] = [];
+    afterStatement = async (statement) => {
+      if (taken.length || !statement.includes('as audited(crawl_id, site_url_id)')) return;
+      taken.push(
+        await db.transaction().execute(async (trx) => {
+          await sql`set local lock_timeout = '500ms'`.execute(trx);
+          await lockedCrawl(trx, seed);
+          await subjectXactLock(trx, `site-issue-states:${seed.workspaceId}:${seed.projectId}`);
+          return 'crawl and issue-state locks';
+        }),
+      );
+    };
+    statements.length = 0;
+    const worker = new SiteHealthWorker(logged, {
+      settings,
+      taskScope: { workspaceId: seed.workspaceId, crawlId: seed.crawlId },
+    });
+    try {
+      expect(await worker.runOnce()).toBe(1);
+    } finally {
+      afterStatement = null;
+    }
+    expect(taken).toEqual(['crawl and issue-state locks']);
+    let depth = 0;
+    const catalogDepths = new Set<number>();
+    for (const statement of statements) {
+      if (statement === 'begin') depth += 1;
+      else if (statement === 'commit' || statement === 'rollback') depth -= 1;
+      else if (statement.includes('as audited(crawl_id, site_url_id)')) catalogDepths.add(depth);
+    }
+    expect([...catalogDepths]).toEqual([0]);
+    const start = statements.findIndex((statement) =>
+      statement.includes('select v.crawl_id, v.site_url_id from ('),
+    );
+    const end = statements.findIndex((statement) =>
+      statement.startsWith('insert into "site_issue_catalogs"'),
+    );
+    const pageViews = statements
+      .slice(start, end)
+      .join('\n')
+      .split('select distinct on (v.site_url_id) v.site_url_id, v.crawl_id, v.analysis_id').length;
+    expect([start < end, pageViews - 1]).toEqual([true, 1]);
+    const crawl = await loadCrawl(db, seed.workspaceId, seed.crawlId);
+    const inline = { crawl, filters: unfilteredIssues() };
+    const persisted = await db
+      .selectFrom('site_issue_catalogs')
+      .select(['items', 'summary'])
+      .where('crawl_id', '=', seed.crawlId)
+      .executeTakeFirstOrThrow();
+    const items = await catalogItems(db, inline);
+    expect(items.map((item) => item.rule_id)).toContain('architecture.orphan_pages');
+    expect(persisted).toEqual({ items, summary: await issueSummary(db, inline) });
+    const task = await db
+      .selectFrom('site_crawl_tasks')
+      .select('status')
+      .where('crawl_id', '=', seed.crawlId)
+      .where('task_kind', '=', 'architecture')
+      .executeTakeFirstOrThrow();
+    expect(task.status).toBe('succeeded');
   });
 });
 

@@ -10,7 +10,7 @@ import type { Database } from '../db/database.ts';
 import { wireUtc, wireUtcOf, utcText, utcTextOf } from '../db/timestamps.ts';
 import { epochMicros, fromEpochMicros, toUtc, type ParsedDatetime } from '../http/datetimes.ts';
 import { compareText } from '../text-order.ts';
-import { groupBy, isNonEmpty, lastOf, type NonEmpty } from '../lists.ts';
+import { firstOf, groupBy, isNonEmpty, lastOf, type NonEmpty } from '../lists.ts';
 import {
   applyRankingComparison,
   compareSelection,
@@ -97,7 +97,7 @@ export async function getVisibility(
   if (query.selectionMode === 'range') return rangeVisibility(db, requested, query);
   const run = await selectedRun(db, requested, query.auditId);
   const scope = { ...requested, marketId: run.marketId };
-  const view = await runView(db, scope, run, query);
+  const view = runView(scope, run, query, await brandIdentities(db, scope));
   const [comparison, gaps] = await Promise.all([
     compareRun(db, { scope, run, metrics: view.metrics, query }),
     competitorGaps(db, {
@@ -119,21 +119,42 @@ export async function getRunVisibility(
   auditId: string,
   cohort: string,
 ): Promise<VisibilityResponse & { rankings: RankingRow[] }> {
-  validateCohort(cohort);
-  const run = await selectedRun(db, scope, auditId);
-  return (await runView(db, scope, run, { auditId, logicalEngine: null, cohort })).response;
+  const { views } = await getRunViews(db, scope, { auditIds: [auditId], cohort, compare: false });
+  return firstOf(views, 'the requested run view');
 }
 
-export async function getRunComparison(
+export async function getRunViews(
   db: Database,
   scope: RunScope,
-  { auditId, cohort }: Readonly<{ auditId: string; cohort: string }>,
-): Promise<VisibilityComparison> {
+  {
+    auditIds,
+    cohort,
+    compare,
+  }: Readonly<{ auditIds: readonly string[]; cohort: string; compare: boolean }>,
+): Promise<{
+  views: (VisibilityResponse & { rankings: RankingRow[] })[];
+  comparison: VisibilityComparison | null;
+}> {
   validateCohort(cohort);
-  const run = await selectedRun(db, scope, auditId);
-  const runScope = { ...scope, marketId: run.marketId };
+  const [runs, identities] = await Promise.all([
+    Promise.all(auditIds.map((auditId) => selectedRun(db, scope, auditId))),
+    brandIdentities(db, scope),
+  ]);
+  const views = runs.map(
+    (run) =>
+      runView(scope, run, { auditId: run.auditId, logicalEngine: null, cohort }, identities)
+        .response,
+  );
+  const [first] = runs;
+  if (!compare || !first) return { views, comparison: null };
   const query = { logicalEngine: null, cohort, baselineId: null };
-  return compareRun(db, { scope: runScope, run, metrics: selectedMetrics(run, query), query });
+  const comparison = await compareRun(db, {
+    scope: { ...scope, marketId: first.marketId },
+    run: first,
+    metrics: selectedMetrics(first, query),
+    query,
+  });
+  return { views, comparison };
 }
 
 export type ResolvedRuns = {
@@ -331,16 +352,16 @@ function citationTotals(metrics: Metrics): NonNullable<VisibilityResponse['citat
   };
 }
 
-async function runView(
-  db: Database,
+function runView(
   scope: RunScope,
   run: SelectedRun,
   query: Pick<DashboardQuery, 'auditId' | 'logicalEngine' | 'cohort'>,
-): Promise<{ metrics: Metrics; response: VisibilityResponse & { rankings: RankingRow[] } }> {
+  identities: Awaited<ReturnType<typeof brandIdentities>>,
+): { metrics: Metrics; response: VisibilityResponse & { rankings: RankingRow[] } } {
   const engine = query.logicalEngine;
   const metrics = selectedMetrics(run, query);
   const rankings = rankingRows(metrics);
-  applyIdentities(rankings, await brandIdentities(db, scope));
+  applyIdentities(rankings, identities);
   const counts = measurementCounts(metrics);
   return {
     metrics,
@@ -601,10 +622,11 @@ async function rangeVisibility(
   );
   const latest = lastOf(sources);
   const last = runs.find((run) => run.auditId === latest.auditId)!;
-  const { response } = await runView(db, scope, last, { ...query, auditId: last.auditId });
+  const identities = await brandIdentities(db, scope);
+  const { response } = runView(scope, last, { ...query, auditId: last.auditId }, identities);
   const counts = point.counts!;
   const rankings = point.rankings.map(asRankingRow);
-  applyIdentities(rankings, await brandIdentities(db, scope));
+  applyIdentities(rankings, identities);
   const comparison = await compare();
   const sourceAuditIds = sources.map((source) => source.auditId);
   const gaps = await competitorGaps(db, {

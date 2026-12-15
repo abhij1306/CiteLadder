@@ -5,7 +5,7 @@ import {
   ComposerBlocks,
   DockedComposerBlocks,
   OpeningTitleBlocks,
-  ShapeBlocks,
+  ShapeSkeleton,
   SkeletonFrame,
 } from '@/components/ui/skeleton-block';
 
@@ -14,9 +14,7 @@ import { PageFrame, type PageFrameSlots } from './page-frame';
 export function ThreadPageLoading({ label = 'Loading the chat…' }: Readonly<{ label?: string }>) {
   return (
     <ThreadPage composer={<DockedComposerBlocks />}>
-      <SkeletonFrame label={label} variant="thread">
-        <ShapeBlocks shape={{ kind: 'thread' }} />
-      </SkeletonFrame>
+      <ShapeSkeleton label={label} shape={{ kind: 'thread' }} />
     </ThreadPage>
   );
 }

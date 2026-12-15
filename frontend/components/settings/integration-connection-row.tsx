@@ -1,9 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { BackfillHistory } from '@/components/settings/backfill-progress';
-import { PROVIDER_META, type GrantModel } from '@/components/settings/grant-model';
-import { MoreHorizontal, Pencil, PlugZap, Trash2 } from '@/lib/icons';
+import {
+  FAMILY_META,
+  isGrantGone,
+  joinProviderLabels,
+  PROVIDER_META,
+  type GrantModel,
+} from '@/components/settings/grant-model';
+import { ChoosePropertyButton, ReconnectButton } from '@/components/integrations/source-buttons';
+import {
+  FAMILY_ICON,
+  GrantState,
+  NameCell,
+  StatusCell,
+  SyncedCell,
+} from '@/components/settings/integration-row-parts';
+import { MoreHorizontal, Pencil, Plug, PlugZap, RefreshCw, Trash2, Unplug } from '@/lib/icons';
 import { useProjectContext, useWorkspaceCapability } from '@/lib/project/project-context';
 import {
   SelectedPropertyMark,
@@ -12,7 +26,10 @@ import {
 } from '@/components/settings/property-picker';
 import { Joined } from '@/components/ui/joined';
 import { StatusMark } from '@/components/ui/status-mark';
-import { Button, IconButton } from '@/components/ui/button';
+import { IconButton } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/dialog';
+import { Notice } from '@/components/ui/notice';
+import { hardNavigate } from '@/lib/navigation/hard-navigate';
 import {
   integrationsApi,
   integrationsMutations,
@@ -21,20 +38,25 @@ import {
   type AnalyticsConnection,
 } from '@/lib/api/integrations';
 import { humanizeApiError } from '@/lib/api/errors';
-import { useDisplayTimeZone } from '@/lib/display-timezone';
-import { formatCount, formatShortDate, formatDisplayTimestamp } from '@/lib/format';
+import { formatCount, formatShortDate } from '@/lib/format';
 import { DisplayTime } from '@/components/ui/display-time';
 import { isSyncInFlight, pollSyncRun, SYNC_RUN_STATES } from '@/lib/integrations/status';
+import { useOnSettle } from '@/lib/jobs/use-on-settle';
 import { ClampText } from '@/components/ui/clamp-text';
 import { Icon } from '@/components/ui/icon';
 import { Inline } from '@/components/ui/layout';
-import { ItemRow } from '@/components/ui/list-row';
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/menu';
-import { Tooltip } from '@/components/ui/tooltip';
+import { TableActionsCell, TableRow } from '@/components/ui/table';
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuLabel,
+  MenuSeparator,
+  MenuTrigger,
+} from '@/components/ui/menu';
 
 type ConnectionMutation = {
   isPending: boolean;
-  isError: boolean;
   error: unknown;
   mutate: () => void;
 };
@@ -45,7 +67,6 @@ const connectionAction = (
   run: () => void,
 ): ConnectionMutation => ({
   isPending: mutation.isPending,
-  isError: mutation.isError,
   error: mutation.error,
   mutate: run,
 });
@@ -63,63 +84,171 @@ const TEST_FAILURE: Record<string, string> = {
   rate_limited: 'The provider is rate limiting requests. Try again in a few minutes.',
 };
 
-function SyncButton({
-  label,
-  disabled,
-  hasProperty,
-  pending,
-  onSync,
-}: Readonly<{
-  label: string;
-  disabled: boolean;
-  hasProperty: boolean;
-  pending: boolean;
-  onSync: () => void;
-}>) {
-  const reasonId = useId();
-  const button = (
-    <Button
-      variant="quiet"
-      box="action"
-      onClick={onSync}
-      disabled={disabled}
-      pending={pending}
-      pendingLabel="Syncing…"
-      aria-label={`Sync ${label} now`}
-      aria-describedby={hasProperty ? undefined : reasonId}
+function DisconnectGrant({
+  grant,
+  open,
+  onClose,
+}: Readonly<{ grant: GrantModel; open: boolean; onClose: () => void }>) {
+  const title = FAMILY_META[grant.family].title;
+  const [connection] = grant.connections;
+  const disconnect = useMutation(integrationsMutations.disconnect(connection.workspace_id));
+  const sources = joinProviderLabels(grant.connections.map((item) => item.provider));
+  return (
+    <ConfirmDialog
+      request={
+        open
+          ? {
+              question: `Disconnect ${title}`,
+              body: `CiteLadder's access to ${sources} is revoked and their properties stop importing.`,
+              confirmLabel: 'Disconnect',
+              destructive: true,
+              onConfirm: () => disconnect.mutate(connection.id, { onSuccess: onClose }),
+            }
+          : null
+      }
+      pending={disconnect.isPending}
+      onCancel={onClose}
     >
-      Sync now
-    </Button>
+      <Notice kind="mutation" error={disconnect.error} act="disconnect the integration" />
+    </ConfirmDialog>
   );
+}
+
+function RowFacts({
+  connection,
+  property,
+}: Readonly<{ connection: AnalyticsConnection; property: string }>) {
   return (
     <>
-      <span id={reasonId} hidden>
-        Select a property first
-      </span>
-      <Tooltip content="Select a property first" describe={false} shouldOpen={() => !hasProperty}>
-        <span className="inline-flex">{button}</span>
-      </Tooltip>
+      {property ? (
+        <MenuLabel>
+          <ClampText text="caption-mono">{property}</ClampText>
+        </MenuLabel>
+      ) : null}
+      <MenuLabel>
+        <Inline as="span" gap="tight">
+          <span className="shrink-0">History</span>
+          <BackfillHistory workspaceId={connection.workspace_id} connectionId={connection.id} />
+        </Inline>
+      </MenuLabel>
+    </>
+  );
+}
+
+type Shown = 'reconnect' | 'choose' | null;
+
+function shownAction({
+  canManage,
+  grant,
+  chooseAllowed,
+  property,
+}: Readonly<{
+  canManage: boolean;
+  grant: GrantModel;
+  chooseAllowed: boolean;
+  property: string;
+}>): Shown {
+  if (canManage && (grant.status === 'needs_reauth' || grant.status === 'error'))
+    return 'reconnect';
+  return chooseAllowed && !property ? 'choose' : null;
+}
+
+type MenuActs = Readonly<{
+  canManage: boolean;
+  canRun: boolean;
+  shown: Shown;
+  chooseAllowed: boolean;
+  choosePending: boolean;
+  syncDisabled: boolean;
+  onChoose: () => void;
+  onSync: () => void;
+  onTest: () => void;
+  onReconnect: () => void;
+}>;
+
+function WorkItems(acts: MenuActs) {
+  return (
+    <>
+      {acts.chooseAllowed && acts.shown !== 'choose' ? (
+        <MenuItem
+          icon={<Icon icon={Pencil} />}
+          disabled={acts.choosePending}
+          onSelect={acts.onChoose}
+        >
+          Choose property
+        </MenuItem>
+      ) : null}
+      {acts.canRun ? (
+        <MenuItem
+          icon={<Icon icon={RefreshCw} />}
+          disabled={acts.syncDisabled}
+          onSelect={acts.onSync}
+        >
+          Sync now
+        </MenuItem>
+      ) : null}
+      {acts.canManage ? (
+        <MenuItem icon={<Icon icon={PlugZap} />} onSelect={acts.onTest}>
+          Test
+        </MenuItem>
+      ) : null}
+      {acts.canManage && acts.shown !== 'reconnect' ? (
+        <MenuItem icon={<Icon icon={Plug} />} onSelect={acts.onReconnect}>
+          Reconnect
+        </MenuItem>
+      ) : null}
+    </>
+  );
+}
+
+function DestructiveItems({
+  property,
+  family,
+  gone,
+  onRemove,
+  onDisconnect,
+}: Readonly<{
+  property: string;
+  family: string;
+  gone: boolean;
+  onRemove: () => void;
+  onDisconnect: () => void;
+}>) {
+  if (!property && gone) return null;
+  return (
+    <>
+      <MenuSeparator />
+      {property ? (
+        <MenuItem icon={<Icon icon={Trash2} />} danger onSelect={onRemove}>
+          Remove
+        </MenuItem>
+      ) : null}
+      {gone ? null : (
+        <MenuItem icon={<Icon icon={Unplug} />} danger onSelect={onDisconnect}>
+          Disconnect {family}
+        </MenuItem>
+      )}
     </>
   );
 }
 
 function ConnectionActions({
   connection,
+  grant,
   label,
+  property,
   busy,
-  hasProperty,
   syncDisabled,
-  syncPending,
   onTest,
   onSync,
   onRemove,
 }: Readonly<{
   connection: AnalyticsConnection;
+  grant: GrantModel;
   label: string;
+  property: string;
   busy: boolean;
-  hasProperty: boolean;
   syncDisabled: boolean;
-  syncPending: boolean;
   onTest: () => void;
   onSync: () => void;
   onRemove: () => void;
@@ -127,58 +256,63 @@ function ConnectionActions({
   const canManage = useWorkspaceCapability('manage_credentials');
   const canRun = useWorkspaceCapability('run');
   const picker = usePropertyPicker(connection);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const family = FAMILY_META[grant.family];
+  const reconnect = () =>
+    hardNavigate(integrationsApi.oauthStartUrl(family.connectProvider, connection.workspace_id));
+  const shown = shownAction({
+    canManage,
+    grant,
+    chooseAllowed: picker.allowed,
+    property,
+  });
 
   return (
     <>
-      {picker.allowed && !hasProperty ? (
-        <Button
-          variant="quiet"
-          onClick={picker.open}
-          disabled={busy || picker.pending}
-          aria-label={picker.label}
-        >
-          {picker.verb}
-        </Button>
+      {shown === 'reconnect' ? (
+        <ReconnectButton provider={connection.provider} onReconnect={reconnect} />
       ) : null}
-      {canRun ? (
-        <SyncButton
-          label={label}
-          disabled={syncDisabled}
-          hasProperty={hasProperty}
-          pending={syncPending}
-          onSync={onSync}
+      {shown === 'choose' ? (
+        <ChoosePropertyButton picker={picker} disabled={busy || picker.pending} />
+      ) : null}
+      <Menu>
+        <MenuTrigger asChild>
+          <IconButton icon={MoreHorizontal} label={`${label} actions`} disabled={busy} />
+        </MenuTrigger>
+        <MenuContent align="end">
+          <RowFacts connection={connection} property={property} />
+          <MenuSeparator />
+          <WorkItems
+            canManage={canManage}
+            canRun={canRun}
+            shown={shown}
+            chooseAllowed={picker.allowed}
+            choosePending={picker.pending}
+            syncDisabled={syncDisabled}
+            onChoose={picker.open}
+            onSync={onSync}
+            onTest={onTest}
+            onReconnect={reconnect}
+          />
+          {canManage ? (
+            <DestructiveItems
+              property={property}
+              family={family.title}
+              gone={isGrantGone(grant.status)}
+              onRemove={onRemove}
+              onDisconnect={() => setDisconnecting(true)}
+            />
+          ) : null}
+        </MenuContent>
+      </Menu>
+      {picker.dialog}
+      {canManage ? (
+        <DisconnectGrant
+          grant={grant}
+          open={disconnecting}
+          onClose={() => setDisconnecting(false)}
         />
       ) : null}
-      {canManage ? (
-        <Menu>
-          <MenuTrigger asChild>
-            <IconButton icon={MoreHorizontal} label={`${label} actions`} disabled={busy} />
-          </MenuTrigger>
-          <MenuContent align="end">
-            {picker.allowed && hasProperty ? (
-              <MenuItem
-                icon={<Icon icon={Pencil} />}
-                disabled={picker.pending}
-                onSelect={picker.open}
-              >
-                Change
-              </MenuItem>
-            ) : null}
-            <MenuItem icon={<Icon icon={PlugZap} />} onSelect={onTest}>
-              Test
-            </MenuItem>
-            {hasProperty ? (
-              <>
-                <MenuSeparator />
-                <MenuItem icon={<Icon icon={Trash2} />} danger onSelect={onRemove}>
-                  Remove
-                </MenuItem>
-              </>
-            ) : null}
-          </MenuContent>
-        </Menu>
-      ) : null}
-      {picker.dialog}
     </>
   );
 }
@@ -237,19 +371,23 @@ function RunSummary({ run, runActive }: Readonly<{ run: SyncRun; runActive: bool
 }
 
 function ConnectionStatus({
+  connection,
+  grant,
+  hasProperty,
   working,
   actionError,
   testState,
   activeRun,
   runActive,
-  grantConnected,
 }: Readonly<{
+  connection: AnalyticsConnection;
+  grant: GrantModel;
+  hasProperty: boolean;
   working: string | null;
   actionError: unknown;
   testState: { ok: boolean; message: string } | null;
   activeRun: SyncRun | null;
   runActive: boolean;
-  grantConnected: boolean;
 }>) {
   if (working)
     return (
@@ -277,14 +415,14 @@ function ConnectionStatus({
       />
     );
   if (activeRun) return <RunSummary run={activeRun} runActive={runActive} />;
-  if (!grantConnected) return <StatusMark tone="warning">Reconnect to sync</StatusMark>;
-  return <StatusMark>Ready to sync</StatusMark>;
+  if (grant.status !== 'connected' || hasProperty) return <GrantState status={grant.status} />;
+  return <SelectedPropertyMark connection={connection} />;
 }
 
 function ConnectionRowView({
   connection,
   grant,
-  hasProperty,
+  property,
   testMutation,
   syncMutation,
   removeMutation,
@@ -296,7 +434,7 @@ function ConnectionRowView({
 }: Readonly<{
   connection: AnalyticsConnection;
   grant: GrantModel;
-  hasProperty: boolean;
+  property: string;
   testMutation: ConnectionMutation;
   syncMutation: ConnectionMutation;
   removeMutation: ConnectionMutation;
@@ -306,79 +444,43 @@ function ConnectionRowView({
   runInFlight: boolean;
   busy: boolean;
 }>) {
-  const { label, Icon: SourceIcon } = PROVIDER_META[connection.provider];
+  const { label } = PROVIDER_META[connection.provider];
   const actionError = syncMutation.error ?? removeMutation.error;
-  const grantConnected = grant.status === 'connected';
   let working: string | null = null;
   if (testMutation.isPending) working = 'Testing…';
   else if (removeMutation.isPending) working = 'Removing…';
-  const status =
-    hasProperty || working || actionError || testState || activeRun ? (
-      <ConnectionStatus
-        working={working}
-        actionError={actionError}
-        testState={testState}
-        activeRun={activeRun}
-        runActive={runActive}
-        grantConnected={grantConnected}
-      />
-    ) : null;
+  else if (syncMutation.isPending) working = 'Syncing…';
 
   return (
-    <ItemRow
-      data-testid={`connection-row-${connection.provider}`}
-      icon={<Icon icon={SourceIcon} tone="ink-2" />}
-      title={label}
-      caption={
-        <>
-          <SelectedPropertyMark connection={connection} />
-          <SyncLine connection={connection} />
-        </>
-      }
-      status={status}
-      actions={
+    <TableRow data-testid={`connection-row-${connection.provider}`}>
+      <NameCell icon={FAMILY_ICON[grant.family]} name={label} detail={property || undefined} />
+      <StatusCell>
+        <ConnectionStatus
+          connection={connection}
+          grant={grant}
+          hasProperty={Boolean(property)}
+          working={working}
+          actionError={actionError}
+          testState={testState}
+          activeRun={activeRun}
+          runActive={runActive}
+        />
+      </StatusCell>
+      <SyncedCell value={connection.last_synced_at} />
+      <TableActionsCell>
         <ConnectionActions
           connection={connection}
+          grant={grant}
           label={label}
+          property={property}
           busy={busy}
-          hasProperty={hasProperty}
-          syncDisabled={busy || runInFlight || !hasProperty || !grantConnected}
-          syncPending={syncMutation.isPending}
+          syncDisabled={busy || runInFlight || !property || grant.status !== 'connected'}
           onTest={testMutation.mutate}
           onSync={syncMutation.mutate}
           onRemove={removeMutation.mutate}
         />
-      }
-    />
-  );
-}
-
-const CaptionDot = () => (
-  <span aria-hidden className="shrink-0">
-    ·
-  </span>
-);
-
-function SyncLine({ connection }: Readonly<{ connection: AnalyticsConnection }>) {
-  const timeZone = useDisplayTimeZone();
-  const lastSynced = connection.last_synced_at;
-  return (
-    <>
-      <CaptionDot />
-      <ClampText>
-        Last synced{' '}
-        {lastSynced ? (
-          <time dateTime={lastSynced}>{formatDisplayTimestamp(lastSynced, timeZone)}</time>
-        ) : (
-          'never'
-        )}
-      </ClampText>
-      <CaptionDot />
-      <Inline as="span" gap="tight">
-        <span className="shrink-0">History</span>
-        <BackfillHistory workspaceId={connection.workspace_id} connectionId={connection.id} />
-      </Inline>
-    </>
+      </TableActionsCell>
+    </TableRow>
   );
 }
 
@@ -439,9 +541,7 @@ export function ConnectionRow({
   const runInFlight = activeRun !== null && isSyncInFlight(activeRun);
   const runTerminal = activeRun !== null && !runInFlight;
 
-  useEffect(() => {
-    if (runTerminal) void refreshImportedReads(client);
-  }, [client, runTerminal]);
+  useOnSettle(runTerminal ? activeSyncId : null, () => void refreshImportedReads(client));
 
   const removeMutation = useMutation(integrationsMutations.deleteMapping(connection.workspace_id));
   const removeMapping = () => {
@@ -453,7 +553,7 @@ export function ConnectionRow({
     <ConnectionRowView
       connection={connection}
       grant={grant}
-      hasProperty={Boolean(mapping?.property_ref)}
+      property={mapping?.property_ref ?? ''}
       testMutation={connectionAction(testMutation, () => testMutation.mutate())}
       syncMutation={connectionAction(syncMutation, startSync)}
       removeMutation={connectionAction(removeMutation, removeMapping)}

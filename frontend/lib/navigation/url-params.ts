@@ -11,6 +11,7 @@ const flagUrlCodec: UrlCodec<boolean> = {
 type UrlParamTypes = {
   analysis: string | null;
   connected: string | null;
+  connector: string | null;
   discovery: string | null;
   error: string | null;
   execution: string | null;
@@ -35,6 +36,7 @@ export type UrlParamValues = { readonly [N in UrlParamName]?: UrlParamTypes[N] }
 const URL_PARAMS: { readonly [N in UrlParamName]: UrlCodec<UrlParamTypes[N]> } = {
   analysis: optionalStringUrlCodec,
   connected: optionalStringUrlCodec,
+  connector: optionalStringUrlCodec,
   discovery: optionalStringUrlCodec,
   error: optionalStringUrlCodec,
   execution: optionalStringUrlCodec,

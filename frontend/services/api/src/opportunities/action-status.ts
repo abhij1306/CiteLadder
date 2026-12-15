@@ -106,20 +106,23 @@ export async function recordStatus(
   await refreshActionStatus(db, first.workspace_id, ...ids);
 }
 
-export function opportunityStatusClause(status: ActionStatus | null): RawBuilder<SqlBool> {
+export function opportunityStatusClause(
+  scope: { workspaceId: string; projectId: string },
+  status: ActionStatus | null,
+): RawBuilder<SqlBool> {
   if (status) {
     return sql<SqlBool>`opportunities.action_id in (
       select actions.id from actions
-      where actions.workspace_id = opportunities.workspace_id
-        and actions.project_id = opportunities.project_id
+      where actions.workspace_id = ${scope.workspaceId}
+        and actions.project_id = ${scope.projectId}
         and actions.effective_status in (${sql.join(persistedStatuses([status]))})
     )`;
   }
   const active = [...a.ACTION_ACTIVE_STATUSES].sort(compareText);
   return sql<SqlBool>`(opportunities.action_id is null or opportunities.action_id in (
     select actions.id from actions
-    where actions.workspace_id = opportunities.workspace_id
-      and actions.project_id = opportunities.project_id
+    where actions.workspace_id = ${scope.workspaceId}
+      and actions.project_id = ${scope.projectId}
       and actions.effective_status in (${sql.join(active)})
   ))`;
 }

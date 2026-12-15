@@ -111,7 +111,7 @@ describe('Prompt set field', () => {
   it('reports a failed prompt-set read with a retry instead of "no prompt set yet"', async () => {
     stubApis();
     vi.mocked(promptsApi.listPromptSets).mockRejectedValueOnce(
-      new ApiError('Prompt sets are unavailable right now.', 400, ''),
+      new ApiError({ message: 'Prompt sets are unavailable right now.', status: 400, body: '' }),
     );
     renderWithProviders(
       <RoutedLaunchDialog open onOpenChange={() => undefined} projectId={PROJECT_ID} />,

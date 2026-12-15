@@ -1,10 +1,10 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vite-plus/test';
 
 import type { AgentConnector } from '@citeladder/contracts/agent-connectors';
 import { agentConnectorsApi } from '@/lib/api/agent-connectors';
-import { renderWithProviders, selectionAs, type TestRole } from '@/test/render';
+import { LocationProbe, renderWithProviders, selectionAs, type TestRole } from '@/test/render';
 
 const { list, enable, disconnect, revokeAllow, navigate } = vi.hoisted(() => ({
   list: vi.fn<() => Promise<AgentConnector[]>>(),
@@ -36,6 +36,24 @@ beforeEach(() => {
   disconnect.mockReset().mockResolvedValue(undefined);
   revokeAllow.mockReset().mockResolvedValue(undefined);
   navigate.mockReset();
+});
+
+it('names the connector after sign-in and leaves only the tab in the URL', async () => {
+  list.mockResolvedValue([notion({ enabled: true })]);
+  renderWithProviders(
+    <>
+      <AgentConnectors />
+      <LocationProbe />
+    </>,
+    {
+      projectSelection: selectionAs('member'),
+      initialEntries: ['/settings?tab=connectors&connector=notion&connected=notion'],
+    },
+  );
+  expect(await screen.findByText('Notion connected.')).toBeVisible();
+  await waitFor(() =>
+    expect(screen.getByTestId('location').textContent).toBe('/settings?tab=connectors'),
+  );
 });
 
 it('lets only an Owner or Admin turn a connector on for the workspace', async () => {

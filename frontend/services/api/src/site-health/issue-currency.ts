@@ -23,17 +23,13 @@ export async function syncIssueCurrency(db: Database, crawl: Crawl, analysisIds:
         on o.id = e.source_architecture_id and o.workspace_id = e.workspace_id
       where o.workspace_id = ${crawl.workspace_id} and o.crawl_id = ${crawl.id}
         and e.analysis_id = any(${analysisIds}::uuid[])
-    ),
-    currency as (
-      select i.id, i.evaluation_id in (select id from current_evaluation) as current
-      from site_issues i
-      where i.workspace_id = ${crawl.workspace_id} and i.crawl_id = ${crawl.id}
-        and i.analysis_id = any(${analysisIds}::uuid[])
     )
-    update site_issues i set is_current = c.current
-    from currency c
-    where i.id = c.id and i.workspace_id = ${crawl.workspace_id} and i.crawl_id = ${crawl.id}
-      and i.is_current is distinct from c.current`.execute(db);
+    update site_issues i set is_current = (i.evaluation_id in (select id from current_evaluation))
+    where i.workspace_id = ${crawl.workspace_id} and i.crawl_id = ${crawl.id}
+      and i.analysis_id = any(${analysisIds}::uuid[])
+      and i.is_current is distinct from (i.evaluation_id in (select id from current_evaluation))`.execute(
+    db,
+  );
 }
 
 async function syncCrawlCurrency(db: Database, crawl: Crawl) {

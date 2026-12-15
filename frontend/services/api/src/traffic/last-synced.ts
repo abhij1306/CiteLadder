@@ -30,15 +30,21 @@ export async function metricExtent(db: Database, scope: Scope): Promise<Extent> 
 }
 
 export async function persistedExtent(db: Database, scope: Scope): Promise<Extent> {
-  const row = await new WorkspaceScope(scope.workspaceId)
+  const workspace = new WorkspaceScope(scope.workspaceId);
+  const newest = workspace
+    .selectFrom(db, 'traffic_snapshots')
+    .select('id')
+    .where('project_id', '=', scope.projectId)
+    .orderBy('created_at', 'desc')
+    .orderBy('id', 'desc')
+    .limit(1);
+  const row = await workspace
     .selectFrom(db, 'traffic_snapshots')
     .select([
       sql<string | null>`coverage->>'earliest_date'`.as('start'),
       sql<string | null>`coverage->>'latest_date'`.as('end'),
     ])
-    .where('project_id', '=', scope.projectId)
-    .orderBy('created_at', 'desc')
-    .orderBy('id', 'desc')
+    .where('id', '=', newest)
     .executeTakeFirst();
   return { start: row?.start ?? null, end: row?.end ?? null };
 }

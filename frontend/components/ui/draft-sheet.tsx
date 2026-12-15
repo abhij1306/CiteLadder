@@ -4,6 +4,7 @@ import { Inline, Stack } from './layout';
 import { SurfaceContext, useOnPage } from './section';
 import { Tag } from './tag';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export type DraftState = 'draft' | 'accepted' | 'declined';
 
@@ -87,7 +88,9 @@ export function DraftSheet({
           <p className="flex">
             <Tag kind={state === 'draft' ? 'draft' : 'category'}>{marker ?? MARKER[state]}</Tag>
           </p>
-          {title ? <h2 className="text-label text-ink min-w-0 break-words">{title}</h2> : null}
+          {title ? (
+            <h2 className={cn(textRoleClass('label'), 'min-w-0 break-words')}>{title}</h2>
+          ) : null}
           {children}
           {actions ? <Inline wrap>{actions}</Inline> : null}
         </Stack>

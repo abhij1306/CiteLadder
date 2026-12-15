@@ -41,9 +41,10 @@ export async function withCrawlStart<Created extends Pick<Crawl, 'id' | 'workspa
   start: Readonly<{ workspaceId: string; kind: CrawlStartKind; settings?: SettingSource }>,
   create: () => Promise<Created>,
 ): Promise<Created> {
-  const spent = startBudget(start.kind, start.settings ?? process.env);
+  const settings = start.settings ?? process.env;
+  const spent = startBudget(start.kind, settings);
   try {
-    await spendBudget(db, spent, start.workspaceId);
+    await spendBudget(db, spent, start.workspaceId, { settings });
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 429) throw error;
     const { resetsAt } = await budgetUse(db, spent, start.workspaceId);

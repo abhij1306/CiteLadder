@@ -1,15 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type {
   CommerceProductDetail,
-  CommerceProductPage,
+  CommerceProductList as CommerceProductPage,
 } from '@citeladder/contracts/commerce-suite';
+import type { Updateable } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { CommerceRecommendationObservations } from '../src/generated/db-schema.ts';
 
 import { createApp } from '../src/app.ts';
 import { auditRuntime } from '../src/audits/config.ts';
 import { importCatalog } from './commerce-support.ts';
-import { loadWorkerSettings } from '../src/config/analytics.ts';
-import { AnalyticsWorker } from '../src/workers/analytics-worker.ts';
 import { auditTenant } from './audit-fixtures.ts';
 import { addCompetitor, recordAnswer, type AnswerEvidence } from './commerce-answer-fixtures.ts';
 import { TEST_SESSION_COOKIE, asOwner, sessionToken, testConfig, testDatabase } from './support.ts';
@@ -39,16 +39,24 @@ async function answer(t: Tenant, text: string, evidence?: AnswerEvidence): Promi
   return taskId;
 }
 
-async function quote(task: string, product: string, price: string, currency: string, host: string) {
+type ObservationFields = Updateable<CommerceRecommendationObservations>;
+async function observe(task: string, product: string, values: ObservationFields) {
   await asOwner((owner) =>
     owner
       .updateTable('commerce_recommendation_observations')
-      .set({ observed_price: price, observed_currency: currency, merchant_domain: host })
+      .set(values)
       .where('task_id', '=', task)
       .where('observed_product', '=', product)
       .execute(),
   );
 }
+
+const quote = (task: string, product: string, price: string, currency: string, host: string) =>
+  observe(task, product, {
+    observed_price: price,
+    observed_currency: currency,
+    merchant_domain: host,
+  });
 
 async function read(t: Tenant, query = '', workspace = t.workspaceId) {
   const token = await sessionToken({ sub: t.userId, ver: 0 });
@@ -119,6 +127,16 @@ beforeAll(async () => {
   await quote(second, 'Acme Road Runner', '130', 'USD', 'runnerstore.com');
   await quote(third, 'Acme Road Runner', '99', 'EUR', 'shoes.example.eu');
   await quote(second, 'Rival Pacer', '95', 'USD', 'pacer.example');
+  await observe(first, 'Acme Road Runner', { observed_rating: '4.6', observed_review_count: 100 });
+  await observe(first, 'Acme Road Runner', { observed_merchant_name: 'Runner Store' });
+  await observe(second, 'Acme Road Runner', { observed_rating: '4.8', observed_review_count: 537 });
+  await observe(second, 'Acme Road Runner', { observed_merchant_name: 'runnerstore.com' });
+  await observe(third, 'Acme Road Runner', { observed_rating: '4.9' });
+  await observe(second, 'Rival Pacer', { observed_rating: '4.5', observed_review_count: 20 });
+  await observe(first, 'Acme Trail Climber', {
+    merchant_domain: 'youtube.com',
+    parser_version: 'commerce-recommendation-parser-2',
+  });
   trailCategory = (
     await db
       .selectFrom('commerce_categories')
@@ -156,10 +174,11 @@ describe('Products table read', () => {
       quoted: 2,
       other_currency: 1,
     });
-    expect(road!.catalog_price).toEqual({ min: 120, max: 120, currency: 'USD' });
+    expect(road!.catalog_price).toEqual({ min: 120, max: 120, list: null, currency: 'USD' });
+    expect(road!.rating).toEqual({ median: 4.8, reviews: 537 });
     expect(road!.merchants).toEqual([
-      { domain: 'runnerstore.com', count: 2 },
-      { domain: 'shoes.example.eu', count: 1 },
+      { name: 'Runner Store', domain: 'runnerstore.com', count: 2 },
+      { name: 'shoes.example.eu', domain: 'shoes.example.eu', count: 1 },
     ]);
     expect(road!.feed).toEqual({
       gtin: false,
@@ -171,9 +190,32 @@ describe('Products table read', () => {
     expect(trail).toMatchObject({
       category_ids: [trailCategory],
       catalog_price: null,
-      mentioned_price: { median: null, currency: '', quoted: 0, other_currency: 0 },
+      rating: { median: null, reviews: null },
       merchants: [],
     });
+  });
+
+  it('counts a quote of unknown currency apart from the median', async () => {
+    const roadIn = async (currency: string) => {
+      await quote(third, 'Acme Road Runner', '99', currency, 'shoes.example.eu');
+      const { body } = await read(t, 'window=90');
+      return body.items.find((row) => row.name === 'Acme Road Runner')!.mentioned_price;
+    };
+    try {
+      for (const currency of ['', 'GBP'])
+        expect(await roadIn(currency)).toEqual({
+          median: 120,
+          currency: 'USD',
+          quoted: 2,
+          other_currency: 1,
+        });
+      await quote(first, 'Acme Trail Climber', '140', '', 'youtube.com');
+      const [, trail] = (await read(t, 'window=90')).body.items;
+      expect(trail!.mentioned_price).toMatchObject({ median: null, quoted: 0, other_currency: 1 });
+    } finally {
+      await quote(third, 'Acme Road Runner', '99', 'EUR', 'shoes.example.eu');
+      await observe(first, 'Acme Trail Climber', { observed_price: null, observed_currency: '' });
+    }
   });
 
   it('adds approved and AI-observed competitors under All products', async () => {
@@ -185,6 +227,58 @@ describe('Products table read', () => {
       ['Zoom Glide', 'ai_observed_competitor', 0, 0, null, null],
     ]);
     expect(body.items.map((row) => row.feed === null)).toEqual([false, true, false, true]);
+    const pacerUrl = 'https://rival.example/products/rival-pacer';
+    const pacer = { name: 'Rival Pacer', brand: 'Rival', website_url: pacerUrl };
+    const owned = (name: string) => ({ name, brand: 'Acme', website_url: expect.any(String) });
+    const road = owned('Acme Road Runner');
+    const trail = owned('Acme Trail Climber');
+    const searched = (reported: number) => ({
+      top: 'best road running shoes',
+      total: 1,
+      reported,
+    });
+    expect(
+      body.items.map(({ competing, fan_out }) => ({
+        products: competing.products.map(({ name, brand, website_url }) => ({
+          name,
+          brand,
+          website_url,
+        })),
+        product_count: competing.product_count,
+        brands: competing.brands,
+        brand_count: competing.brand_count,
+        fan_out,
+      })),
+    ).toEqual([
+      {
+        products: [pacer],
+        product_count: 1,
+        brands: [{ brand: 'Rival', share: 2 / 3, website_url: pacerUrl }],
+        brand_count: 1,
+        fan_out: searched(3),
+      },
+      {
+        products: [road, trail],
+        product_count: 2,
+        brands: [{ brand: 'Acme', share: 1, website_url: expect.any(String) }],
+        brand_count: 1,
+        fan_out: searched(2),
+      },
+      {
+        products: [pacer],
+        product_count: 1,
+        brands: [{ brand: 'Rival', share: 1, website_url: pacerUrl }],
+        brand_count: 1,
+        fan_out: searched(1),
+      },
+      {
+        products: [],
+        product_count: 0,
+        brands: [],
+        brand_count: 0,
+        fan_out: { top: null, total: 0, reported: 0 },
+      },
+    ]);
   });
 
   it('reads feed signals from the catalog record: a variant GTIN, the deepest path and a real zero image count', async () => {
@@ -240,6 +334,8 @@ describe('Products table read', () => {
   it('filters holders by category and search, and sorts by the chosen metric', async () => {
     const trail = await read(t, `window=90&source=all&category=${trailCategory}`);
     expect(trail.body.items.map((row) => row.name)).toEqual(['Acme Trail Climber']);
+    const competitors = await read(t, 'window=90&source=competitors&sort=name');
+    expect(competitors.body.items.map((row) => row.name)).toEqual(['Rival Pacer', 'Zoom Glide']);
     const search = await read(t, 'window=90&source=all&q=PACER');
     expect(search.body.items.map((row) => row.name)).toEqual(['Rival Pacer']);
     const position = await read(t, 'window=90&source=all&sort=position');
@@ -275,7 +371,7 @@ describe('Products table read', () => {
         ...page.items.map((row) => [
           row.mentioned_price.median,
           row.mentioned_price.quoted,
-          row.merchants.map((m) => m.domain),
+          row.merchants.map((m) => m.name),
           row.category_ids.length,
         ]),
       );
@@ -283,7 +379,7 @@ describe('Products table read', () => {
     } while (cursor);
     expect(names).toEqual(['Acme Road Runner', 'Rival Pacer', 'Acme Trail Climber', 'Zoom Glide']);
     expect(joined).toEqual([
-      [120, 2, ['runnerstore.com', 'shoes.example.eu'], 1],
+      [120, 2, ['Runner Store', 'shoes.example.eu'], 1],
       [95, 1, ['pacer.example'], 0],
       [null, 0, [], 1],
       [null, 0, [], 0],
@@ -303,30 +399,19 @@ describe('Products table read', () => {
     expect((await read(t, 'window=14')).status).toBe(422);
   });
 
-  it('counts each answer once, through the pass of the latest catalog revision', async () => {
+  it('counts each answer through the catalog revision current when its prompt ran', async () => {
     const later = await auditTenant(db, fixtures);
     const scope = { workspaceId: later.workspaceId, projectId: later.projectId };
     const [header, road, trail] = CATALOG.split('\n');
     await importCatalog(db, scope, [header, road].join('\n'));
     await answer(later, '1. Acme Road Runner for daily miles\n2. Acme Trail Climber for trails');
     await importCatalog(db, scope, [header, road, trail].join('\n'));
-    const matching = await db
-      .selectFrom('analytics_tasks')
-      .select('id')
-      .where('workspace_id', '=', later.workspaceId)
-      .where('task_kind', '=', 'commerce_answer_matching')
-      .orderBy('created_at', 'desc')
-      .executeTakeFirstOrThrow();
-    await new AnalyticsWorker(db, loadWorkerSettings({}), {
-      owner: 'products-test',
-      taskScope: { workspaceId: later.workspaceId, taskIds: [matching.id] },
-    }).runOnce();
 
     const { body } = await read(later, 'window=90');
     expect(body.executions).toBe(1);
     expect(summary(body)).toEqual([
       ['Acme Road Runner', 'owned', 1, 1, 1, 1],
-      ['Acme Trail Climber', 'owned', 1, 1, 0, 2],
+      ['Acme Trail Climber', 'owned', 0, 0, null, null],
     ]);
   });
 
@@ -396,10 +481,6 @@ describe('Products table read', () => {
     ]);
     const page = await detail(merged, trailRecord);
     expect(page.body.product).toMatchObject({ holder_id: rival, appearances: 2 });
-    expect(page.body.seen_in).toEqual([
-      { target_kind: 'product', target_id: road, name: 'Acme Road Runner', answers: 1 },
-      { target_kind: 'category', target_id: trail, name: 'Trail', answers: 1 },
-    ]);
     expect(page.body.answers.map((row) => row.task_id).sort()).toEqual([won, lost].sort());
     expect((await detail(foreign, trailRecord)).status).toBe(404);
   });
@@ -578,19 +659,18 @@ describe('Product detail read', () => {
       visibility: 0.75,
       win_rate: 2 / 3,
       position: 4 / 3,
-      catalog_price: { min: 120, max: 120, currency: 'USD' },
+      catalog_price: { min: 120, max: 120, list: null, currency: 'USD' },
       description: '',
       image_url: null,
     });
     expect(
       body.competing.map((row) => [row.name, row.kind, row.shared, row.ahead, row.position]),
-    ).toEqual([
-      ['Rival Pacer', 'approved_competitor', 2, 1, 1.5],
-      ['Acme Trail Climber', 'owned', 1, 0, 3],
-    ]);
+    ).toEqual([['Rival Pacer', 'approved_competitor', 2, 1, 1.5]]);
+    expect(body.product.rating).toEqual({ median: 4.8, reviews: 537 });
+    expect(body.competing.map((row) => row.rating)).toEqual([{ median: 4.5, reviews: 20 }]);
     expect(body.merchants).toEqual([
-      { domain: 'runnerstore.com', count: 2 },
-      { domain: 'shoes.example.eu', count: 1 },
+      { name: 'Runner Store', count: 2 },
+      { name: 'shoes.example.eu', count: 1 },
     ]);
     expect(body.sources).toEqual([
       {
@@ -611,12 +691,27 @@ describe('Product detail read', () => {
         position: 4 / 3,
       }),
     ]);
-    expect(body.answers.map((row) => [row.task_id, row.engine, row.rank, row.outcome])).toEqual([
-      [second, 'gemini', 2, 'lost'],
-      [first, 'chatgpt', 1, 'won'],
-      [third, 'chatgpt', 1, 'won'],
+    expect(
+      body.answers.map((row) => [row.task_id, row.prompt_id, row.engine, row.rank, row.outcome]),
+    ).toEqual([
+      [second, t.promptId, 'gemini', 2, 'lost'],
+      [first, t.promptId, 'chatgpt', 1, 'won'],
+      [third, t.promptId, 'chatgpt', 1, 'won'],
     ]);
     expect(body.answer_total).toBe(3);
+    expect(body.rank_split).toEqual({ first: 2, second: 1, third: 0, lower: 0 });
+    expect(body.trend.map((day) => day.date)).toEqual(
+      [...new Set(body.trend.map((day) => day.date))].sort(),
+    );
+    expect(
+      body.trend.reduce(
+        (sum, day) => [sum[0]! + day.executions, sum[1]! + day.appearances],
+        [0, 0],
+      ),
+    ).toEqual([4, 3]);
+    expect(body.trend.every((day) => day.visibility === day.appearances / day.executions)).toBe(
+      true,
+    );
     expect(body.actions).toEqual([]);
   });
 
@@ -636,7 +731,6 @@ describe('Product detail read', () => {
     expect(chatgpt.body.executions).toBe(2);
     expect(chatgpt.body.answers.map((row) => row.task_id)).toEqual([first]);
     expect(chatgpt.body.competing.map((row) => [row.name, row.shared, row.ahead])).toEqual([
-      ['Acme Trail Climber', 1, 0],
       ['Rival Pacer', 1, 0],
     ]);
   });
@@ -698,9 +792,7 @@ describe('Product detail read', () => {
       .where('id', '=', rival)
       .execute();
     const { body } = await detail(t, road);
-    expect(body.competing.map((row) => [row.name, row.kind])).toEqual([
-      ['Acme Trail Climber', 'owned'],
-    ]);
+    expect(body.competing).toEqual([]);
     expect((await detail(t, rival)).status).toBe(404);
   });
 });

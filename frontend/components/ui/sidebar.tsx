@@ -16,10 +16,11 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   type IconGlyph,
-} from '@/lib/icons';
+} from '@/lib/icons-shell';
 import { setSidebarCollapsed, useSidebarCollapsed } from '@/lib/sidebar-width';
 import { cn } from '@/lib/utils';
 import './sidebar.css';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export function SidebarFrame({
   ident,
@@ -74,22 +75,56 @@ function revealCurrent(list: HTMLElement) {
   else if (below > 0) list.scrollTop += below;
 }
 
+function placePill(nav: HTMLElement, pill: HTMLElement) {
+  const current = nav.querySelector<HTMLElement>('[aria-current="page"]');
+  if (!current) {
+    delete nav.dataset.sidebarSlider;
+    return;
+  }
+  const placed = 'sidebarSlider' in nav.dataset;
+  const navBox = nav.getBoundingClientRect();
+  const rowBox = current.getBoundingClientRect();
+  if (!placed) pill.style.transition = 'none';
+  pill.style.translate = `${rowBox.left - navBox.left}px ${rowBox.top - navBox.top}px`;
+  pill.style.width = `${rowBox.width}px`;
+  pill.style.height = `${rowBox.height}px`;
+  nav.dataset.sidebarSlider = '';
+  if (placed) return;
+  pill.getBoundingClientRect();
+  pill.style.transition = '';
+}
+
 export function SidebarScrollList({
   label,
   revealKey,
   children,
 }: Readonly<{ label: string; revealKey: string; children: ReactNode }>) {
   const ref = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const pillRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const list = ref.current;
-    if (!list) return;
-    revealCurrent(list);
+    const nav = navRef.current;
+    const pill = pillRef.current;
+    if (!list || !nav || !pill) return;
+    const settle = () => {
+      revealCurrent(list);
+      placePill(nav, pill);
+    };
+    settle();
     let live = true;
     void document.fonts?.ready.then(() => {
-      if (live) revealCurrent(list);
+      if (live) settle();
     });
+    const place = () => placePill(nav, pill);
+    const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
+    resized?.observe(nav);
+    const moved = new MutationObserver(place);
+    moved.observe(nav, { subtree: true, childList: true, attributeFilter: ['aria-current'] });
     return () => {
       live = false;
+      resized?.disconnect();
+      moved.disconnect();
     };
   }, [revealKey]);
   return (
@@ -98,7 +133,13 @@ export function SidebarScrollList({
       data-sidebar-scroll=""
       className="-mx-2 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-1"
     >
-      <nav aria-label={label} className="flex flex-col gap-4">
+      <nav ref={navRef} aria-label={label} className="relative flex flex-col gap-4">
+        <span
+          ref={pillRef}
+          aria-hidden
+          data-sidebar-pill=""
+          className="rounded-nav bg-nav-active shadow-nav-bar duration-slide ease-fluid pointer-events-none absolute top-0 left-0 opacity-0 transition-[translate,width,height] motion-reduce:transition-none"
+        />
         {children}
       </nav>
     </div>
@@ -152,12 +193,13 @@ export const SEGMENT_CURRENT = 'bg-panel border-rule text-ink';
 const CURRENT_FILL = 'bg-nav-current shadow-card';
 const CURRENT_TILE =
   'shadow-nav-bar bg-nav-active text-nav-current-ink [&_svg]:text-nav-current-ink';
-const AT_REST = 'text-ink-2 hover:overlay-hover hover:text-ink';
-const NAV_AT_REST = 'text-nav-ink [&_svg]:text-nav-icon hover:bg-nav-hover active:bg-nav-pressed';
+const AT_REST = 'text-ink-2 hover:overlay-hover hover:text-ink active:overlay-pressed';
+const NAV_AT_REST = 'text-nav-ink [&_svg]:text-nav-icon hover:overlay-hover active:overlay-pressed';
 
 export function sidebarNavRowClasses(active: boolean, className?: string) {
   return cn(
-    'focus-ring text-body text-ink rounded-nav relative flex h-nav-row w-full min-w-0 shrink-0 items-center gap-2 px-2 text-left transition-colors',
+    textRoleClass('plain'),
+    'focus-ring rounded-nav relative flex h-nav-row w-full min-w-0 shrink-0 items-center gap-2 px-2 text-left transition-colors',
     active ? CURRENT_TILE : NAV_AT_REST,
     className,
   );
@@ -182,7 +224,7 @@ export function SidebarNavRowContent({
 }
 
 const RAIL_BUTTON = cn(
-  'focus-ring rounded-control relative flex size-rail-button shrink-0 items-center justify-center transition-colors [&_svg]:size-(--spacing-nav-icon)',
+  'focus-ring rounded-control relative flex size-rail-button shrink-0 items-center justify-center transition-colors [&_svg]:size-nav-icon',
   'data-[state=open]:overlay-pressed',
 );
 
@@ -243,7 +285,8 @@ export function SidebarModeSegment({
     ? RAIL_BUTTON
     : cn(
         SEGMENT_FACE,
-        'focus-ring text-label text-ink rounded-tray-item relative flex min-w-0 flex-1 basis-0 items-center justify-center px-2 transition-colors',
+        textRoleClass('label'),
+        'focus-ring rounded-tray-item relative flex min-w-0 flex-1 basis-0 items-center justify-center px-segment-x transition-colors',
       );
   if (rail) return <Root {...props} className={cn(shape, current ? CURRENT_TILE : AT_REST)} />;
   return <Root {...props} className={cn(shape, current ? SEGMENT_CURRENT : AT_REST)} />;
@@ -313,7 +356,7 @@ export function SidebarIdentButton({
       data-sidebar-ident=""
       aria-current={current ? 'page' : undefined}
       className={cn(
-        'focus-ring text-ink not-data-[state=open]:hover:overlay-hover data-[state=open]:overlay-pressed disabled:text-ink-2 labelled:w-full labelled:h-control-lg labelled:justify-start labelled:gap-3 labelled:px-(--spacing-nav-row-x) rounded-control flex h-rail-button w-rail-button min-w-0 items-center justify-center gap-(--spacing-nav-gap) text-left transition-colors disabled:pointer-events-none',
+        'focus-ring text-ink not-data-[state=open]:hover:overlay-hover data-[state=open]:overlay-pressed disabled:opacity-disabled labelled:w-full labelled:h-control-lg labelled:justify-start labelled:gap-3 labelled:px-nav-row-x rounded-control flex h-rail-button w-rail-button min-w-0 items-center justify-center gap-nav-gap text-left transition-colors disabled:pointer-events-none',
         current && CURRENT_FILL,
         className,
       )}
@@ -330,11 +373,14 @@ export function SidebarIdentButton({
           </>
         ) : (
           <>
-            <span data-sidebar-text="title" className="text-label text-ink truncate">
+            <span data-sidebar-text="title" className={cn(textRoleClass('label'), 'truncate')}>
               {title}
             </span>
             {meta ? (
-              <span data-sidebar-text="meta" className="text-caption text-ink-2 -mt-0.5 truncate">
+              <span
+                data-sidebar-text="meta"
+                className={cn(textRoleClass('caption'), '-mt-0.5 truncate')}
+              >
                 {meta}
               </span>
             ) : null}
@@ -342,7 +388,7 @@ export function SidebarIdentButton({
         )}
       </span>
       <ChevronsUpDown
-        className="text-ink-2 labelled:block hidden size-(--spacing-nav-icon) shrink-0"
+        className="text-ink-2 labelled:block size-nav-icon hidden shrink-0"
         aria-hidden
       />
     </button>

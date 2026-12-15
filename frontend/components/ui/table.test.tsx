@@ -2,7 +2,14 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
-import { Table, TableBody, TableCell, TableRow, UrlText } from '@/components/ui/table';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableCellLines,
+  TableRow,
+  UrlText,
+} from '@/components/ui/table';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
 const LONG = 'Structured-data names match the visible title and h1 content of the page';
@@ -98,6 +105,37 @@ describe('url text', () => {
       (part) => part.textContent,
     );
     expect(parts).toEqual(['/blog/portland-', 'coffee-roasters-2024-guide']);
+  });
+});
+
+describe('single-token cell text', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('splits an email at its @ and a long domain at a word for the phone middle cut, and leaves a sentence whole', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 767px)',
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const { container } = render(
+      <TooltipProvider>
+        <TableCellLines
+          primary="lanternhillroasters-wholesale.example.com"
+          secondary="priya.raman@harborandpine.example.com"
+        />
+        <TableCellLines primary={LONG} />
+      </TooltipProvider>,
+    );
+    const cuts = [...container.querySelectorAll('[data-cut-middle]')].map((node) =>
+      [...node.children].map((part) => part.textContent),
+    );
+    expect(cuts).toEqual([
+      ['lanternhillroasters-', 'wholesale.example.com'],
+      ['priya.raman', '@harborandpine.example.com'],
+    ]);
+    expect(screen.getByText(LONG).children).toHaveLength(0);
   });
 });
 

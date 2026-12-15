@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react';
-import { Check, Copy } from '@/lib/icons';
+import { Check, Copy } from '@/lib/icons-shell';
 
 import { Button } from './button';
 import { useToast } from './toast';
@@ -59,6 +59,7 @@ export function CopyButton({
       variant="secondary"
       {...props}
       aria-busy={status === 'copying' || undefined}
+      data-copied={status === 'copied' || undefined}
       onClick={() => void copy()}
       aria-live="polite"
       aria-label={iconOnly ? iconLabel : props['aria-label']}

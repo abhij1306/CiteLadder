@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 
 import { AgentFailureNotice } from '@/components/agent/agent-failure-notice';
 import { Composer } from '@/components/agent/composer';
@@ -21,7 +21,12 @@ export function useChatThread(workspaceId: string, detail: AgentChatDetail) {
   const cancel = useCancelRun(workspaceId);
   const activeRun = isRunActive(detail.latest_run) ? detail.latest_run : null;
   const stop = activeRun ? () => cancel.mutate({ chatId, runId: activeRun.id }) : undefined;
-  return { workspaceId, access, runActive, turn, stop, stopping: cancel.isPending };
+  const send = useRef(turn.send);
+  useEffect(() => {
+    send.current = turn.send;
+  });
+  const revise = useCallback((message: string) => send.current(message), []);
+  return { workspaceId, access, runActive, turn, revise, stop, stopping: cancel.isPending };
 }
 export type ChatThread = ReturnType<typeof useChatThread>;
 

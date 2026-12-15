@@ -7,33 +7,33 @@ import {
   type HtmlElement,
   type HtmlNode,
 } from '../../web-evidence/html.ts';
-import { compareText, scalarText, stripTrailing } from '../../text-order.ts';
+import { compareText, stripTrailing } from '../../text-order.ts';
+import {
+  bounded,
+  firstString,
+  isEmpty,
+  isObject,
+  pathValue,
+  relationshipUrl,
+  type JsonObject,
+} from './json-ld-values.ts';
+import { lenientJson } from './lenient-json.ts';
 import { analysisPolicy, limits, squash } from './policy.ts';
+import {
+  imageUrls,
+  PRODUCT_KEYS,
+  productEnrichment,
+  referenceResolver,
+  unresolved,
+  withVariantOffers,
+  type ProductValues,
+  type Resolve,
+  type SchemaProduct,
+} from './product-schema.ts';
 
 const sd = analysisPolicy.structured_data;
 const RECOGNIZED = new Set(sd.recognized_types);
 const REQUIRED: Record<string, string[]> = sd.required_properties;
-const PRODUCT_KEYS = [
-  'name',
-  'sku',
-  'gtin',
-  'brand',
-  'mpn',
-  'price',
-  'price_currency',
-  'price_valid_until',
-  'availability',
-  'variants',
-  'ratings',
-  'description',
-  'url',
-  'category',
-] as const;
-type ProductValues = Record<(typeof PRODUCT_KEYS)[number], string[]>;
-type SchemaProduct = Partial<ProductValues> & {
-  shipping?: boolean;
-  returns?: boolean;
-};
 export type SchemaBlock = {
   type: string;
   syntax: 'json-ld' | 'microdata';
@@ -59,16 +59,6 @@ export type SchemaBlock = {
   breadcrumb_items?: string[];
   product: SchemaProduct;
 };
-type JsonObject = Record<string, unknown>;
-
-const isObject = (value: unknown): value is JsonObject =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const isEmpty = (value: unknown) =>
-  value === null ||
-  value === undefined ||
-  value === '' ||
-  (Array.isArray(value) && !value.length) ||
-  (isObject(value) && !Object.keys(value).length);
 const emptyProductValues = (): ProductValues => {
   const values: Partial<ProductValues> = {};
   for (const key of PRODUCT_KEYS) values[key] = [];
@@ -109,39 +99,6 @@ function* nestedObjects(
     yield* jsonObjects(child, depth + 1, parentProperty);
 }
 
-function pathValue(object: unknown, path: string): unknown {
-  let current = object;
-  for (const segment of path.split('.')) {
-    if (Array.isArray(current)) current = current.find(isObject);
-    if (!isObject(current)) return undefined;
-    current = current[segment];
-    if (current === null || current === undefined) return undefined;
-  }
-  return current;
-}
-
-function firstString(value: unknown): string {
-  if (typeof value === 'string') return value.trim();
-  if (isObject(value)) return firstString(value.name);
-  if (Array.isArray(value))
-    for (const item of value) {
-      const text = firstString(item);
-      if (text) return text;
-    }
-  return '';
-}
-function relationshipUrl(value: unknown): string {
-  if (typeof value === 'string') return value.trim();
-  if (isObject(value)) return relationshipUrl(value['@id'] || value.url);
-  if (Array.isArray(value))
-    for (const item of value) {
-      const url = relationshipUrl(item);
-      if (url) return url;
-    }
-  return '';
-}
-const bounded = (value: string, max: number) => value.slice(0, max);
-
 function breadcrumbItems(value: unknown) {
   const urls: string[] = [];
   for (const entry of Array.isArray(value) ? value : [value]) {
@@ -153,58 +110,11 @@ function breadcrumbItems(value: unknown) {
   return urls;
 }
 
-function values(value: unknown): string[] {
-  const found: string[] = [];
-  if (Array.isArray(value)) for (const item of value) found.push(...values(item));
-  else if (isObject(value))
-    for (const key of sd.product_nested_value_keys) {
-      const text = firstString(value[key]);
-      if (text) found.push(text);
-    }
-  else found.push(scalarText(value).trim());
-  return [
-    ...new Set(found.filter(Boolean).map((item) => bounded(item, sd.product_max_value_chars))),
-  ].slice(0, sd.product_max_values);
-}
-
-function firstObject(value: unknown): JsonObject {
-  if (Array.isArray(value)) return value.find(isObject) ?? {};
-  return isObject(value) ? value : {};
-}
-
 const blockImages = new WeakMap<SchemaBlock, string[]>();
+const PRODUCT_SUBTYPES = new Set(sd.product_subtypes);
+const blockType = (type: string) => (PRODUCT_SUBTYPES.has(type) ? 'Product' : type);
 
-function imageUrls(value: unknown): string[] | undefined {
-  if (isEmpty(value)) return undefined;
-  return (Array.isArray(value) ? value : [value])
-    .map((image) =>
-      isObject(image)
-        ? firstString(image.contentUrl) || relationshipUrl(image)
-        : firstString(image),
-    )
-    .filter(Boolean);
-}
-
-function productEnrichment(object: JsonObject): SchemaProduct {
-  const offer = firstObject(pathValue(object, 'offers'));
-  const source = Object.keys(offer).length ? offer : object;
-  return {
-    sku: values(object.sku),
-    gtin: values(['gtin', 'gtin8', 'gtin12', 'gtin13', 'gtin14'].map((key) => object[key])),
-    brand: values(object.brand),
-    mpn: values(object.mpn),
-    price: values(source.price),
-    price_currency: values(source.priceCurrency),
-    price_valid_until: values(source.priceValidUntil),
-    availability: values(source.availability),
-    variants: [...values(object.hasVariant), ...values(object.isVariantOf)],
-    ratings: [...values(object.aggregateRating), ...values(object.review)],
-    shipping: Boolean(offer.shippingDetails),
-    returns: Boolean(offer.hasMerchantReturnPolicy),
-  };
-}
-
-function enrichment(object: JsonObject, type: string) {
+function enrichment(object: JsonObject, type: string, resolve: Resolve) {
   const sameAs = typeof object.sameAs === 'string' ? [object.sameAs] : object.sameAs;
   return {
     schema_id: bounded(relationshipUrl(object['@id']), limits.same_as_chars),
@@ -226,15 +136,20 @@ function enrichment(object: JsonObject, type: string) {
     main_entity_id: bounded(relationshipUrl(object.mainEntity), limits.same_as_chars),
     main_entity_of_page_id: bounded(relationshipUrl(object.mainEntityOfPage), limits.same_as_chars),
     breadcrumb_items: type === 'BreadcrumbList' ? breadcrumbItems(object.itemListElement) : [],
-    product: productEnrichment(object),
+    product: productEnrichment(object, resolve),
   };
 }
 
 function objectBlocks(
-  { object, parentProperty }: NestedJsonLd,
+  { object: declared, parentProperty }: NestedJsonLd,
   origin: { syntax: 'json-ld'; entityIndex: number } | { syntax: 'microdata' },
+  resolve: Resolve,
 ): SchemaBlock[] {
-  return cleanTypes(object['@type'])
+  const declaredTypes = cleanTypes(declared['@type']);
+  const object = declaredTypes.includes('ProductGroup')
+    ? withVariantOffers(declared, resolve)
+    : declared;
+  return [...new Set(declaredTypes.map(blockType))]
     .filter((type) => RECOGNIZED.has(type))
     .map((type) => {
       const required = REQUIRED[type] ?? [];
@@ -249,9 +164,9 @@ function objectBlocks(
         present,
         missing,
         valid: !missing.length,
-        ...enrichment(object, type),
+        ...enrichment(object, type, resolve),
       };
-      const images = imageUrls(object.image);
+      const images = imageUrls(resolve(object.image));
       if (images) blockImages.set(block, images);
       return block;
     });
@@ -273,22 +188,18 @@ function jsonLdObjects(raw: string[]) {
   let invalid = 0;
   for (const body of raw) {
     if (!body.trim()) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(body.trim());
-    } catch {
-      invalid++;
-      continue;
-    }
-    objects.push(...jsonObjects(parsed));
+    const parsed = lenientJson(body.trim());
+    if (parsed.ok) objects.push(...jsonObjects(parsed.value));
+    else invalid++;
   }
   return { objects, invalid };
 }
 
 function jsonLdBlocks(objects: NestedJsonLd[], maxBlocks: number): SchemaBlock[] {
+  const resolve = referenceResolver(objects.map(({ object }) => object));
   const blocks: SchemaBlock[] = [];
   for (const [entityIndex, object] of objects.entries()) {
-    blocks.push(...objectBlocks(object, { syntax: 'json-ld', entityIndex }));
+    blocks.push(...objectBlocks(object, { syntax: 'json-ld', entityIndex }, resolve));
     if (blocks.length >= maxBlocks) return blocks.slice(0, maxBlocks);
   }
   return blocks;
@@ -375,16 +286,21 @@ function microdataBlocks(root: HtmlNode, maxBlocks: number, baseUrl: string): Sc
       object: microdataObject(node, baseUrl),
       parentProperty: propertyNames(node)[0] ?? '',
     };
-    blocks.push(...objectBlocks(nested, { syntax: 'microdata' }));
+    blocks.push(...objectBlocks(nested, { syntax: 'microdata' }, unresolved));
     if (blocks.length >= maxBlocks) return blocks.slice(0, maxBlocks);
   }
   return blocks;
 }
 
-function distinctImageCount(blocks: readonly SchemaBlock[]): number | null {
-  const lists = blocks.flatMap((block) => blockImages.get(block) ?? []);
+function productImages(blocks: readonly SchemaBlock[]) {
+  const distinct = new Set(blocks.flatMap((block) => blockImages.get(block) ?? []));
   const reported = blocks.some((block) => blockImages.has(block));
-  return reported ? new Set(lists).size : null;
+  return {
+    images: [...distinct]
+      .filter((url) => url.length <= limits.url_chars)
+      .slice(0, sd.product_max_values),
+    image_count: reported ? distinct.size : null,
+  };
 }
 
 function productFacts(blocks: SchemaBlock[]) {
@@ -419,7 +335,7 @@ function productFacts(blocks: SchemaBlock[]) {
     ...merged,
     shipping,
     returns,
-    image_count: distinctImageCount(chosen),
+    ...productImages(chosen),
   };
 }
 

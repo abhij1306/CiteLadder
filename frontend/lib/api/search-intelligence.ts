@@ -17,6 +17,7 @@ import type {
   SearchReviewRequest,
 } from '@citeladder/contracts/search-intelligence-requests';
 import { strictValidate } from '@citeladder/contracts/validation';
+import { afterMutation, afterSettled } from './mutation-callbacks';
 
 export type SearchIntelligenceReadiness = z.infer<typeof searchReadinessSchema>;
 export type SearchIntelligenceRun = z.infer<typeof searchRunSchema>;
@@ -64,10 +65,12 @@ export const searchIntelligenceApi = {
       'searchIntelligence.cancel',
     ),
   rows: async (
-    projectId: string,
-    datasetId: string,
+    {
+      projectId,
+      datasetId,
+      params = {},
+    }: { projectId: string; datasetId: string; params?: DatasetRowsParams },
     options?: ApiRequestOptions,
-    params: DatasetRowsParams = {},
   ) => {
     const query = new URLSearchParams({ limit: String(params.limit ?? 200) });
     if (params.cursor) query.set('cursor', params.cursor);
@@ -116,10 +119,8 @@ export const searchIntelligenceQueries = {
       queryKey: queryKeys.searchIntelligence.datasetRows(scope, datasetId, params),
       queryFn: async ({ signal }) => {
         const page = await searchIntelligenceApi.rows(
-          scope.projectId,
-          datasetId,
+          { projectId: scope.projectId, datasetId, params },
           scoped(scope, signal),
-          params,
         );
         return { dataset: page.dataset, items: page.rows, next_cursor: page.next_cursor };
       },
@@ -129,9 +130,10 @@ export const searchIntelligenceQueries = {
     queryOptions({
       queryKey: queryKeys.searchIntelligence.datasetHistory(scope, datasetId),
       queryFn: ({ signal }) =>
-        searchIntelligenceApi.rows(scope.projectId, datasetId, scoped(scope, signal), {
-          limit: DATASET_PAGE_LIMIT,
-        }),
+        searchIntelligenceApi.rows(
+          { projectId: scope.projectId, datasetId, params: { limit: DATASET_PAGE_LIMIT } },
+          scoped(scope, signal),
+        ),
     }),
 };
 
@@ -153,24 +155,23 @@ export const searchIntelligenceMutations = {
     mutationOptions({
       mutationFn: (runId: string) =>
         searchIntelligenceApi.confirm(scope.projectId, runId, scoped(scope)),
-      onSuccess: (_run, _runId, _result, { client }) =>
+      onSuccess: afterMutation(({ client }) =>
         Promise.all([
           refreshSearchReadiness(client, scope.projectId),
           refreshSearchRuns(client, scope.projectId),
         ]),
+      ),
     }),
   cancel: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (runId: string) =>
         searchIntelligenceApi.cancel(scope.projectId, runId, scoped(scope)),
-      onSettled: (_run, _error, _runId, _result, { client }) =>
-        refreshSearchReadiness(client, scope.projectId),
+      onSettled: afterSettled(({ client }) => refreshSearchReadiness(client, scope.projectId)),
     }),
   deriveCitationMatches: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (input: SearchCitationMatchRequest) =>
         searchIntelligenceApi.deriveCitationMatches(scope.projectId, input, scoped(scope)),
-      onSuccess: (_dataset, _input, _result, { client }) =>
-        refreshSearchReadiness(client, scope.projectId),
+      onSuccess: afterMutation(({ client }) => refreshSearchReadiness(client, scope.projectId)),
     }),
 };

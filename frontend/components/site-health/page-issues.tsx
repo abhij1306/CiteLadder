@@ -32,7 +32,7 @@ export function PageIssues({
 }>) {
   const sorted = [...issues].sort((a, b) => severityRank(a.severity) - severityRank(b.severity));
   return (
-    <TitledSection title={`All issues (${sorted.length})`}>
+    <TitledSection title="All issues" count={sorted.length}>
       {sorted.length === 0 ? (
         <StateBlock
           kind="empty"

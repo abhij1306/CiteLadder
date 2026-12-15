@@ -9,6 +9,12 @@ import { lenient, list, opaque, recordsOf, withRaw } from '../lenient-fields.ts'
 import { searchPolicy, type ScraperEngine } from './dataforseo.ts';
 import { domain, emptyUsage, envelopeSchema, kind, pending, text } from './payload.ts';
 import { onlyOf } from '../lists.ts';
+import {
+  cardRating,
+  NO_RATING,
+  RATING_SCALE,
+  type ObservedRating,
+} from '../commerce/card-facts.ts';
 
 const sourceSchema = withRaw(z.object({ type: kind, url: lenient(text), title: lenient(text) }));
 const nodeShape = {
@@ -150,6 +156,14 @@ export function parseAds(envelope: unknown): { ads: AdItem[]; skipped: number } 
 const PRODUCTS_ITEM_TYPE = 'chat_gpt_products';
 const PRODUCT_CARD_TYPE = 'chat_gpt_products_element';
 const lenientText = lenient(text);
+const cardRatingSchema = z.union([
+  z.number().transform((value) => ({ value, votes_count: null, rating_max: null })),
+  z.object({
+    value: z.number(),
+    votes_count: z.number().int().nonnegative().nullish(),
+    rating_max: z.number().positive().nullish(),
+  }),
+]);
 const productCardSchema = z.object({
   type: z.literal(PRODUCT_CARD_TYPE),
   title: z.string().trim().min(1),
@@ -163,6 +177,13 @@ const productCardSchema = z.object({
   domain: lenientText,
   product_id: lenientText,
   images: lenient((value) => list(value).filter((image) => typeof image === 'string')),
+  rating: lenient((value) => {
+    const parsed = cardRatingSchema.safeParse(value);
+    if (!parsed.success) return NO_RATING;
+    const { value: score, votes_count: votes, rating_max: max } = parsed.data;
+    const rating = cardRating(max ? (score / max) * RATING_SCALE : score);
+    return rating === null ? NO_RATING : { rating, reviews: votes ?? null };
+  }),
 });
 export type ShoppingResult = {
   position: number;
@@ -175,7 +196,7 @@ export type ShoppingResult = {
   domain: string;
   external_product_id: string | null;
   image_url: string | null;
-};
+} & ObservedRating;
 function shoppingResult(node: SerpNode, position: number): ShoppingResult | null {
   const parsed = productCardSchema.safeParse(node.raw);
   if (!parsed.success) return null;
@@ -194,6 +215,7 @@ function shoppingResult(node: SerpNode, position: number): ShoppingResult | null
     domain: (link?.hostname ?? card.domain).toLowerCase(),
     external_product_id: card.product_id || null,
     image_url: image ?? null,
+    ...card.rating,
   };
 }
 function productBlocks(node: SerpNode, depth = 0): SerpNode[] {

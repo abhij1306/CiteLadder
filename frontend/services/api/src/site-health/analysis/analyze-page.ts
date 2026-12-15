@@ -34,14 +34,9 @@ export function analyzePage(facts: Facts, context: PageContext) {
     ...(context.siteFacts ? { site: context.siteFacts } : {}),
     ...(context.auditTime ? { audit_time: context.auditTime } : {}),
   };
-  const evaluations = evaluatePageRules(evaluationFacts).map((evaluation) => ({
-    ...evaluation,
-    evidence: {
-      ...evaluation.evidence,
-      ...(context.sources ? { context_sources: context.sources } : {}),
-    },
-  }));
+  const evaluations = evaluatePageRules(evaluationFacts);
   return {
+    contextSources: context.sources ?? null,
     assessment,
     traits,
     evaluations,

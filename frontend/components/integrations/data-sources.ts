@@ -16,12 +16,17 @@ export type SourceStep =
   | { kind: 'choose'; connection: AnalyticsConnection }
   | { kind: 'ready'; connection: AnalyticsConnection; mapping: IntegrationPropertyMapping };
 
-function sourceStep(
-  provider: IntegrationProvider,
-  connections: readonly AnalyticsConnection[],
-  mappings: ReadonlyMap<string, readonly IntegrationPropertyMapping[]>,
-  projectId: string,
-): SourceStep {
+function sourceStep({
+  provider,
+  connections,
+  mappings,
+  projectId,
+}: Readonly<{
+  provider: IntegrationProvider;
+  connections: readonly AnalyticsConnection[];
+  mappings: ReadonlyMap<string, readonly IntegrationPropertyMapping[]>;
+  projectId: string;
+}>): SourceStep {
   const connection = connections.find((item) => item.provider === provider);
   if (!connection || isGrantGone(connection.grant_status)) return { kind: 'connect' };
   if (connection.grant_status !== 'connected') return { kind: 'reconnect', connection };
@@ -69,12 +74,12 @@ export function useDataSources(
     providers.map((provider): [IntegrationProvider, SourceStep] => [
       provider,
       projectId
-        ? sourceStep(
+        ? sourceStep({
             provider,
-            (connections.data ?? []).filter(isAnalyticsConnection),
+            connections: (connections.data ?? []).filter(isAnalyticsConnection),
             mappings,
             projectId,
-          )
+          })
         : { kind: 'connect' },
     ]),
   );

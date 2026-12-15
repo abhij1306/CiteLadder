@@ -20,6 +20,7 @@
 }
 @utility controls-lg {
   --spacing-control-md: var(--spacing-control-lg);
+  --spacing-control-x: calc((var(--spacing-control-lg) - 8px) / 2);
 }
 @utility shadow-pop {
   box-shadow: var(--shadow-pop);

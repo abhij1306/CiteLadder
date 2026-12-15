@@ -190,6 +190,9 @@ function fieldObservation(
     ...expectedLink(expected, after, field),
   };
 }
+function withoutShingles({ shingles: _shingles, ...rest }: ContentRecord): ContentRecord {
+  return rest;
+}
 function contentObservation(before: ChangePage, after: ChangePage): ChangeObservation | null {
   const previous = before.fields[p.change_field];
   const current = after.fields[p.change_field];
@@ -201,8 +204,8 @@ function contentObservation(before: ChangePage, after: ChangePage): ChangeObserv
     ...paired(before, after),
     field: p.change_field,
     change_class: p.class_neutral,
-    before_value: previous,
-    after_value: { ...current, ...result },
+    before_value: withoutShingles(previous),
+    after_value: { ...withoutShingles(current), ...result },
     source_evaluation_a_id: null,
     source_evaluation_b_id: null,
     expected: false,

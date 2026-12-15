@@ -2,10 +2,10 @@ import { useId, useState, type ReactNode } from 'react';
 
 import { Button, IconButton } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
-import { Pencil, X } from '@/lib/icons';
+import { Pencil } from '@/lib/icons';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export function FieldGroup({
   label,
@@ -25,17 +25,19 @@ export function FieldGroup({
     <fieldset aria-labelledby={labelId} className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
       <div className="flex flex-col gap-1">
         <div className="flex items-baseline justify-between gap-3">
-          <span id={labelId} className="text-body text-ink">
+          <span id={labelId} className={textRoleClass('plain')}>
             {label}
           </span>
           {count ? (
-            <span className="text-caption text-ink-2 whitespace-nowrap tabular-nums">{count}</span>
+            <span className={cn(textRoleClass('caption'), 'whitespace-nowrap tabular-nums')}>
+              {count}
+            </span>
           ) : null}
         </div>
-        {help ? <p className="text-body text-ink-2">{help}</p> : null}
+        {help ? <p className={textRoleClass('description')}>{help}</p> : null}
       </div>
       {children}
-      {note ? <p className="text-caption text-warning">{note}</p> : null}
+      {note ? <p className={textRoleClass('caption', 'warning')}>{note}</p> : null}
     </fieldset>
   );
 }
@@ -93,7 +95,7 @@ export function ChecklistField<K extends string>({
   return (
     <FieldGroup label={label} help={help} count={count} note={note}>
       {items.length === 0 ? (
-        <p className="text-body text-ink-2">{empty}</p>
+        <p className={textRoleClass('description')}>{empty}</p>
       ) : (
         <ul className="bg-panel divide-rule rounded-control divide-y border border-transparent">
           {items.map((item) =>
@@ -159,7 +161,7 @@ function CheckRow({
         }
       />
       {item.meta ? (
-        <span className="text-caption text-ink-2 shrink-0 tabular-nums">{item.meta}</span>
+        <span className={cn(textRoleClass('caption'), 'shrink-0 tabular-nums')}>{item.meta}</span>
       ) : null}
       {onEdit ? <IconButton icon={Pencil} label={onEdit.label} onClick={onEdit.start} /> : null}
       {item.extra}
@@ -210,7 +212,6 @@ function EditRow<K extends string>({
         />
       ))}
       <Button variant="quiet" onClick={cancel}>
-        <Icon icon={X} />
         Cancel
       </Button>
       <Button variant="primary" onClick={save} disabled={!complete}>

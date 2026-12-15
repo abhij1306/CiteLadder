@@ -1,11 +1,17 @@
 import { asApiErrorCode } from '@citeladder/contracts/error-codes';
 import { AgentError } from '../agent/contracts.ts';
+import { isRetryableContention } from '../db/errors.ts';
 import { ApiError, notFound } from '../errors.ts';
 
 export async function mapped<T>(action: () => Promise<T>) {
   try {
     return await action();
   } catch (error) {
+    if (isRetryableContention(error))
+      throw new ApiError(409, 'Agent request conflicts with the current state', {
+        code: asApiErrorCode('agent_run_active'),
+        retryable: true,
+      });
     if (!(error instanceof AgentError)) throw error;
     throw agentHttpError(error.code);
   }

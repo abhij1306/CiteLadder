@@ -1,6 +1,7 @@
 import * as MenuPrimitive from '@radix-ui/react-dropdown-menu';
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -12,9 +13,12 @@ import {
   type SetStateAction,
 } from 'react';
 
-import { Check, ChevronRight } from '@/lib/icons';
+import { Check, ChevronRight } from '@/lib/icons-shell';
+import { MEDIA } from '@/lib/breakpoints';
+import { useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/lib/utils';
 import { POP_FACE } from '@/components/ui/slip';
+import { textRoleClass } from '@/components/ui/text-role';
 import { Icon } from '@/components/ui/icon';
 
 import './menu.css';
@@ -24,15 +28,18 @@ export const MENU_PANEL = cn(
   'menu-panel z-modal focus-ring overflow-hidden overscroll-contain p-popup-inset',
 );
 
+const MENU_MAX_H = 'max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))]';
+
 export function menuItemClasses({
   danger = false,
   className,
 }: Readonly<{ danger?: boolean; className?: string }> = {}) {
   return cn(
-    'press press-soft focus-ring text-body text-ink relative flex min-h-control-md w-full shrink-0 cursor-pointer items-center gap-2 rounded-popup-item px-2 app:px-(--spacing-list-item-x) py-1 text-left select-none',
+    textRoleClass('plain'),
+    'press press-soft focus-ring relative flex min-h-control-md w-full shrink-0 cursor-pointer items-center gap-2 rounded-popup-item px-2 app:px-list-item-x py-1 text-left select-none',
     'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-disabled',
     danger
-      ? 'text-negative data-[highlighted]:bg-negative-wash hover:bg-negative-wash data-[disabled]:hover:bg-transparent [&_svg]:text-negative'
+      ? 'text-negative data-[highlighted]:bg-negative-wash not-data-[disabled]:hover:bg-negative-wash [&_svg]:text-negative'
       : 'text-ink aria-selected:overlay-selected not-aria-selected:data-[highlighted]:overlay-hover not-aria-selected:not-data-[disabled]:hover:overlay-hover',
     className,
   );
@@ -80,7 +87,10 @@ export function MenuIconTrigger(
 
 export function MenuAlert({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <p role="alert" className="text-caption text-negative app:px-(--spacing-list-item-x) px-2 py-2">
+    <p
+      role="alert"
+      className={cn(textRoleClass('caption', 'negative'), 'app:px-list-item-x px-2 py-2')}
+    >
       {children}
     </p>
   );
@@ -132,17 +142,18 @@ export function MenuSubContent({
     fitContent?: boolean;
   }
 >) {
+  const over = useOverParentOnPhone();
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.SubContent
-        sideOffset={sideOffset}
+        ref={over.measure}
+        sideOffset={over.offset ?? sideOffset}
         collisionPadding={collisionPadding}
         className={cn(
           MENU_PANEL,
           'flex max-w-[min(28rem,calc(100vw_-_16px))] min-w-56 flex-col overflow-auto',
-          fitContent
-            ? 'max-h-(--radix-dropdown-menu-content-available-height)'
-            : 'max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))]',
+          over.offset !== undefined && 'min-w-(--radix-dropdown-menu-trigger-width)',
+          fitContent ? 'max-h-(--radix-dropdown-menu-content-available-height)' : MENU_MAX_H,
         )}
         {...props}
       >
@@ -150,6 +161,16 @@ export function MenuSubContent({
       </MenuPrimitive.SubContent>
     </MenuPrimitive.Portal>
   );
+}
+
+function useOverParentOnPhone() {
+  const phone = useMediaQuery(MEDIA.compact);
+  const [triggerWidth, setTriggerWidth] = useState(0);
+  const measure = useCallback((node: HTMLDivElement | null) => {
+    const trigger = node?.ownerDocument.getElementById(node.getAttribute('aria-labelledby') ?? '');
+    if (trigger) setTriggerWidth(trigger.getBoundingClientRect().width);
+  }, []);
+  return { measure, offset: phone && triggerWidth > 0 ? -triggerWidth : undefined };
 }
 
 export function MenuContent({
@@ -170,7 +191,8 @@ export function MenuContent({
         collisionPadding={collisionPadding}
         className={cn(
           MENU_PANEL,
-          'flex max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] max-w-80 min-w-(--radix-dropdown-menu-trigger-width) flex-col overflow-auto',
+          MENU_MAX_H,
+          'flex max-w-80 min-w-(--radix-dropdown-menu-trigger-width) flex-col overflow-auto',
         )}
         {...props}
       >
@@ -211,7 +233,6 @@ export function MenuItem({
   value,
   selected = false,
   danger = false,
-  quietWhenDisabled = false,
   className,
   children,
   ...props
@@ -222,16 +243,12 @@ export function MenuItem({
     value?: string;
     selected?: boolean;
     danger?: boolean;
-    quietWhenDisabled?: boolean;
   }
 >) {
   return (
     <MenuPrimitive.Item
       data-menu-danger={danger || undefined}
-      className={menuItemClasses({
-        danger,
-        className: cn(quietWhenDisabled && 'data-[disabled]:text-ink-2', className),
-      })}
+      className={menuItemClasses({ danger, className })}
       {...props}
     >
       <Lead>{icon}</Lead>
@@ -239,7 +256,9 @@ export function MenuItem({
       {value ? (
         <span className="text-ink-2 ms-auto min-w-0 truncate ps-4 text-end">{value}</span>
       ) : null}
-      {shortcut ? <span className="text-code text-ink-2 ms-4 font-mono">{shortcut}</span> : null}
+      {shortcut ? (
+        <span className={cn(textRoleClass('code', 'ink-2'), 'ms-4')}>{shortcut}</span>
+      ) : null}
       {selected ? <Icon icon={Check} size="flush" tone="accent" /> : null}
     </MenuPrimitive.Item>
   );
@@ -309,7 +328,10 @@ export function MenuSeparator(
 
 export function MenuLabel({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <MenuPrimitive.Label data-menu-label="" className="text-ink-2 text-caption px-2 pt-2 pb-1">
+    <MenuPrimitive.Label
+      data-menu-label=""
+      className={cn(textRoleClass('caption'), 'px-2 pt-2 pb-1')}
+    >
       {children}
     </MenuPrimitive.Label>
   );

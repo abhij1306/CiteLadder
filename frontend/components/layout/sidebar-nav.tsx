@@ -21,7 +21,12 @@ export function useDestinations() {
   const { activeProjectId, activeWorkspaceId } = useNavScope();
   const isActive = (item: Pick<NavItem, 'href'>) => isNavItemActive(pathname, searchParams, item);
   const href = (item: NavItem) =>
-    scopedNavigationDestination(item.href, item.scope, activeProjectId, activeWorkspaceId);
+    scopedNavigationDestination({
+      href: item.href,
+      scope: item.scope,
+      projectId: activeProjectId,
+      workspaceId: activeWorkspaceId,
+    });
   return { isActive, href, location: `${pathname}${search}` };
 }
 

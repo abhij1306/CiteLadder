@@ -38,7 +38,9 @@ describe('SelectionGate', () => {
     render(
       <Gate
         answer={() =>
-          Promise.reject(new ApiError('Audit not found', 404, '', undefined, { code: 'not_found' }))
+          Promise.reject(
+            new ApiError({ message: 'Audit not found', status: 404, body: '', code: 'not_found' }),
+          )
         }
       />,
     );
@@ -53,7 +55,10 @@ describe('SelectionGate', () => {
       <Gate
         answer={() =>
           Promise.reject(
-            new ApiError('Metrics not available for audit', 404, '', undefined, {
+            new ApiError({
+              message: 'Metrics not available for audit',
+              status: 404,
+              body: '',
               code: 'visibility_metrics_pending',
             }),
           )

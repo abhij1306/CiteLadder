@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { recordingMeter } from './meter-fixtures.ts';
 import { competitorDiscovery, enqueueDiscoveries } from '../src/commerce/discovery.ts';
 import { competitorSearch, type CompetitorSearch } from '../src/commerce/discovery-provider.ts';
@@ -9,6 +10,7 @@ import { loadWorkerSettings } from '../src/config/analytics.ts';
 import { importCatalog } from './commerce-support.ts';
 import { setLogSink } from '../src/logging.ts';
 import type { WebsiteFetcher } from '../src/safe-fetch.ts';
+import { nimbleSettings } from '../src/web-evidence/nimble-client.ts';
 import { AnalyticsWorker } from '../src/workers/analytics-worker.ts';
 import { ANALYTICS_LANE, TaskQueue } from '../src/queue/task-queue.ts';
 import { recoverAnalyticsLeases } from '../src/queue/analytics-recovery.ts';
@@ -36,16 +38,6 @@ beforeEach(async () => {
     scope(),
     'link,title,price,brand\nhttps://owned.example/products/tool,Kitchen tool,40,Acme\n',
   );
-  const backfill = await db
-    .selectFrom('analytics_tasks')
-    .select('id')
-    .where('workspace_id', '=', t.workspaceId)
-    .where('task_kind', '=', 'commerce_answer_matching')
-    .execute();
-  await new AnalyticsWorker(db, settings, {
-    owner: 'discovery-test-setup',
-    taskScope: { workspaceId: t.workspaceId, taskIds: backfill.map((row) => row.id) },
-  }).runOnce();
   await db
     .deleteFrom('analytics_tasks')
     .where('workspace_id', '=', t.workspaceId)
@@ -297,6 +289,58 @@ it('refuses an oversized valid Tavily envelope before parsing candidates', async
   });
 });
 
+it('retries a bot-blocked candidate once through the provider and verifies the returned page', async () => {
+  const id = await enqueue();
+  const walled: WebsiteFetcher = async (url, options) =>
+    url.endsWith('/robots.txt')
+      ? fetcher(url, options)
+      : { url, status: 403, contentType: 'text/html', body: Buffer.from('Access denied') };
+  const requested: string[] = [];
+  const transport = vi.fn(async (url: unknown, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/v2/extract/batch') {
+      const body = z
+        .object({ inputs: z.array(z.object({ url: z.string() })) })
+        .parse(JSON.parse(String(init?.body)));
+      requested.push(...body.inputs.map((input) => input.url));
+      return Response.json({
+        batch_id: 'b1',
+        batch_size: 1,
+        tasks: [{ id: 't1', input: body.inputs[0] }],
+      });
+    }
+    if (path === '/v2/batches/b1/progress') return Response.json({ completed: true });
+    if (path === '/v2/batches/b1')
+      return Response.json({ tasks: [{ id: 't1', state: 'success', status_code: 200 }] });
+    return Response.json({
+      url: 'https://merchant.example/products/tool',
+      status: 'success',
+      status_code: 200,
+      data: { html: productHtml, headers: { 'content-type': 'text/html' } },
+      metadata: { driver: 'vx10' },
+    });
+  });
+  const provider = {
+    transport,
+    settings: { ...nimbleSettings({}), nimble_api_key: 'test-only', web_extract_poll_seconds: 0 },
+  };
+  await new AnalyticsWorker(db, settings, {
+    owner: 'discovery-test',
+    taskScope: { workspaceId: t.workspaceId, taskIds: [id] },
+    executors: {
+      commerce_competitor_discovery: competitorDiscovery({
+        search: successful,
+        fetcher: walled,
+        provider,
+      }),
+    },
+  }).runOnce();
+  expect(requested).toEqual(['https://merchant.example/products/tool']);
+  expect(await candidates()).toMatchObject([
+    { canonical_url: 'https://merchant.example/products/tool' },
+  ]);
+});
+
 it('preserves a completed evidence settlement when the interactive deadline expires', async () => {
   const id = await enqueue();
   const sibling = await enqueue();
@@ -472,11 +516,20 @@ it('uses bounded product qualifiers and separate category merchant intent', () =
   expect(
     discoveryQuery(target, {
       name: 'tool',
-      attributes: { type: 'thermometer', wireless: 'Bluetooth', availability: 'In stock' },
+      attributes: {
+        type: 'thermometer',
+        wireless: 'Bluetooth',
+        availability: 'In stock',
+        rating: 4.6,
+        review_count: 12,
+        condition: 'NewCondition',
+        product_id: 'P-1',
+        color: 'Navy',
+      },
       price: 40,
       currency: 'USD',
     }),
-  ).toBe('buy tool thermometer Bluetooth price USD 25 to 75 online store');
+  ).toBe('buy tool thermometer Bluetooth Navy price USD 25 to 75 online store');
   expect(discoveryQuery({ ...target, kind: 'category' }, { name: 'Tools', price: 40 })).toBe(
     'buy Tools online store',
   );

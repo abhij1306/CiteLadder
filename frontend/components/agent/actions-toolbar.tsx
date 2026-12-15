@@ -40,10 +40,12 @@ export function actionsToolbar({
   scope,
   view,
   newCount,
+  create = true,
 }: Readonly<{
   scope: ProjectScope;
   view: ActionsView;
   newCount: number | undefined;
+  create?: boolean;
 }>): FilterBarProps {
   return {
     view: (
@@ -61,7 +63,7 @@ export function actionsToolbar({
     filters: view.definitions,
     actions: (
       <>
-        <CreateMenu />
+        {create ? <CreateMenu /> : null}
         <AcceptAll scope={scope} view={view} newCount={newCount} />
       </>
     ),

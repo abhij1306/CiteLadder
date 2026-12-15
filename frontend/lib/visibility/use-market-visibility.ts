@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 
-import { retainPreviousDataForScope } from '@/lib/api/query-client';
+import { keepScope } from '@/lib/api/query-client';
 import type { VisibilityCohortParam } from '@/lib/api/visibility';
 import { visibilityQueries } from '@/lib/api/visibility-queries';
 import type { ActiveProjectScope } from '@/lib/project/active-project-scope';
@@ -17,7 +17,7 @@ export function useMarketVisibility(
   const marketRowsQuery = useQuery({
     ...visibilityQueries.markets(requestScope, params),
     enabled: onInsights && markets.length > 1,
-    placeholderData: (data, query) => retainPreviousDataForScope(projectId, data, query),
+    placeholderData: keepScope(projectId),
   });
   return { markets, marketsState, marketRowsQuery };
 }

@@ -47,7 +47,7 @@ export function usePageExplorer() {
   const exporting = useMutation({
     mutationFn: async () =>
       saveBlob(
-        await aiTrafficApi.export(projectId, 'pages', filters, { workspaceId }),
+        await aiTrafficApi.export({ projectId, view: 'pages', filters }, { workspaceId }),
         'page-explorer.csv',
       ),
   });

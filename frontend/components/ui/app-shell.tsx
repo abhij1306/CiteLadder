@@ -3,23 +3,27 @@ import { useId, useState, type ReactNode } from 'react';
 import { IconButton } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
 import { SidebarResizeHandle } from '@/components/ui/sidebar-resize-handle';
-import { Menu } from '@/lib/icons';
-import { useSidebarCollapsed, useSidebarWidth } from '@/lib/sidebar-width';
+import { Menu } from '@/lib/icons-shell';
+import { useSidebarCollapsed, useSidebarRail, useSidebarWidth } from '@/lib/sidebar-width';
 import './app-shell.css';
 
 const FRAME =
-  'bg-ground text-ink grid h-dvh overflow-hidden grid-cols-1 rail:grid-cols-[var(--spacing-sidebar-compact)_minmax(0,1fr)] shell:grid-cols-[var(--spacing-sidebar)_minmax(0,1fr)] data-[sidebar-state=collapsed]:rail:grid-cols-[var(--spacing-sidebar-rail)_minmax(0,1fr)] transition-[grid-template-columns] duration-open ease-[ease-in-out] motion-reduce:transition-none has-[[data-dragging]]:transition-none';
+  'bg-ground text-ink grid h-dvh overflow-hidden grid-cols-1 rail:grid-cols-[var(--spacing-sidebar-compact)_minmax(0,1fr)] shell:grid-cols-[var(--spacing-sidebar)_minmax(0,1fr)] data-[sidebar-track=collapsed]:rail:grid-cols-[var(--spacing-sidebar-rail)_minmax(0,1fr)] transition-[grid-template-columns] duration-slide ease-fluid motion-reduce:transition-none has-[[data-dragging]]:transition-none';
 const SIDEBAR_COLUMN = 'rail:block z-sticky relative hidden min-h-0 min-w-0';
 const PANEL =
   '@container/main bg-page rail:ms-0 m-shell-inset relative flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain px-page-inline';
 const PAGE = 'flex w-full min-w-0 flex-1 flex-col';
 
-function useFrameState(): { width: string | undefined; state: 'collapsed' | 'expanded' } {
+type SidebarState = 'collapsed' | 'expanded';
+
+function useFrameState(): { width: string | undefined; track: SidebarState; state: SidebarState } {
   const width = useSidebarWidth();
   const collapsed = useSidebarCollapsed();
+  const rail = useSidebarRail();
   return {
     width: width === null ? undefined : `${width}px`,
-    state: collapsed ? 'collapsed' : 'expanded',
+    track: collapsed ? 'collapsed' : 'expanded',
+    state: rail ? 'collapsed' : 'expanded',
   };
 }
 
@@ -31,7 +35,7 @@ export function AppShellFrame({
   children,
 }: Readonly<{ state?: ShellState; sidebar: ReactNode; children: ReactNode }>) {
   const sidebarId = useId();
-  const { width, state } = useFrameState();
+  const { width, track, state } = useFrameState();
   const [shownState, setShownState] = useState(state);
   const [toggled, setToggled] = useState(false);
   if (shownState !== state) {
@@ -42,6 +46,7 @@ export function AppShellFrame({
     <div
       data-app-surface=""
       data-sidebar-state={state}
+      data-sidebar-track={track}
       data-sidebar-toggled={toggled || undefined}
       className={FRAME}
       style={{ '--spacing-sidebar': width, '--spacing-sidebar-compact': width }}
@@ -57,7 +62,7 @@ export function AppShellFrame({
         inert={shellState !== 'live'}
       >
         {sidebar}
-        {shellState === 'live' && state === 'expanded' ? (
+        {shellState === 'live' && track === 'expanded' ? (
           <SidebarResizeHandle sidebarId={sidebarId} />
         ) : null}
       </aside>

@@ -148,6 +148,30 @@ describe('AppShell resizable sidebar', () => {
     expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
   });
 
+  it('keeps the labelled sidebar while the column slides shut, then shows the rail', () => {
+    vi.useFakeTimers();
+    const matchMedia = window.matchMedia;
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      ...matchMedia(query),
+      matches: query === '(min-width: 900px)',
+    }));
+    document.documentElement.style.setProperty('--transition-duration-slide', '300ms');
+    try {
+      renderShell();
+      const frame = () => screen.getByRole('main').parentElement;
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+      expect(frame()).toHaveAttribute('data-sidebar-track', 'collapsed');
+      expect(frame()).toHaveAttribute('data-sidebar-state', 'expanded');
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(frame()).toHaveAttribute('data-sidebar-state', 'collapsed');
+    } finally {
+      document.documentElement.style.removeProperty('--transition-duration-slide');
+      vi.useRealTimers();
+    }
+  });
+
   it('collapses to one rail button per group, few enough to fit a window 560 high', async () => {
     const user = userEvent.setup();
     window.localStorage.setItem('citeladder:app:sidebar-collapsed', '1');

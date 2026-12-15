@@ -499,7 +499,7 @@ export async function prepareAudit(
     competitors,
     products_services: profile?.products_services ?? [],
     entity_matching: frozenEntityMatching(
-      projectEntityMatching(profile?.business_context, strings(profile?.products_services), [
+      projectEntityMatching(profile?.business_context, [
         { name: brandName, aliases: aliases.map((row) => row.alias) },
         ...competitors.map((row) => ({
           name: row.name,

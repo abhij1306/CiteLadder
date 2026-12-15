@@ -2,21 +2,19 @@ import { AppGrid } from '@/components/ui/app-grid';
 import { PageSections } from '@/components/ui/page-chrome';
 import { Section } from '@/components/ui/section';
 import {
-  FigureBlocks,
-  ReportSkeletonFrame,
-  TableBlocks,
+  PageShape,
+  ShapeBlocks,
+  SkeletonFrame,
   WidgetCardBlocks,
 } from '@/components/ui/skeleton-block';
 
 export function OverviewLoading() {
   return (
-    <ReportSkeletonFrame label="Loading the Overview" variant="overview">
+    <SkeletonFrame label="Loading the Overview" variant="overview" layout="report">
       <PageSections>
+        <PageShape shape={{ kind: 'figures', count: 4, sub: true }} />
         <Section>
-          <FigureBlocks count={4} />
-        </Section>
-        <Section>
-          <TableBlocks columns={6} desktopOnly={2} rows={9} />
+          <ShapeBlocks shape={{ kind: 'table', columns: 6, desktopOnly: 2, rows: 11 }} />
         </Section>
         <AppGrid layout="halves">
           <Section>
@@ -27,6 +25,6 @@ export function OverviewLoading() {
           </Section>
         </AppGrid>
       </PageSections>
-    </ReportSkeletonFrame>
+    </SkeletonFrame>
   );
 }

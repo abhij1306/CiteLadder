@@ -1,9 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
 import type { ChartHeight } from '@/components/ui/chart';
+import { useSkeletonExit } from '@/components/ui/route-enter';
+import { Section, SectionBleed, SectionHeader } from '@/components/ui/section';
 import { THREAD_OPENING } from '@/components/ui/thread-opening';
 import { LOADING_INDICATOR_DELAY_MS } from '@/lib/config/operational';
+import { useAfterDelay } from '@/lib/use-after-delay';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 const SKELETON_WIDTH = {
   auto: undefined,
@@ -22,9 +26,11 @@ const SKELETON_WIDTH = {
   '12': 'w-12',
   '16': 'w-16',
   '24': 'w-24',
+  '28': 'w-28',
   '32': 'w-32',
   '48': 'w-48',
   '64': 'w-64',
+  '64-phone-band': 'w-64 phone:w-[calc(100vw_-_2*var(--spacing-page-inline))]',
   '20-fit': 'w-20 max-w-full',
   '40-fit': 'w-40 max-w-full',
   '60-fit': 'w-60 max-w-full',
@@ -99,19 +105,38 @@ export function CountPlaceholder() {
 
 export const TEXT_WIDTHS = ['full', '4/5', '3/5'] as const;
 
+type FieldLines = 3 | 4;
+
 export type LoadingShape =
-  | Readonly<{ kind: 'table'; columns?: number; desktopOnly?: number }>
-  | Readonly<{ kind: 'figures'; count?: number }>
+  | Readonly<{
+      kind: 'table';
+      columns?: number;
+      desktopOnly?: number;
+      rows?: number;
+      toolbar?: boolean;
+    }>
+  | Readonly<{ kind: 'figures'; count?: number; sub?: true; titled?: true }>
   | Readonly<{ kind: 'chart'; height?: ChartHeight; keyed?: boolean }>
   | Readonly<{ kind: 'facts'; rows?: number; tagRows?: readonly number[] }>
   | Readonly<{ kind: 'list'; rows?: number }>
-  | Readonly<{ kind: 'thread' }>;
+  | Readonly<{ kind: 'thread' }>
+  | Readonly<{ kind: 'group'; rows?: number; fields?: readonly FieldLines[]; foot?: boolean }>
+  | Readonly<{ kind: 'brief'; lines?: number }>
+  | Readonly<{ kind: 'line'; lines?: number }>;
 
 const CHART_HEIGHT = {
   sm: 'chart-sm',
   md: 'chart-md',
   lg: 'chart-lg',
 } as const satisfies Record<ChartHeight, SkeletonHeight>;
+
+export function ShapeSkeleton({ label, shape }: Readonly<{ label: string; shape: LoadingShape }>) {
+  return (
+    <SkeletonFrame label={label} variant={shape.kind}>
+      <ShapeBlocks shape={shape} />
+    </SkeletonFrame>
+  );
+}
 
 export function ShapeBlocks({ shape }: Readonly<{ shape: LoadingShape }>) {
   return (
@@ -124,19 +149,45 @@ export function ShapeBlocks({ shape }: Readonly<{ shape: LoadingShape }>) {
 function ShapeBody({ shape }: Readonly<{ shape: LoadingShape }>) {
   switch (shape.kind) {
     case 'table':
-      return <TableBlocks columns={shape.columns} desktopOnly={shape.desktopOnly} />;
+      return (
+        <TableBlocks columns={shape.columns} desktopOnly={shape.desktopOnly} rows={shape.rows} />
+      );
     case 'figures':
-      return <FigureBlocks count={shape.count} />;
-    case 'chart': {
-      const plot = <SkeletonBlock width="full" height={CHART_HEIGHT[shape.height ?? 'md']} />;
-      return shape.keyed ? <KeyedChartBlocks plot={plot} /> : plot;
-    }
+      return <FigureBlocks count={shape.count} sub={shape.sub} />;
+    case 'chart':
+      return <ChartBlocks height={shape.height} keyed={shape.keyed} />;
     case 'facts':
       return <FactBlocks rows={shape.rows} tagRows={shape.tagRows} />;
     case 'list':
       return <ListBlocks rows={shape.rows} />;
     case 'thread':
       return <ThreadBlocks />;
+    case 'group':
+    case 'brief':
+    case 'line':
+      return <TextShapeBody shape={shape} />;
+    default: {
+      const exhaustive: never = shape;
+      return exhaustive;
+    }
+  }
+}
+
+function ChartBlocks({ height, keyed }: Readonly<{ height?: ChartHeight; keyed?: boolean }>) {
+  const plot = <SkeletonBlock width="full" height={CHART_HEIGHT[height ?? 'md']} />;
+  return keyed ? <KeyedChartBlocks plot={plot} /> : plot;
+}
+
+type TextShape = Extract<LoadingShape, { kind: 'group' | 'brief' | 'line' }>;
+
+function TextShapeBody({ shape }: Readonly<{ shape: TextShape }>) {
+  switch (shape.kind) {
+    case 'group':
+      return <GroupBlocks rows={shape.rows} fields={shape.fields} foot={shape.foot} />;
+    case 'brief':
+      return <BriefBlocks lines={shape.lines} />;
+    case 'line':
+      return <LineBlocks lines={shape.lines} />;
     default: {
       const exhaustive: never = shape;
       return exhaustive;
@@ -148,7 +199,7 @@ const range = (count: number) => Array.from({ length: count }, (_, index) => ind
 
 function CaptionLine({ width }: Readonly<{ width: SkeletonWidth }>) {
   return (
-    <span className="text-caption text-ink-2 flex h-lh items-center">
+    <span className={cn(textRoleClass('caption'), 'flex h-lh items-center')}>
       <SkeletonBlock width={width} />
     </span>
   );
@@ -179,21 +230,6 @@ export function WidgetCardBlocks({ shape }: Readonly<{ shape: LoadingShape }>) {
       </span>
       <ShapeBlocks shape={shape} />
     </div>
-  );
-}
-
-export function ReportSkeletonFrame({
-  label,
-  variant,
-  children,
-}: Readonly<{ label: string; variant: string; children: ReactNode }>) {
-  return (
-    <SkeletonFrame label={label} variant={variant} layout="report">
-      <span className="flex h-4 items-center">
-        <SkeletonBlock width="60-fit" />
-      </span>
-      {children}
-    </SkeletonFrame>
   );
 }
 
@@ -233,14 +269,9 @@ function ListBlocks({ rows = 3 }: Readonly<{ rows?: number }>) {
   );
 }
 
-const CELL_WIDTHS = ['2/5', '1/5', '3/20', '3/20'] as const;
+const PHONE_TABLE_COLUMNS = 2;
 
-function cellWidth(columns: number, cell: number): SkeletonWidth {
-  if (columns === CELL_WIDTHS.length) return CELL_WIDTHS[cell] ?? 'fill';
-  return cell === 0 ? '2/5' : 'fill';
-}
-
-export function TableBlocks({
+function TableBlocks({
   columns = 4,
   desktopOnly = 0,
   rows = 5,
@@ -250,14 +281,18 @@ export function TableBlocks({
     <span className="grid">
       <span className="bg-well rounded-mark h-table-head block" />
       {range(rows).map((row) => (
-        <span key={row} className="flex h-10 items-center gap-4 px-4">
+        <span key={row} className="h-row flex items-center">
           {cells.map((cell) => (
-            <SkeletonBlock
+            <span
               key={cell}
-              height="7"
-              width={cellWidth(columns, cell)}
-              desktopOnly={cell >= columns - desktopOnly}
-            />
+              className={cn(
+                'px-cell-x min-w-0 flex-1',
+                cell >= columns - desktopOnly && 'desktop:block hidden',
+                cell >= PHONE_TABLE_COLUMNS && 'phone:hidden',
+              )}
+            >
+              <SkeletonBlock width="3/4" />
+            </span>
           ))}
         </span>
       ))}
@@ -265,17 +300,22 @@ export function TableBlocks({
   );
 }
 
-export function FigureBlocks({ count = 3 }: Readonly<{ count?: number }>) {
+function FigureBlocks({ count = 3, sub }: Readonly<{ count?: number; sub?: true }>) {
   return (
     <span data-figure-strip="" className="flex min-w-0">
       {range(count).map((index) => (
-        <span key={index} data-figure-cell="">
+        <span key={index} data-figure-cell="" data-sub-line={sub}>
           <span className="flex h-4 items-center">
             <SkeletonBlock width="1/2" />
           </span>
           <span data-figure-value="" className="flex items-center">
             <SkeletonBlock height="5" width="20-fit" />
           </span>
+          {sub ? (
+            <span className="flex h-4 items-center">
+              <SkeletonBlock width="1/2" />
+            </span>
+          ) : null}
         </span>
       ))}
     </span>
@@ -284,7 +324,7 @@ export function FigureBlocks({ count = 3 }: Readonly<{ count?: number }>) {
 
 function ThreadBlocks() {
   return (
-    <span className="gap-card grid px-4">
+    <span className="gap-card max-w-chat mx-auto grid w-full">
       <SkeletonBlock shape="card" place="end" height="10" width="9/20" />
       <span className="grid gap-2">
         <SkeletonBlock height="4" width="full" />
@@ -292,6 +332,154 @@ function ThreadBlocks() {
       </span>
     </span>
   );
+}
+
+function TitleLine() {
+  return (
+    <span className={cn(textRoleClass('label'), 'skeleton-sweep flex h-lh items-center')}>
+      <SkeletonBlock height="4" width="32" />
+    </span>
+  );
+}
+
+function BodyLines({ lines }: Readonly<{ lines: number }>) {
+  return range(lines).map((line) => (
+    <span key={line} className={cn(textRoleClass('body'), 'flex h-lh items-center')}>
+      <SkeletonBlock height="4" width={TEXT_WIDTHS[line % TEXT_WIDTHS.length]} />
+    </span>
+  ));
+}
+
+const FIELD_HEIGHT = {
+  3: 'h-[calc(3lh_+_1rem_+_2px)]',
+  4: 'h-[calc(4lh_+_1rem_+_2px)]',
+} as const satisfies Record<FieldLines, string>;
+
+function GroupBlocks({
+  rows = 1,
+  fields = [],
+  foot = false,
+}: Readonly<{ rows?: number; fields?: readonly FieldLines[]; foot?: boolean }>) {
+  return (
+    <Section>
+      <SectionHeader>
+        <TitleLine />
+      </SectionHeader>
+      <SectionBleed rows data-setting-rows="compact">
+        {range(rows).map((row) => (
+          <div
+            key={row}
+            data-setting-row=""
+            className="skeleton-sweep flex min-h-13 min-w-0 items-center justify-between gap-6"
+          >
+            <SkeletonBlock height="4" width="1/5" />
+            <SkeletonBlock height="4" width="24" />
+          </div>
+        ))}
+        {fields.map((lines, field) => (
+          <div
+            key={field}
+            data-setting-row=""
+            className="skeleton-sweep flex min-h-13 min-w-0 items-start gap-6"
+          >
+            <span className={cn(textRoleClass('body'), 'flex h-lh w-1/5 shrink-0 items-center')}>
+              <SkeletonBlock height="4" width="full" />
+            </span>
+            <span
+              aria-hidden
+              className={cn(
+                textRoleClass('body'),
+                'bg-well rounded-control block flex-1',
+                FIELD_HEIGHT[lines],
+              )}
+            />
+          </div>
+        ))}
+        {foot ? (
+          <div data-setting-foot="" className="skeleton-sweep flex justify-end">
+            <SkeletonBlock height="control" width="24" shape="control" />
+          </div>
+        ) : null}
+      </SectionBleed>
+    </Section>
+  );
+}
+
+function BriefBlocks({ lines = 1 }: Readonly<{ lines?: number }>) {
+  return (
+    <Section>
+      <SectionHeader>
+        <TitleLine />
+      </SectionHeader>
+      <span className="skeleton-sweep grid gap-2">
+        <span className="grid">
+          <BodyLines lines={lines} />
+        </span>
+        <span className="flex gap-2">
+          <SkeletonBlock height="control" width="32" shape="control" />
+          <SkeletonBlock height="control" width="40-fit" shape="control" />
+        </span>
+      </span>
+    </Section>
+  );
+}
+
+function LineBlocks({ lines = 1 }: Readonly<{ lines?: number }>) {
+  return (
+    <span className="grid">
+      <BodyLines lines={lines} />
+    </span>
+  );
+}
+
+const TOOLBAR_CONTROL = <span className="h-control-md block" />;
+
+const PAGE_FRAME = {
+  thread: 'plain',
+  line: 'plain',
+  table: 'bleed',
+  figures: 'bleed',
+  group: 'own',
+  brief: 'own',
+  facts: 'card',
+  list: 'card',
+  chart: 'card',
+} as const satisfies Record<LoadingShape['kind'], string>;
+
+export function PageShape({ shape }: Readonly<{ shape: LoadingShape }>) {
+  const blocks = <ShapeBlocks shape={shape} />;
+  if (shape.kind === 'figures' && shape.titled)
+    return (
+      <Section data-loading-shape={shape.kind}>
+        <SectionHeader>
+          <span className="flex h-6 items-center">
+            <SkeletonBlock width="40-fit" />
+          </span>
+        </SectionHeader>
+        <SectionBleed>{blocks}</SectionBleed>
+      </Section>
+    );
+  if (shape.kind === 'table' && shape.toolbar)
+    return (
+      <Section data-loading-shape={shape.kind}>
+        <SectionHeader search={TOOLBAR_CONTROL} actions={TOOLBAR_CONTROL} />
+        <SectionBleed>{blocks}</SectionBleed>
+      </Section>
+    );
+  switch (PAGE_FRAME[shape.kind]) {
+    case 'plain':
+      return (
+        <div data-loading-shape={shape.kind} className="min-w-0">
+          {blocks}
+        </div>
+      );
+    case 'bleed':
+      return <SectionBleed data-loading-shape={shape.kind}>{blocks}</SectionBleed>;
+    case 'own':
+      return <ShapeBody shape={shape} />;
+    case 'card':
+      return <Section data-loading-shape={shape.kind}>{blocks}</Section>;
+  }
 }
 
 export function ComposerBlocks() {
@@ -321,8 +509,13 @@ export function OpeningTitleBlocks() {
 
 export function DockedComposerBlocks() {
   return (
-    <div className="shrink-0 pt-2 pb-4">
-      <ComposerBlocks />
+    <div className="shrink-0 pt-2">
+      <span className="max-w-chat mx-auto grid w-full gap-1">
+        <span className="bg-panel border-rule rounded-card flex justify-end border p-1">
+          <SkeletonBlock height="8" width="8" shape="round" />
+        </span>
+        <span className="h-control-md block" />
+      </span>
     </div>
   );
 }
@@ -340,6 +533,7 @@ export function SkeletonFrame({
   className?: string;
   children: ReactNode;
 }>) {
+  useSkeletonExit();
   return (
     <div
       aria-busy="true"
@@ -355,12 +549,11 @@ export function SkeletonFrame({
 let revealedLoaders = 0;
 
 export function LiveVerb({ label }: Readonly<{ label: string }>) {
-  const [revealed, setRevealed] = useState(() => revealedLoaders > 0);
+  const [revealedAtMount] = useState(() => revealedLoaders > 0);
+  const delayed = useAfterDelay(LOADING_INDICATOR_DELAY_MS, !revealedAtMount);
+  const revealed = revealedAtMount || delayed;
   useEffect(() => {
-    if (!revealed) {
-      const timer = setTimeout(() => setRevealed(true), LOADING_INDICATOR_DELAY_MS);
-      return () => clearTimeout(timer);
-    }
+    if (!revealed) return;
     revealedLoaders += 1;
     return () => {
       revealedLoaders -= 1;

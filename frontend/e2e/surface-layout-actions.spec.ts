@@ -231,8 +231,8 @@ test('at 390px an Action title keeps 180px, a goal keeps its title and count who
   if (!titleBox || !markBox) throw new Error('the first goal draws its title and Blocking tag');
   expect(titleBox.height).toBeLessThanOrEqual(40);
   expect(markBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
-  const count = goal.locator('[data-figure-value] span span').first();
-  await expect(count).toHaveText('35 ');
+  const count = goal.locator('[data-figure-value] span').first();
+  await expect(count).toHaveText('35');
   const cut = await count.evaluate((element) => {
     const cell = element.closest('[data-figure-cell]')!.getBoundingClientRect();
     return element.getBoundingClientRect().right > cell.right;

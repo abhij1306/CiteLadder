@@ -16,15 +16,12 @@ afterAll(async () => {
 });
 
 const sitemapCandidates = (urls: string[]) =>
-  urls.map((url, index) => {
+  urls.map((url) => {
     const admission = classifyUrlAdmission(url);
     return candidate(admission, {
       url: admission.url!,
       hash: admission.hash,
-      depth: 1,
       sourceKind: 'sitemap',
-      parentPosition: 0,
-      linkOrdinal: index,
     });
   });
 

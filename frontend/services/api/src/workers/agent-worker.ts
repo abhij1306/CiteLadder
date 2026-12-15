@@ -4,17 +4,31 @@ import type { Database } from '../db/database.ts';
 import { createAgentBindings } from '../agent/bindings.ts';
 import { leasedStatuses } from '../queue/next-due.ts';
 
+type AgentDependencies = Awaited<ReturnType<typeof createAgentBindings>>;
+
 export class AgentWorker {
   readonly db: Database;
-  readonly dependencies: Awaited<ReturnType<typeof createAgentBindings>>;
   readonly workspaceId?: string;
-  constructor(db: Database, dependencies: AgentWorker['dependencies'], workspaceId?: string) {
+  readonly #load: () => Promise<AgentDependencies>;
+  #dependencies: Promise<AgentDependencies> | null = null;
+  constructor(
+    db: Database,
+    dependencies: AgentDependencies | (() => Promise<AgentDependencies>),
+    workspaceId?: string,
+  ) {
     this.db = db;
-    this.dependencies = dependencies;
+    this.#load =
+      typeof dependencies === 'function' ? dependencies : () => Promise.resolve(dependencies);
     this.workspaceId = workspaceId;
   }
-  private async workspaces() {
-    const grace = this.dependencies.settings.leaseMarginSeconds;
+  #loaded() {
+    this.#dependencies ??= this.#load().catch((error: unknown) => {
+      this.#dependencies = null;
+      throw error;
+    });
+    return this.#dependencies;
+  }
+  private async workspaces(grace: number) {
     let selection = this.db
       .selectFrom('agent_runs')
       .select('workspace_id')
@@ -73,11 +87,25 @@ export class AgentWorker {
       .where('status', 'in', [...policy.task_queue.claimable, ...leasedStatuses])
       .$if(this.workspaceId !== undefined, (q) => q.where('workspace_id', '=', this.workspaceId!))
       .executeTakeFirst();
+    const cancelled = await this.db
+      .selectFrom('agent_model_attempts as a')
+      .innerJoin('agent_runs as r', (join) =>
+        join.onRef('r.id', '=', 'a.run_id').onRef('r.workspace_id', '=', 'a.workspace_id'),
+      )
+      .select((eb) => eb.fn.min('a.deadline_at').as('deadline'))
+      .where('r.status', '=', 'cancelled')
+      .where('a.outcome', '=', 'dispatched')
+      .$call((q) => {
+        const { workspaceId } = this;
+        return workspaceId === undefined ? q : q.where('a.workspace_id', '=', workspaceId);
+      })
+      .executeTakeFirst();
     const due = [
       row?.unclaimed
         ? new Date(row.unclaimed).getTime() + policy.agent.unclaimed_grace_seconds * 1000
         : null,
       row?.expires ? new Date(row.expires).getTime() : null,
+      cancelled?.deadline ? new Date(cancelled.deadline).getTime() : null,
     ].filter((time) => time !== null);
     return due.length ? new Date(Math.min(...due)) : null;
   }
@@ -87,8 +115,8 @@ export class AgentWorker {
    * cancelled turns' outstanding model attempts.
    */
   async runOnce() {
-    const workspaces = await this.workspaces(),
-      { queue, models, settings } = this.dependencies;
+    const { queue, models, settings } = await this.#loaded();
+    const workspaces = await this.workspaces(settings.leaseMarginSeconds);
     const recovered = await queue.recover(
       workspaces,
       policy.agent.recovery_batch_size,

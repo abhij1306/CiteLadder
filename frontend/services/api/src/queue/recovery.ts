@@ -90,9 +90,10 @@ async function reclaim(db: Database, recovery: LeaseRecovery): Promise<Reclaimed
 export function releaseOwnedLeases(
   db: Database,
   lane: Pick<LaneDescriptor, 'table' | 'claimCharge'>,
-  holder: { owner: string; task?: { id: string; workspace_id: string } },
+  holder: { owner: string; tasks?: readonly { id: string; workspace_id: string }[] },
 ): Promise<number> {
-  const { owner, task } = holder;
+  const { owner, tasks } = holder;
+  if (tasks?.length === 0) return Promise.resolve(0);
   return db.transaction().execute(async (trx) => {
     const held = await trx
       .selectFrom(lane.table)
@@ -100,8 +101,18 @@ export function releaseOwnedLeases(
       .where('lease_owner', '=', owner)
       .where('status', 'in', leasedStatuses)
       .$call((query) =>
-        task
-          ? query.where('id', '=', task.id).where('workspace_id', '=', task.workspace_id)
+        tasks
+          ? query
+              .where(
+                'id',
+                'in',
+                tasks.map((task) => task.id),
+              )
+              .where(
+                'workspace_id',
+                'in',
+                tasks.map((task) => task.workspace_id),
+              )
           : query,
       )
       .forUpdate()

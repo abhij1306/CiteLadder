@@ -1,6 +1,7 @@
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export function SelectionDock({
   label,
@@ -15,7 +16,9 @@ export function SelectionDock({
     <DockLayer>
       {summary === null ? null : (
         <DockBar label={label} slidesIn>
-          <span className="text-body text-ink px-2 whitespace-nowrap tabular-nums">{summary}</span>
+          <span className={cn(textRoleClass('plain'), 'px-2 whitespace-nowrap tabular-nums')}>
+            {summary}
+          </span>
           {children}
         </DockBar>
       )}

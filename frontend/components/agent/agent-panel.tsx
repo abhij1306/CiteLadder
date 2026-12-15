@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { AgentFailureNotice } from '@/components/agent/agent-failure-notice';
@@ -11,24 +11,24 @@ import { useChatConnectors } from '@/components/agent/use-chat-connectors';
 import { useFollowLatest } from '@/components/agent/use-follow-latest';
 import { useChatDetail, useCreateChat } from '@/components/agent/use-chat-turns';
 import { isAgentPath } from '@/lib/navigation/app-routes';
-import { TextLink } from '@/components/ui/text-link';
 import { Button } from '@/components/ui/button';
 import { DockedThread } from '@/components/ui/chat-dock';
 import { Drawer } from '@/components/ui/drawer';
 import { Icon } from '@/components/ui/icon';
-import { ICONS } from '@/lib/icons';
+import { Plus } from '@/lib/icons';
 import { Inline } from '@/components/ui/layout';
 import { Text } from '@/components/ui/typography';
 import { contextChips, withoutContext, type AgentHandoff } from '@/lib/agent/handoff';
 import { useAgentPanel } from '@/lib/agent/panel-context';
 import { useAgentAccess } from '@/lib/agent/use-agent-access';
-import type { AgentChatDetail } from '@/lib/api/agent';
+import type { AgentChatDetail, AgentOutput } from '@/lib/api/agent';
 import { useProjectHref } from '@/lib/navigation/project-destination';
 import { useProjectContext } from '@/lib/project/project-context';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { DraftSheet } from '@/components/ui/draft-sheet';
 import { revisionDraft } from '@/components/agent/revision-draft';
 import { StateBlock } from '@/components/ui/state-block';
+import { QuietLink } from '@/components/ui/actions';
 
 const EMPTY_SEED: AgentHandoff = { context: {} };
 
@@ -63,18 +63,12 @@ export function AgentPanel() {
           toolbar={
             <Inline wrap justify="end">
               <Button variant="quiet" onClick={() => panel.setChat(null)}>
-                <Icon icon={ICONS.newChat} />
+                <Icon icon={Plus} />
                 New chat
               </Button>
-              <TextLink
-                text="link"
-                underline="hover"
-                box="go"
-                href={`/agent/chats/${chatId}`}
-                onClick={close}
-              >
+              <QuietLink href={`/agent/chats/${chatId}`} onClick={close}>
                 Open in Agent
-              </TextLink>
+              </QuietLink>
             </Inline>
           }
         />
@@ -218,10 +212,29 @@ function PanelConversation({
   const navigate = useNavigate();
   const projectHref = useProjectHref();
   const thread = useChatThread(workspaceId, detail);
-  const openOutput = () => {
-    onLeave();
-    navigate(projectHref(`/agent/chats/${chatId}`));
-  };
+  const renderOutput = useCallback(
+    (output: AgentOutput) => (
+      <DraftSheet
+        as="div"
+        {...revisionDraft(output.latest_revision)}
+        title={output.latest_revision.title}
+        actions={
+          <Button
+            variant="quiet"
+            onClick={() => {
+              onLeave();
+              navigate(projectHref(`/agent/chats/${chatId}`));
+            }}
+          >
+            Open output
+          </Button>
+        }
+      >
+        <Text variant="caption">Document {output.number}</Text>
+      </DraftSheet>
+    ),
+    [chatId, navigate, onLeave, projectHref],
+  );
   const { scrollRef, showJump, jumpToLatest } = useFollowLatest();
   return (
     <DockedThread
@@ -238,24 +251,7 @@ function PanelConversation({
       }
     >
       {toolbar}
-      <ChatConversation
-        thread={thread}
-        detail={detail}
-        renderOutput={(output) => (
-          <DraftSheet
-            as="div"
-            {...revisionDraft(output.latest_revision)}
-            title={output.latest_revision.title}
-            actions={
-              <Button variant="secondary" onClick={openOutput}>
-                Open output
-              </Button>
-            }
-          >
-            <Text variant="caption">Document {output.number}</Text>
-          </DraftSheet>
-        )}
-      />
+      <ChatConversation thread={thread} detail={detail} renderOutput={renderOutput} />
     </DockedThread>
   );
 }

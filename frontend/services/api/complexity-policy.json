@@ -78,7 +78,6 @@
       "services/api/src/site-health/analysis/rules.ts::applicability": 14,
       "services/api/src/site-health/analysis/source-support.ts::recordAnchor": 15,
       "services/api/src/site-health/archetypes.ts::assessArchetype": 13,
-      "services/api/src/site-health/change-snapshot.ts::persistChangeSnapshot": 19,
       "services/api/src/site-health/issue-states.ts::write": 16,
       "services/api/src/site-health/planner.ts::createCrawl": 15,
       "services/api/src/site-health/reads/pages.ts::pageDetail": 22,
@@ -108,9 +107,7 @@
       "services/api/test/models.test.ts": 927,
       "services/api/test/projects.test.ts": 1267,
       "services/api/test/schema-constraints.test.ts": 973,
-      "services/api/test/site-health-acquisition.test.ts": 1091,
       "services/api/test/site-health-analysis.test.ts": 1309,
-      "services/api/test/site-health-analyze.test.ts": 840,
       "services/api/test/site-health-reads.test.ts": 1696,
       "services/api/test/site-health-terminal-publication.test.ts": 1059,
       "services/api/test/visibility-reads.test.ts": 1059

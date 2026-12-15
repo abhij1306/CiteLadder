@@ -7,6 +7,9 @@ import { auditPolicy } from '../audits/config.ts';
 import { auditEvent, transitionAudit } from '../audits/state.ts';
 import type { ClaimValues, LeaseWriter } from '../schedules/leased.ts';
 import { AUDIT_LANE, TaskQueue, type ClaimFilter } from './task-queue.ts';
+import { failureFacts, getLogger } from '../logging.ts';
+
+const logger = getLogger('queue.audit');
 
 export type AuditTask = Selectable<AuditTasks>;
 export type ClaimedAuditTask = AuditTask & { lease_owner: string };
@@ -45,7 +48,7 @@ export async function ownedAuditTask(db: Database, claimed: AuditTask, owner: st
     .where('id', '=', claimed.audit_id)
     .where('workspace_id', '=', claimed.workspace_id)
     .where('project_id', '=', claimed.project_id)
-    .forUpdate()
+    .forNoKeyUpdate()
     .executeTakeFirst();
   if (!audit || auditPolicy.constants.audit_terminal_statuses.includes(audit.status)) return null;
   const task = await db
@@ -83,6 +86,21 @@ export function parkAuditTask(
     .where('audit_id', '=', task.audit_id)
     .where('workspace_id', '=', task.workspace_id)
     .execute();
+}
+
+export async function wakeCapacityWaiters(db: Database, taskIds: readonly string[], at: Date) {
+  if (!taskIds.length) return;
+  try {
+    await db
+      .updateTable(table)
+      .set({ available_at: at })
+      .where('id', 'in', taskIds)
+      .where('status', '=', statuses.capacity_wait)
+      .where('available_at', '>', at)
+      .execute();
+  } catch (error) {
+    logger.warning('audit_capacity_wake_failed', { tasks: taskIds.length, ...failureFacts(error) });
+  }
 }
 
 export class AuditQueue {

@@ -30,7 +30,7 @@ export function ActionsScreen() {
   const view = useActionFilters();
   const location = useLocation();
   const lead: ActionStatus = view.statuses.includes('open') ? 'open' : (view.statuses[0] ?? 'open');
-  const primary = useStatusTree(scope, view, lead);
+  const primary = useStatusTree({ scope, view, status: lead });
   const [arrived] = useState(() => {
     const parsed = listJumpSchema.safeParse(location.state);
     return parsed.success && view.groupBy === 'goal' ? parsed.data : null;
@@ -63,30 +63,34 @@ export function ActionsScreen() {
     view.setGroupBy('goal');
   };
 
-  if (!view.filtered && counts && Object.values(counts).every((count) => count === 0))
-    return (
-      <ReportPage>
-        <StateBlock
-          kind="empty"
-          icon={ListChecks}
-          heading="No actions yet"
-          action={<CreateMenu />}
-        />
-      </ReportPage>
-    );
+  const neverHad =
+    !view.filtered && counts !== undefined && Object.values(counts).every((count) => count === 0);
 
   return (
     <ActionsPageContext value={{ scope, view, levels, selection }}>
-      <ReportPage filters={actionsToolbar({ scope, view, newCount: counts?.open })}>
-        <GoalStrip goals={primary.data?.goals} failed={primary.isError} onJump={jump} />
-        <Section>
-          <SectionContent>
-            {view.statuses.map((status) => (
-              <StatusSection key={status} status={status} count={counts?.[status]} />
-            ))}
-          </SectionContent>
-        </Section>
-        <BulkBar />
+      <ReportPage
+        filters={actionsToolbar({ scope, view, newCount: counts?.open, create: !neverHad })}
+      >
+        {neverHad ? (
+          <StateBlock
+            kind="empty"
+            icon={ListChecks}
+            heading="No actions yet"
+            action={<CreateMenu />}
+          />
+        ) : (
+          <>
+            <GoalStrip goals={primary.data?.goals} failed={primary.isError} onJump={jump} />
+            <Section>
+              <SectionContent>
+                {view.statuses.map((status) => (
+                  <StatusSection key={status} status={status} count={counts?.[status]} />
+                ))}
+              </SectionContent>
+            </Section>
+            <BulkBar />
+          </>
+        )}
       </ReportPage>
     </ActionsPageContext>
   );

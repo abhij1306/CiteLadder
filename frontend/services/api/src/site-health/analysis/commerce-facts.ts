@@ -7,14 +7,15 @@ import {
 } from '../../web-evidence/html.ts';
 import { policy } from '../../config.ts';
 import { squash } from './policy.ts';
-import { regionText, type PageScope } from './regions.ts';
+import { outsideContainers, regionText, type PageScope } from './regions.ts';
 import { widen } from '../../widen.ts';
 
 const MAX_BREADCRUMBS = policy.site_health.architecture.max_breadcrumb_items;
-const PRICE = /(?:[$£€₹]|AUD|USD|CAD|NZD|GBP|EUR|INR)\s*\d[\d,.]*(?:\.\d{1,2})?/iu;
+const PRICE =
+  /(?:(?:CA|US|AU|NZ|C|A)?\$|[£€₹]|AUD|USD|CAD|NZD|GBP|EUR|INR)\s*\d[\d,.]*(?:\.\d{1,2})?/u;
+const visible = policy.commerce.visible_price;
 const AVAILABILITY =
   /\b(?:in stock|out of stock|sold out|pre-?order|backorder(?:ed)?|(?:un)?available for (?:order|purchase|pickup))\b/iu;
-const PRICE_CONTEXT_CHARS = 48;
 const PRODUCT_TOKENS = ['product-card', 'product_card', 'productgrid', 'product-tile'];
 const CATEGORY_TOKENS = ['subcategory', 'category-card', 'department', 'collection-card'];
 const PRODUCT_SEGMENTS = new Set(['product', 'products']);
@@ -28,6 +29,7 @@ export function emptyCommerceFacts() {
     category_links: widen<Link[]>([]),
     category_role: 'unknown',
     visible_price: '',
+    visible_list_price: '',
     visible_availability: '',
   };
 }
@@ -110,12 +112,60 @@ function cards(page: PageScope) {
   return { products, categories };
 }
 
+const ownTokens = (node: HtmlElement) =>
+  ['class', 'id', 'itemprop', 'data-testid']
+    .map((name) => attribute(node, name).toLowerCase())
+    .join(' ');
+const hasToken = (node: HtmlElement, tokens: readonly string[]) => {
+  const own = ownTokens(node);
+  return tokens.some((token) => own.includes(token));
+};
+const listPart = (node: HtmlElement) =>
+  STRUCK.has(node.tagName) || hasToken(node, visible.list_tokens);
+
+const STRUCK = new Set(['s', 'del', 'strike']);
+
+function shielded(node: HtmlElement, region: PageScope['region']) {
+  for (let current = parentElement(node); current && current !== region;) {
+    if (STRUCK.has(current.tagName) || hasToken(current, visible.excluded_tokens)) return true;
+    current = parentElement(current);
+  }
+  return false;
+}
+
+function priceElement(page: PageScope) {
+  for (const node of elements(page.region)) {
+    if (node === page.region || !hasToken(node, visible.element_tokens) || listPart(node)) continue;
+    if (hasToken(node, visible.excluded_tokens)) continue;
+    if (!outsideContainers(node, page.cards) || shielded(node, page.region)) continue;
+    const lists = new Set([...elements(node)].filter((part) => part !== node && listPart(part)));
+    const text = squash(regionText(node, lists));
+    if (PRICE.test(text)) {
+      const list = [...lists]
+        .map((part) => squash(regionText(part)))
+        .find((value) => PRICE.test(value));
+      return { node, text, list: list ?? '' };
+    }
+  }
+  return null;
+}
+
+function visiblePrice(page: PageScope) {
+  const found = priceElement(page);
+  if (!found) return { visible_price: '', visible_list_price: '', visible_price_context: '' };
+  const parent = parentElement(found.node);
+  const context = parent ? squash(regionText(parent)) : found.text;
+  return {
+    visible_price: found.text.slice(0, visible.text_max_chars),
+    visible_list_price: found.list.slice(0, visible.text_max_chars),
+    visible_price_context: context.slice(0, visible.text_max_chars),
+  };
+}
+
 export function commerceFacts(page: PageScope) {
   const trail = breadcrumbs(page);
   const { products, categories } = cards(page);
   const text = regionText(page.region, page.cards);
-  const price = PRICE.exec(text);
-  const start = price ? Math.max(0, price.index - PRICE_CONTEXT_CHARS) : 0;
   let role = 'unknown';
   if (products.length) role = 'leaf';
   else if (categories.length) role = 'hub';
@@ -125,10 +175,7 @@ export function commerceFacts(page: PageScope) {
     product_cards: products,
     category_links: categories,
     category_role: role,
-    visible_price: price?.[0].slice(0, 64) ?? '',
+    ...visiblePrice(page),
     visible_availability: AVAILABILITY.exec(text)?.[0].slice(0, 64) ?? '',
-    visible_price_context: price
-      ? squash(text.slice(start, price.index + price[0].length + PRICE_CONTEXT_CHARS))
-      : '',
   };
 }

@@ -10,6 +10,7 @@ import { strictValidate } from '@citeladder/contracts/validation';
 import { apiClient } from './client';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
+import { afterMutation } from './mutation-callbacks';
 
 const notesPath = (scope: ProjectScope) => `/projects/${scope.projectId}/notes`;
 
@@ -40,8 +41,7 @@ export const projectNoteMutations = {
           }),
           'project-notes.create',
         ),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_note, _input, _result, { client }) => refreshNotes(client),
+      onSuccess: afterMutation(({ client }) => refreshNotes(client)),
     }),
   delete: (scope: ProjectScope) =>
     mutationOptions({
@@ -49,7 +49,6 @@ export const projectNoteMutations = {
         apiClient.delete<void>(`${notesPath(scope)}/${noteId}`, {
           workspaceId: scope.workspaceId,
         }),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_data, _noteId, _result, { client }) => refreshNotes(client),
+      onSuccess: afterMutation(({ client }) => refreshNotes(client)),
     }),
 };

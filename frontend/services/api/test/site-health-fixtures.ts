@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Insertable, RawBuilder } from 'kysely';
 import type { Database } from '../src/db/database.ts';
+import { timeOrderedId } from '../src/db/ids.ts';
 import type { SiteCrawls } from '../src/generated/db-schema.ts';
 import { policy } from '../src/config.ts';
 import {
@@ -123,7 +124,6 @@ export class SiteFixtures extends VisibilityFixtures {
         requested_url: seed.root,
         url_hash: id.replaceAll('-', '').padEnd(64, '0'),
         idempotency_key: id,
-        depth: 0,
         generation: 0,
         status: 'queued',
         priority: options.priority ?? 0,
@@ -144,7 +144,7 @@ export class SiteFixtures extends VisibilityFixtures {
   async redirect(seed: SiteSeed, from: string, to?: string) {
     const requested = canonicalIdentity(from, seed.root).url;
     const final = to ? canonicalIdentity(to, seed.root).url : null;
-    const taskId = await this.task(seed, 'discover');
+    const taskId = await this.task(seed, 'analyze');
     await this.siteDb
       .updateTable('site_crawl_tasks')
       .set({ requested_url: requested, status: final ? 'succeeded' : 'failed' })
@@ -172,7 +172,7 @@ export class SiteFixtures extends VisibilityFixtures {
           extractor_version: policy.site_health.versions.extractor,
           fetched_at: now,
           created_at: now,
-          fetch_purpose: 'discover',
+          fetch_purpose: 'analyze',
           acquisition_policy_version: 'fixture',
           acquisition_transport: 'recorded',
           acquisition_trigger: 'fixture',
@@ -237,6 +237,7 @@ export class SiteFixtures extends VisibilityFixtures {
       siteUrlId?: string;
       observed?: boolean;
       fetchedAt?: Date | RawBuilder<Date>;
+      statusCode?: number;
     } = {},
   ) {
     const identity = canonicalIdentity(path, seed.root);
@@ -254,7 +255,6 @@ export class SiteFixtures extends VisibilityFixtures {
           display_url: identity.url,
           host: 'example.test',
           item_kind: 'page',
-          depth: 0,
           corpus_disposition: 'eligible',
           disposition_reason: '',
           disposition_version: 'fixture',
@@ -264,7 +264,7 @@ export class SiteFixtures extends VisibilityFixtures {
           last_seen_crawl_id: seed.crawlId,
           latest_content_type: 'text/html',
           latest_source_kind: 'root',
-          latest_title: '',
+          latest_title: typeof facts.title === 'string' ? facts.title : '',
         })
         .execute();
     const taskId = await this.task(seed, 'analyze');
@@ -278,7 +278,7 @@ export class SiteFixtures extends VisibilityFixtures {
         task_id: taskId,
         requested_url: identity.url,
         final_url: identity.url,
-        status_code: 200,
+        status_code: options.statusCode ?? 200,
         content_type: 'text/html',
         content_hash: randomUUID().replaceAll('-', ''),
         normalized_facts: JSON.stringify(facts),
@@ -312,16 +312,13 @@ export class SiteFixtures extends VisibilityFixtures {
           final_url: identity.url,
           status_code: 200,
           content_type: 'text/html',
-          depth: 0,
           title: '',
-          rewrite_reason: '',
-          rewrite_version: '',
           value_kind: '',
           value_priority: 0,
           created_at: now,
         })
         .execute();
-    const analysisId = randomUUID();
+    const analysisId = timeOrderedId();
     await this.siteDb
       .insertInto('site_page_analyses')
       .values({
@@ -477,7 +474,6 @@ export class SiteFixtures extends VisibilityFixtures {
         display_url: identity.url,
         host: 'example.test',
         item_kind: 'page',
-        depth: 0,
         corpus_disposition: 'eligible',
         disposition_reason: '',
         disposition_version: 'fixture',
@@ -518,48 +514,6 @@ export class SiteFixtures extends VisibilityFixtures {
       .execute();
     return { siteUrlId, taskId, url: identity.url, hash: identity.hash };
   }
-  async discover(
-    seed: SiteSeed,
-    urlHash: string,
-    status: string,
-    facts: Record<string, unknown> | null,
-  ) {
-    const taskId = await this.task(seed, 'discover');
-    await this.siteDb
-      .updateTable('site_crawl_tasks')
-      .set({ url_hash: urlHash, status })
-      .where('id', '=', taskId)
-      .execute();
-    if (!facts) return { taskId, artifactId: null };
-    const artifactId = randomUUID();
-    const now = new Date();
-    await this.siteDb
-      .insertInto('site_fetch_artifacts')
-      .values({
-        id: artifactId,
-        workspace_id: seed.workspaceId,
-        crawl_id: seed.crawlId,
-        task_id: taskId,
-        requested_url: seed.root,
-        final_url: seed.root,
-        status_code: 200,
-        content_type: 'text/html',
-        content_hash: randomUUID().replaceAll('-', ''),
-        normalized_facts: JSON.stringify(facts),
-        extractor_version: policy.site_health.versions.extractor,
-        fetched_at: now,
-        created_at: now,
-        fetch_purpose: 'discover',
-        acquisition_policy_version: 'fixture',
-        acquisition_transport: 'recorded',
-        acquisition_trigger: 'fixture',
-        http_version: 'HTTP/1.1',
-        impersonation_profile: '',
-      })
-      .execute();
-    return { taskId, artifactId };
-  }
-
   async snapshot(seed: SiteSeed, coverage = 'partial') {
     const id = randomUUID();
     const versions = policy.site_health.versions;

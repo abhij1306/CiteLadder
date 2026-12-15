@@ -28,7 +28,6 @@ export const inventoryRowSchema = responseObject({
   title: z.string().nullable(),
   content_type: z.string().nullable(),
   source: siteUrlSourceSchema.nullable(),
-  depth: z.number().int().nullable(),
   monitored: z.boolean(),
   first_seen_at: z.string().nullable(),
   last_seen_at: z.string().nullable(),
@@ -49,24 +48,6 @@ export const monitoredQuotaSchema = responseObject({
   limit: z.number().int(),
 });
 
-const monitoredUrlSchema = responseObject({
-  site_url_id: uuid(),
-  normalized_url: z.string(),
-  display_url: z.string(),
-  title: z.string().nullable(),
-  active: z.boolean(),
-  selection_source: z.enum(['free_sample', 'bootstrap']),
-  selected_at: z.string().nullable(),
-  deselected_at: z.string().nullable(),
-});
-
-export const monitoredUrlsResponseSchema = responseObject({
-  project_id: uuid(),
-  monitored_urls: z.array(monitoredUrlSchema),
-  quota: monitoredQuotaSchema,
-});
-
 export type InventoryPage = z.infer<typeof inventoryPageSchema>;
 export type SiteCrawlListPage = z.infer<typeof siteCrawlListPageSchema>;
 export type SiteCrawlListItem = z.infer<typeof siteCrawlListItemSchema>;
-export type MonitoredUrlsResponse = z.infer<typeof monitoredUrlsResponseSchema>;

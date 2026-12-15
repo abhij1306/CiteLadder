@@ -22,7 +22,7 @@ afterAll(async () => {
 });
 
 type Page = Awaited<ReturnType<SiteFixtures['page']>>;
-type Measures = { indexable: boolean; web: number; aeo: number | null; depth: number };
+type Measures = { indexable: boolean; web: number; aeo: number | null };
 
 async function get(seed: SiteSeed, path: string) {
   return app.request(`/api/v1${path}`, {
@@ -63,12 +63,11 @@ async function measuredPage(seed: SiteSeed, path: string, measures: Measures) {
       project_id: seed.projectId,
       crawl_id: seed.crawlId,
       site_url_id: page.id,
-      inbound_count: 10 - measures.depth,
+      inbound_count: 1,
       outbound_count: 0,
       main_content_inbound_count: 0,
       main_content_outbound_count: 0,
       nofollow_inbound_count: 0,
-      depth_from_home: measures.depth,
       source_page_count: 1,
       authority_share: 0,
       authority_rank: 1,
@@ -98,18 +97,17 @@ async function currentIssue(seed: SiteSeed, page: Page, ruleId: string) {
   await refreshIssueCurrency(db, await loadCrawl(db, seed.workspaceId, seed.crawlId));
 }
 
-it('filter pages by current issue, indexability, depth and score in the list, its cursor and its export', async () => {
+it('filter pages by current issue, indexability and score in the list, its cursor and its export', async () => {
   const seed = await fixtures.crawl();
   const outsider = await fixtures.crawl();
-  const home = await measuredPage(seed, '/', { indexable: true, web: 90, aeo: 49.4, depth: 0 });
+  const home = await measuredPage(seed, '/', { indexable: true, web: 90, aeo: 49.4 });
   const deep = await measuredPage(seed, '/a/b/c', {
     indexable: false,
     web: 40,
     aeo: null,
-    depth: 3,
   });
-  await measuredPage(seed, '/clean', { indexable: true, web: 79.4, aeo: 80, depth: 1 });
-  const stranger = await measuredPage(outsider, '/', { indexable: true, web: 0, aeo: 0, depth: 0 });
+  await measuredPage(seed, '/clean', { indexable: true, web: 79.4, aeo: 80 });
+  const stranger = await measuredPage(outsider, '/', { indexable: true, web: 0, aeo: 0 });
   await currentIssue(seed, home, 'technical.indexable');
   await currentIssue(seed, deep, 'technical.indexable');
   await currentIssue(seed, deep, 'web.accessibility_form_names');
@@ -124,9 +122,6 @@ it('filter pages by current issue, indexability, depth and score in the list, it
   expect(await paths('with_issues=true')).toEqual(['/', '/a/b/c']);
   expect(await paths('indexable=false')).toEqual(['/a/b/c']);
   expect(await paths('indexable=true')).toEqual(['/', '/clean']);
-  expect(await paths('min_depth=1&max_depth=2')).toEqual(['/clean']);
-  expect(await paths('min_depth=1')).toEqual(['/a/b/c', '/clean']);
-  expect(await paths('max_depth=0')).toEqual(['/']);
   expect(await paths('score_role=web_fundamentals&max_score=79')).toEqual(['/a/b/c', '/clean']);
   expect(await paths('score_role=aeo_readiness&max_score=49')).toEqual(['/']);
   expect((await get(seed, `/site-crawls/${seed.crawlId}/pages?max_score=49`)).status).toBe(422);
@@ -149,13 +144,11 @@ it('filter pages by current issue, indexability, depth and score in the list, it
     'rule=web.accessibility_form_names',
     'rule=technical.indexable&with_issues=true',
     'rule=technical.indexable&indexable=true',
-    'rule=technical.indexable&min_depth=0',
-    'rule=technical.indexable&max_depth=9',
     'rule=technical.indexable&score_role=web_fundamentals&max_score=100',
   ])
     expect((await resume(other)).status, other).toBe(400);
 
-  const filters = 'rule=technical.indexable&indexable=true&max_depth=2';
+  const filters = 'rule=technical.indexable&indexable=true';
   const csv = await (
     await get(seed, `/site-crawls/${seed.crawlId}/export.csv?view=pages&${filters}`)
   ).text();

@@ -12,7 +12,7 @@ import {
 } from '../safe-fetch.ts';
 import {
   acquisitionSettings,
-  authorizeAcquisition,
+  cachedAcquisitionControl,
   PageAcquirer,
   respectRobots,
   type RobotsChoice,
@@ -39,6 +39,7 @@ export function siteFetchSettings(env: SettingSource = process.env) {
     acquisition: acquisitionSettings(env),
     perHostDelay: Number(value('per_host_delay_seconds')),
     perHostConcurrency: Number(value('per_host_concurrency')),
+    controlCacheSeconds: Number(value('acquisition_control_cache_seconds')),
     rateLimitCooldown: Number(value('rate_limit_cooldown_seconds')),
     maxCrawlDelay: Number(value('max_crawl_delay_seconds')),
     maxWireBytes: Number(value('max_response_wire_bytes')),
@@ -116,7 +117,7 @@ export class SitePageFetcher {
   ) {
     this.settings = settings;
     this.acquirer = new PageAcquirer(
-      (url) => authorizeAcquisition(db, url),
+      cachedAcquisitionControl(db, settings.controlCacheSeconds),
       fetcher,
       settings.acquisition,
       settings.perHostDelay,

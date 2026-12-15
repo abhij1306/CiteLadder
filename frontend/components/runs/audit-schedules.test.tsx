@@ -158,7 +158,9 @@ describe('AuditSchedules', () => {
   });
 
   it('reports a failed schedules read without calling the list empty', async () => {
-    listSchedules.mockRejectedValue(new ApiError('Schedules are unavailable.', 400, ''));
+    listSchedules.mockRejectedValue(
+      new ApiError({ message: 'Schedules are unavailable.', status: 400, body: '' }),
+    );
     renderWithProviders(
       <RoutedSchedules projectId="11111111-1111-4111-8111-111111111111" promptSets={[]} />,
     );
@@ -212,9 +214,11 @@ describe('AuditSchedules', () => {
 
     await waitFor(() =>
       expect(updateSchedule).toHaveBeenCalledWith(
-        projectId,
-        '44444444-4444-4444-8444-444444444444',
-        { enabled: true },
+        {
+          projectId,
+          scheduleId: '44444444-4444-4444-8444-444444444444',
+          input: { enabled: true },
+        },
         { workspaceId: WORKSPACE_ID },
       ),
     );
@@ -260,7 +264,10 @@ describe('AuditSchedules', () => {
     await user.click(await screen.findByRole('button', { name: 'Schedule actions' }));
     await user.click(screen.getByRole('menuitem', { name: 'Pause' }));
     await waitFor(() =>
-      expect(updateSchedule).toHaveBeenCalledWith(projectId, scheduleId, { enabled: false }, scope),
+      expect(updateSchedule).toHaveBeenCalledWith(
+        { projectId, scheduleId, input: { enabled: false } },
+        scope,
+      ),
     );
 
     await user.click(screen.getByRole('button', { name: 'Schedule actions' }));
@@ -271,16 +278,18 @@ describe('AuditSchedules', () => {
     await user.click(within(editor).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(updateSchedule).toHaveBeenLastCalledWith(
-        projectId,
-        scheduleId,
         {
-          prompt_set_id: '22222222-2222-4222-8222-222222222222',
-          audit_scope: 'brand',
-          cadence: 'daily',
-          interval_minutes: null,
-          timezone: 'Asia/Kolkata',
-          engines: ['chatgpt'],
-          market_ids: [null],
+          projectId,
+          scheduleId,
+          input: {
+            prompt_set_id: '22222222-2222-4222-8222-222222222222',
+            audit_scope: 'brand',
+            cadence: 'daily',
+            interval_minutes: null,
+            timezone: 'Asia/Kolkata',
+            engines: ['chatgpt'],
+            market_ids: [null],
+          },
         },
         scope,
       ),

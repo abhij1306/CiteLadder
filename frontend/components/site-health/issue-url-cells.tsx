@@ -24,7 +24,6 @@ export const LEAD_COLUMNS: readonly DataTableColumn[] = [
 ];
 export const METRIC_COLUMNS: readonly DataTableColumn[] = [
   { key: 'inlinks', label: 'Linked from', kind: 'number', width: 'figure' },
-  { key: 'depth', label: 'Depth', kind: 'number', width: 'figure' },
   { key: 'web', label: 'Web fundamentals', kind: 'number', width: 'figure', priority: 'low' },
   { key: 'aeo', label: 'AEO', kind: 'number', width: 'figure' },
 ];
@@ -144,13 +143,6 @@ export function MetricCells({ row }: Readonly<{ row: PageSummary }>) {
           <Absence state="not_measured" />
         ) : (
           formatCount(row.inbound_count)
-        )}
-      </TableCell>
-      <TableCell numeric>
-        {row.depth_from_home === null ? (
-          <Absence state="not_measured" />
-        ) : (
-          formatCount(row.depth_from_home)
         )}
       </TableCell>
       <TableCell numeric>

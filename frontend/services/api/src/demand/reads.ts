@@ -88,6 +88,14 @@ function evidenceIdCount(key: 'source_metric_row_ids' | 'source_artifact_ids') {
 
 export async function latestDemand(db: Database, workspaceId: string, projectId: string) {
   const scope = new WorkspaceScope(workspaceId);
+  const newest = scope
+    .selectFrom(db, 'demand_snapshots')
+    .select('id')
+    .where('project_id', '=', projectId)
+    .orderBy('window_end', 'desc')
+    .orderBy('created_at', 'desc')
+    .orderBy('id', 'desc')
+    .limit(1);
   const snapshot = await scope
     .selectFrom(db, 'demand_snapshots')
     .select([
@@ -99,14 +107,11 @@ export async function latestDemand(db: Database, workspaceId: string, projectId:
       'comparison',
       'formula_version',
       'analyzer_version',
-      sql<number>`jsonb_array_length(source_artifact_ids)`.as('source_artifact_count'),
-      sql<number>`jsonb_array_length(source_metric_row_ids)`.as('source_metric_row_count'),
+      'source_artifact_count',
+      'source_metric_row_count',
     ])
     .select(timestampColumns())
-    .where('project_id', '=', projectId)
-    .orderBy('window_end', 'desc')
-    .orderBy('created_at', 'desc')
-    .orderBy('id', 'desc')
+    .where('id', '=', newest)
     .executeTakeFirst();
   if (!snapshot) throw notFound('Demand snapshot');
   const signals = await scope

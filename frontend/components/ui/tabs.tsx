@@ -6,6 +6,7 @@ import {
   useState,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import * as TabsPrimitive from '@radix-ui/react-tabs';
 
@@ -24,6 +25,7 @@ import { useMediaQuery } from '@/lib/use-media-query';
 import { formatCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import './tabs.css';
+import { textRoleClass } from '@/components/ui/text-role';
 
 const TAB_STRIP =
   'relative inline-flex max-w-full shrink-0 items-stretch overflow-x-auto scrollbar-none [&::-webkit-scrollbar]:hidden';
@@ -53,13 +55,55 @@ function useRevealSelected(selected: string | null) {
   return strip;
 }
 
+function placeGlider(strip: HTMLElement, bar: HTMLElement) {
+  const box = strip.querySelector<HTMLElement>(SELECTED_ITEM)?.getBoundingClientRect();
+  if (!box || box.width === 0) {
+    delete strip.dataset.tabGlide;
+    return;
+  }
+  const placed = 'tabGlide' in strip.dataset;
+  if (!placed) bar.style.transition = 'none';
+  const start = box.left - strip.getBoundingClientRect().left - strip.clientLeft + strip.scrollLeft;
+  bar.style.translate = `${start}px`;
+  bar.style.width = `${box.width}px`;
+  strip.dataset.tabGlide = '';
+  if (placed) return;
+  bar.getBoundingClientRect();
+  bar.style.transition = '';
+}
+
+function useTabGlider(
+  strip: RefObject<HTMLDivElement | null>,
+  { selected, count }: Readonly<{ selected: string | null; count: number }>,
+) {
+  const glider = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const list = strip.current;
+    const bar = glider.current;
+    if (!list || !bar) return;
+    const place = () => placeGlider(list, bar);
+    place();
+    if (typeof ResizeObserver === 'undefined') return;
+    const resized = new ResizeObserver(place);
+    resized.observe(list);
+    for (const tab of list.querySelectorAll('[data-tab-face]')) resized.observe(tab);
+    return () => resized.disconnect();
+  }, [strip, selected, count]);
+  return glider;
+}
+
+const TAB_GLIDER =
+  'bg-nav-bar h-nav-bar duration-slide ease-fluid pointer-events-none absolute bottom-0 left-0 opacity-0 transition-[translate,width] motion-reduce:transition-none';
+
 const TAB_KIND = {
   tab: {
     base: 'min-h-control-md self-stretch px-4',
+    rest: undefined,
     current: 'tab-line',
   },
   segment: {
-    base: cn(SEGMENT_FACE, 'rounded-tray-item px-4'),
+    base: cn(SEGMENT_FACE, 'rounded-tray-item px-segment-x'),
+    rest: 'not-disabled:hover:overlay-hover not-disabled:active:overlay-pressed',
     current: SEGMENT_CURRENT,
   },
 } as const;
@@ -70,9 +114,12 @@ export function tabFace({
   className,
 }: Readonly<{ kind: keyof typeof TAB_KIND; selected: boolean; className?: string }>) {
   return cn(
-    'focus-ring-inset text-label text-ink relative inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-disabled',
+    textRoleClass('label'),
+    'focus-ring-inset relative inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-disabled',
     TAB_KIND[kind].base,
-    selected ? cn('text-ink', TAB_KIND[kind].current) : 'text-ink-2 not-disabled:hover:text-ink',
+    selected
+      ? TAB_KIND[kind].current
+      : cn('text-ink-2 not-disabled:hover:text-ink', TAB_KIND[kind].rest),
     className,
   );
 }
@@ -107,6 +154,9 @@ type TabItem<T extends string> = {
   disabled?: boolean;
 };
 const ActiveTabContext = createContext<string | null>(null);
+
+export const HeldPanelsContext = createContext(false);
+const PanelStackContext = createContext(false);
 
 type TabStripProps<T extends string> = {
   items: readonly TabItem<T>[];
@@ -171,6 +221,7 @@ export function TabRow<T extends string>({ items, ariaLabel, onIntent }: TabRowP
 }
 
 const RAIL_LIST = 'flex min-w-0 flex-col gap-0.5';
+const RAIL_DISABLED = 'disabled:pointer-events-none disabled:opacity-disabled';
 
 export function TabRail<T extends string>({ items, ariaLabel, onIntent }: TabRowProps<T>) {
   const active = useContext(ActiveTabContext);
@@ -186,7 +237,7 @@ export function TabRail<T extends string>({ items, ariaLabel, onIntent }: TabRow
           onMouseEnter={() => onIntent?.(item.value)}
           onFocus={() => onIntent?.(item.value)}
           onKeyDown={pageKeyScrollsPage}
-          className={sidebarNavRowClasses(item.value === active)}
+          className={sidebarNavRowClasses(item.value === active, RAIL_DISABLED)}
         >
           <span className="truncate">{item.label}</span>
           {item.count === undefined ? null : <ControlCount count={item.count} />}
@@ -220,7 +271,8 @@ export function HeldTabRail({
 export function HeldTabRow({
   labels,
   selected,
-}: Readonly<{ labels: readonly string[]; selected?: string }>) {
+  counted = false,
+}: Readonly<{ labels: readonly string[]; selected?: string; counted?: boolean }>) {
   const current = selected !== undefined && labels.includes(selected) ? selected : labels[0];
   return (
     <div
@@ -236,9 +288,19 @@ export function HeldTabRow({
           className={tabFace({ kind: 'tab', selected: label === current })}
         >
           {label}
+          {counted ? <HeldCount /> : null}
         </span>
       ))}
     </div>
+  );
+}
+
+function HeldCount() {
+  return (
+    <span className="relative text-transparent tabular-nums">
+      {'(00)'}
+      <span className="bg-well rounded-control absolute inset-x-0 top-1/2 h-3 -translate-y-1/2" />
+    </span>
   );
 }
 
@@ -270,6 +332,7 @@ function TabStrip<T extends string>({
 }: Readonly<TabStripProps<T> & { kind?: keyof typeof STRIP_ROW }>) {
   const active = useContext(ActiveTabContext);
   const strip = useRevealSelected(active);
+  const glider = useTabGlider(strip, { selected: active, count: items.length });
   return (
     <ScrollFrame>
       {(ref, region) => (
@@ -283,6 +346,9 @@ function TabStrip<T extends string>({
           data-segmented-track={kind === 'section' ? '' : undefined}
           className={cn(TAB_STRIP, STRIP_ROW[kind])}
         >
+          {kind === 'page' ? (
+            <span ref={glider} aria-hidden data-tab-glider="" className={TAB_GLIDER} />
+          ) : null}
           {items.map((item) => (
             <TabsPrimitive.Trigger
               key={item.value}
@@ -320,6 +386,7 @@ export function Tabs<T extends string>({
   ...bar
 }: Readonly<TabsProps<T>>) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const held = useContext(HeldPanelsContext);
   return (
     <TabsRoot value={value} onValueChange={onValueChange} layout={spaced ? 'spaced' : 'flow'}>
       <Inline data-tab-head="" wrap gap="group">
@@ -336,7 +403,11 @@ export function Tabs<T extends string>({
           {actions}
         </Inline>
       </Inline>
-      <TabHeadSlotContext value={slot}>{children}</TabHeadSlotContext>
+      <TabHeadSlotContext value={slot}>
+        <PanelStackContext value={held}>
+          {held ? <TabStack>{children}</TabStack> : children}
+        </PanelStackContext>
+      </TabHeadSlotContext>
     </TabsRoot>
   );
 }
@@ -345,7 +416,8 @@ const TAB_PANEL_BOX = {
   block: undefined,
   shrink: 'min-w-0',
   'fill-column': 'flex min-h-0 flex-1 flex-col',
-  stacked: 'col-start-1 row-start-1 [&[hidden]]:invisible [&[hidden]]:block',
+  stacked: 'col-start-1 row-start-1',
+  held: 'col-start-1 row-start-1 self-start',
 } as const;
 
 export function TabStack({ children }: Readonly<{ children: ReactNode }>) {
@@ -369,11 +441,15 @@ export function TabPanel({
 }>) {
   const activeValue = useContext(ActiveTabContext);
   const inPanel = !useOnPage();
+  const stacked = useContext(PanelStackContext) && box === 'block';
+  if (stacked) box = 'held';
+  const held = box === 'held' || box === 'stacked';
   return (
     <TabsPrimitive.Content
       value={value}
-      forceMount={forceMount}
+      forceMount={stacked || forceMount}
       hidden={activeValue !== value}
+      data-held-panel={held ? '' : undefined}
       data-slot-host={inPanel ? '' : undefined}
       tabIndex={-1}
       className={cn('outline-none', TAB_PANEL_BOX[box])}

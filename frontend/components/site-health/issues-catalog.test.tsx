@@ -350,42 +350,39 @@ describe('IssuesCatalog', () => {
   });
 
   it('lists the pages a site-level architecture finding names, not the homepage it is filed on', async () => {
-    const depth = issue({
-      rule_id: 'architecture.excessive_depth',
-      title: 'Pages buried too deeply',
+    const orphans = issue({
+      rule_id: 'architecture.orphan_pages',
+      title: 'Orphaned pages',
       dimension: 'technical',
       severity: 'medium',
       affected_url_count: 3,
     });
-    const deep = (id: string, path: string, title: string, clicks: number) => ({
+    const orphan = (id: string, path: string, title: string) => ({
       url: `https://acme.com${path}`,
       title,
       page_kind: 'article',
       site_url_id: id,
-      depth_from_home: clicks,
-      parent_site_url_id: URL_A,
     });
-    serveIssues([depth]);
+    serveIssues([orphans]);
     mswServer.use(
       http.get(`${ISSUES}/${ISSUE_A}`, () =>
         HttpResponse.json(
           issueDetail({
-            rule_id: 'architecture.excessive_depth',
+            rule_id: 'architecture.orphan_pages',
             affected_url_count: 3,
             occurrences: [
               occurrence({
-                rule_id: 'architecture.excessive_depth',
+                rule_id: 'architecture.orphan_pages',
                 page_kind: 'homepage',
                 evidence: {
                   count: 3,
                   pages: [
-                    deep(
+                    orphan(
                       'dddddddd-2222-4111-8111-111111111111',
                       '/blogs/news/winner',
                       'Winner announced',
-                      7,
                     ),
-                    deep('dddddddd-3333-4111-8111-111111111111', '/blogs/news/old', '', 5),
+                    orphan('dddddddd-3333-4111-8111-111111111111', '/blogs/news/old', ''),
                   ],
                   page_kind_counts: { article: 3 },
                   coverage_state: 'unknown',
@@ -399,14 +396,12 @@ describe('IssuesCatalog', () => {
     const user = userEvent.setup();
     renderIssues(<IssuesCatalog crawlId={CRAWL} />);
 
-    const dialog = await openIssue(user, 'Pages buried too deeply');
+    const dialog = await openIssue(user, 'Orphaned pages');
     const winner = await within(dialog).findByRole('link', { name: /Winner announced/ });
     expect(winner).toHaveAttribute(
       'href',
       `/site?tab=pages&site_page=${CRAWL}_dddddddd-2222-4111-8111-111111111111`,
     );
-    expect(within(dialog).getByText('7 clicks from the homepage')).toBeInTheDocument();
-    expect(within(dialog).getByText('5 clicks from the homepage')).toBeInTheDocument();
     expect(within(dialog).getByText('Showing 2 of 3 pages.')).toBeInTheDocument();
     expect(within(dialog).queryByRole('link', { name: /Homepage/ })).not.toBeInTheDocument();
   });

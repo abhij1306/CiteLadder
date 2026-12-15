@@ -45,6 +45,7 @@ import {
   promptAnswerPageSchema,
   type PromptAnswerPage,
 } from '@citeladder/contracts/visibility-prompt-answers';
+import { afterMutation } from './mutation-callbacks';
 
 export type RunsPageParams = Readonly<{
   audit_scope?: AuditScope;
@@ -135,9 +136,11 @@ export const runsApi = {
     return strictValidate(auditScheduleSchema, res, 'runs.createSchedule');
   },
   updateSchedule: async (
-    projectId: string,
-    scheduleId: string,
-    input: AuditScheduleUpdateRequest,
+    {
+      projectId,
+      scheduleId,
+      input,
+    }: { projectId: string; scheduleId: string; input: AuditScheduleUpdateRequest },
     options?: ApiRequestOptions,
   ) => {
     const res = await apiClient.patch<AuditSchedule>(
@@ -158,9 +161,11 @@ export const runsApi = {
     return strictValidate(executionEvidenceSchema, res, 'runs.getExecution');
   },
   listPromptExecutions: async (
-    scope: ProjectScope,
-    promptId: string,
-    params: PromptAnswerParams,
+    {
+      scope,
+      promptId,
+      params,
+    }: { scope: ProjectScope; promptId: string; params: PromptAnswerParams },
     options?: ApiRequestOptions,
   ) => {
     const path = withQuery(
@@ -222,7 +227,7 @@ export const runsQueries = {
     queryOptions({
       queryKey: queryKeys.visibility.promptAnswers(scope, promptId, params),
       queryFn: ({ signal }) =>
-        runsApi.listPromptExecutions(scope, promptId, params, { signal, ...scoped(scope) }),
+        runsApi.listPromptExecutions({ scope, promptId, params }, { signal, ...scoped(scope) }),
     }),
 };
 
@@ -245,47 +250,51 @@ export const runsMutations = {
         if (!workspaceId) throw new Error('Workspace is not available.');
         return runsApi.launchAudit(input, { workspaceId });
       },
-      onSuccess: async (audits, _input, _result, { client }) => {
+      onSuccess: afterMutation(async ({ client, data: audits }) => {
         for (const audit of audits)
           client.setQueryData(queryKeys.runs.detail(workspaceId, audit.id), audit);
         await client.invalidateQueries({ queryKey: queryKeys.runs.all });
-      },
+      }),
     }),
   cancel: (workspaceId: string | null, auditId: string) =>
     mutationOptions({
       mutationFn: () => runsApi.cancelAudit(auditId, { workspaceId }),
-      onSuccess: (audit, _input, _result, { client }) => {
+      onSuccess: afterMutation(({ client, data: audit }) => {
         client.setQueryData(queryKeys.runs.detail(workspaceId, auditId), audit);
         return Promise.all([
           client.invalidateQueries({ queryKey: queryKeys.runs.all }),
           refreshAuditResults(client),
         ]);
-      },
+      }),
     }),
   rerunFailures: (workspaceId: string | null, auditId: string) =>
     mutationOptions({
       mutationFn: () => runsApi.rerunFailures(auditId, {}, { workspaceId }),
-      onSuccess: (_audit, _input, _result, { client }) =>
+      onSuccess: afterMutation(({ client }) =>
         client.invalidateQueries({ queryKey: queryKeys.runs.all }),
+      ),
     }),
   createSchedule: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (input: AuditScheduleCreateRequest) =>
         runsApi.createSchedule(scope.projectId, input, scoped(scope)),
-      onSuccess: (_schedule, _input, _result, { client }) =>
+      onSuccess: afterMutation(({ client }) =>
         client.invalidateQueries({ queryKey: queryKeys.runs.schedules(scope) }),
+      ),
     }),
   updateSchedule: (scope: ProjectScope, scheduleId: string) =>
     mutationOptions({
       mutationFn: (input: AuditScheduleUpdateRequest) =>
-        runsApi.updateSchedule(scope.projectId, scheduleId, input, scoped(scope)),
-      onSuccess: (_schedule, _input, _result, { client }) =>
+        runsApi.updateSchedule({ projectId: scope.projectId, scheduleId, input }, scoped(scope)),
+      onSuccess: afterMutation(({ client }) =>
         client.invalidateQueries({ queryKey: queryKeys.runs.schedules(scope) }),
+      ),
     }),
   deleteSchedule: (scope: ProjectScope, scheduleId: string) =>
     mutationOptions({
       mutationFn: () => runsApi.deleteSchedule(scope.projectId, scheduleId, scoped(scope)),
-      onSuccess: (_result, _input, _context, { client }) =>
+      onSuccess: afterMutation(({ client }) =>
         client.invalidateQueries({ queryKey: queryKeys.runs.schedules(scope) }),
+      ),
     }),
 };

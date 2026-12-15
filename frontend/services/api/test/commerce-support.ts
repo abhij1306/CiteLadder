@@ -4,11 +4,17 @@ import { policy } from '../src/config.ts';
 import type { CatalogFormat } from '../src/commerce/catalog-sources.ts';
 import { applyImport, stageImport } from '../src/commerce/import.ts';
 import type { CommerceScope } from '../src/commerce/reads.ts';
-import { SiteFixtures, storedFacts } from './site-health-fixtures.ts';
+import { SiteFixtures, storedFacts, type SiteSeed } from './site-health-fixtures.ts';
+import type { Tenant } from './visibility-fixtures.ts';
 import { prompt, promptSet } from './prompt-fixtures.ts';
 import { testDatabase } from './support.ts';
 
-type CatalogPage = { url: string; kind: 'product' | 'category'; facts: Record<string, unknown> };
+type CatalogPage = {
+  url: string;
+  kind: 'product' | 'category';
+  facts: Record<string, unknown>;
+  status?: number;
+};
 const defaultPages: CatalogPage[] = [false, true].map((product) => {
   const url = product
     ? 'https://example.com/products/widget'
@@ -62,8 +68,13 @@ async function seed(db: Database, pages = defaultPages) {
     })
     .execute();
   const analyses: string[] = [];
-  for (const { url, kind, facts } of pages) {
-    const page = await /* NOSONAR */ fixtures.page(seed, url, storedFacts(facts));
+  for (const { url, kind, facts, status } of pages) {
+    const page = await /* NOSONAR */ fixtures.page(
+      seed,
+      url,
+      storedFacts(facts),
+      status ? { statusCode: status } : {},
+    );
     await db // NOSONAR
       .updateTable('site_page_analyses')
       .set({ page_kind: kind })
@@ -76,8 +87,52 @@ async function seed(db: Database, pages = defaultPages) {
     workspaceId: seed.workspaceId,
     projectId: seed.projectId,
     userId: seed.userId,
+    crawlId: seed.crawlId,
     analyses,
   };
+}
+
+async function recrawl(db: Database, scope: Tenant, pages: CatalogPage[]) {
+  const fixtures = new SiteFixtures(db);
+  const profile = await db
+    .selectFrom('site_health_profiles')
+    .select(['id', 'root_url'])
+    .where('workspace_id', '=', scope.workspaceId)
+    .where('project_id', '=', scope.projectId)
+    .executeTakeFirstOrThrow();
+  const base = await db
+    .selectFrom('site_crawls')
+    .select('created_at')
+    .where('workspace_id', '=', scope.workspaceId)
+    .where('project_id', '=', scope.projectId)
+    .orderBy('created_at', 'desc')
+    .executeTakeFirstOrThrow();
+  const later = new Date(base.created_at.getTime() + 60_000);
+  const tenant: SiteSeed = { ...scope, profileId: profile.id, root: profile.root_url, crawlId: '' };
+  const seed: SiteSeed = {
+    ...tenant,
+    crawlId: await fixtures.sibling(tenant, { created_at: later }),
+  };
+  for (const { url, kind, facts, status } of pages) {
+    const known = await db // NOSONAR
+      .selectFrom('site_urls')
+      .select('id')
+      .where('workspace_id', '=', scope.workspaceId)
+      .where('project_id', '=', scope.projectId)
+      .where('normalized_url', '=', url)
+      .executeTakeFirst();
+    const page = await /* NOSONAR */ fixtures.page(seed, url, storedFacts(facts), {
+      ...(known ? { siteUrlId: known.id } : {}),
+      ...(status ? { statusCode: status } : {}),
+    });
+    await db // NOSONAR
+      .updateTable('site_page_analyses')
+      .set({ page_kind: kind })
+      .where('workspace_id', '=', scope.workspaceId)
+      .where('id', '=', page.analysisId)
+      .execute();
+  }
+  return seed.crawlId;
 }
 
 async function commercePrompt(
@@ -144,6 +199,8 @@ export async function commerceFixture<T>(phase: string, ...args: string[]): Prom
     return await db.transaction().execute(async (trx) => {
       if (phase === 'seed') return (await seed(trx)) as T;
       if (phase === 'pages') return (await seed(trx, JSON.parse(args[0]!))) as T;
+      if (phase === 'recrawl')
+        return (await recrawl(trx, JSON.parse(args[0]!), JSON.parse(args[1]!))) as T;
       if (phase === 'prompt')
         return (await commercePrompt(trx, args[0]!, args[1]!, args[2]!, args[3])) as T;
       throw new Error(`Unknown Commerce fixture phase: ${phase}`);

@@ -30,6 +30,21 @@ function renderDialog(onApply = vi.fn()) {
 }
 
 describe('DateRangeDialog', () => {
+  it('keeps both tab panels mounted so switching tabs moves nothing, with only the shown one exposed', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    const panelOf = (name: string) =>
+      screen.getByRole('radiogroup', { name, hidden: true }).closest('[role=tabpanel]');
+
+    expect(panelOf('Comparison')).toHaveAttribute('hidden');
+    expect(panelOf('Date range')).not.toHaveAttribute('hidden');
+
+    await user.click(screen.getByRole('tab', { name: 'Compare' }));
+
+    expect(panelOf('Date range')).toHaveAttribute('hidden');
+    expect(panelOf('Comparison')).not.toHaveAttribute('hidden');
+  });
+
   it('chooses Custom when the reader clicks into a date, without typing', async () => {
     const user = userEvent.setup();
     const onApply = renderDialog();

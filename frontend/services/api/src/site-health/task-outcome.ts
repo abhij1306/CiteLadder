@@ -24,7 +24,7 @@ export function taskOutcome(failure: {
   return GONE_STATUSES.includes(failure.statusCode ?? 0) ? 'gone' : 'error';
 }
 
-type TaskAlias = 'site_crawl_tasks' | 't';
+type TaskAlias = 'site_crawl_tasks' | 't' | 'k';
 
 export function failedAs(
   task: TaskAlias,
@@ -44,3 +44,20 @@ export function failedAs(
   const or = sql` or `;
   return sql<boolean>`(${sql.join(terms, or)})`;
 }
+
+const BOT_BLOCK_STOP = policy.site_health.crawl.bot_block_stop;
+const BOT_BLOCKED = policy.site_health.page_analysis.acquisition.error_codes.bot_blocked;
+
+export function botBlockCounts(task: TaskAlias) {
+  const status = sql.ref(`${task}.status`);
+  const settled = sql`${status} in ('succeeded', 'failed') and not ${failedAs(task, ['excluded'])}`;
+  const code = sql.ref(`${task}.error_code`);
+  return [
+    sql<number>`count(*) filter (where ${settled})::int`.as('attempted'),
+    sql<number>`count(*) filter (where ${settled} and ${code} = ${BOT_BLOCKED})::int`.as('blocked'),
+  ] as const;
+}
+
+export const botBlockShareReached = (counts: { attempted: number; blocked: number }) =>
+  counts.attempted >= BOT_BLOCK_STOP.min_attempts &&
+  counts.blocked >= counts.attempted * BOT_BLOCK_STOP.blocked_share;

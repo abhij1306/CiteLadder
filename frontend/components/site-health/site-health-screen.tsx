@@ -90,7 +90,12 @@ function SiteHealthContent({
         onStart={(robots) => startCrawl({ project_id: projectId, robots })}
       />
     ) : undefined;
-  const prefetchTab = useSiteHealthTabPrefetch(workspaceId, projectId, crawl?.id, !active);
+  const prefetchTab = useSiteHealthTabPrefetch({
+    workspaceId,
+    projectId,
+    crawlId: crawl?.id,
+    terminal: !active,
+  });
   const linkedPage = useUrlParam('site_page');
   const setUrlParams = useSetUrlParams();
   return (
@@ -232,12 +237,17 @@ function SiteHealthRefreshFailures({
   );
 }
 
-function useSiteHealthTabPrefetch(
-  workspaceId: string,
-  projectId: string,
-  crawlId: string | undefined,
-  terminal: boolean,
-) {
+function useSiteHealthTabPrefetch({
+  workspaceId,
+  projectId,
+  crawlId,
+  terminal,
+}: Readonly<{
+  workspaceId: string;
+  projectId: string;
+  crawlId: string | undefined;
+  terminal: boolean;
+}>) {
   const queryClient = useQueryClient();
   return (nextTab: SiteHealthTab) => {
     const scope = { workspaceId, projectId };

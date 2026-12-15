@@ -44,11 +44,6 @@ const pageFactsSchema = responseObject({
   structured_data_types: z.array(z.string()),
 });
 
-export const referrerSchema = responseObject({
-  site_url_id: uuid(),
-  url: z.string(),
-});
-
 export const pageSummarySchema = responseObject({
   site_url_id: uuid(),
   crawl_id: uuid(),
@@ -58,11 +53,9 @@ export const pageSummarySchema = responseObject({
   monitored: z.boolean(),
   analysis_status: pageAnalysisStatusSchema,
   error_code: z.string(),
-  linked_from: z.array(referrerSchema),
   ...analysisSummaryFields,
   inbound_count: z.number().int().nullable(),
   main_content_inbound_count: z.number().int().nullable(),
-  depth_from_home: z.number().int().nullable(),
 });
 
 // One REAL root-target network call the crawl lost. Deliberately
@@ -135,7 +128,6 @@ const internalLinksSchema = responseObject({
   main_content_inbound_count: z.number().int(),
   main_content_outbound_count: z.number().int(),
   nofollow_inbound_count: z.number().int(),
-  depth_from_home: z.number().int().nullable(),
   source_page_count: z.number().int(),
   authority_share: z.number().min(0).max(1),
   authority_rank: z.number().int().positive(),
@@ -161,7 +153,6 @@ export const pageDetailSchema = responseObject({
   title: z.string().nullable(),
   analysis_status: pageAnalysisStatusSchema,
   error_code: z.string(),
-  linked_from: z.array(referrerSchema),
   field_cwv_available: z.literal(false),
   web_fundamentals_score: z.number().nullable(),
   web_fundamentals_coverage: z.number().nullable(),

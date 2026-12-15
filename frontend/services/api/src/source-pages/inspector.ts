@@ -10,9 +10,16 @@ import {
   payloadString,
   type Executor,
 } from '../queue/executor.ts';
-import { failureFacts, getLogger } from '../logging.ts';
-import { FetchError, type FetchedPage, type WebsiteFetcher } from '../safe-fetch.ts';
-import { PageAcquirer, authorizeAcquisition } from '../web-evidence/acquisition.ts';
+import { getLogger } from '../logging.ts';
+import { meterFor } from '../billing/metering.ts';
+import type { FetchedPage } from '../safe-fetch.ts';
+import { authorizeAcquisition } from '../web-evidence/acquisition.ts';
+import type { NimbleClient } from '../web-evidence/nimble-client.ts';
+import {
+  pageExtract,
+  type ExtractOutcome,
+  type ProviderFetch,
+} from '../web-evidence/page-extract.ts';
 import { pageIdentity } from './identity.ts';
 import { claimPages, spendRedirect, type SourceScope } from './admission.ts';
 import { assessPage } from './assessment.ts';
@@ -58,7 +65,24 @@ export async function compensateInspection(db: Database, task: QueueTask) {
   const { scope, audit } = await auditScope(db, task);
   await handoff(db, scope, audit.id, task.max_attempts);
 }
-function fetchedOutcome(url: string, result: FetchedPage): FetchOutcome {
+async function admitRedirects(
+  context: Pick<Parameters<Executor>[1], 'db' | 'checkCancelled'> & {
+    scope: SourceScope;
+    task: QueueTask;
+  },
+  tokens: readonly string[],
+) {
+  const { db, scope, task, checkCancelled } = context;
+  const admitted: string[] = [];
+  for (const token of tokens) {
+    await checkCancelled('redirect admission');
+    const spent = await spendRedirect(db, scope, token, new Date(), task); // NOSONAR
+    if (spent === 'exhausted') break;
+    if (spent === 'charged') admitted.push(token);
+  }
+  return admitted;
+}
+function pageOutcome(url: string, result: FetchedPage, via: ProviderFetch | null): FetchOutcome {
   const ok = result.status >= 200 && result.status < 300;
   const readable = p.allowed_content_types.includes(
     result.contentType.split(';')[0]!.trim().toLowerCase(),
@@ -72,64 +96,59 @@ function fetchedOutcome(url: string, result: FetchedPage): FetchOutcome {
     redirects: result.redirects ?? [],
     headers: result.headers ?? null,
   };
-  if (ok && readable) return { outcome: 'inspected', requestedUrl: url, response };
+  if (ok && readable) return { outcome: 'inspected', requestedUrl: url, via, response };
   return {
     outcome: 'failed',
     requestedUrl: url,
+    via,
     reason: ok ? 'non_html' : 'status_rejected',
+    status: result.status,
     response,
   };
 }
-function failedOutcome(url: string, error: unknown): FetchOutcome {
-  const code = error instanceof FetchError ? error.code : 'transport_error';
-  if (code === 'robots_disallowed') {
-    return { outcome: 'blocked', requestedUrl: url, reason: code };
-  }
+function fetchOutcome(url: string, result: ExtractOutcome): FetchOutcome {
+  if (result.kind === 'page') return pageOutcome(url, result.page, result.via);
   return {
-    outcome: 'failed',
+    outcome: result.kind,
     requestedUrl: url,
-    reason: code === 'content_type' ? 'non_html' : code.slice(0, 48),
+    via: result.via,
+    reason: result.reason,
+    status: result.status,
     response: null,
   };
 }
-export function sourcePageInspector(fetcher?: WebsiteFetcher): Executor {
+export function sourcePageInspector(provider: Partial<NimbleClient> = {}): Executor {
   return async (task, context) => {
     const { db, checkCancelled } = context;
     const { scope, audit } = await auditScope(db, task);
     const configuration = record(audit.configuration);
     const roster = projectRoster(configuration);
-    const acquirer = new PageAcquirer((url) => authorizeAcquisition(db, url), fetcher);
-    const options = {
-      maxBytes: p.max_wire_bytes,
-      maxDecodedBytes: p.max_decoded_bytes,
-      timeoutSeconds: p.hop_timeout_seconds,
-      redirects: p.max_redirects,
-      contentTypes: p.allowed_content_types,
-    };
+    const extractPages = pageExtract({
+      authorize: (url) => authorizeAcquisition(db, url),
+      meter: meterFor(db, task.workspace_id),
+      feature: 'source_page_inspection',
+      ...provider,
+    });
+    const options = { maxBytes: p.max_decoded_bytes };
     await checkCancelled('source-page synchronization');
     const tokens = await syncPages(db, scope, audit.id, roster, new Date(), task);
-    const prefetched = new Map<string, FetchedPage>();
-    for (const token of tokens) {
-      await checkCancelled('redirect admission');
-      const spent = await spendRedirect(db, scope, token, new Date(), task);
-      if (spent === 'exhausted') break;
-      if (spent === 'duplicate') continue;
-      let result: FetchedPage;
-      const startedAt = performance.now();
-      try {
-        result = await acquirer.fetch(token, options); // NOSONAR
-      } catch (error) {
+    const admitted = await admitRedirects({ db, scope, task, checkCancelled }, tokens);
+    const prefetched = new Map<string, ExtractOutcome>();
+    const resolved = admitted.length
+      ? await extractPages(admitted, options)
+      : new Map<string, ExtractOutcome>();
+    for (const [token, result] of resolved) {
+      if (result.kind !== 'page') {
         logger.info('source_page_redirect_fetch_failed', {
           task_id: task.id,
-          ...failureFacts(error),
-          elapsed_ms: Math.round(performance.now() - startedAt),
+          reason: result.reason,
         });
         continue;
       }
-      const identity = pageIdentity(result.url);
+      const identity = pageIdentity(result.page.url);
       if (!identity) continue;
-      await checkCancelled('citation resolution');
-      await resolveCitation(db, scope, audit.id, token, result.url, task);
+      await checkCancelled('citation resolution'); // NOSONAR
+      await resolveCitation(db, scope, audit.id, token, result.page.url, task); // NOSONAR
       prefetched.set(identity.hash, result);
     }
     if (prefetched.size) {
@@ -137,18 +156,13 @@ export function sourcePageInspector(fetcher?: WebsiteFetcher): Executor {
       await syncCitedPages(db, scope, audit.id, [...prefetched.keys()], new Date(), task);
     }
     const inspected: string[] = [];
-    const persist = async (
-      id: string,
-      url: string,
-      lease: Date | null,
-      result: FetchedPage | FetchOutcome,
-    ) => {
+    const persist = async (id: string, url: string, lease: Date | null, result: ExtractOutcome) => {
       await checkCancelled('source-page publication');
       try {
-        const fetched = 'body' in result ? fetchedOutcome(url, result) : result;
+        const fetched = fetchOutcome(url, result);
         const extracted =
-          fetched.outcome === 'inspected' && 'body' in result
-            ? extractSourcePage(result.body, result.charset)
+          fetched.outcome === 'inspected' && result.kind === 'page'
+            ? extractSourcePage(result.page.body, result.page.charset)
             : undefined;
         const assessment = extracted ? assessPage(extracted, configuration) : undefined;
         const recorded = await recordInspection(db, task, {
@@ -179,24 +193,15 @@ export function sourcePageInspector(fetcher?: WebsiteFetcher): Executor {
     }
     await checkCancelled('source-page admission');
     const claims = await claimPages(db, scope, new Date(), task);
-    let next = 0;
-    const workers = await Promise.allSettled(
-      Array.from({ length: Math.min(p.fetch_concurrency, claims.length) }, async () => {
-        while (next < claims.length) {
-          const claim = claims[next++]!;
-          await checkCancelled('source-page acquisition');
-          let result: FetchedPage | FetchOutcome;
-          try {
-            result = await acquirer.fetch(claim.url, options);
-          } catch (error) {
-            result = failedOutcome(claim.url, error);
-          }
-          await persist(claim.id, claim.url, claim.lease, result);
-        }
-      }),
-    );
-    const failed = workers.find((worker) => worker.status === 'rejected');
-    if (failed?.status === 'rejected') throw failed.reason;
+    if (claims.length) {
+      await checkCancelled('source-page acquisition');
+      const results = await extractPages(
+        claims.map((claim) => claim.url),
+        options,
+      );
+      for (const claim of claims)
+        await persist(claim.id, claim.url, claim.lease, results.get(claim.url)!); // NOSONAR
+    }
     await checkCancelled('content differentiation');
     await refreshDifferentiation(db, scope, audit.id, inspected, task);
     await checkCancelled('Opportunity handoff');

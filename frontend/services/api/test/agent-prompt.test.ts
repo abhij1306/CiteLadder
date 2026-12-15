@@ -81,7 +81,7 @@ describe('structurally bounded Agent context and tool results', () => {
           omissions: [
             { reason: 'page_limit', count: 429 },
             { reason: 'character_budget', count: 3 },
-            { reason: 'background_candidate_limit', count: 5 },
+            { reason: 'candidate_limit', count: 5 },
           ],
           site_url_ids: ['58fde15a-53a5-4ffc-b32b-8fd34a67ecd8'],
           artifact_ids: ['68fde15a-53a5-4ffc-b32b-8fd34a67ecd8'],

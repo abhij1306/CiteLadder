@@ -166,7 +166,6 @@ export function makePageSummary(overrides: Partial<PageSummary> = {}): PageSumma
     monitored: true,
     analysis_status: 'completed',
     error_code: '',
-    linked_from: [],
     issue_count: 3,
     web_fundamentals_score: 46,
     web_fundamentals_coverage: 1,
@@ -183,7 +182,6 @@ export function makePageSummary(overrides: Partial<PageSummary> = {}): PageSumma
     page_kind: 'article',
     inbound_count: 12,
     main_content_inbound_count: 4,
-    depth_from_home: 1,
     ...overrides,
   };
 }

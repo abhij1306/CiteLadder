@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { Insertable, Selectable } from 'kysely';
+import { sql, type Selectable } from 'kysely';
 import type { SettingSource } from '../config/settings.ts';
 import type { Database } from '../db/database.ts';
-import type { Audits, CommerceRecommendationObservations } from '../generated/db-schema.ts';
-import { parseShoppingResults, type ShoppingResult } from '../search-surfaces/scraper-parsing.ts';
+import type { Audits, Json } from '../generated/db-schema.ts';
+import { parseShoppingResults } from '../search-surfaces/scraper-parsing.ts';
 import { providerMetadataWithoutRawBody, record, strings } from '../db/json.ts';
 import type { AuditTask } from '../queue/audit-queue.ts';
 import type { DeriveExecution, ExecutionResult } from '../audits/result-persistence.ts';
@@ -14,26 +14,44 @@ import { createModelGateway, gatewaySettings } from '../models/gateway.ts';
 import { budget, spendBudget } from '../abuse/usage.ts';
 import { meterFor, type Meter } from '../models/metering.ts';
 import { findOrCreateCandidate, type Candidate } from './competitor-identity.ts';
+import { answerProductCards } from './answer-cards.ts';
+import { cardSeller, NO_RATING, observedRating } from './card-facts.ts';
+import {
+  holderFields,
+  insertObservation,
+  recordCard,
+  type Pass,
+  type PassContext,
+  type StoredAnswer,
+  type Versions,
+} from './shelf-records.ts';
 import { loadRevision, type ShelfTargetRef } from './catalog-revisions.ts';
 import { ownedHosts } from './discovery-validation.ts';
 import {
   boundedText,
-  competitorPageUrl,
   frozenTargetSchema,
-  matchPageUrl,
-  matchRecommendation,
   NO_MATCH,
-  observedMerchant,
   observedPrice,
   prepareRecommendations,
   resolvedBatchSchema,
   resolvedCompetitorUrl,
+  NO_PRICE,
+  sellerMerchant,
   shelfPolicy,
+  type PreparedAnswer,
   type PreparedRecommendation,
   type ShelfCatalog,
   type ShelfMatch,
   type ShelfResolver,
 } from './shelf-parsing.ts';
+import {
+  creditedHolders,
+  matchRecommendation,
+  namedBrand,
+  ownProduct,
+  type BrandRules,
+} from './shelf-names.ts';
+import { frozenEntityPolicies } from '../analysis/entity-matching.ts';
 
 export function frozenShelfIds(frozen: Record<string, unknown>) {
   return strings(frozen.prompt_target_ids).filter((id) => z.uuid().safeParse(id).success);
@@ -59,7 +77,7 @@ export function configuredShelfResolver(
           await meter
             .gateway(gateway, 'commerce_shelf')
             .structured(
-              'Extract only recommended products from these numbered answer spans. For each product, set span to the index of the span that recommends it. Keep product identity separate from merchant and citation URLs. Set product_url only when a URL written in that span identifies the recommended PDP; set merchant_url only for a seller link. Omit any span you are uncertain about.',
+              'Extract every product and every brand these numbered answer spans name as something a buyer could choose, recommended or not. Set span to the index of the span that names it. For a named product set kind to product, title to the product name without the brand, and brand to its maker. For a brand named without a product set kind to brand and title and brand to the brand name. Leave out stores, marketplaces, publications and reviewers. Keep product identity separate from merchant and citation URLs. Set product_url only when a URL written in that span identifies the product page; set merchant_url only for a seller link. Omit anything you are uncertain about.',
               JSON.stringify({ spans: spans.map((text, index) => ({ index, text })) }),
               resolvedBatchSchema,
               signal,
@@ -71,7 +89,7 @@ export function configuredShelfResolver(
   }
 }
 
-function metered(
+function meteredResolver(
   db: Database,
   workspaceId: string,
   resolver: MeterableShelfResolver | null | undefined,
@@ -86,44 +104,6 @@ function metered(
   };
 }
 
-type SlotFields = Omit<
-  Insertable<CommerceRecommendationObservations>,
-  | 'id'
-  | 'workspace_id'
-  | 'project_id'
-  | 'audit_id'
-  | 'task_id'
-  | 'artifact_id'
-  | 'pass_id'
-  | 'target_kind'
-  | 'target_id'
-  | 'parser_version'
-  | 'matcher_version'
-  | 'created_at'
->;
-type Versions = { parser: string; matcher: string; resolver: string };
-export type PassContext = {
-  workspaceId: string;
-  projectId: string;
-  auditId: string;
-  taskId: string;
-  target: ShelfTargetRef | null;
-  catalog: ShelfCatalog;
-  revisionId: string | null;
-  mode: 'live' | 'backfill';
-  versions: Versions;
-  owned: string[];
-  locale: string;
-};
-type Pass = PassContext & { passId: string };
-export type StoredAnswer = {
-  artifactId: string;
-  answerText: string;
-  providerMetadata: unknown;
-  citations: unknown;
-  capturedAt: Date;
-};
-
 async function observedCandidate(
   db: Database,
   ctx: PassContext,
@@ -131,13 +111,13 @@ async function observedCandidate(
   matched: ShelfMatch,
   evidence: { answerText: string; sourceUrls: string[] },
 ) {
-  if (matched.product || matched.competitor || !resolved || !ctx.target) return null;
+  if (matched.product || matched.competitor || resolved?.kind !== 'product') return null;
+  if (ownProduct(resolved, { brands: ctx.ownBrands, catalog: ctx.catalog })) return null;
   const url = resolvedCompetitorUrl(resolved.product_url, {
     answer: evidence.answerText,
     citations: evidence.sourceUrls,
     ownedHosts: ctx.owned,
   });
-  if (!url) return null;
   return findOrCreateCandidate(
     db,
     ctx,
@@ -147,103 +127,83 @@ async function observedCandidate(
       brand: resolved.brand,
       evidence: {
         observation_text: boundedText(span.text, shelfPolicy.span_chars),
-        resolved_product_url: url,
+        resolved_product_url: url ?? '',
         merchant_url: resolved.merchant_url,
       },
     },
-    url,
+    url ?? '',
   );
 }
-function observationClassification(matched: ShelfMatch, candidate: { state: string } | null) {
-  if (matched.product) return 'owned';
-  if (matched.competitor) return 'approved_competitor';
-  if (!candidate) return 'unresolved';
-  if (candidate.state === 'approved') return 'approved_competitor';
-  return candidate.state === 'rejected' ? 'rejected_competitor' : 'ai_observed_competitor';
-}
-function holderFields(
-  matched: ShelfMatch,
-  candidate: Candidate | null,
-  observed: { title: string; brand: string },
-) {
-  return {
-    product_id: matched.product?.id ?? null,
-    competitor_candidate_id: matched.competitor?.id ?? candidate?.id ?? null,
-    classification: observationClassification(matched, candidate),
-    observed_product: boundedText(
-      matched.product?.name ??
-        matched.competitor?.product_name ??
-        candidate?.product_name ??
-        observed.title,
-      512,
-    ),
-    observed_brand: boundedText(
-      matched.product?.brand ??
-        matched.competitor?.brand_name ??
-        candidate?.brand_name ??
-        observed.brand,
-      255,
-    ),
-    match_confidence: matched.confidence,
-  };
-}
-async function insertObservation(db: Database, pass: Pass, artifactId: string, slot: SlotFields) {
-  const id = randomUUID();
-  await db
-    .insertInto('commerce_recommendation_observations')
-    .values({
-      id,
-      workspace_id: pass.workspaceId,
-      project_id: pass.projectId,
-      audit_id: pass.auditId,
-      task_id: pass.taskId,
-      artifact_id: artifactId,
-      pass_id: pass.passId,
-      target_kind: pass.target?.target_kind ?? null,
-      target_id: pass.target?.target_id ?? null,
-      parser_version: pass.versions.parser,
-      matcher_version: pass.versions.matcher,
-      created_at: new Date(),
-      ...slot,
-    })
-    .execute();
-  return id;
-}
-async function recordObservation(
-  db: Database,
+const sellerHosts = (pass: Pass, matched: ShelfMatch) => {
+  const page = matched.product?.canonical_url ?? matched.competitor?.canonical_url ?? '';
+  return [...pass.owned, ...(URL.canParse(page) ? [new URL(page).hostname] : [])];
+};
+const quotedName = (resolved: PreparedRecommendation['resolved'], matched: ShelfMatch) =>
+  resolved?.title ?? matched.product?.name ?? matched.competitor?.product_name ?? '';
+function lineFacts(
   pass: Pass,
-  { span, resolved, model, outcome }: PreparedRecommendation,
+  { span, resolved, shared }: Pick<PreparedRecommendation, 'span' | 'resolved' | 'shared'>,
   evidence: {
     matched: ShelfMatch;
-    candidate: Candidate | null;
-    artifactId: string;
+    mention: string;
     answerText: string;
-    citations: { id: string; url: string }[];
+    sourceUrls: string[];
+    citations: { url: string }[];
   },
 ) {
-  const { matched, candidate, artifactId, answerText, citations } = evidence;
-  const price = observedPrice(span.text, pass.locale);
-  const merchantUrl = resolved?.merchant_url.trim() ?? '';
-  const merchant = observedMerchant(
-    span.text,
-    merchantUrl && answerText.includes(merchantUrl) ? merchantUrl : undefined,
-  );
-  const id = await insertObservation(db, pass, artifactId, {
-    ...holderFields(matched, candidate, {
-      title: resolved?.title ?? span.text,
-      brand: resolved?.brand ?? '',
-    }),
-    observed_title: resolved?.title ?? boundedText(span.text, 512),
+  const price = shared
+    ? NO_PRICE
+    : observedPrice(span.text, pass.locale, quotedName(resolved, evidence.matched));
+  const single = Boolean(resolved) && !shared && !evidence.mention;
+  const rating = single ? observedRating(span.text) : NO_RATING;
+  const merchant = sellerMerchant(resolved?.merchant_url ?? '', {
+    answer: evidence.answerText,
+    citations: [...evidence.sourceUrls, ...evidence.citations.map((citation) => citation.url)],
+    sellerHosts: sellerHosts(pass, evidence.matched),
+  });
+  return {
     observed_price: price.price === null ? null : String(price.price),
     observed_currency: price.currency,
     merchant_url: merchant.url,
     merchant_domain: merchant.domain,
-    model_version: model,
-    resolver_outcome: outcome,
-    resolver_template_version: model ? pass.versions.resolver : null,
-    rank: span.rank,
-    order_observable: span.orderObservable,
-    surface_kind: resolved?.surface_kind ?? 'recommendation',
+    observed_merchant_name: (single && boundedText(cardSeller(span.text), 255)) || null,
+    observed_rating: rating.rating === null ? null : String(rating.rating),
+    observed_review_count: rating.reviews,
+  };
+}
+async function recordObservation(
+  db: Database,
+  pass: Pass,
+  { span, resolved, model, outcome, shared }: PreparedRecommendation,
+  evidence: {
+    matched: ShelfMatch;
+    candidate: Candidate | null;
+    mention: string;
+    title: string;
+    artifactId: string;
+    answerText: string;
+    sourceUrls: string[];
+    citations: { id: string; url: string }[];
+  },
+) {
+  const { matched, candidate, mention, title, artifactId, citations } = evidence;
+  const id = await insertObservation(db, pass, {
+    artifactId,
+    slot: {
+      ...holderFields(matched, candidate, {
+        title: resolved?.title ?? '',
+        brand: resolved?.brand ?? '',
+        mention,
+      }),
+      observed_title: boundedText(title, 512),
+      ...lineFacts(pass, { span, resolved, shared }, evidence),
+      model_version: model,
+      resolver_outcome: outcome,
+      resolver_template_version: model ? pass.versions.resolver : null,
+      rank: span.rank,
+      order_observable: span.orderObservable,
+      surface_kind: 'recommendation',
+    },
   });
   const linked = citations.filter((citation) => citation.url && span.text.includes(citation.url));
   if (linked.length)
@@ -260,110 +220,75 @@ async function recordObservation(
       .execute();
 }
 
-type CardHolder = { matched: ShelfMatch; candidate: Candidate | null };
-async function rememberedHolder(
-  db: Database,
-  { workspaceId, projectId, target, catalog }: PassContext,
-  externalProductId: string,
-  capturedAt: Date,
-): Promise<CardHolder | null> {
-  const earlier = await db
-    .selectFrom('commerce_recommendation_observations')
-    .select(['product_id', 'competitor_candidate_id'])
-    .where('workspace_id', '=', workspaceId)
-    .where('project_id', '=', projectId)
-    .where('observed_external_product_id', '=', externalProductId)
-    .where('created_at', '<', capturedAt)
-    .where((eb) =>
-      eb.or([eb('product_id', 'is not', null), eb('competitor_candidate_id', 'is not', null)]),
-    )
-    .orderBy('created_at', 'desc')
-    .orderBy('id', 'desc')
-    .executeTakeFirst();
-  if (!earlier) return null;
-  const product = catalog.products.find((row) => row.id === earlier.product_id);
-  if (product) return { matched: { product, competitor: null, confidence: 1 }, candidate: null };
-  const competitor = catalog.approved_competitors.find(
-    (row) => row.id === earlier.competitor_candidate_id,
-  );
-  if (competitor) return { matched: { product: null, competitor, confidence: 1 }, candidate: null };
-  if (!earlier.competitor_candidate_id || !target) return null;
-  const candidate = await db
-    .selectFrom('commerce_competitor_candidates')
-    .selectAll()
-    .where('workspace_id', '=', workspaceId)
-    .where('project_id', '=', projectId)
-    .where('target_kind', '=', target.target_kind)
-    .where('target_id', '=', target.target_id)
-    .where('id', '=', earlier.competitor_candidate_id)
-    .executeTakeFirst();
-  return candidate ? { matched: NO_MATCH, candidate } : null;
+function brandMention(
+  { span, resolved }: PreparedRecommendation,
+  matched: ShelfMatch,
+  ctx: Pick<PassContext, 'catalog' | 'brands' | 'ownBrands'>,
+) {
+  if (resolved?.kind === 'brand') return resolved.brand || resolved.title;
+  if (matched.product || matched.competitor) return '';
+  if (!resolved) return namedBrand(span.text, ctx.catalog, ctx.brands);
+  const own = ownProduct(resolved, { brands: ctx.ownBrands, catalog: ctx.catalog });
+  return own ? resolved.brand || (ctx.ownBrands[0] ?? '') : '';
 }
-async function cardHolder(
-  db: Database,
-  ctx: PassContext,
-  card: ShoppingResult,
-  capturedAt: Date,
-): Promise<CardHolder> {
-  const byUrl = card.url ? matchPageUrl(card.url, ctx.catalog) : NO_MATCH;
-  if (byUrl.product || byUrl.competitor) return { matched: byUrl, candidate: null };
-  const remembered = card.external_product_id
-    ? await rememberedHolder(db, ctx, card.external_product_id, capturedAt)
-    : null;
-  if (remembered) return remembered;
-  const byName = matchRecommendation(card.title, ctx.catalog);
-  if (byName.product || byName.competitor) return { matched: byName, candidate: null };
-  const url = card.url && ctx.target ? competitorPageUrl(card.url, ctx.owned) : null;
-  if (!url || !ctx.target) return { matched: NO_MATCH, candidate: null };
-  const candidate = await findOrCreateCandidate(
-    db,
-    ctx,
-    ctx.target,
-    {
-      title: card.title,
-      brand: '',
-      evidence: {
-        surface_kind: 'shopping_result',
-        observation_text: boundedText(card.title, shelfPolicy.span_chars),
-        card_product_url: card.url,
-        merchant_name: card.merchant_name,
-        external_product_id: card.external_product_id,
-      },
-    },
-    url,
+export function itemMatch(
+  { span, resolved, outcome }: PreparedRecommendation,
+  catalog: ShelfCatalog,
+  rules: BrandRules,
+): ShelfMatch {
+  if (resolved?.kind === 'brand' || outcome === 'omitted') return NO_MATCH;
+  if (!resolved) return matchRecommendation(span.text, catalog, rules);
+  if (!resolved.brand)
+    return matchRecommendation(
+      `${resolved.title} ${resolved.product_url} ${span.text}`,
+      catalog,
+      rules,
+    );
+  return matchRecommendation(
+    `${resolved.brand} ${resolved.title} ${resolved.product_url}`,
+    catalog,
   );
-  return { matched: NO_MATCH, candidate };
-}
-const cardPrice = (price: number | null) =>
-  price !== null && price < 1e12 ? price.toFixed(2) : null;
-async function recordCard(db: Database, pass: Pass, card: ShoppingResult, answer: StoredAnswer) {
-  const { matched, candidate } = await cardHolder(db, pass, card, answer.capturedAt);
-  const bounded = (value: string | null) => (value === null ? null : boundedText(value, 255));
-  await insertObservation(db, pass, answer.artifactId, {
-    ...holderFields(matched, candidate, { title: card.title, brand: '' }),
-    observed_title: boundedText(card.title, 512),
-    observed_price: cardPrice(card.price),
-    observed_currency: card.currency,
-    merchant_url: card.url,
-    merchant_domain: boundedText(card.domain, 512),
-    observed_tag: bounded(card.tag),
-    observed_merchant_name: bounded(card.merchant_name),
-    observed_external_product_id: bounded(card.external_product_id),
-    observed_image_url: card.image_url,
-    model_version: '',
-    resolver_outcome: 'not_needed',
-    resolver_template_version: null,
-    rank: card.position,
-    order_observable: true,
-    surface_kind: 'shopping_result',
-  });
 }
 
-export async function recordPass(
+async function recordItem(
+  trx: Database,
+  pass: Pass,
+  evidence: {
+    item: PreparedRecommendation;
+    answer: StoredAnswer;
+    sourceUrls: string[];
+    citations: { id: string; url: string }[];
+  },
+) {
+  const { item, answer, sourceUrls, citations } = evidence;
+  const matched = itemMatch(item, pass.catalog, pass.brands);
+  const mention = brandMention(item, matched, pass);
+  const candidate = await observedCandidate(trx, pass, item, matched, {
+    answerText: answer.answerText,
+    sourceUrls,
+  });
+  const named = item.resolved !== null || matched !== NO_MATCH || mention;
+  if (!pass.target && !named) return;
+  const title =
+    item.resolved?.title ?? matched.product?.name ?? matched.competitor?.product_name ?? mention;
+  for (const holder of creditedHolders(matched))
+    await /* NOSONAR */ recordObservation(trx, pass, item, {
+      matched: holder,
+      candidate,
+      mention,
+      title,
+      artifactId: answer.artifactId,
+      answerText: answer.answerText,
+      sourceUrls,
+      citations,
+    });
+}
+
+async function recordPass(
   trx: Database,
   ctx: PassContext,
   answer: StoredAnswer,
-  prepared: PreparedRecommendation[],
+  prepared: PreparedAnswer,
 ): Promise<boolean> {
   const inserted = await trx
     .insertInto('commerce_match_passes')
@@ -379,7 +304,7 @@ export async function recordPass(
       target_id: ctx.target?.target_id ?? null,
       parser_version: ctx.versions.parser,
       matcher_version: ctx.versions.matcher,
-      mode: ctx.mode,
+      mode: 'live',
       created_at: new Date(),
     })
     .onConflict((conflict) =>
@@ -397,6 +322,24 @@ export async function recordPass(
     .executeTakeFirst();
   if (!inserted) return false;
   const pass: Pass = { ...ctx, passId: inserted.id };
+  if (prepared.extraction)
+    await trx
+      .insertInto('commerce_answer_extractions')
+      .values({
+        id: randomUUID(),
+        workspace_id: ctx.workspaceId,
+        project_id: ctx.projectId,
+        artifact_id: answer.artifactId,
+        resolver_template_version: ctx.versions.resolver,
+        model_version: prepared.extraction.model,
+        spans: JSON.stringify(prepared.extraction.spans),
+        items: JSON.stringify(prepared.extraction.items),
+        created_at: new Date(),
+      })
+      .onConflict((conflict) =>
+        conflict.columns(['artifact_id', 'resolver_template_version']).doNothing(),
+      )
+      .execute();
   const citations = await trx
     .selectFrom('citations')
     .select(['id', 'url'])
@@ -409,27 +352,17 @@ export async function recordPass(
         .map((value) => record(value).url)
         .filter((value): value is string => typeof value === 'string')
     : [];
-  for (const item of prepared) {
-    const { span, resolved } = item;
-    const identity = resolved
-      ? `${resolved.title} ${resolved.brand} ${resolved.product_url}`
-      : span.text;
-    const matched = matchRecommendation(identity, ctx.catalog);
-    const candidate = await /* NOSONAR */ observedCandidate(trx, ctx, item, matched, {
-      answerText: answer.answerText,
-      sourceUrls,
-    });
-    if (!ctx.target && !matched.product && !matched.competitor) continue;
-    await /* NOSONAR */ recordObservation(trx, pass, item, {
-      matched,
-      candidate,
-      artifactId: answer.artifactId,
-      answerText: answer.answerText,
-      citations,
-    });
-  }
-  const cards = parseShoppingResults(record(answer.providerMetadata).raw_response);
-  for (const card of cards) await /* NOSONAR */ recordCard(trx, pass, card, answer);
+  for (const item of prepared.recommendations)
+    await /* NOSONAR */ recordItem(trx, pass, { item, answer, sourceUrls, citations });
+  const cards = [
+    ...parseShoppingResults(record(answer.providerMetadata).raw_response).map((card) => ({
+      card,
+      nameOnly: false,
+    })),
+    ...answerProductCards(answer.answerProducts).map((card) => ({ card, nameOnly: true })),
+  ];
+  for (const { card, nameOnly } of cards)
+    await /* NOSONAR */ recordCard(trx, pass, { card, answer, nameOnly });
   return true;
 }
 
@@ -437,7 +370,7 @@ const targetRefSchema = z.object({
   target_kind: z.enum(['product', 'category']),
   target_id: z.uuid(),
 });
-export async function promptTarget(
+async function promptTarget(
   db: Database,
   audit: Selectable<Audits>,
   promptSnapshotId: string,
@@ -457,7 +390,7 @@ export async function promptTarget(
   const parsed = targetRefSchema.safeParse(target);
   return parsed.success ? parsed.data : null;
 }
-export function auditLocale(audit: Selectable<Audits>) {
+function auditLocale(audit: Selectable<Audits>) {
   const config = record(audit.configuration);
   return [config.language_code, config.country_code]
     .filter((value) => typeof value === 'string' && value)
@@ -476,9 +409,11 @@ export function frozenVersions(frozen: Record<string, unknown>): Versions {
   };
 }
 
+type ShelfTask = Pick<AuditTask, 'id' | 'workspace_id' | 'audit_id' | 'prompt_snapshot_id'>;
+
 async function liveContext(
   db: Database,
-  task: AuditTask,
+  task: ShelfTask,
   audit: Selectable<Audits>,
 ): Promise<PassContext | null> {
   const config = record(audit.configuration);
@@ -490,8 +425,9 @@ async function liveContext(
     auditId: audit.id,
     taskId: task.id,
     revisionId,
-    mode: 'live' as const,
     locale: auditLocale(audit),
+    brands: frozenEntityPolicies(config),
+    ownBrands: typeof config.brand_name === 'string' ? [config.brand_name] : [],
   };
   const target = await promptTarget(db, audit, task.prompt_snapshot_id);
   if (target) {
@@ -526,7 +462,7 @@ async function liveContext(
 
 export async function prepareShelfExecution(
   db: Database,
-  task: AuditTask,
+  task: ShelfTask,
   result: Pick<ExecutionResult, 'answer_text'>,
   resolver: MeterableShelfResolver | null | undefined = undefined,
 ): Promise<DeriveExecution> {
@@ -538,15 +474,13 @@ export async function prepareShelfExecution(
     .executeTakeFirstOrThrow();
   const ctx = await liveContext(db, task, audit);
   if (!ctx) return deriveExecution;
-  const modelResolver = (): ShelfResolver | undefined => {
-    if (!ctx.target) return undefined;
-    return metered(
+  const prepared = await prepareRecommendations(result.answer_text, {
+    resolver: meteredResolver(
       db,
       task.workspace_id,
       resolver === undefined ? configuredShelfResolver() : resolver,
-    );
-  };
-  const prepared = await prepareRecommendations(result.answer_text, ctx.catalog, modelResolver());
+    ),
+  });
   return async (trx, current, lockedAudit, artifactId) => {
     await deriveExecution(trx, current, lockedAudit, artifactId);
     if (
@@ -575,6 +509,8 @@ export async function prepareShelfExecution(
         'answer_text',
         'citations',
         providerMetadataWithoutRawBody('provider_metadata'),
+        sql<Json | null>`coalesce(provider_metadata #> '{raw_body,body,inlineProducts}',
+          provider_metadata #> '{raw_body,body,aioverview,inlineProducts}')`.as('answer_products'),
         'created_at',
       ])
       .where('id', '=', artifactId)
@@ -591,6 +527,7 @@ export async function prepareShelfExecution(
         answerText: artifact.answer_text,
         providerMetadata: artifact.provider_metadata,
         citations: artifact.citations,
+        answerProducts: artifact.answer_products,
         capturedAt: artifact.created_at,
       },
       prepared,

@@ -46,11 +46,6 @@ describe('SiteHealthScreen — Website tab deep links', () => {
             pages_with_incoming_percentage: null,
             orphan_page_count: null,
           },
-          structure_depth: {
-            measured_page_count: 0,
-            unmeasured_page_count: 0,
-            buckets: [],
-          },
           architecture_formula_version: 'sh-architecture-1',
           limitations: ['Architecture is not available yet.'],
         }),
@@ -154,9 +149,9 @@ describe('SiteHealthScreen — Pages tab reads', () => {
     expect(reads).toEqual(['true|status|10']);
   });
 
-  it('reads the pages an issue choice and the depth, score and indexable filters name', async () => {
+  it('reads the pages an issue choice and the score and indexable filters name', async () => {
     setSearch(
-      'tab=pages&pages_view=all&pages_rule=*&pages_indexable=no&pages_depth=2-3&pages_score=aeo_readiness:79',
+      'tab=pages&pages_view=all&pages_rule=*&pages_indexable=no&pages_score=aeo_readiness:79',
     );
     mockRoutes();
     const reads: string[] = [];
@@ -174,7 +169,7 @@ describe('SiteHealthScreen — Pages tab reads', () => {
 
     expect(await screen.findByText('No pages in this view')).toBeVisible();
     expect(reads).toContain(
-      'with_issues=true&indexable=false&min_depth=2&max_depth=3&score_role=aeo_readiness&max_score=79',
+      'with_issues=true&indexable=false&score_role=aeo_readiness&max_score=79',
     );
   });
 
@@ -521,13 +516,6 @@ describe('SiteHealthScreen — canonical single-screen flow (regression)', () =>
           snapshot_id: null,
           quota: { used: monitored.length, limit: 50 },
           root_errors: [],
-        }),
-      ),
-      http.get(`/api/v1/projects/${PROJECT}/monitored-urls`, () =>
-        HttpResponse.json({
-          project_id: PROJECT,
-          monitored_urls: monitored,
-          quota: { used: monitored.length, limit: 50 },
         }),
       ),
       http.post(`/api/v1/site-crawls/${serverCrawl.id}/cancel`, () => {

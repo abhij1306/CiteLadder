@@ -9,7 +9,9 @@ export function nestedCategories(
   const children = new Map<string | null, Category[]>();
   for (const row of categories) {
     const parent = row.parent_id && listed.has(row.parent_id) ? row.parent_id : null;
-    children.set(parent, [...(children.get(parent) ?? []), row]);
+    const siblings = children.get(parent);
+    if (siblings) siblings.push(row);
+    else children.set(parent, [row]);
   }
   const out: { category: Category; depth: number }[] = [];
   const placed = new Set<string>();

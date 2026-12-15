@@ -1,7 +1,7 @@
 import { WorkspaceScope } from '../db/workspace-scope.ts';
 import { policy } from '../config.ts';
 import { linkRun } from '../site-health/internal-link-runs.ts';
-import { currentSiteCrawl } from '../site-health/reads/crawl.ts';
+import { currentSiteCrawl, loadCrawl } from '../site-health/reads/crawl.ts';
 import { issues } from '../site-health/reads/issues.ts';
 import { readSchedule } from '../site-health/schedules.ts';
 import { mcpPolicy } from './config.ts';
@@ -30,8 +30,7 @@ export async function siteIssueGroups(
   if (!crawlId) return unavailable('no_site_crawl');
   const page = await issues(
     read.db,
-    read.scope.workspaceId,
-    crawlId,
+    await loadCrawl(read.db, read.scope.workspaceId, crawlId),
     {
       query: null,
       severity: null,

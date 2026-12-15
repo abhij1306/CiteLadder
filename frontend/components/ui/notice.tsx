@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
-import { TEXT_TONE_CLASS, type TextTone } from '@/components/ui/text-role';
+import { TEXT_TONE_CLASS, type TextTone, textRoleClass } from '@/components/ui/text-role';
 import { Tooltip } from '@/components/ui/tooltip';
 
 import { humanizeApiError } from '@/lib/api/errors';
@@ -10,7 +10,7 @@ import {
   mutationNoticeForError,
   type MutationNotice as MutationNoticeData,
 } from '@/lib/api/mutation-notice';
-import { CircleAlert, CircleCheck, Info, TriangleAlert, type IconGlyph } from '@/lib/icons';
+import { CircleAlert, CircleCheck, Info, TriangleAlert, type IconGlyph } from '@/lib/icons-shell';
 import { cn } from '@/lib/utils';
 
 import './notice.css';
@@ -32,6 +32,7 @@ type MessageNotice = Readonly<{
   action?: ReactNode;
   standing?: boolean;
   measure?: boolean;
+  glyph?: boolean;
   className?: string;
 }>;
 
@@ -96,6 +97,7 @@ function MessageNoticeView({
   action,
   standing = false,
   measure = false,
+  glyph = true,
   className,
 }: MessageNotice) {
   if (children == null && title == null) return null;
@@ -108,7 +110,7 @@ function MessageNoticeView({
       role={urgent ? 'alert' : undefined}
       data-notice-tone={tone}
       className={cn(
-        'text-caption text-ink',
+        textRoleClass('caption', 'ink'),
         'flex flex-wrap gap-2',
         noticeAlign(action, title),
         measure && 'max-w-lg',
@@ -116,13 +118,15 @@ function MessageNoticeView({
       )}
     >
       <div className="flex min-w-0 flex-1 basis-60 items-start gap-2">
-        <span
-          aria-hidden
-          data-notice-glyph=""
-          className={cn('inline-flex h-lh shrink-0 items-center', TEXT_TONE_CLASS[style.tone])}
-        >
-          <style.glyph className="size-5" />
-        </span>
+        {glyph ? (
+          <span
+            aria-hidden
+            data-notice-glyph=""
+            className={cn('inline-flex h-lh shrink-0 items-center', TEXT_TONE_CLASS[style.tone])}
+          >
+            <style.glyph className="size-5" />
+          </span>
+        ) : null}
         <div className="flex min-w-0 flex-col gap-1">
           {title != null ? (
             <p className="font-emphasis">
@@ -173,7 +177,7 @@ function MutationFailureNotice(props: MutationFailure) {
     >
       <span className="block">{notice.message}</span>
       {notice.code ? (
-        <span className="text-caption text-ink-2 block">Support: code {notice.code}</span>
+        <span className={cn(textRoleClass('caption'), 'block')}>Support: code {notice.code}</span>
       ) : null}
     </MessageNoticeView>
   );
@@ -221,7 +225,7 @@ function withReference(action: ReactNode, requestId: string | undefined): ReactN
 }
 
 export function NoticeHeading({ children }: Readonly<{ children: ReactNode }>) {
-  return <h1 className="text-heading text-ink">{children}</h1>;
+  return <h1 className={textRoleClass('heading')}>{children}</h1>;
 }
 
 export function NoticeFrame({ children }: Readonly<{ children: ReactNode }>) {

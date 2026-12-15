@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
 
 import type { Project, ProjectSummary, Workspace } from '@citeladder/contracts';
 import type { FailureScope, SelectionStatus } from '@/lib/project/selection';
@@ -20,13 +20,40 @@ export type ProjectContextValue = {
   isError: boolean;
 };
 
+export type ProjectSelection = Pick<
+  ProjectContextValue,
+  'activeWorkspaceId' | 'activeProjectId' | 'setActiveWorkspaceId' | 'setActiveProjectId'
+>;
+
 const ProjectContext = createContext<ProjectContextValue | null>(null);
+const SelectionContext = createContext<ProjectSelection | null>(null);
 
 export function ProjectSelectionProvider({
   value,
   children,
 }: Readonly<{ value: ProjectContextValue; children: ReactNode }>) {
-  return <ProjectContext.Provider value={value}>{children}</ProjectContext.Provider>;
+  const { activeWorkspaceId, activeProjectId, setActiveWorkspaceId, setActiveProjectId } = value;
+  const selection = useMemo(
+    () => ({ activeWorkspaceId, activeProjectId, setActiveWorkspaceId, setActiveProjectId }),
+    [activeWorkspaceId, activeProjectId, setActiveWorkspaceId, setActiveProjectId],
+  );
+  return (
+    <SelectionContext.Provider value={selection}>
+      <ProjectContext.Provider value={value}>{children}</ProjectContext.Provider>
+    </SelectionContext.Provider>
+  );
+}
+
+export function useProjectSelection(): ProjectSelection {
+  const selection = useOptionalProjectSelection();
+  if (!selection) {
+    throw new Error('useProjectSelection must be used within a <ProjectProvider>.');
+  }
+  return selection;
+}
+
+export function useOptionalProjectSelection(): ProjectSelection | null {
+  return useContext(SelectionContext);
 }
 
 export function useProjectContext(): ProjectContextValue {
@@ -65,7 +92,7 @@ export function useActiveProject(): Project | null {
 }
 
 export function useActiveWorkspaceId(): string | null {
-  return useProjectContext().activeWorkspaceId;
+  return useProjectSelection().activeWorkspaceId;
 }
 
 /**

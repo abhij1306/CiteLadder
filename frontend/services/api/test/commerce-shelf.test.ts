@@ -12,11 +12,12 @@ import { auditProjections } from '../src/audits/projections.ts';
 import {
   observedPrice,
   matchPageUrl,
-  matchRecommendation,
   prepareRecommendations,
   resolvedCompetitorUrl,
   type FrozenShelfTarget,
+  type ShelfResolver,
 } from '../src/commerce/shelf-parsing.ts';
+import { matchRecommendation } from '../src/commerce/shelf-names.ts';
 
 const db = testDatabase(),
   fixtures = new VisibilityFixtures(db);
@@ -26,31 +27,38 @@ afterEach(() => cleanupShelf(db, fixtures, { tasks, workspaces }));
 afterAll(async () => {
   await db.destroy();
 });
-const emptyTarget: FrozenShelfTarget = {
-  kind: 'product',
-  id: randomUUID(),
-  products: [],
-  approved_competitors: [],
-};
+const spansOf = async (answer: string, resolver?: ShelfResolver) =>
+  (await prepareRecommendations(answer, { resolver })).recommendations;
 const shoeAudit = (repetitions: number) =>
   shelfAudit(db, fixtures, workspaces, { repetitions, auditScope: 'commerce' });
 
 describe('frozen Commerce shelf projections', () => {
   it('retains list rank and prose boundaries across long whitespace runs', async () => {
     const gap = ' '.repeat(20_000);
-    const listed = await prepareRecommendations(`1.${gap}Product A\n-${gap}Product B`, emptyTarget);
+    const listed = await spansOf(`1.${gap}Product A\n-${gap}Product B`);
     expect(listed.map(({ span }) => [span.text, span.rank, span.orderObservable])).toEqual([
       ['Product A', 1, true],
       ['Product B', null, false],
     ]);
-    const prose = await prepareRecommendations(
-      `Product A${gap};${gap}; Product B. Product C`,
-      emptyTarget,
-    );
+    const prose = await spansOf(`Product A${gap};${gap}; Product B. Product C`);
     expect(prose.map(({ span }) => span.text)).toEqual(['Product A', 'Product B.', 'Product C']);
   });
+  it('marks a span shared when the result limit cuts its second item', async () => {
+    const prepared = await spansOf('1. Many wallets\n2. **Nova** or **Kite** — $80', {
+      model: 'fixture',
+      resolve: async () => ({
+        recommendations: [
+          ...Array.from({ length: 29 }, (_, index) => ({ span: 0, title: `Wallet ${index}` })),
+          { span: 1, title: 'Nova' },
+          { span: 1, title: 'Kite' },
+        ],
+      }),
+    });
+    const nova = prepared.filter(({ span }) => span.text.includes('Nova'));
+    expect(nova.map((row) => [row.resolved?.title, row.shared])).toEqual([['Nova', true]]);
+  });
   it('preserves uncertainty and withholds invented rank for multi-product model extraction', async () => {
-    const unresolved = await prepareRecommendations('1. Unclear product', emptyTarget, {
+    const unresolved = await spansOf('1. Unclear product', {
       model: 'fixture',
       resolve: async () => {
         throw new Error('unavailable');
@@ -64,7 +72,7 @@ describe('frozen Commerce shelf projections', () => {
         outcome: 'failed',
       },
     ]);
-    const extracted = await prepareRecommendations('1. Choose either option', emptyTarget, {
+    const extracted = await spansOf('1. Choose either option', {
       model: 'fixture',
       resolve: async () => ({
         recommendations: [
@@ -89,8 +97,31 @@ describe('frozen Commerce shelf projections', () => {
     [`Priced at €1${NARROW_NBSP}299,50 in France`, 'fr-FR', 1299.5, 'EUR'],
     ['Swiss list: EUR 1’299.00 here', 'de-CH', 1299, 'EUR'],
     ['Listed at ₹1,23,456.', 'en-IN', 123456, 'INR'],
+    ['**Ridge Wallet** — $95: list price', 'en-US', 95, 'USD'],
+    [
+      '**Ridge Wallet** — $95 [Review](https://example.com/$70) at https://shop.example/$80',
+      'en-US',
+      95,
+      'USD',
+    ],
   ])('reads the price in %j', (span, locale, price, currency) => {
     expect(observedPrice(span, locale)).toEqual({ price, currency });
+  });
+  it.each([
+    '**Direct Clones ($8–$30)**: knockoffs',
+    'Clones $8-30 each',
+    'Pick one at $76 on sale, $95 list',
+    'tips. [I Spent $3000 to Find the Best Wallet](https://www.youtube.com/watch?v=x)',
+    'see https://shop.example/deal-$40 for the slim one',
+    'The best wallet under $100',
+    'Plans starting at $9',
+    '**Ridge Wallet** — $95, often $95 on sale',
+    'Runner $95 or €95',
+    'Runner $8—30',
+    'Runner $95, 20% off',
+    'Under $100: Runner',
+  ])('reads no price from %j', (span) => {
+    expect(observedPrice(span, 'en-US')).toEqual({ price: null, currency: '' });
   });
   it('reads no price from malformed grouping', () => {
     expect(observedPrice('about $1,23,4 each', 'en-US')).toEqual({ price: null, currency: 'USD' });
@@ -99,31 +130,27 @@ describe('frozen Commerce shelf projections', () => {
       currency: 'USD',
     });
   });
-  it('sends one resolver call per answer, for unmatched spans with a product signal only', async () => {
+  it('sends one resolver call per answer, for the spans with a product signal only', async () => {
     const calls: string[][] = [];
-    await prepareRecommendations(
-      'Shoes matter. Consider the Rival Runner. Try one at $90. Comfort is key.',
-      emptyTarget,
-      {
-        model: 'fixture',
-        resolve: async (spans) => {
-          calls.push(spans);
-          return { recommendations: [] };
-        },
+    await spansOf('Shoes matter. Consider the Rival Runner. Try one at $90. Comfort is key.', {
+      model: 'fixture',
+      resolve: async (spans) => {
+        calls.push(spans);
+        return { recommendations: [] };
       },
-    );
+    });
     expect(calls).toEqual([['Consider the Rival Runner.', 'Try one at $90.']]);
   });
   it('records whether each span needed the resolver, had none, or was left out by it', async () => {
     const answer = 'Shoes matter. Consider the Rival Runner. Try one at $90.';
-    const outcomes = (rows: Awaited<ReturnType<typeof prepareRecommendations>>) =>
+    const outcomes = (rows: Awaited<ReturnType<typeof spansOf>>) =>
       rows.map((row) => [row.span.text, row.outcome, row.model]);
-    expect(outcomes(await prepareRecommendations(answer, emptyTarget))).toEqual([
+    expect(outcomes(await spansOf(answer))).toEqual([
       ['Shoes matter.', 'not_needed', ''],
       ['Consider the Rival Runner.', 'unavailable', ''],
       ['Try one at $90.', 'unavailable', ''],
     ]);
-    const partial = await prepareRecommendations(answer, emptyTarget, {
+    const partial = await spansOf(answer, {
       model: 'fixture',
       resolve: async () => ({ recommendations: [{ span: 0, title: 'Rival Runner' }] }),
     });
@@ -187,7 +214,23 @@ describe('frozen Commerce shelf projections', () => {
     expect(holder('The Acme Runner beats the Rival Runner')).toBe('owned:Acme Runner');
     expect(holder('Acme Runners club meets weekly')).toBe('none');
     expect(holder('Anything black from Acme')).toBe('none');
-    expect(holder('Acme Trailblazer edition')).toBe('owned:Acme Runner');
+    expect(holder('Acme Trailblazer edition')).toBe('none');
+  });
+  it('counts a product whose name lacks its brand only where the brand is named too', () => {
+    const clip = {
+      id: randomUUID(),
+      canonical_url: 'https://ridge.example/products/money-clip',
+      page_urls: [],
+      name: 'Money Clip',
+      brand: 'Ridge',
+      attributes: {},
+    };
+    const target = { products: [clip], approved_competitors: [] };
+    const holder = (text: string) => matchRecommendation(text, target).product?.name ?? 'none';
+    expect(holder('Coach offers billfolds and money clips')).toBe('none');
+    expect(holder('Add a Money Clip to any wallet')).toBe('none');
+    expect(holder('The Ridge Money Clip holds cash')).toBe('Money Clip');
+    expect(holder('https://ridge.example/products/money-clip')).toBe('Money Clip');
   });
   it('matches a model name without gender words or the brand, and any page of the product', () => {
     const shoe = (gender: string, slug: string) => ({
@@ -206,9 +249,6 @@ describe('frozen Commerce shelf projections', () => {
     const cruiser = { ...shoe("Men's", 'mens-cruiser'), name: "Men's Cruiser" };
     const target = { products: [mens, womens, cruiser], approved_competitors: [] };
     const holder = (text: string) => matchRecommendation(text, target).product?.name ?? 'none';
-    expect(holder('1. **Allbirds Tree Runners** – $98, breathable eucalyptus knit')).toBe(
-      "Men's Tree Runner",
-    );
     expect(holder("2. Allbirds Women's Tree Runner – light for travel")).toBe(
       "Women's Tree Runner",
     );
@@ -229,6 +269,7 @@ describe('frozen Commerce shelf projections', () => {
       product_id: 'product',
       competitor_candidate_id: null,
       surface_kind: 'recommendation',
+      observed_title: '',
       ...values,
     });
     expect(shelfMetrics(['one'], [])).toMatchObject({
@@ -299,6 +340,7 @@ describe('frozen Commerce shelf projections', () => {
       product_id: classification === 'owned' ? holder : null,
       competitor_candidate_id: classification === 'owned' ? null : holder,
       surface_kind: 'recommendation',
+      observed_title: 'Saucony Ride 17',
     });
     const owned = row('owned', 'product');
     const approved = row('approved_competitor', 'approved-rival');
@@ -308,6 +350,8 @@ describe('frozen Commerce shelf projections', () => {
       share_of_shelf: 1,
       recognized_slot_count: 1,
     });
+    const twin = row('owned', 'product-twin');
+    expect(shelfMetrics(['one'], [owned, twin, approved])).toMatchObject({ share_of_shelf: 0.5 });
     expect(shelfMetrics(['one'], [owned, approved, pending, rejected])).toMatchObject({
       share_of_shelf: 0.5,
       recognized_slot_count: 2,
@@ -335,7 +379,7 @@ describe('frozen Commerce shelf projections', () => {
       transport_provider: 'openai',
       transport_model: task.transport_model,
       answer_text:
-        '1. Frozen road shoe $12.50 https://evidence.example/review\n2. New rival option https://rival.example/products/new\n3. Citation-only option',
+        '1. Acme Frozen road shoe $12.50 https://evidence.example/review\n2. New rival option https://rival.example/products/new\n3. Citation-only option',
       search_used: false,
       search_events: [],
       finish_reason: 'stop',
@@ -370,14 +414,18 @@ describe('frozen Commerce shelf projections', () => {
       resolve: async (spans) => {
         calls++;
         return {
-          recommendations: spans.map((span, index) => ({
-            span: index,
-            title: span.includes('Citation-only') ? 'Citation-only option' : 'New rival',
-            product_url: span.includes('Citation-only')
-              ? 'https://evidence.example/review'
-              : 'https://rival.example/products/new',
-            merchant_url: 'https://seller.example/buy',
-          })),
+          recommendations: spans.map((span, index) => {
+            if (span.includes('Frozen'))
+              return { span: index, title: 'Frozen road shoe', brand: 'Acme' };
+            return {
+              span: index,
+              title: span.includes('Citation-only') ? 'Citation-only option' : 'New rival',
+              product_url: span.includes('Citation-only')
+                ? 'https://evidence.example/review'
+                : 'https://rival.example/products/new',
+              merchant_url: 'https://seller.example/buy',
+            };
+          }),
         };
       },
     });
@@ -397,14 +445,14 @@ describe('frozen Commerce shelf projections', () => {
     expect(observations.map((row) => row.classification)).toEqual([
       'owned',
       'ai_observed_competitor',
-      'unresolved',
+      'ai_observed_competitor',
     ]);
     expect(
       observations.map((row) => [row.resolver_outcome, row.resolver_template_version]),
     ).toEqual([
-      ['not_needed', null],
-      ['resolved', 'commerce-shelf-resolver-1'],
-      ['resolved', 'commerce-shelf-resolver-1'],
+      ['resolved', 'commerce-shelf-resolver-2'],
+      ['resolved', 'commerce-shelf-resolver-2'],
+      ['resolved', 'commerce-shelf-resolver-2'],
     ]);
     expect(observations[0]).toMatchObject({
       product_id: product.id,
@@ -413,27 +461,43 @@ describe('frozen Commerce shelf projections', () => {
       observed_price: '12.50',
       rank: 1,
     });
-    const candidate = await db
+    expect(observations.map((row) => [row.merchant_domain, row.observed_title])).toEqual([
+      ['', 'Frozen road shoe'],
+      ['', 'New rival'],
+      ['', 'Citation-only option'],
+    ]);
+    const candidates = await db
       .selectFrom('commerce_competitor_candidates')
-      .selectAll()
+      .select(['product_name', 'canonical_url', 'state', 'source_kind'])
       .where('workspace_id', '=', t.workspaceId)
-      .executeTakeFirstOrThrow();
-    expect(candidate).toMatchObject({
-      state: 'pending',
-      source_kind: 'ai_observed',
-      canonical_url: 'https://rival.example/products/new',
-    });
-    const links = await db
-      .selectFrom('commerce_observation_citations')
-      .selectAll()
-      .where(
-        'observation_id',
-        'in',
-        observations.map((row) => row.id),
-      )
+      .orderBy('product_name')
       .execute();
-    expect(links).toHaveLength(1);
-    expect(links[0]?.observation_id).toBe(observations[0]!.id);
+    expect(candidates).toEqual([
+      {
+        product_name: 'Citation-only option',
+        canonical_url: '',
+        state: 'pending',
+        source_kind: 'ai_observed',
+      },
+      {
+        product_name: 'New rival',
+        canonical_url: 'https://rival.example/products/new',
+        state: 'pending',
+        source_kind: 'ai_observed',
+      },
+    ]);
+    const ids = observations.map((row) => row.id);
+    const links = await db
+      .selectFrom('commerce_observation_citations as link')
+      .innerJoin('citations', 'citations.id', 'link.citation_id')
+      .select(['link.observation_id as id', 'citations.citation_origin as origin'])
+      .where('link.observation_id', 'in', ids)
+      .orderBy('citations.url')
+      .execute();
+    expect(links).toEqual([
+      { id: ids[0], origin: 'provider' },
+      { id: ids[1], origin: 'inline_link' },
+    ]);
     const audit = await db
       .selectFrom('audits')
       .selectAll()

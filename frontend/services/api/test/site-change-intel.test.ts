@@ -148,6 +148,21 @@ describe('content comparison', () => {
       content_delta_ratio: 1,
     });
   });
+  it('persists the comparison and its provenance without the shingles', () => {
+    const before = content(same, '2026-01-01');
+    const after = content(['new useful evidence'], '2026-01-01');
+    const observation = compareCrawls([before], [after], COMPLETE).find(
+      (item) => item.field === 'content_change',
+    )!;
+    expect(observation).toMatchObject({
+      source_artifact_a_id: before.artifactId,
+      source_artifact_b_id: after.artifactId,
+      before_value: { extractor_version: 'extract-v2', heading_outline: ['Overview'] },
+      after_value: { extractor_version: 'extract-v2', content_delta_ratio: 1 },
+    });
+    expect(observation.before_value).not.toHaveProperty('shingles');
+    expect(observation.after_value).not.toHaveProperty('shingles');
+  });
   it('a date-only refresh is recorded as unchanged text with inconsistent metadata', () => {
     expect(result(content(same, '2026-01-01'), content(same, '2026-02-01'))).toMatchObject({
       content_change_classification: 'unchanged',
@@ -175,10 +190,15 @@ describe('content comparison', () => {
       primary_content_truncated: false,
       primary_content_pre_truncation_length: 18,
     };
-    expect(contentRecord(facts, 'v2')).toMatchObject({
-      shingles: ['short changed text'],
-      coverage: 'complete',
-    });
+    const record = contentRecord(facts, 'v2');
+    expect(record).toMatchObject({ coverage: 'complete' });
+    expect(record.shingles).toHaveLength(1);
+    expect(
+      contentRecord({ ...facts, primary_content_text: 'short CHANGED text' }, 'v2').shingles,
+    ).toEqual(record.shingles);
+    expect(
+      contentRecord({ ...facts, primary_content_text: 'short unchanged text' }, 'v2').shingles,
+    ).not.toEqual(record.shingles);
     expect(contentRecord({ ...facts, primary_content_truncated: true }, 'v2')).toMatchObject({
       coverage: 'partial',
       coverage_reason: 'primary_content_truncated',
@@ -378,10 +398,7 @@ describe('change_intel task', () => {
         final_url: 'https://example.test/deselected',
         status_code: 200,
         content_type: 'text/html',
-        depth: 1,
         title: '',
-        rewrite_reason: '',
-        rewrite_version: '',
         value_kind: '',
         value_priority: 0,
         created_at: new Date(),

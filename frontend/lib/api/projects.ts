@@ -5,39 +5,15 @@ import { getBootstrapReadTimeoutMs } from '@/lib/config/operational';
 import { apiClient, type ApiRequestOptions } from './client';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
-import { refreshSeedQueries } from './topics';
-import {
-  brandFactImportResultSchema,
-  brandFactListSchema,
-  brandFactSchema,
-  factCheckPromptListSchema,
-} from '@citeladder/contracts/fact-checking';
-import { commandCenterSchema } from '@citeladder/contracts/opportunities';
-import {
-  brandProfileSchema,
-  businessMapSchema,
-  projectSchema,
-  projectSummarySchema,
-} from '@citeladder/contracts/project';
+import { projectSchema, projectSummarySchema } from '@citeladder/contracts/project';
 import type {
-  BrandFactCreateRequest,
-  BrandFactImportRequest,
-  BrandFactUpdateRequest,
-  BrandProfileUpdateRequest,
-  BusinessMapUpdateRequest,
   ProjectCreateRequest,
   ProjectUpdateRequest,
 } from '@citeladder/contracts/project-requests';
-import type { FactCheckPromptsRequest } from '@citeladder/contracts/prompt-requests';
 import { strictValidate } from '@citeladder/contracts/validation';
 import { projectMarketSchema, type ProjectMarketCreate } from '@citeladder/contracts/markets';
-import type {
-  BrandProfile,
-  BusinessMap,
-  CommandCenter,
-  Project,
-  ProjectSummary,
-} from '@citeladder/contracts';
+import type { Project, ProjectSummary } from '@citeladder/contracts';
+import { afterMutation } from './mutation-callbacks';
 
 const projectSummaryListSchema = z.array(projectSummarySchema);
 const projectMarketListSchema = z.array(projectMarketSchema);
@@ -50,13 +26,6 @@ export const projectsApi = {
   getProject: async (projectId: string, options?: ApiRequestOptions) => {
     const res = await apiClient.get<Project>(`/projects/${projectId}`, options);
     return strictValidate(projectSchema, res, 'projects.getProject');
-  },
-  getCommandCenter: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<CommandCenter>(
-      `/projects/${projectId}/command-center`,
-      options,
-    );
-    return strictValidate(commandCenterSchema, res, 'projects.getCommandCenter');
   },
   downloadOverviewReport: (projectId: string, options?: ApiRequestOptions) =>
     apiClient.getBlob(`/projects/${projectId}/overview/report.pdf`, options),
@@ -88,83 +57,6 @@ export const projectsApi = {
     const res = await apiClient.post<Project>(`/projects/${projectId}/logos/refresh`, {}, options);
     return strictValidate(projectSchema, res, 'projects.refreshProjectLogos');
   },
-  getBrandProfile: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<BrandProfile>(`/projects/${projectId}/brand-profile`, options);
-    return strictValidate(brandProfileSchema, res, 'projects.getBrandProfile');
-  },
-  updateBrandProfile: async (
-    projectId: string,
-    input: BrandProfileUpdateRequest,
-    options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.put<BrandProfile>(
-      `/projects/${projectId}/brand-profile`,
-      input,
-      options,
-    );
-    return strictValidate(brandProfileSchema, res, 'projects.updateBrandProfile');
-  },
-  getBrandFacts: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get(`/projects/${projectId}/brand-facts`, options);
-    return strictValidate(brandFactListSchema, res, 'projects.getBrandFacts');
-  },
-  createBrandFact: async (
-    projectId: string,
-    input: BrandFactCreateRequest,
-    options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.post(`/projects/${projectId}/brand-facts`, input, options);
-    return strictValidate(brandFactSchema, res, 'projects.createBrandFact');
-  },
-  updateBrandFact: async (
-    projectId: string,
-    factId: string,
-    input: BrandFactUpdateRequest,
-    options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.patch(
-      `/projects/${projectId}/brand-facts/${factId}`,
-      input,
-      options,
-    );
-    return strictValidate(brandFactSchema, res, 'projects.updateBrandFact');
-  },
-  getFactCheckPrompts: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get(`/projects/${projectId}/fact-check/prompts`, options);
-    return strictValidate(factCheckPromptListSchema, res, 'projects.getFactCheckPrompts');
-  },
-  setFactCheckPrompts: async (
-    projectId: string,
-    input: FactCheckPromptsRequest,
-    options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.put(`/projects/${projectId}/fact-check/prompts`, input, options);
-    return strictValidate(factCheckPromptListSchema, res, 'projects.setFactCheckPrompts');
-  },
-  importBrandFacts: async (
-    projectId: string,
-    input: BrandFactImportRequest,
-    options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.post(`/projects/${projectId}/brand-facts/import`, input, options);
-    return strictValidate(brandFactImportResultSchema, res, 'projects.importBrandFacts');
-  },
-  getBusinessMap: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<BusinessMap>(`/projects/${projectId}/business-map`, options);
-    return strictValidate(businessMapSchema, res, 'projects.getBusinessMap');
-  },
-  updateBusinessMap: async (
-    projectId: string,
-    input: BusinessMapUpdateRequest,
-    options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.put<BusinessMap>(
-      `/projects/${projectId}/business-map`,
-      input,
-      options,
-    );
-    return strictValidate(businessMapSchema, res, 'projects.updateBusinessMap');
-  },
 };
 
 const scoped = (scope: ProjectScope, signal?: AbortSignal) => ({
@@ -173,32 +65,6 @@ const scoped = (scope: ProjectScope, signal?: AbortSignal) => ({
 });
 
 export const projectQueries = {
-  commandCenter: (scope: ProjectScope) =>
-    queryOptions({
-      queryKey: queryKeys.projects.commandCenter(scope),
-      queryFn: ({ signal }) => projectsApi.getCommandCenter(scope.projectId, scoped(scope, signal)),
-    }),
-  brandProfile: (scope: ProjectScope) =>
-    queryOptions({
-      queryKey: queryKeys.projects.brandProfile(scope),
-      queryFn: ({ signal }) => projectsApi.getBrandProfile(scope.projectId, scoped(scope, signal)),
-    }),
-  businessMap: (scope: ProjectScope) =>
-    queryOptions({
-      queryKey: queryKeys.projects.businessMap(scope),
-      queryFn: ({ signal }) => projectsApi.getBusinessMap(scope.projectId, scoped(scope, signal)),
-    }),
-  brandFacts: (scope: ProjectScope) =>
-    queryOptions({
-      queryKey: queryKeys.projects.brandFacts(scope),
-      queryFn: ({ signal }) => projectsApi.getBrandFacts(scope.projectId, scoped(scope, signal)),
-    }),
-  factCheckPrompts: (scope: ProjectScope) =>
-    queryOptions({
-      queryKey: queryKeys.projects.factCheckPrompts(scope),
-      queryFn: ({ signal }) =>
-        projectsApi.getFactCheckPrompts(scope.projectId, scoped(scope, signal)),
-    }),
   markets: (scope: ProjectScope) =>
     queryOptions({
       queryKey: queryKeys.projects.markets(scope),
@@ -256,30 +122,16 @@ export function refreshBrandLogos(client: QueryClient, projectId: string, worksp
     .catch(() => undefined);
 }
 
-function profileSaved(client: QueryClient, scope: ProjectScope, profile: BrandProfile) {
-  client.setQueryData(queryKeys.projects.brandProfile(scope), profile);
-  void client.invalidateQueries({
-    queryKey: queryKeys.projects.resource(scope.projectId, 'command-center'),
-  });
-}
-
-const refreshBrandFacts = (client: QueryClient, projectId: string) =>
-  client.invalidateQueries({ queryKey: queryKeys.projects.resource(projectId, 'brand-facts') });
-
 type WorkspaceProjectScope = ProjectScope & Readonly<{ workspaceId: string }>;
-type BusinessUpdate = Readonly<{
-  profile: BrandProfileUpdateRequest | null;
-  map: BusinessMapUpdateRequest | null;
-}>;
 export const projectMutations = {
   update: (scope: WorkspaceProjectScope) =>
     mutationOptions({
       mutationFn: (input: ProjectUpdateRequest) =>
         projectsApi.updateProject(scope.projectId, input, scoped(scope)),
-      onSuccess: async (_project, _input, _result, { client }) => {
+      onSuccess: afterMutation(async ({ client }) => {
         refreshBrandLogos(client, scope.projectId, scope.workspaceId);
         await client.invalidateQueries({ queryKey: queryKeys.projects.all });
-      },
+      }),
     }),
   remove: (workspaceId: string | null) =>
     mutationOptions({
@@ -293,73 +145,19 @@ export const projectMutations = {
     mutationOptions({
       mutationFn: (input: ProjectMarketCreate) =>
         projectsApi.addMarket(scope.projectId, input, scoped(scope)),
-      onSuccess: (list, _input, _result, { client }) =>
+      onSuccess: afterMutation(({ client, data: list }) =>
         client.setQueryData(queryKeys.projects.markets(scope), list),
+      ),
     }),
   removeMarket: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (marketId: string) =>
         projectsApi.deleteMarket(scope.projectId, marketId, scoped(scope)),
-      onSuccess: (_data, _marketId, _result, { client }) => {
+      onSuccess: afterMutation(({ client }) => {
         void client.invalidateQueries({
           queryKey: queryKeys.projects.resource(scope.projectId, 'markets'),
         });
         void client.invalidateQueries({ queryKey: queryKeys.runs.all });
-      },
-    }),
-  createBrandFact: (scope: ProjectScope) =>
-    mutationOptions({
-      mutationFn: (input: BrandFactCreateRequest) =>
-        projectsApi.createBrandFact(scope.projectId, input, scoped(scope)),
-      onSuccess: (_fact, _input, _result, { client }) => refreshBrandFacts(client, scope.projectId),
-    }),
-  importBrandFacts: (scope: ProjectScope) =>
-    mutationOptions({
-      mutationFn: (input: BrandFactImportRequest) =>
-        projectsApi.importBrandFacts(scope.projectId, input, scoped(scope)),
-      onSuccess: (_result, _input, _context, { client }) =>
-        refreshBrandFacts(client, scope.projectId),
-    }),
-  setFactCheckPrompts: (scope: ProjectScope) =>
-    mutationOptions({
-      mutationFn: (input: FactCheckPromptsRequest) =>
-        projectsApi.setFactCheckPrompts(scope.projectId, input, scoped(scope)),
-      onSuccess: (list, _input, _result, { client }) =>
-        client.setQueryData(queryKeys.projects.factCheckPrompts(scope), list),
-    }),
-  updateBrandFact: (scope: ProjectScope) =>
-    mutationOptions({
-      mutationFn: ({ factId, input }: { factId: string; input: BrandFactUpdateRequest }) =>
-        projectsApi.updateBrandFact(scope.projectId, factId, input, scoped(scope)),
-      onSettled: (_fact, _error, _input, _result, { client }) =>
-        refreshBrandFacts(client, scope.projectId),
-    }),
-  updateBrandProfile: (scope: ProjectScope) =>
-    mutationOptions({
-      mutationFn: (input: BrandProfileUpdateRequest) =>
-        projectsApi.updateBrandProfile(scope.projectId, input, scoped(scope)),
-      onSuccess: (profile, _input, _result, { client }) => {
-        profileSaved(client, scope, profile);
-        void refreshSeedQueries(client, scope.projectId);
-      },
-    }),
-  saveBusiness: (scope: ProjectScope) =>
-    mutationOptions({
-      mutationFn: async ({ profile, map }: BusinessUpdate, { client }) => {
-        if (profile) {
-          const next = await projectsApi.updateBrandProfile(
-            scope.projectId,
-            profile,
-            scoped(scope),
-          );
-          profileSaved(client, scope, next);
-        }
-        if (map) {
-          const next = await projectsApi.updateBusinessMap(scope.projectId, map, scoped(scope));
-          client.setQueryData(queryKeys.projects.businessMap(scope), next);
-        }
-      },
-      onSuccess: (_data, _input, _result, { client }) =>
-        refreshSeedQueries(client, scope.projectId),
+      }),
     }),
 };

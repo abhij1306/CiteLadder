@@ -13,7 +13,7 @@ import {
   MenuTrigger,
 } from '@/components/ui/menu';
 import { BrandMark } from '@/components/ui/brand-mark';
-import { Building2, Plus } from '@/lib/icons';
+import { Building2, Plus } from '@/lib/icons-shell';
 import { projectQueries } from '@/lib/api/projects';
 import {
   newProjectDestination,

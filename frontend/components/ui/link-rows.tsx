@@ -5,6 +5,7 @@ import { ProjectLink } from '@/components/ui/project-link';
 import { SectionBleed } from '@/components/ui/section';
 import { ChevronRight } from '@/lib/icons';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export function LinkRows({
   label,
@@ -49,10 +50,10 @@ export function LinkRow({
       <ProjectLink href={href} onClick={onClick} look="list-row">
         {name}
       </ProjectLink>
-      <span className="text-caption text-ink-2 whitespace-nowrap">
+      <span className={cn(textRoleClass('caption'), 'whitespace-nowrap')}>
         <span className="phone:hidden">{facts[0]}</span>
       </span>
-      <span className="text-caption text-ink-2 flex whitespace-nowrap tabular-nums">
+      <span className={cn(textRoleClass('caption'), 'flex whitespace-nowrap tabular-nums')}>
         {facts[1]}
       </span>
       <Icon icon={ChevronRight} tone="ink-2" />

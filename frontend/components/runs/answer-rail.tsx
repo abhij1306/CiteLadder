@@ -5,26 +5,20 @@ import {
   RailItem,
   RailLine,
   RailList,
-  RailCount,
   RailRank,
-  RailUrl,
   RailSection,
   YouMark,
 } from '@/components/ui/answer-chat';
 import { BrandMark } from '@/components/ui/brand-mark';
 import { Notice, readErrorProps, type RetryableRead } from '@/components/ui/notice';
 import { Skeleton } from '@/components/ui/skeleton';
-import { StateBlock } from '@/components/ui/state-block';
-import { StatusMark } from '@/components/ui/status-mark';
+import { FactList } from '@/components/ui/facts';
 import { Text } from '@/components/ui/typography';
 import type { ExecutionEvidence, VisibilityExecutionEvidence } from '@citeladder/contracts';
-import { Quote } from '@/lib/icons';
 import { visibilityQueries } from '@/lib/api/visibility-queries';
 import { EVIDENCE_LIMIT } from '@/lib/config/operational';
 import { useProjectScope } from '@/lib/project/active-project-scope';
-import type { AnswerBrand, AnswerLink, AnswerSource } from '@/lib/runs/answer-transcript';
-import { classificationLabel } from '@citeladder/contracts/page-labels';
-import { classificationBadgeValue } from '@/lib/runs/status';
+import { citationMix, type AnswerBrand } from '@/lib/runs/answer-transcript';
 
 export function BrandsRail({ brands }: Readonly<{ brands: readonly AnswerBrand[] }>) {
   return (
@@ -66,95 +60,23 @@ export function BrandsRail({ brands }: Readonly<{ brands: readonly AnswerBrand[]
   );
 }
 
-export function SourcesRail({ sources }: Readonly<{ sources: readonly AnswerSource[] }>) {
+export function CitationsRail({
+  citations,
+}: Readonly<{ citations: ExecutionEvidence['citations'] }>) {
+  if (!citations.length) return null;
+  const mix = citationMix(citations);
   return (
-    <RailSection title="Sources" count={sources.length}>
-      {sources.length ? (
-        <RailList label="Sources">
-          {sources.map((source) => (
-            <RailItem key={source.href ?? source.url}>
-              <RailLine>
-                <BrandMark
-                  name={source.domain || source.url}
-                  websiteUrl={source.href}
-                  placement="inline"
-                  entity="site"
-                />
-                <Text variant="label" box="shrink" wrap="truncate">
-                  {source.domain || 'Unknown domain'}
-                </Text>
-                {source.you ? <YouMark /> : null}
-                <RailCount
-                  label={source.count === 1 ? 'Cited once' : `Cited ${source.count} times`}
-                >
-                  {source.count}
-                </RailCount>
-              </RailLine>
-              {source.title ? (
-                <Text variant="caption-value" wrap="truncate" title={source.title}>
-                  {source.title}
-                </Text>
-              ) : null}
-              <RailUrl
-                href={source.href}
-                text={source.url}
-                trailing={
-                  <StatusMark
-                    variant="classification"
-                    value={classificationBadgeValue(source.citation.classification)}
-                  >
-                    {classificationLabel(source.citation.classification)}
-                  </StatusMark>
-                }
-              />
-            </RailItem>
-          ))}
-        </RailList>
-      ) : (
-        <StateBlock
-          kind="empty"
-          headingLevel={3}
-          icon={Quote}
-          heading="No citations were captured from this response"
-        />
-      )}
-    </RailSection>
-  );
-}
-
-export function LinksRail({
-  links,
-  formats,
-}: Readonly<{ links: readonly AnswerLink[]; formats: ExecutionEvidence['answer_formats'] }>) {
-  if (formats.kind === 'observed' && links.length === 0) return null;
-  return (
-    <RailSection title="Links" count={formats.kind === 'observed' ? links.length : undefined}>
-      {formats.kind === 'observed' ? (
-        <RailList label="Links in the answer">
-          {links.map((link) => (
-            <RailItem key={link.href}>
-              <RailLine>
-                <BrandMark
-                  name={link.domain}
-                  websiteUrl={link.href}
-                  placement="inline"
-                  entity="site"
-                />
-                <Text variant="label" box="shrink" wrap="truncate">
-                  {link.domain}
-                </Text>
-                {link.you ? <YouMark /> : null}
-                <RailCount label={link.count === 1 ? 'Linked once' : `Linked ${link.count} times`}>
-                  {link.count}
-                </RailCount>
-              </RailLine>
-              <RailUrl href={link.href} text={link.href} />
-            </RailItem>
-          ))}
-        </RailList>
-      ) : (
-        <Absence state={formats.kind} />
-      )}
+    <RailSection title="Citations" count={citations.length}>
+      <FactList
+        layout="spread"
+        label="Citations by type"
+        facts={[
+          { label: 'Your site', value: mix.owned },
+          ...(mix.unintended ? [{ label: 'Your site (unintended)', value: mix.unintended }] : []),
+          { label: 'Competitors', value: mix.competitor },
+          { label: 'Third-party', value: mix.third_party },
+        ]}
+      />
     </RailSection>
   );
 }

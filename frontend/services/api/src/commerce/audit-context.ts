@@ -134,8 +134,15 @@ async function freezeTargets(
       .select(['id', 'canonical_url', 'product_name', 'brand_name'])
       .where('workspace_id', '=', scope.workspaceId)
       .where('project_id', '=', scope.projectId)
-      .where('target_kind', '=', target.target_kind)
-      .where('target_id', '=', target.target_id)
+      .where((eb) =>
+        eb.or([
+          eb.and([
+            eb('target_kind', '=', target.target_kind),
+            eb('target_id', '=', target.target_id),
+          ]),
+          eb('target_kind', 'is', null),
+        ]),
+      )
       .where('state', '=', 'approved')
       .orderBy('id')
       .execute();

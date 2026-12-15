@@ -18,7 +18,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu';
 import { Notice } from '@/components/ui/notice';
 import { StatusMark } from '@/components/ui/status-mark';
 import { runsMutations } from '@/lib/api/runs';
-import { MoreHorizontal, Pause, Pencil, Play, Trash2 } from '@/lib/icons';
+import { MoreHorizontal, Pause, Pencil, Trash2 } from '@/lib/icons';
 import { schedulePauseReason } from '@/lib/runs/status';
 import type { AuditSchedule, PromptSet } from '@citeladder/contracts';
 import type { ProjectMarket } from '@citeladder/contracts/markets';
@@ -88,7 +88,6 @@ export function ScheduleRow({
       </Stack>
       {canWrite && resumable ? (
         <Button variant="secondary" pending={toggle.isPending} onClick={() => setEnabled(true)}>
-          <Icon icon={Play} />
           Resume
         </Button>
       ) : null}

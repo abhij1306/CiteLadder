@@ -90,7 +90,7 @@ export function ExecutionsTable({
               <Inline as="span">
                 <StatusBadge execution={execution} />
                 {execution.status === 'failed' ? (
-                  <ClampText text="description">
+                  <ClampText text="description" box="fill-rest">
                     {executionFailureReason(execution.error_code)}
                   </ClampText>
                 ) : null}

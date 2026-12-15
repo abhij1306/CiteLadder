@@ -2,11 +2,9 @@ import { useMutation } from '@tanstack/react-query';
 import type { FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
 import { Inline, Stack } from '@/components/ui/layout';
 import { Textarea } from '@/components/ui/textarea';
-import { X } from '@/lib/icons';
 import { agentWriteFailure } from '@/lib/agent/errors';
 import { agentMutations, type AgentDocumentRef, type AgentRevision } from '@/lib/api/agent';
 import { Notice } from '@/components/ui/notice';
@@ -74,7 +72,6 @@ export function OutputEditor({
       ) : null}
       <Inline justify="end">
         <Button type="button" variant="quiet" onClick={onDone} disabled={save.isPending}>
-          <Icon icon={X} />
           Cancel
         </Button>
         <Button type="submit" variant="primary" disabled={unchanged || blank || save.isPending}>

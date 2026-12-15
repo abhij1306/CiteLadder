@@ -11,10 +11,8 @@ type Counters = z.input<typeof crawlCountersSchema>;
 
 const iso = (value: Date | null) => value?.toISOString() ?? null;
 
-export const ROW_TASK = sql`(t.task_kind = 'analyze'
-  or (t.task_kind = 'discover' and t.status = 'failed'
-    and not ${failedAs('t', ['excluded'])}))`;
-export const ROW_TASK_ORDER = sql`t.task_kind = 'analyze' desc, t.generation desc`;
+export const ROW_TASK = sql`t.task_kind = 'analyze'`;
+export const ROW_TASK_ORDER = sql`t.generation desc`;
 
 export type TaskCounters = Omit<Counters, 'selected'>;
 const terminalCountersSchema = crawlCountersSchema.omit({ selected: true });
@@ -118,16 +116,15 @@ export async function taskCounters(db: Database, crawl: Crawl): Promise<TaskCoun
   const [counts, kinds, excluded] = await Promise.all([
     tasks,
     sql<{ page_kind: string; count: number }>`
-      select page_kind, count(*)::int as count from (
-        select distinct on (site_url_id) coalesce(page_kind, 'other') as page_kind
-        from site_page_analyses
-        where workspace_id = ${crawl.workspace_id} and crawl_id = ${crawl.id} and status = 'completed'
-        order by site_url_id, created_at desc
-      ) latest group by page_kind`.execute(db),
+      select coalesce(page_kind, 'other') as page_kind, count(*)::int as count
+      from site_page_analyses
+      where workspace_id = ${crawl.workspace_id} and crawl_id = ${crawl.id}
+        and is_current and status = 'completed'
+      group by 1`.execute(db),
     sql<{ count: number }>`
       select count(distinct url_hash)::int as count from site_crawl_tasks
       where workspace_id = ${crawl.workspace_id} and crawl_id = ${crawl.id}
-        and task_kind in ('discover','analyze') and status = 'failed'
+        and task_kind = 'analyze' and status = 'failed'
         and ${failedAs('site_crawl_tasks', ['excluded'])} and url_hash <> ''`.execute(db),
   ]);
   const c = firstOf(counts.rows, 'the crawl task counters');

@@ -140,11 +140,10 @@ function classificationErrors(db: Database, crawl: Crawl) {
     .distinctOn('t.site_url_id')
     .where('t.workspace_id', '=', crawl.workspace_id)
     .where('t.crawl_id', '=', crawl.id)
-    .where('t.task_kind', 'in', ['analyze', 'discover'])
+    .where('t.task_kind', '=', 'analyze')
     .where('m.project_id', '=', crawl.project_id)
     .where('m.active', '=', true)
     .orderBy('t.site_url_id')
-    .orderBy(sql`t.task_kind = 'analyze'`, 'desc')
     .orderBy('t.generation', 'desc')
     .orderBy('t.id', 'desc');
   const analyzed = currentAnalyses(db, crawl)

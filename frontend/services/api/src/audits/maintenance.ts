@@ -98,7 +98,7 @@ export async function cancelAudit(
     const audit = await (
       scope.projectId === null ? query : query.where('project_id', '=', scope.projectId)
     )
-      .forUpdate()
+      .forNoKeyUpdate()
       .executeTakeFirst();
     if (!audit) throw notFound('Audit');
     if (!auditPolicy.constants.audit_active_statuses.includes(audit.status))
@@ -173,7 +173,7 @@ export class AuditMaintenance {
           .where('workspace_id', '=', candidate.workspace_id)
           .where('id', '=', candidate.audit_id)
           .where('project_id', '=', candidate.project_id)
-          .forUpdate()
+          .forNoKeyUpdate()
           .skipLocked()
           .executeTakeFirst();
         if (!audit) return null;

@@ -1953,8 +1953,11 @@ describe('Agent runtime on PostgreSQL', () => {
       .set({ deadline_at: new Date(0) })
       .where('id', '=', attempt.id)
       .execute();
+    const worker = new AgentWorker(db, () => createAgentBindings(db, {}), scope.workspaceId);
+    expect((await worker.nextDue())?.getTime()).toBe(0);
     expect(await calls.recoverCancelled([scope.workspaceId], 1, 0)).toBe(1);
     expect(await calls.recoverCancelled([scope.workspaceId], 1, 0)).toBe(0);
+    expect(await worker.nextDue()).toBeNull();
     expect(
       await db
         .selectFrom('agent_model_attempts')

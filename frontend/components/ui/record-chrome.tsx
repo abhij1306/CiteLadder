@@ -1,6 +1,7 @@
 import type { ReactNode, RefObject } from 'react';
 
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export function RecordBody({
   busy,
@@ -57,7 +58,7 @@ export function StepsNav({
       className="desktop:sticky desktop:top-0 desktop:self-start w-section-rail flex shrink-0 flex-col"
     >
       <ol className="flex min-w-0 flex-col gap-1">{children}</ol>
-      {note ? <p className="text-caption text-ink-2 px-2 pt-3">{note}</p> : null}
+      {note ? <p className={cn(textRoleClass('caption'), 'px-2 pt-3')}>{note}</p> : null}
     </nav>
   );
 }

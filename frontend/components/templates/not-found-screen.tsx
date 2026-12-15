@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { ProjectLink } from '@/components/ui/project-link';
 import { StateBlock } from '@/components/ui/state-block';
-import { SearchX } from '@/lib/icons';
+import { SearchX } from '@/lib/icons-shell';
 import { HOME_PATH, recoveryRoute } from '@/lib/navigation/app-routes';
 
 import { PageFrame } from './page-frame';

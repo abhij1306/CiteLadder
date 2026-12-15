@@ -53,7 +53,12 @@ function UserMenuContent({
       {ACCOUNT_MENU_ITEMS.map(({ label, href, icon: glyph, scope }) => (
         <MenuLinkItem key={href}>
           <Link
-            to={scopedNavigationDestination(href, scope, activeProjectId, activeWorkspaceId)}
+            to={scopedNavigationDestination({
+              href,
+              scope,
+              projectId: activeProjectId,
+              workspaceId: activeWorkspaceId,
+            })}
             aria-current={href === currentHref ? 'page' : undefined}
           >
             <Icon icon={glyph} size="flush" />

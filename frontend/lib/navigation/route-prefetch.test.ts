@@ -23,6 +23,7 @@ import { actionsQueries, DEFAULT_ACTION_TREE } from '@/lib/api/actions';
 import { agentQueries } from '@/lib/api/agent';
 import { commerceQueries } from '@/lib/api/commerce';
 import { demandApi, demandQueries } from '@/lib/api/demand';
+import { projectKnowledgeQueries } from '@/lib/api/project-knowledge';
 import { projectQueries } from '@/lib/api/projects';
 import { queryKeys } from '@/lib/api/query-keys';
 import { runsQueries } from '@/lib/api/runs';
@@ -205,7 +206,7 @@ describe('prefetchRoute', () => {
     [
       '/perception',
       [
-        projectQueries.brandFacts(PROJECT).queryKey,
+        projectKnowledgeQueries.brandFacts(PROJECT).queryKey,
         runsQueries.list(PROJECT, brandRunsParams(null)).queryKey,
         projectQueries.markets(PROJECT).queryKey,
         visibilityQueries.project(PROJECT, { ...perceptionWindow, selection_mode: 'range' })
@@ -262,7 +263,10 @@ describe('prefetchRoute', () => {
     ['/agent/skills', [agentQueries.skills(PROJECT.workspaceId).queryKey]],
     [
       '/agent/context',
-      [projectQueries.brandFacts(PROJECT).queryKey, projectQueries.brandProfile(PROJECT).queryKey],
+      [
+        projectKnowledgeQueries.brandFacts(PROJECT).queryKey,
+        projectKnowledgeQueries.brandProfile(PROJECT).queryKey,
+      ],
     ],
     [
       '/products',

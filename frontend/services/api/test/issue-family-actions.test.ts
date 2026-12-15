@@ -492,7 +492,6 @@ describe('an issue family', () => {
           url: page.url,
           title: '',
           page_kind: 'other',
-          depth_from_home: null,
         })),
       };
       const root = await readPage(trx, fixtures, seed, '/', {

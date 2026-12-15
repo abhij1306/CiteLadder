@@ -1,6 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { expect, it, onTestFinished, vi } from 'vite-plus/test';
-import { renderWithProviders } from '@/test/render';
+import { projectScope, renderWithProviders } from '@/test/render';
+import { makeProject } from '@/test/fixtures/project';
 import { OverviewFigures } from './overview-signals';
 
 const projectId = '88888888-8888-4888-8888-888888888888';
@@ -70,7 +71,6 @@ function figures(
 ) {
   return (
     <OverviewFigures
-      projectId={projectId}
       crawlAvailable={crawlAvailable}
       ga4={ga4}
       onConnectCrawl={connectCrawl}
@@ -150,23 +150,30 @@ it('shows a measured zero as 0 and a window with no completed run as not run yet
 });
 
 it("offers GA4's own next step once, under the figures, until a referral snapshot exists", () => {
-  const view = renderWithProviders(figures({}));
+  const view = renderWithProviders(figures({}), {
+    projectSelection: projectScope(makeProject({ id: projectId })),
+  });
   const referral = within(figure('AI referral sessions'));
   expect(referral.getByText('Not connected')).toBeVisible();
-  expect(referral.queryByRole('link')).not.toBeInTheDocument();
-  expect(screen.getAllByRole('link', { name: 'Connect GA4' })).toHaveLength(1);
+  expect(referral.queryByRole('button', { name: /Google Analytics/ })).not.toBeInTheDocument();
+  const connect = screen.getAllByRole('button', { name: 'Connect Google Analytics 4' });
+  expect(connect.map((button) => button.textContent)).toEqual(['Connect']);
   expect(screen.queryByText(/GA4 · Synced/)).not.toBeInTheDocument();
 
   view.rerender(figures({}, true, { kind: 'choose', connection: ga4Connection }));
   expect(within(figure('AI referral sessions')).getByText('Not set')).toBeVisible();
-  expect(screen.getByRole('link', { name: 'Choose GA4 property' })).toBeVisible();
-  expect(screen.queryByRole('link', { name: 'Connect GA4' })).not.toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Choose property for Google Analytics' }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole('button', { name: 'Connect Google Analytics 4' }),
+  ).not.toBeInTheDocument();
   view.rerender(figures({}, true, null));
   expect(within(figure('AI referral sessions')).getByText('Unavailable')).toBeVisible();
   expect(whyAbsent('AI referral sessions')).toHaveAccessibleDescription(
     'Referral sessions appear once GA4 imports a report.',
   );
-  expect(screen.queryByRole('link', { name: /GA4/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Analytics/ })).not.toBeInTheDocument();
 
   document.cookie = 'citeladder-display-timezone=America%2FNew_York; path=/';
   onTestFinished(() => {
@@ -187,5 +194,7 @@ it("offers GA4's own next step once, under the figures, until a referral snapsho
   expect(cell.getByText('0')).toBeVisible();
   expect(basis('AI referral sessions')).toHaveAccessibleDescription(/GA4 · Synced/);
   expect(basis('AI referral sessions')).toHaveAccessibleDescription(/Jul 22, 2026/);
-  expect(screen.queryByRole('link', { name: 'Connect GA4' })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Connect Google Analytics 4' }),
+  ).not.toBeInTheDocument();
 });

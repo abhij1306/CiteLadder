@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
-import { retainPreviousDataForScope } from '@/lib/api/query-client';
+import { keepScope } from '@/lib/api/query-client';
 import { visibilityApi } from '@/lib/api/visibility';
 import { visibilityQueries } from '@/lib/api/visibility-queries';
 import { PERCEPTION_PENDING_POLL_MS } from '@/lib/config/operational';
@@ -42,9 +42,7 @@ export function useAccuracy({ filters, queries, open }: AccuracyInput) {
       params,
     ),
     enabled,
-    placeholderData: enabled
-      ? (data, previous) => retainPreviousDataForScope(queries.projectId, data, previous)
-      : undefined,
+    placeholderData: enabled ? keepScope(queries.projectId) : undefined,
     refetchInterval: (current) =>
       current.state.data?.state === 'pending' ? PERCEPTION_PENDING_POLL_MS : false,
   });
@@ -75,9 +73,7 @@ export function useFactViews({
   const facts = useQuery({
     ...visibilityQueries.accuracyFacts(scope, params),
     enabled,
-    placeholderData: enabled
-      ? (data, previous) => retainPreviousDataForScope(queries.projectId, data, previous)
-      : undefined,
+    placeholderData: enabled ? keepScope(queries.projectId) : undefined,
   });
   const claims = useInfiniteQuery({
     ...visibilityQueries.accuracyClaims(scope, claimParams),

@@ -46,7 +46,9 @@ function delimitedRecords(content: string): { header: string[]; rows: Record<str
   } catch {
     refuse(delimiter === '\t' ? 'Invalid tab-separated file' : 'Invalid comma-separated file');
   }
-  const header = (rows.shift() ?? []).map((name) => name.trim().toLowerCase().replace(/^g:/u, ''));
+  const header = (rows.shift() ?? []).map((name) =>
+    name.trim().toLowerCase().replace(/^g:/u, '').replaceAll(' ', '_'),
+  );
   if (new Set(header).size !== header.length) refuse('The header repeats a column');
   return {
     header,

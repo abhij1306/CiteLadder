@@ -16,8 +16,7 @@ import {
 } from '@/lib/ai-traffic/vocabulary';
 import type { SourceStep } from '@/components/integrations/data-sources';
 import { ActionButton } from '@/components/ui/actions';
-import { Button } from '@/components/ui/button';
-import { ProjectLink } from '@/components/ui/project-link';
+import { SourceStepAction } from '@/components/integrations/source-action';
 import { StateBlock } from '@/components/ui/state-block';
 import { InfoHint } from '@/components/ui/info-hint';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
@@ -39,19 +38,17 @@ const PURPOSE_COLUMNS: readonly DataTableColumn[] = [
 
 export function OverviewFigures({
   data,
-  projectId,
   crawlAvailable,
   ga4,
   onConnectCrawl,
 }: Readonly<{
   data: Overview;
-  projectId: string;
   ga4: SourceStep | null;
   crawlAvailable: boolean;
   onConnectCrawl?: () => void;
 }>) {
   const ga4Step = referralSetup(ga4);
-  const ga4Missing = data.referrals.window_end === null && ga4Step.action !== null;
+  const ga4Missing = data.referrals.window_end === null && ga4Step.actionable;
   const crawlMissing =
     crawlAvailable && data.crawl.connection === 'not_connected' && onConnectCrawl !== undefined;
   return (
@@ -71,13 +68,7 @@ export function OverviewFigures({
             kind="empty"
             inline
             message={ga4Step.note}
-            action={
-              <Button asChild>
-                <ProjectLink href="/ai-traffic?tab=referrals" projectId={projectId}>
-                  {ga4Step.action}
-                </ProjectLink>
-              </Button>
-            }
+            action={ga4 ? <SourceStepAction provider="ga4" step={ga4} /> : null}
           />
         ) : null}
         {crawlMissing ? (
@@ -200,7 +191,7 @@ function referralFigure(referrals: Overview['referrals'], ga4: SourceStep | null
   const unsynced = referralSetup(ga4);
   const reported = referrals.referral_volume.length > 0;
   const label = 'AI referral sessions';
-  const hinted = !reported && (synced || unsynced.action === null);
+  const hinted = !reported && (synced || !unsynced.actionable);
   return {
     key: 'referrals',
     label,
@@ -247,26 +238,26 @@ function WhyAbsent({ label, children }: Readonly<{ label: string; children: Reac
   return <InfoHint label={`About ${label}`}>{children}</InfoHint>;
 }
 
-function referralSetup(ga4: SourceStep | null): { note: string; action: string | null } {
+function referralSetup(ga4: SourceStep | null): { note: string; actionable: boolean } {
   if (ga4 === null)
-    return { note: 'Referral sessions appear once GA4 imports a report.', action: null };
+    return { note: 'Referral sessions appear once GA4 imports a report.', actionable: false };
   switch (ga4.kind) {
     case 'connect':
       return {
         note: 'GA4 is not connected.',
-        action: 'Connect GA4',
+        actionable: true,
       };
     case 'reconnect':
-      return { note: 'GA4 needs your consent again.', action: 'Reconnect GA4' };
+      return { note: 'GA4 needs your consent again.', actionable: true };
     case 'choose':
       return {
         note: 'No GA4 property chosen.',
-        action: 'Choose GA4 property',
+        actionable: true,
       };
     case 'ready':
       return {
         note: 'Awaiting the next GA4 import.',
-        action: null,
+        actionable: false,
       };
     default:
       return ga4 satisfies never;

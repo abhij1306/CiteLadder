@@ -77,7 +77,7 @@ const OVERVIEW: CommerceShoppingOverview = {
   products: [product({}), RIVAL_PACER, SOCK_ROW],
   most_visible: [product({})],
   least_visible: [SOCK_ROW],
-  merchants: [{ domain: 'runnerstore.com', answers: 2, products: 1 }],
+  merchants: [{ name: 'Runner Store', answers: 2, products: 1 }],
   fanout: {
     answers: 3,
     answers_with_queries: 1,
@@ -87,6 +87,13 @@ const OVERVIEW: CommerceShoppingOverview = {
   category_shelf: null,
   shopping: { carousel: 2, observed: 4, share: 0.5 },
   engines: ['chatgpt'],
+  trend: {
+    days: [
+      { date: '2026-11-01', executions: 1 },
+      { date: '2026-11-08', executions: 2 },
+    ],
+    brands: [{ brand: 'Acme', owned: true, visibility: [1, 0.5] }],
+  },
 };
 
 function Harness() {
@@ -183,14 +190,22 @@ describe('Shopping overview', () => {
       '0',
       '0.0%',
     ]);
-    expect(rowCells(table('Top merchants'), 'runnerstore.com')).toEqual([
-      'runnerstore.com',
-      '2',
-      '1',
+    const bars = (name: string) =>
+      within(screen.getByRole('list', { name }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent);
+    expect(bars('Merchants')).toEqual(['Runner Store2']);
+    expect(bars('Fan-out queries')).toEqual(['best road running shoes2']);
+    const brand = within(screen.getByRole('group', { name: 'Your brand in shopping answers' }));
+    expect(brand.getAllByRole('definition').map((value) => value.textContent)).toEqual([
+      '66.7%',
+      '60.0%',
+      '50.0%',
+      '1.5',
+      '50.0%',
+      '3',
     ]);
-    const fanout = table('Top fan-out queries');
-    expect(fanout).toHaveTextContent('3 answers · 1 with queries · 1 without a search · 1 unknown');
-    expect(rowCells(fanout, 'best road running shoes')).toEqual(['best road running shoes', '2']);
+    expect(screen.getByRole('heading', { name: 'Brand visibility' })).toBeInTheDocument();
     expect(screen.queryByText('Category shelf')).not.toBeInTheDocument();
   });
 
@@ -217,7 +232,7 @@ describe('Shopping overview', () => {
       name: 'No shopping answers in the last 30 days',
     });
     const empty = heading.closest<HTMLElement>('[data-state-block]')!;
-    const generate = within(empty).getByRole('link', { name: 'Generate shopping prompts' });
+    const generate = within(empty).getByRole('link', { name: 'Add prompts' });
     expect(
       new URL(generate.getAttribute('href')!, 'https://app.test').searchParams.get('generate'),
     ).toBe('shopping');
@@ -244,7 +259,7 @@ describe('Shopping overview', () => {
     expect(unread).not.toHaveTextContent('0.0%');
   });
 
-  it('gives an empty table its own empty state, without its head', async () => {
+  it('says so when no merchant or search was captured', async () => {
     serve({
       ...OVERVIEW,
       merchants: [],
@@ -252,10 +267,11 @@ describe('Shopping overview', () => {
     });
     renderWithProviders(<Harness />, projectRoute);
 
-    const merchants = await screen.findByRole('region', { name: 'Top merchants' });
-    expect(merchants).toHaveTextContent('No merchant yet');
-    expect(within(merchants).queryByRole('columnheader')).not.toBeInTheDocument();
-    expect(table('Top fan-out queries')).toHaveTextContent('3 answers · 0 with queries');
+    expect(await screen.findByText('No answer named a merchant.')).toBeInTheDocument();
+    expect(
+      screen.getByText('No fan-out queries were captured in these answers.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Merchants' })).toBeNull();
   });
 
   it('reads the category shelf from its latest Commerce run', async () => {
@@ -291,6 +307,7 @@ describe('Shopping overview', () => {
         HttpResponse.json({
           products: [],
           product_total: 3,
+          archived_total: 0,
           categories: [{ id: CATEGORY, name: 'Road', parent_id: null, product_count: 2 }],
           projection: { applicability: 'applicable', in_flight: 0, failed: 0 },
         }),

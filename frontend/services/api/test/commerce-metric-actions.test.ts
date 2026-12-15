@@ -256,6 +256,34 @@ describe('Commerce Actions from the per-product metrics', () => {
     expect(rows.some((row) => row.target_key === `product:${trail}`)).toBe(false);
   });
 
+  it('treats a quote within the threshold of the list price as matching the catalog', async () => {
+    const listed = (price: string | null) =>
+      db
+        .updateTable('commerce_products')
+        .set({ list_price: price })
+        .where('id', '=', road)
+        .execute();
+    await listed('150.00');
+    expect((await findings(t)).map((row) => row.rule_id)).not.toContain('price_mismatch');
+    await listed('170.00');
+    expect((await findings(t)).map((row) => row.rule_id)).toContain('price_mismatch');
+    await listed(null);
+  });
+
+  it('raises one catalog finding for a field no product has, not one per product', async () => {
+    await recomputeOpportunities(db, { workspaceId: t.workspaceId, projectId: t.projectId });
+    const rows = await db
+      .selectFrom('opportunities')
+      .select(['target_key', 'evidence'])
+      .where('workspace_id', '=', t.workspaceId)
+      .where('superseded_at', 'is', null)
+      .where('rule_id', '=', 'catalog_fields_missing')
+      .execute();
+    expect(rows).toEqual([
+      { target_key: 'catalog', evidence: { product_count: 3, missing_fields: ['description'] } },
+    ]);
+  });
+
   it('raises nothing for products with too little data', async () => {
     const rows = await findings(foreign);
     expect(rows.map((row) => [row.rule_id, row.target_key])).toEqual([]);

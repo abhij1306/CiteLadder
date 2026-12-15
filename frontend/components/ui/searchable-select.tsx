@@ -5,6 +5,7 @@ import { fieldLabelId } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import type { ControlName } from '@/components/ui/select';
 import { MENU_PANEL, menuItemClasses } from '@/components/ui/menu';
+import { textRoleClass } from '@/components/ui/text-role';
 import { ChevronDown } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 
@@ -193,7 +194,9 @@ export function SearchableSelect({
                   <span className="grid min-w-0 gap-0.5">
                     <span className="truncate">{option.label}</span>
                     {option.detail ? (
-                      <span className="text-ink-2 truncate">{option.detail}</span>
+                      <span className={cn(textRoleClass('caption'), 'truncate')}>
+                        {option.detail}
+                      </span>
                     ) : null}
                   </span>
                   {renderOptionEnd ? renderOptionEnd(option) : null}

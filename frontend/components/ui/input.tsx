@@ -1,18 +1,30 @@
 import type { ComponentPropsWithoutRef, ReactNode, Ref } from 'react';
 
 import { IconButton } from '@/components/ui/button';
-import type { IconGlyph } from '@/lib/icons';
+import type { IconGlyph } from '@/lib/icons-shell';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export const FIELD_EDGE =
-  'bg-panel border border-transparent site:bg-well app:shadow-[var(--shadow-field,0_0_transparent)] app:not-disabled:hover:bg-field-hover';
+  'bg-panel border border-transparent site:bg-well app:shadow-[var(--shadow-field,0_0_transparent)] app:not-disabled:hover:overlay-hover';
 
-const FIELD_SHAPE =
-  'text-body min-h-control-md w-full rounded-control px-field-x text-ink transition-field duration-fast app:duration-fast';
+export const FIELD_TYPE = cn(textRoleClass('plain'), 'pointer-coarse:text-body-lg');
 
-export const FIELD_BOX = `${FIELD_EDGE} ${FIELD_SHAPE}`;
+const CONTROL_FRAME =
+  'min-h-control-md w-full rounded-control transition-field duration-fast app:duration-fast';
 
-export const TRIGGER_BOX = `face bg-raised border border-transparent hover:bg-raised-2 data-[state=open]:bg-raised-2 app:shadow-[var(--shadow-field,0_0_transparent)] app:not-disabled:hover:bg-field-hover ${FIELD_SHAPE}`;
+const FIELD_SHAPE = `${CONTROL_FRAME} px-field-x`;
+
+const ADORNMENT = cn(
+  textRoleClass('caption'),
+  'flex shrink-0 items-center whitespace-nowrap tabular-nums',
+);
+
+export const FIELD_BOX = `${FIELD_EDGE} ${FIELD_TYPE} ${FIELD_SHAPE}`;
+
+export const TRIGGER_FACE = 'face border border-transparent';
+
+export const TRIGGER_BOX = `${TRIGGER_FACE} ${textRoleClass('plain')} ${CONTROL_FRAME} px-control-x`;
 
 const inputWidths = {
   fill: '',
@@ -65,7 +77,7 @@ export function Input({
         className={cn(
           'focus-input',
           FIELD_BOX,
-          'placeholder:text-ink-placeholder disabled:cursor-not-allowed disabled:bg-raised-2 disabled:text-ink-2 app:disabled:opacity-disabled',
+          'placeholder:text-ink-placeholder disabled:cursor-not-allowed site:disabled:bg-raised-2 site:disabled:text-ink-2',
           inputWidths[width],
           fieldKind(search, props.type),
           INPUT_ROOM[room],
@@ -81,28 +93,21 @@ export function Input({
       className={cn(
         'focus-frame flex items-center gap-2',
         FIELD_BOX,
-        props.disabled && 'cursor-not-allowed opacity-disabled',
+        props.disabled && 'cursor-not-allowed site:opacity-disabled',
         endContentFlush && 'pe-1',
       )}
     >
-      {startContent ? (
-        <span className="text-caption text-ink-2 flex shrink-0 items-center whitespace-nowrap tabular-nums">
-          {startContent}
-        </span>
-      ) : null}
+      {startContent ? <span className={ADORNMENT}>{startContent}</span> : null}
       <input
         ref={ref}
         className={cn(
-          'placeholder:text-ink-placeholder text-body text-ink min-w-0 flex-1 self-stretch bg-transparent disabled:cursor-not-allowed',
+          FIELD_TYPE,
+          'placeholder:text-ink-placeholder min-w-0 flex-1 self-stretch bg-transparent disabled:cursor-not-allowed',
           fieldKind(search, props.type),
         )}
         {...props}
       />
-      {endContent ? (
-        <span className="text-caption text-ink-2 flex shrink-0 items-center whitespace-nowrap tabular-nums">
-          {endContent}
-        </span>
-      ) : null}
+      {endContent ? <span className={ADORNMENT}>{endContent}</span> : null}
     </div>
   );
 }

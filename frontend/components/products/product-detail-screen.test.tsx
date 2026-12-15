@@ -25,6 +25,7 @@ const base = `/api/v1/projects/${PROJECT_ID}/commerce`;
 
 const ROAD_DETAIL: CommerceProductDetail = {
   window_days: 90,
+  ranks: { best: 1, median: 2, worst: 3 },
   executions: 4,
   revenue_currency: 'USD',
   product: {
@@ -40,7 +41,8 @@ const ROAD_DETAIL: CommerceProductDetail = {
     win_rate: null,
     position: 4 / 3,
     mentioned_price: { median: null, currency: 'USD', quoted: 0, other_currency: 0 },
-    catalog_price: { min: 120, max: 120, currency: 'USD' },
+    rating: { median: 4.8, reviews: 537 },
+    catalog_price: { min: 120, max: 120, list: null, currency: 'USD' },
     merchants: [],
     feed: {
       gtin: false,
@@ -74,10 +76,11 @@ const ROAD_DETAIL: CommerceProductDetail = {
       shared: 2,
       ahead: 1,
       position: 1.5,
+      ranks: { best: 1, median: 1.5, worst: 2 },
+      rating: { median: 4.5, reviews: null },
     },
   ],
-  merchants: [{ domain: 'runnerstore.com', count: 2 }],
-  seen_in: [],
+  merchants: [{ name: 'Runner Store', count: 2 }],
   sources: [
     {
       url: 'https://reviews.example/best-road',
@@ -102,6 +105,7 @@ const ROAD_DETAIL: CommerceProductDetail = {
     {
       task_id: TASK,
       audit_id: AUDIT,
+      prompt_id: PROMPT,
       prompt_text: 'best running shoes for road',
       engine: 'chatgpt',
       completed_at: '2026-11-01T00:00:00Z',
@@ -110,6 +114,11 @@ const ROAD_DETAIL: CommerceProductDetail = {
     },
   ],
   answer_total: 3,
+  trend: [
+    { date: '2026-10-30', executions: 2, appearances: 1, visibility: 0.5, win_rate: 0 },
+    { date: '2026-11-01', executions: 2, appearances: 2, visibility: 1, win_rate: 0.5 },
+  ],
+  rank_split: { first: 1, second: 1, third: 1, lower: 0 },
   actions: [{ id: ACTION, title: 'Add the missing price', status: 'open' }],
 };
 
@@ -121,6 +130,7 @@ function serve(detail: Record<string, CommerceProductDetail>) {
       HttpResponse.json({
         products: [],
         product_total: 0,
+        archived_total: 0,
         categories: [{ id: CATEGORY, name: 'Road', parent_id: null, product_count: 1 }],
         projection: { applicability: 'applicable', in_flight: 0, failed: 0 },
       }),
@@ -173,109 +183,137 @@ afterEach(() => {
 afterAll(() => mswServer.close());
 
 describe('ProductDetailScreen', () => {
-  it('shows a catalog product’s metrics, the prompts behind them per engine and its setup', async () => {
+  it('shows a catalog product’s metrics in one row, then what the prompt runs said about it', async () => {
     serve({ [ROAD]: ROAD_DETAIL });
     renderAt(`/products/${ROAD}?window=90`);
 
     expect(await screen.findByRole('heading', { name: 'Acme Road Runner' })).toBeInTheDocument();
     expect(requested).toEqual(['?window=90']);
-    expect(
-      screen.getByRole('link', { name: /^A daily trainer for road miles\.,\s?https:\/\/shop/ }),
-    ).toHaveAttribute('href', 'https://shop.example/products/road');
-    expect(screen.queryByText('A daily trainer for road miles.')).toBeNull();
+    expect(screen.getByRole('link', { name: /shop\.example/ })).toHaveAttribute(
+      'href',
+      'https://shop.example/products/road',
+    );
+    expect(screen.getByText('A daily trainer for road miles.')).toBeVisible();
     const kpis = within(screen.getByRole('group', { name: 'Product metrics' }));
+    expect(kpis.getAllByRole('term').map((label) => label.textContent)).toEqual(
+      [
+        'Visibility',
+        'Win rate',
+        'Position',
+        'Appearances',
+        'Mentioned price',
+        'Rating',
+        'Catalog price',
+      ].map((label) => expect.stringMatching(new RegExp(`^${label}`))),
+    );
     expect(kpis.getByText('75.0%')).toBeInTheDocument();
     expect(kpis.getByText('$120.00')).toBeInTheDocument();
-    expect(kpis.getAllByText('Not measured')).toHaveLength(1);
-    expect(kpis.getByText('Not mentioned')).toBeInTheDocument();
-    const feed = within(screen.getByRole('group', { name: 'Feed quality' }));
-    expect(feed.getAllByRole('definition').map((value) => value.textContent)).toEqual([
-      'No',
-      'Yes',
-      '31',
-      '1',
-      '—Unknown',
-    ]);
+    expect(kpis.getByText('None')).toBeInTheDocument();
+    expect(kpis.getByText('4.8 (537 reviews)')).toBeInTheDocument();
 
-    const rival = screen.getByRole('link', { name: 'Rival Pacer' });
-    expect(new URL(rival.getAttribute('href')!, 'https://app.test').pathname).toBe(
+    const [rival] = screen.getAllByRole('link', { name: 'Rival Pacer' });
+    expect(new URL(rival!.getAttribute('href')!, 'https://app.test').pathname).toBe(
       `/products/${RIVAL}`,
     );
-    const rivalCells = within(screen.getByRole('row', { name: /Rival Pacer/ })).getAllByRole(
-      'cell',
+    const items = (name: string) =>
+      within(screen.getByRole('list', { name }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent);
+    expect(items('Competing products')).toEqual(['Rival Pacer4.566.7%']);
+    expect(items('Ranked prompt runs by the rank it held')).toEqual([
+      '#133.3% · 1',
+      '#233.3% · 1',
+      '#333.3% · 1',
+      '#4 or lower0.0% · 0',
+    ]);
+    expect(items('Merchants')).toEqual(['Runner Store2']);
+    const positions = within(
+      screen.getByRole('figure', { name: 'Best, median and worst rank of each product' }),
     );
-    expect(rivalCells.slice(1).map((cell) => cell.textContent)).toEqual(['2', '1', '1.5']);
+    expect(
+      positions.getByText('Acme Road Runner: best #1, median #2, worst #3'),
+    ).toBeInTheDocument();
+    expect(positions.getByText('Rival Pacer: best #1, median #1.5, worst #2')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Best road shoes/ })).toHaveAttribute(
       'href',
       'https://reviews.example/best-road',
     );
     expect(
-      screen.getByText('No query fan-outs were captured for the prompt runs that named it.'),
+      screen.getByText('No fan-out queries were captured in the prompt runs that named it.'),
     ).toBeInTheDocument();
-    expect(screen.getAllByText('Newest 1 of 3 runs')).toHaveLength(2);
+    expect(screen.getByRole('heading', { name: 'Visibility and win rate' })).toBeInTheDocument();
     const byEngine = within(screen.getByRole('region', { name: 'By engine' }));
     expect(byEngine.getAllByRole('cell').map((cell) => cell.textContent)).toEqual(
       expect.arrayContaining(['0.0%', '2.0']),
     );
-    expect(screen.getByRole('heading', { name: 'Prompts' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Answers' })).toBeNull();
-    const prompt = within(screen.getByRole('row', { name: /best running shoes for road/ }));
-    expect(
-      prompt.getByRole('button', {
-        name: /^Open the latest .+ run for best running shoes for road: #2, won 0 of 1 runs$/,
-      }),
-    ).toHaveTextContent('#2');
+    expect(screen.queryByRole('button', { name: 'Find competitors' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Setup' })).toBeNull();
+  });
 
-    const setup = within(screen.getByRole('region', { name: 'Setup' }));
-    expect(setup.getByRole('link', { name: 'Add the missing price' })).toBeInTheDocument();
-    const agent = setup
+  it('lists its prompts on their own tab, opens a prompt into its answers, and its catalog record on another', async () => {
+    serve({ [ROAD]: ROAD_DETAIL });
+    renderAt(`/products/${ROAD}`);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('tab', { name: 'Prompts' }));
+    const prompts = within(screen.getByRole('region', { name: 'Prompts' }));
+    expect(
+      within(prompts.getByRole('row', { name: /best running shoes for road/ }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(expect.arrayContaining(['75.0%', '3 of 4']));
+    expect(screen.queryByRole('region', { name: 'Chats' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Competing products' })).toBeNull();
+
+    await user.click(prompts.getByRole('button', { name: 'best running shoes for road' }));
+    const drawer = within(
+      await screen.findByRole('dialog', { name: 'best running shoes for road' }),
+    );
+    expect(drawer.getByText('Newest 1 of 3 answers')).toBeInTheDocument();
+    expect(drawer.getByRole('button', { name: /^Open the .+ answer from / })).toBeInTheDocument();
+    expect(drawer.getAllByRole('row').at(-1)).toHaveTextContent('#2');
+    await user.keyboard('{Escape}');
+
+    await user.click(screen.getByRole('tab', { name: 'Catalog' }));
+    const listing = within(screen.getByLabelText('Catalog listing'));
+    expect(listing.getByText('RR-1')).toBeInTheDocument();
+    expect(listing.getByText('Road')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Add the missing price' })).toBeInTheDocument();
+    const agent = screen
       .getAllByRole('link', { name: /^Work with agent/ })
       .map((link) => new URL(link.getAttribute('href')!, 'https://app.test').searchParams);
     expect(agent.map((params) => params.get('action_id'))).toEqual([null, ACTION]);
     expect(agent[0]!.get('target_url')).toBe('https://shop.example/products/road');
-    expect(setup.getByRole('button', { name: 'Find competitors' })).toBeInTheDocument();
   });
 
-  it('marks an engine missing from a truncated run sample as outside it, and as not named only when the sample is whole', async () => {
-    const other = {
-      ...ROAD_DETAIL.answers[0]!,
-      task_id: '12121212-1212-4121-8121-121212121212',
-      prompt_text: 'trail shoes for mud',
-      engine: 'claude',
-    };
-    const twoEngines = { ...ROAD_DETAIL, answers: [...ROAD_DETAIL.answers, other] };
+  it('opens a prompt into the answers with its id, even under an older wording, and says when they are older than the loaded ones', async () => {
+    const older = { ...ROAD_DETAIL.prompts[0]!, prompt_id: null, text: 'trail shoes under 100' };
+    const edited = { ...ROAD_DETAIL.answers[0]!, prompt_text: 'road shoes, first wording' };
     serve({
-      [ROAD]: { ...twoEngines, answer_total: 5 },
-      [RIVAL]: { ...twoEngines, answer_total: 2 },
+      [ROAD]: { ...ROAD_DETAIL, prompts: [...ROAD_DETAIL.prompts, older], answers: [edited] },
     });
-    const sampled = renderAt(`/products/${ROAD}`);
-    const sampledRow = await screen.findByRole('row', { name: /best running shoes for road/ });
-    expect(within(sampledRow).getByText('Not in the newest runs')).toBeInTheDocument();
-    expect(within(sampledRow).queryByText('Not named')).toBeNull();
-    sampled.unmount();
+    renderAt(`/products/${ROAD}?tab=prompts`);
+    const user = userEvent.setup();
 
-    renderAt(`/products/${RIVAL}`);
-    const wholeRow = await screen.findByRole('row', { name: /best running shoes for road/ });
-    expect(within(wholeRow).getByText('Not named')).toBeInTheDocument();
-    expect(within(wholeRow).queryByText('Not in the newest runs')).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'best running shoes for road' }));
+    const road = within(await screen.findByRole('dialog', { name: 'best running shoes for road' }));
+    expect(road.getAllByRole('row').at(-1)).toHaveTextContent('#2');
+    await user.keyboard('{Escape}');
+
+    await user.click(screen.getByRole('button', { name: 'trail shoes under 100' }));
+    const drawer = within(await screen.findByRole('dialog', { name: 'trail shoes under 100' }));
+    expect(drawer.getByText('Not in the newest 1 answers.')).toBeInTheDocument();
+    expect(drawer.queryByText(/^Newest/)).toBeNull();
   });
 
-  it('shows a viewer the product and its setup without a control to change either', async () => {
+  it('shows a viewer the product without a control to change it', async () => {
     serve({ [ROAD]: ROAD_DETAIL });
     renderAt(`/products/${ROAD}`, 'viewer');
 
     expect(await screen.findByRole('heading', { name: 'Acme Road Runner' })).toBeInTheDocument();
-    const setup = within(screen.getByRole('region', { name: 'Setup' }));
-    expect(setup.getByRole('heading', { name: 'Competitors' })).toBeInTheDocument();
-    for (const name of [
-      'Find competitors',
-      'Edit product',
-      'Archive',
-      'Review and launch',
-      /^Generate/,
-    ])
+    expect(screen.getByRole('tab', { name: 'Catalog' })).toBeInTheDocument();
+    for (const name of ['Edit product', 'Archive'])
       expect(screen.queryByRole('button', { name })).toBeNull();
-    expect(screen.queryByText('Add a prompt manually')).toBeNull();
   });
 
   it('reads the chosen window again when the reader changes it', async () => {
@@ -307,9 +345,8 @@ describe('ProductDetailScreen', () => {
 
     expect(await screen.findByRole('heading', { name: 'Rival Pacer' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Product metrics' })).toBeInTheDocument();
-    expect(screen.queryByRole('group', { name: 'Feed quality' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Catalog' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Competing products' })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Setup' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit product' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /to tracking/ })).not.toBeInTheDocument();
   });
@@ -387,7 +424,7 @@ describe('ProductDetailScreen', () => {
     await waitFor(() => expect(sent).toEqual([{ price: 99.5 }]));
   });
 
-  it('shows an archived product as archived, without setup, and restores it', async () => {
+  it('shows an archived product as archived and restores it', async () => {
     serve({
       [ROAD]: {
         ...ROAD_DETAIL,
@@ -413,7 +450,6 @@ describe('ProductDetailScreen', () => {
     renderAt(`/products/${ROAD}`);
 
     expect(await screen.findByText('Archived')).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Setup' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(sent).toEqual([{ lifecycle_state: 'active' }]));

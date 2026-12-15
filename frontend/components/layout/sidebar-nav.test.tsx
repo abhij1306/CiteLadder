@@ -130,17 +130,21 @@ describe('station navigation', () => {
     expect(screen.getByRole('link', { name: 'Integrations' })).not.toHaveAttribute('aria-current');
   });
 
-  it('marks Shopping current, not also Products below it', () => {
+  it('marks the Commerce overview current, not also Products below it', () => {
+    const commerceOverview = () =>
+      screen
+        .getAllByRole('link', { name: 'Overview' })
+        .find((link) => link.getAttribute('href')?.includes('/products/overview'))!;
     pathname = '/products/overview';
     const { unmount } = render(<SidebarNav />);
-    expect(screen.getByRole('link', { name: 'Shopping' })).toHaveAttribute('aria-current', 'page');
+    expect(commerceOverview()).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Products' })).not.toHaveAttribute('aria-current');
     unmount();
 
     pathname = '/products/22222222-2222-4222-8222-222222222222';
     render(<SidebarNav />);
     expect(screen.getByRole('link', { name: 'Products' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'Shopping' })).not.toHaveAttribute('aria-current');
+    expect(commerceOverview()).not.toHaveAttribute('aria-current');
   });
 
   it('lists the mode of the route: Actions and the analysis pages in Dashboard only', async () => {

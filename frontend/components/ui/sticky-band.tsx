@@ -8,7 +8,7 @@ export function StickyBand({
     <div
       ref={ref}
       data-page-strips=""
-      className="bg-page z-sticky -mx-page-inline -my-rhythm gap-rhythm py-rhythm sticky top-[var(--masthead-block-size,var(--spacing-masthead))] flex min-w-0 flex-col"
+      className="bg-page z-sticky -mx-page-inline -my-rhythm gap-rhythm py-rhythm phone:static sticky top-[var(--masthead-block-size,var(--spacing-masthead))] flex min-w-0 flex-col"
     >
       {children}
     </div>

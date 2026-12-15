@@ -87,8 +87,7 @@ function TrafficDataView({
   const idle = trafficIdle({ tab, ga4, sources: sources.data, overview: summary.data });
   const frame = {
     tabs: <TabRow {...tabs} />,
-    actions: idle || tab === 'overview' ? undefined : <TrafficExport model={model} />,
-    filters: idle ? undefined : { filters: trafficFilters({ model, crawlAvailable }) },
+    filters: { filters: trafficFilters({ model, crawlAvailable }) },
   };
   if (idle)
     return (
@@ -158,7 +157,11 @@ function TrafficTabContent({
 }>) {
   const { projectId, workspaceId, summary, filters } = model;
   const scope = { workspaceId, projectId, filters };
-  const crawlScope = { ...scope, onClearFilters: () => clearTrafficFilters(model) };
+  const crawlScope = {
+    ...scope,
+    onClearFilters: () => clearTrafficFilters(model),
+    exportAction: <TrafficExport model={model} />,
+  };
   return (
     <>
       <TrafficStatus model={model} />

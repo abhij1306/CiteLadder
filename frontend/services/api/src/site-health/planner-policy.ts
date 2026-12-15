@@ -90,8 +90,6 @@ export function frozenConfiguration(
   const frozen = [
     'max_discovery_urls',
     'max_analysis_urls',
-    'max_frontier_urls',
-    'max_crawl_depth',
     'admission_batch_size',
     'global_concurrency',
     'per_host_concurrency',

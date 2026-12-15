@@ -4,20 +4,14 @@ import { LinkRow, LinkRows } from '@/components/ui/link-rows';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { StateBlock } from '@/components/ui/state-block';
 import { StatusMark } from '@/components/ui/status-mark';
-import { TextLink } from '@/components/ui/text-link';
 import { ArrowRight } from '@/lib/icons';
 import { severityLabel, severityPriority } from '@/lib/site-health/issues';
+import { QuietLink } from '@/components/ui/actions';
 
 export function OverviewActions({ actions }: Readonly<{ actions: readonly Opportunity[] }>) {
   return (
     <Section aria-labelledby="overview-actions">
-      <SectionHeader
-        actions={
-          <TextLink text="link" href="/actions" underline="hover" box="go">
-            Open Actions
-          </TextLink>
-        }
-      >
+      <SectionHeader actions={<QuietLink href="/actions">Open Actions</QuietLink>}>
         <SectionTitle id="overview-actions">Top actions</SectionTitle>
       </SectionHeader>
       {actions.length ? (

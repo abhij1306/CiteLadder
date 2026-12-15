@@ -6,7 +6,6 @@ import { LedgerItem, LedgerList } from '@/components/ui/ledger-list';
 import { TextLink } from '@/components/ui/text-link';
 import { Users } from '@/lib/icons';
 import { commerceMutations } from '@/lib/api/commerce';
-import type { CommerceTarget } from '@citeladder/contracts/commerce-suite';
 import type { useCompetitorDiscovery } from '@/lib/products/competitor-discovery';
 
 import type { CommerceQueries } from './commerce-queries';
@@ -19,12 +18,18 @@ import { StateBlock } from '@/components/ui/state-block';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
 
 type Discovery = ReturnType<typeof useCompetitorDiscovery>;
+type CategoryTarget = Readonly<{ kind: 'category'; id: string }>;
 
 function forTarget(
   rows: NonNullable<CommerceQueries['competitors']['data']>,
-  target: CommerceTarget,
+  target: CategoryTarget,
 ) {
-  return rows.filter((row) => sameTarget({ kind: row.target_kind, id: row.target_id }, target));
+  return rows.filter(
+    (row) =>
+      row.target_kind !== null &&
+      row.target_id !== null &&
+      sameTarget({ kind: row.target_kind, id: row.target_id }, target),
+  );
 }
 
 export function SetupCompetitors({
@@ -32,13 +37,11 @@ export function SetupCompetitors({
   target,
   query,
   discovery,
-  level = 2,
 }: Readonly<{
   projectId: string;
-  target: CommerceTarget;
+  target: CategoryTarget;
   query: CommerceQueries['competitors'];
   discovery: Discovery;
-  level?: 2 | 3;
 }>) {
   const { workspaceId } = useProjectScope();
   const decide = useMutation(commerceMutations.decideCompetitor({ workspaceId, projectId }));
@@ -64,7 +67,7 @@ export function SetupCompetitors({
           ) : undefined
         }
       >
-        <SectionTitle level={level}>Competitors</SectionTitle>
+        <SectionTitle>Competitors</SectionTitle>
       </SectionHeader>
       {tasks.map((task) =>
         task.status === 'failed' ? (

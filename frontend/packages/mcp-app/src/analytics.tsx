@@ -169,8 +169,8 @@ function Trends({
   const competitor = selection.competitor ?? null;
   const metricLabel = VISIBILITY_METRICS.find((item) => item.value === metric)?.label ?? metric;
   const chart = competitor
-    ? toNamedChartPoints(points, metric, competitor)
-    : toChartPoints(points, metric);
+    ? toNamedChartPoints({ points, metric, name: competitor })
+    : toChartPoints({ points, metric });
   const axis = trendAxis(metric, [chart.map((point) => point.value)]);
   const cell = (index: number) => {
     const measured = chart[index]?.value ?? null;

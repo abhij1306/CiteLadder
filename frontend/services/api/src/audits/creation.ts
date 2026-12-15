@@ -18,7 +18,7 @@ export type AuditLaunch = {
 };
 type AuditScope = { workspaceId: string; projectId: string };
 
-export function createAudits(
+export async function createAudits(
   db: Database,
   workspaceId: string,
   request: AuditInput,
@@ -26,6 +26,7 @@ export function createAudits(
   runtime: AuditRuntime = auditRuntime(),
   at = new Date(),
 ) {
+  await flagCommonWords(db, { workspaceId, projectId: auditInput.parse(request).project_id });
   return inTransaction(db, (trx) =>
     createAuditsInTransaction(trx, workspaceId, request, launch, runtime, at),
   );

@@ -4,17 +4,14 @@ import { useQuery } from '@tanstack/react-query';
 import { HierarchyCard } from '@/components/site-health/architecture-hierarchy';
 import { OrphanPageDrawer, orphanSegment } from '@/components/site-health/architecture-orphans';
 import { PageKindBadge } from '@/components/site-health/page-kind-badge';
-import { AppGrid } from '@/components/ui/app-grid';
-import { TextLink } from '@/components/ui/text-link';
 import { StatusMark } from '@/components/ui/status-mark';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { useShownSpan } from '@/components/ui/data-table-fit';
 import { Icon } from '@/components/ui/icon';
 import { Inline, Stack } from '@/components/ui/layout';
-import { MeterRow } from '@/components/ui/meter';
 import { Pressable } from '@/components/ui/pressable';
 import { PageLink } from '@/components/site-health/page-link';
-import { Absence, printed } from '@/components/ui/absence';
+import { Absence } from '@/components/ui/absence';
 import { TableCell, TableRow, UrlText } from '@/components/ui/table';
 import { ChevronDown, ChevronRight, ListTree } from '@/lib/icons';
 import { siteHealthQueries } from '@/lib/api/site-health-queries';
@@ -24,19 +21,13 @@ import type {
   CoverageState,
   SiteArchitecture,
 } from '@citeladder/contracts';
-import { formatCount, formatPercent, formattedText } from '@/lib/format';
+import { formatCount, formatPercent } from '@/lib/format';
 import { readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
-import {
-  Section,
-  SectionContent,
-  SectionHeader,
-  SectionStack,
-  SectionTitle,
-} from '@/components/ui/section';
-import { ChartFrame } from '@/components/ui/chart-frame';
+import { Section, SectionHeader, SectionStack, SectionTitle } from '@/components/ui/section';
 import { FigureStrip } from '@/components/ui/figure-strip';
 import { Text } from '@/components/ui/typography';
+import { QuietLink } from '@/components/ui/actions';
 
 const COVERAGE_LABELS: Record<CoverageState, string> = {
   complete: 'Complete coverage',
@@ -45,26 +36,17 @@ const COVERAGE_LABELS: Record<CoverageState, string> = {
 };
 
 const COVERAGE_REASON_LABELS: Record<string, string> = {
-  requested_page_limit_reached: 'the crawl reached the page limit it was given',
-  frontier_limit_reached: 'the crawl reached its maximum queue size',
-  frontier_not_exhausted: 'the crawl finished with URLs still queued',
   discovery_bounded_or_stopped: 'discovery was bounded or stopped early',
-  discovery_failed: 'a discovery request failed',
   no_observed_urls: 'no URLs were observed',
   discovery_not_completed: 'discovery did not finish',
-  frontier_exhausted: 'the crawl emptied its discovery queue',
+  url_map_failed: 'the site map request failed, so only the homepage was crawled',
+  url_map_partial: 'the site map returned only part of the site',
+  url_map_exhausted: 'the crawl audits every page the site map lists',
   sitemap_limit_reached: 'the sitemap listed more than the crawl could read',
   sitemap_documents_unread: 'a sitemap file could not be read',
-  tracked_pages_below_site: 'the sitemap lists more pages than the crawl tracks',
+  tracked_pages_below_site: 'the site lists more pages than the crawl tracks',
   sitemap_exhausted: 'the crawl read the whole sitemap and every page it lists',
 };
-
-const DEPTH_LABELS = {
-  depth_0: 'Depth 0',
-  depth_1: 'Depth 1',
-  depth_2: 'Depth 2',
-  depth_3_plus: 'Depth 3+',
-} as const;
 
 export function ArchitecturePanel({
   workspaceId,
@@ -207,9 +189,6 @@ function PageKindTable({
               </TableCell>
               <TableCell numeric>{pageKind.page_count}</TableCell>
               <TableCell numeric>
-                {pageKind.median_depth ?? <Absence state="not_measured" />}
-              </TableCell>
-              <TableCell numeric>
                 {pageKind.indexable_count} / {pageKind.page_count}
               </TableCell>
               <TableCell numeric>
@@ -227,7 +206,6 @@ function PageKindTable({
 const PAGE_KIND_COLUMNS: readonly DataTableColumn[] = [
   { key: 'kind', label: 'Page kind', kind: 'identity' },
   { key: 'pages', label: 'Pages crawled', kind: 'number' },
-  { key: 'depth', label: 'Median depth', kind: 'number' },
   { key: 'indexable', label: 'Indexable', kind: 'number' },
   { key: 'orphaned', label: 'Orphaned', kind: 'number', priority: 'low' },
 ];
@@ -266,94 +244,47 @@ function PageKindPages({
   );
 }
 
-function depthSummary(data: SiteArchitecture): string {
-  const parts = data.structure_depth.buckets.map(
-    (bucket) =>
-      `${DEPTH_LABELS[bucket.key]}: ${bucket.page_count} pages (${formattedText(formatPercent(bucket.percentage))})`,
-  );
-  return `Share of pages by click depth from the homepage. ${parts.join('; ')}.`;
-}
-
 function ArchitectureEvidence({ data }: Readonly<{ data: SiteArchitecture }>) {
   const linking = data.internal_linking;
   const [orphansOpen, setOrphansOpen] = useState(false);
   const linkedShare = linking.pages_with_incoming_percentage;
   return (
-    <AppGrid layout="main-aside">
-      <Section>
-        <SectionHeader
-          actions={
-            <TextLink text="link" underline="hover" box="go" href="/site?tab=internal-links">
-              Review internal link suggestions
-            </TextLink>
-          }
-        >
-          <SectionTitle>Internal linking</SectionTitle>
-        </SectionHeader>
-        <FigureStrip
-          segments={[
-            {
-              key: 'content-links',
-              label: 'In-content links',
-              value: linking.content_link_count,
-              sub: `${formatCount(linking.internal_link_count)} including menus`,
-            },
-            {
-              key: 'incoming',
-              label: 'Have incoming links',
-              value: linkedShare === null ? null : formatPercent(linkedShare),
-              sub: `${formatCount(linking.pages_with_incoming_count)} pages crawled`,
-            },
-            orphanSegment({
-              pages: linking.orphan_pages,
-              total: linking.orphan_page_count,
-              onOpen: () => setOrphansOpen(true),
-            }),
-          ]}
-        />
-        <OrphanPageDrawer
-          pages={linking.orphan_pages}
-          total={linking.orphan_page_count}
-          crawlId={data.crawl_id}
-          open={orphansOpen}
-          onOpenChange={setOrphansOpen}
-        />
-      </Section>
-      <Section>
-        <SectionHeader>
-          <SectionTitle>Structure depth</SectionTitle>
-        </SectionHeader>
-        <SectionContent>
-          <Stack>
-            <ChartFrame summary={depthSummary(data)}>
-              <Stack>
-                {data.structure_depth.buckets.map((bucket) => (
-                  <MeterRow
-                    key={bucket.key}
-                    name={DEPTH_LABELS[bucket.key]}
-                    figure={
-                      <>
-                        {formatCount(bucket.page_count)} (
-                        {printed(formatPercent(bucket.percentage))})
-                      </>
-                    }
-                    value={bucket.percentage === null ? null : Math.round(bucket.percentage * 100)}
-                    label={`${DEPTH_LABELS[bucket.key]} share of pages`}
-                    tone="neutral"
-                  />
-                ))}
-              </Stack>
-            </ChartFrame>
-            {data.structure_depth.unmeasured_page_count > 0 ? (
-              <Text as="p" variant="caption">
-                {data.structure_depth.unmeasured_page_count === 1
-                  ? '1 crawled page has no measured depth.'
-                  : `${formatCount(data.structure_depth.unmeasured_page_count)} crawled pages have no measured depth.`}
-              </Text>
-            ) : null}
-          </Stack>
-        </SectionContent>
-      </Section>
-    </AppGrid>
+    <Section>
+      <SectionHeader
+        actions={
+          <QuietLink href="/site?tab=internal-links">Review internal link suggestions</QuietLink>
+        }
+      >
+        <SectionTitle>Internal linking</SectionTitle>
+      </SectionHeader>
+      <FigureStrip
+        segments={[
+          {
+            key: 'content-links',
+            label: 'In-content links',
+            value: linking.content_link_count,
+            sub: `${formatCount(linking.internal_link_count)} including menus`,
+          },
+          {
+            key: 'incoming',
+            label: 'Have incoming links',
+            value: linkedShare === null ? null : formatPercent(linkedShare),
+            sub: `${formatCount(linking.pages_with_incoming_count)} pages crawled`,
+          },
+          orphanSegment({
+            pages: linking.orphan_pages,
+            total: linking.orphan_page_count,
+            onOpen: () => setOrphansOpen(true),
+          }),
+        ]}
+      />
+      <OrphanPageDrawer
+        pages={linking.orphan_pages}
+        total={linking.orphan_page_count}
+        crawlId={data.crawl_id}
+        open={orphansOpen}
+        onOpenChange={setOrphansOpen}
+      />
+    </Section>
   );
 }

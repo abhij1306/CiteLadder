@@ -30,3 +30,17 @@
   width: var(--spacing-nav-row);
   height: var(--spacing-nav-row);
 }
+@media (max-width: 767px) {
+  [data-nav-drawer] [data-sidebar-scroll] {
+    padding-bottom: calc(var(--spacing) * 6);
+    mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent);
+  }
+}
+:root:not([data-public-surface]) [data-sidebar-slider] [aria-current='page'],
+:root:not([data-public-surface]) [data-sidebar-slider] [aria-current='page']::before {
+  background-color: transparent;
+  box-shadow: none;
+}
+:root:not([data-public-surface]) [data-sidebar-slider] > [data-sidebar-pill] {
+  opacity: 1;
+}

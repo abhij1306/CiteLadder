@@ -4,7 +4,7 @@ import type { AuditRuntime } from '../src/audits/config.ts';
 import { createAudits } from '../src/audits/creation.ts';
 import { auditInput } from '../src/audits/inputs.ts';
 import { persistExecutionSuccess, type ExecutionResult } from '../src/audits/result-persistence.ts';
-import { prepareShelfExecution } from '../src/commerce/shelf.ts';
+import { prepareShelfExecution, type MeterableShelfResolver } from '../src/commerce/shelf.ts';
 import type { Database } from '../src/db/database.ts';
 import { AuditQueue, type AuditTask } from '../src/queue/audit-queue.ts';
 import type { auditTenant } from './audit-fixtures.ts';
@@ -25,6 +25,8 @@ export async function recordAnswer(
     worker: string;
     auditScope?: 'brand' | 'commerce';
     evidence?: AnswerEvidence;
+    resolver?: MeterableShelfResolver;
+    rawResponse?: unknown;
   },
 ): Promise<RecordedAnswer> {
   const evidence = options.evidence ?? NO_EVIDENCE;
@@ -61,7 +63,7 @@ export async function recordAnswer(
     finish_reason: 'stop',
     raw_finish_reason: 'stop',
     latency_ms: 1,
-    provider_metadata: {},
+    provider_metadata: options.rawResponse ? { raw_response: options.rawResponse } : {},
     retrieved_sources: null,
     citations: evidence.citations.map(({ url, title }, ordinal) => ({
       ordinal,
@@ -82,7 +84,7 @@ export async function recordAnswer(
       provider_cost_microusd: null,
     },
   };
-  const derive = await prepareShelfExecution(db, task, result, null);
+  const derive = await prepareShelfExecution(db, task, result, options.resolver ?? null);
   await persistExecutionSuccess(db, task, claim!.lease_owner, result, derive);
   return { auditId: auditId!, taskId: task.id };
 }

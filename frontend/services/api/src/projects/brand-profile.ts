@@ -14,6 +14,11 @@ import { inTransaction, type Database } from '../db/database.ts';
 import { jsonObject } from '../db/json.ts';
 import type { BrandProfiles } from '../generated/db-schema.ts';
 import { acquireProjectLock } from '../prompts/locks.ts';
+import {
+  matchingBlock,
+  storedCommonWords,
+  storedEntityMatching,
+} from '../analysis/entity-matching.ts';
 import { notFound } from '../errors.ts';
 import { categoryInput } from './inputs.ts';
 
@@ -282,5 +287,35 @@ export function updateBrandProfile(
       .returningAll()
       .executeTakeFirstOrThrow();
     return view(updated);
+  });
+}
+
+export async function saveCommonWordFlags(
+  db: Database,
+  scope: ProjectScope,
+  judged: Record<string, boolean>,
+) {
+  await inTransaction(db, async (trx) => {
+    const row = await trx
+      .selectFrom('brand_profiles')
+      .select(['id', 'business_context'])
+      .where('workspace_id', '=', scope.workspaceId)
+      .where('project_id', '=', scope.projectId)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!row) return;
+    const context = jsonObject(row.business_context, 'brand_profiles.business_context');
+    const commonWords = { ...judged, ...storedCommonWords(context) };
+    await trx
+      .updateTable('brand_profiles')
+      .set({
+        business_context: JSON.stringify({
+          ...context,
+          entity_matching: matchingBlock(storedEntityMatching(context), commonWords),
+        }),
+        updated_at: new Date(),
+      })
+      .where('id', '=', row.id)
+      .execute();
   });
 }

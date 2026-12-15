@@ -25,13 +25,28 @@ export async function prepareSavedShelf(
     auditPolicy.constants.audit_terminal_statuses.includes(audit.status)
   )
     return prepared;
+  const open = await db
+    .selectFrom('audit_tasks')
+    .select('id')
+    .where('workspace_id', '=', workspaceId)
+    .where('audit_id', '=', auditId)
+    .where('status', 'not in', policy.task_queue.terminal)
+    .limit(1)
+    .executeTakeFirst();
+  if (open) return prepared;
   const tasks = await db
     .selectFrom('audit_tasks')
-    .selectAll()
+    .select([
+      'id',
+      'workspace_id',
+      'audit_id',
+      'prompt_snapshot_id',
+      'status',
+      'result_artifact_id',
+    ])
     .where('workspace_id', '=', workspaceId)
     .where('audit_id', '=', auditId)
     .execute();
-  if (tasks.some((task) => !policy.task_queue.terminal.includes(task.status))) return prepared;
   const config = record(audit.configuration);
   const passes = await db
     .selectFrom('commerce_match_passes')

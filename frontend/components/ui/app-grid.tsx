@@ -28,11 +28,11 @@ import { cn } from '@/lib/utils';
  * Grids never nest a second AppGrid and never set widths on their children.
  */
 const LAYOUT = {
-  pair: 'column-split:grid-cols-2 items-start',
-  thirds: 'column-split:grid-cols-3 items-start',
-  'main-aside': 'column-wide:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-start',
-  'aside-main': 'column-wide:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-start',
-  halves: 'column-wide:grid-cols-2 items-start',
+  pair: 'column-split:grid-cols-2',
+  thirds: 'column-split:grid-cols-3',
+  'main-aside': 'column-wide:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]',
+  'aside-main': 'column-wide:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]',
+  halves: 'column-wide:grid-cols-2',
 } as const;
 
 type AppGridLayout = keyof typeof LAYOUT;

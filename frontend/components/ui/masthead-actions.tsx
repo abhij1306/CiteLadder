@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import { MoreHorizontal } from '@/lib/icons';
+import { MoreHorizontal } from '@/lib/icons-shell';
 import { ButtonEmphasis, DEMOTE, IconButton } from '@/components/ui/button';
 import {
   Menu,
@@ -22,6 +22,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from '@/components/ui/menu';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export const MastheadPrimarySlot = createContext<HTMLElement | null | undefined>(undefined);
 
@@ -190,16 +191,11 @@ function FoldedItem({ entry }: Readonly<{ entry: FoldedEntry }>) {
   }
   const { control } = entry.run;
   return (
-    <MenuItem
-      icon={icon}
-      disabled={entry.disabled}
-      quietWhenDisabled
-      onSelect={() => control.click()}
-    >
+    <MenuItem icon={icon} disabled={entry.disabled} onSelect={() => control.click()}>
       {entry.reason ? (
         <span className="grid min-w-0">
           <span>{entry.label}</span>
-          <span className="text-caption text-ink-2">{entry.reason}</span>
+          <span className={textRoleClass('caption')}>{entry.reason}</span>
         </span>
       ) : (
         entry.label

@@ -4,7 +4,13 @@ import { ApiError } from '@/lib/api/errors';
 import { agentWriteFailure } from './errors';
 
 it('reads a refused Agent write as the shared notice with the Agent copy and support code', () => {
-  const limit = new ApiError('turn limit', 409, '{}', 'req-9', { code: 'agent_turn_limit' });
+  const limit = new ApiError({
+    message: 'turn limit',
+    status: 409,
+    body: '{}',
+    requestId: 'req-9',
+    code: 'agent_turn_limit',
+  });
   expect(agentWriteFailure(limit, 'send the message')).toEqual({
     message: 'This chat has reached its turn limit. Start a new chat to continue.',
     retryable: false,
@@ -24,7 +30,13 @@ it('reads a refused Agent write as the shared notice with the Agent copy and sup
 
 it('shows the server’s reason for a refused suggestion change, with a fallback when it gives none', () => {
   const refused = (message: string) =>
-    new ApiError(message, 409, '{}', 'req-4', { code: 'agent_suggestion_conflict' });
+    new ApiError({
+      message,
+      status: 409,
+      body: '{}',
+      requestId: 'req-4',
+      code: 'agent_suggestion_conflict',
+    });
   expect(
     agentWriteFailure(refused('This suggestion was already applied.'), 'change the suggestion')
       .message,

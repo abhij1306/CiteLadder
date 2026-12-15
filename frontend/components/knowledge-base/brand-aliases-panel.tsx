@@ -5,11 +5,9 @@ import type { Project } from '@citeladder/contracts';
 import { AddNameForm, EditableNameRow } from '@/components/knowledge-base/editable-names';
 import { Absence } from '@/components/ui/absence';
 import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
 import { Notice } from '@/components/ui/notice';
 import { SettingRow, SettingRows, SettingsGroup } from '@/components/ui/setting-row';
 import { Tag } from '@/components/ui/tag';
-import { Check } from '@/lib/icons';
 import { projectMutations } from '@/lib/api/projects';
 
 export function BrandAliasesPanel({
@@ -67,7 +65,6 @@ export function BrandAliasesPanel({
                       void saveAliases([...aliases, suggestion]).catch(() => undefined)
                     }
                   >
-                    <Icon icon={Check} />
                     Keep
                   </Button>
                 }

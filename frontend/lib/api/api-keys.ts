@@ -10,6 +10,7 @@ import { strictValidate } from '@citeladder/contracts/validation';
 
 import { apiClient } from './client';
 import { queryKeys } from './query-keys';
+import { afterMutation } from './mutation-callbacks';
 
 export const apiKeysApi = {
   list: async (workspaceId: string, signal?: AbortSignal) =>
@@ -50,19 +51,16 @@ export const apiKeyMutations = {
   create: (workspaceId: string) =>
     mutationOptions({
       mutationFn: (input: ApiKeyCreate) => apiKeysApi.create(workspaceId, input),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_created, _input, _result, { client }) => refreshApiKeys(client),
+      onSuccess: afterMutation(({ client }) => refreshApiKeys(client)),
     }),
   revoke: (workspaceId: string) =>
     mutationOptions({
       mutationFn: (keyId: string) => apiKeysApi.revoke(workspaceId, keyId),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_key, _keyId, _result, { client }) => refreshApiKeys(client),
+      onSuccess: afterMutation(({ client }) => refreshApiKeys(client)),
     }),
   remove: (workspaceId: string) =>
     mutationOptions({
       mutationFn: (keyId: string) => apiKeysApi.remove(workspaceId, keyId),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_data, _keyId, _result, { client }) => refreshApiKeys(client),
+      onSuccess: afterMutation(({ client }) => refreshApiKeys(client)),
     }),
 };

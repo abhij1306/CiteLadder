@@ -2,11 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { CRAWL_VIEW_REFRESH_MS } from '@/lib/config/operational';
-import {
-  refreshCrawlViews,
-  refreshMonitoredUrls,
-  siteHealthQueries,
-} from '@/lib/api/site-health-queries';
+import { refreshCrawlViews, siteHealthQueries } from '@/lib/api/site-health-queries';
 import { useCrawlEvents } from '@/lib/site-health/use-crawl-events';
 import {
   crawlPollInterval,
@@ -52,7 +48,6 @@ export function useLiveCrawlDashboard(
     const refresh = () => {
       lastSeenRef.current = { crawlId, ...next, refreshedAt: Date.now() };
       void refreshCrawlViews(queryClient, crawlId);
-      void refreshMonitoredUrls(queryClient, projectId);
     };
     if (crawlViewsDue(previous, next, now)) {
       refresh();
@@ -60,7 +55,7 @@ export function useLiveCrawlDashboard(
     }
     const trailing = setTimeout(refresh, previous.refreshedAt + CRAWL_VIEW_REFRESH_MS - now);
     return () => clearTimeout(trailing);
-  }, [crawlId, crawlStatus, crawlVersion, projectId, queryClient]);
+  }, [crawlId, crawlStatus, crawlVersion, queryClient]);
 
   return dashboardQuery;
 }

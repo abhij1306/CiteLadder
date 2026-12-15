@@ -15,9 +15,12 @@ import {
 } from './products.ts';
 import { commerceMissing, targetActions, type CommerceScope } from './reads.ts';
 import { merchantCenterPanel } from './merchant-center.ts';
+import { MERCHANT_LABEL, merchantSeen, RATING_OF, ratedRows } from './shelf-read-sql.ts';
 
 const count = z.number().int();
+const ranksSchema = commerceProductDetailSchema.shape.ranks;
 const sectionsSchema = z.object({
+  ranks: ranksSchema,
   competing: z.array(
     z.object({
       holder_id: z.uuid(),
@@ -27,9 +30,11 @@ const sectionsSchema = z.object({
       shared: count,
       ahead: count,
       position: z.number().nullable(),
+      ranks: ranksSchema,
+      rating: commerceProductDetailSchema.shape.product.shape.rating,
     }),
   ),
-  merchants: z.array(z.object({ domain: z.string(), count })),
+  merchants: z.array(z.object({ name: z.string(), count })),
   sources: z.array(z.object({ url: z.string(), title: z.string(), domain: z.string(), count })),
   fan_out_queries: z.array(z.object({ query: z.string(), count })),
   prompts: z.array(
@@ -47,14 +52,24 @@ const sectionsSchema = z.object({
     z.object({
       task_id: z.uuid(),
       audit_id: z.uuid(),
+      prompt_id: z.uuid().nullable(),
       prompt_text: z.string(),
       engine: z.string(),
       completed_at: z.string(),
       rank: z.number().int().nullable(),
     }),
   ),
-  seen_in: commerceProductDetailSchema.shape.seen_in,
   answer_total: count,
+  trend: z.array(
+    z.object({
+      date: z.string(),
+      executions: count,
+      appearances: count,
+      ordered: count,
+      wins: count,
+    }),
+  ),
+  rank_split: commerceProductDetailSchema.shape.rank_split,
   description: z.string().nullable(),
   image_url: z.string().nullable(),
 });
@@ -81,13 +96,14 @@ async function sections(
   } = policy.commerce.products.detail;
   const result = await sql<unknown>`
     WITH ${scopedSlots(scope, executions)},
+    ${merchantSeen()},
+    ${ratedRows()},
     mine AS (SELECT task_id, best_rank FROM slots WHERE holder_id = ${holder}),
     tasks AS (
-      SELECT t.id AS task_id, t.audit_id, t.logical_engine, t.completed_at,
+      SELECT DISTINCT sp.task_id, sp.audit_id, sp.logical_engine, sp.completed_at,
              s.prompt_id, s.text AS prompt_text
-      FROM (SELECT DISTINCT task_id FROM scoped_passes) sp
-      JOIN audit_tasks t ON t.id = sp.task_id AND t.workspace_id = ${ws} AND t.project_id = ${project}
-      JOIN audit_prompt_snapshots s ON s.id = t.prompt_snapshot_id AND s.audit_id = t.audit_id
+      FROM scoped_passes sp
+      JOIN audit_prompt_snapshots s ON s.id = sp.prompt_snapshot_id AND s.audit_id = sp.audit_id
     ),
     analyses AS (
       SELECT ra.id, ra.task_id, ra.fanout_queries
@@ -105,7 +121,8 @@ async function sections(
     )
     SELECT
       (SELECT coalesce(json_agg(c ORDER BY c.shared DESC, c.name, c.holder_id), '[]'::json) FROM (
-        SELECT o.holder_id, o.shared, o.ahead, o.position,
+        SELECT o.holder_id, o.shared, o.ahead, o.position, o.ranks,
+               (SELECT ${RATING_OF} FROM rated r WHERE r.holder_id = o.holder_id) AS rating,
                coalesce(p.name, cc.product_name) AS name, coalesce(p.brand, cc.brand_name) AS brand,
                CASE WHEN p.id IS NOT NULL THEN 'owned'
                     WHEN cc.state = 'approved' THEN 'approved_competitor'
@@ -114,7 +131,10 @@ async function sections(
           SELECT s.holder_id, count(*)::int AS shared,
                  count(*) FILTER (WHERE s.best_rank IS NOT NULL
                    AND (m.best_rank IS NULL OR s.best_rank < m.best_rank))::int AS ahead,
-                 avg(s.best_rank)::float8 AS position
+                 avg(s.best_rank)::float8 AS position,
+                 CASE WHEN count(s.best_rank) > 0 THEN json_build_object('best', min(s.best_rank),
+                   'median', percentile_cont(0.5) WITHIN GROUP (ORDER BY s.best_rank),
+                   'worst', max(s.best_rank)) END AS ranks
           FROM slots s JOIN mine m ON m.task_id = s.task_id
           WHERE s.holder_id <> ${holder}
           GROUP BY s.holder_id
@@ -122,19 +142,20 @@ async function sections(
         LEFT JOIN commerce_products p
           ON p.id = o.holder_id AND p.workspace_id = ${ws} AND p.project_id = ${project}
           AND p.lifecycle_state = 'active'
+          AND NOT EXISTS (SELECT 1 FROM commerce_products own
+            WHERE own.id = ${holder} AND own.workspace_id = ${ws} AND own.project_id = ${project})
         LEFT JOIN commerce_competitor_candidates cc
           ON cc.id = o.holder_id AND cc.workspace_id = ${ws} AND cc.project_id = ${project}
           AND ${listedCompetitor('cc')}
-        -- Only holders the Products table lists, so each links to a page.
         WHERE p.id IS NOT NULL OR cc.id IS NOT NULL
         ORDER BY o.shared DESC, name, o.holder_id
         LIMIT ${list}
       ) c) AS competing,
-      (SELECT coalesce(json_agg(json_build_object('domain', d.domain, 'count', d.n)
-                                ORDER BY d.n DESC, d.domain), '[]'::json) FROM (
-        SELECT o.merchant_domain AS domain, count(DISTINCT o.task_id)::int AS n
-        FROM observed o WHERE o.holder_id = ${holder} AND o.merchant_domain <> ''
-        GROUP BY o.merchant_domain ORDER BY n DESC, domain LIMIT ${list}
+      (SELECT coalesce(json_agg(json_build_object('name', d.name, 'count', d.n)
+                                ORDER BY d.n DESC, d.name), '[]'::json) FROM (
+        SELECT ${MERCHANT_LABEL} AS name, count(DISTINCT task_id)::int AS n
+        FROM merchant_seen WHERE holder_id = ${holder}
+        GROUP BY key ORDER BY n DESC, name LIMIT ${list}
       ) d) AS merchants,
       (SELECT coalesce(json_agg(json_build_object(
                 'url', u.url, 'title', u.title, 'domain', u.domain, 'count', u.n)
@@ -165,29 +186,32 @@ async function sections(
         ORDER BY appearances DESC, executions DESC, text LIMIT ${prompts}
       ) pr) AS prompts,
       (SELECT coalesce(json_agg(json_build_object(
-                'task_id', a.task_id, 'audit_id', a.audit_id, 'prompt_text', a.prompt_text,
+                'task_id', a.task_id, 'audit_id', a.audit_id, 'prompt_id', a.prompt_id,
+                'prompt_text', a.prompt_text,
                 'engine', a.logical_engine, 'completed_at', a.completed_at, 'rank', a.best_rank)
               ORDER BY a.completed_at DESC, a.task_id), '[]'::json) FROM (
-        SELECT t.task_id, t.audit_id, t.prompt_text, t.logical_engine,
+        SELECT t.task_id, t.audit_id, t.prompt_id, t.prompt_text, t.logical_engine,
                ${utcTextOf(sql.ref('t.completed_at'))} AS completed_at, m.best_rank
         FROM mine m JOIN tasks t ON t.task_id = m.task_id
         ORDER BY t.completed_at DESC, t.task_id LIMIT ${answers}
       ) a) AS answers,
-      (SELECT coalesce(json_agg(json_build_object('target_kind', w.target_kind,
-                'target_id', w.target_id, 'name', w.name, 'answers', w.n)
-              ORDER BY w.n DESC, w.name, w.target_id), '[]'::json) FROM (
-        SELECT o.target_kind, o.target_id, coalesce(cat.name, p.name) AS name,
-               count(DISTINCT o.task_id)::int AS n
-        FROM observed o
-        LEFT JOIN commerce_categories cat ON o.target_kind = 'category' AND cat.id = o.target_id
-          AND cat.workspace_id = ${ws} AND cat.project_id = ${project}
-        LEFT JOIN commerce_products p ON o.target_kind = 'product' AND p.id = o.target_id
-          AND p.workspace_id = ${ws} AND p.project_id = ${project}
-        WHERE o.holder_id = ${holder} AND coalesce(cat.name, p.name) IS NOT NULL
-        GROUP BY o.target_kind, o.target_id, cat.name, p.name
-        ORDER BY n DESC, name, o.target_id LIMIT ${list}
-      ) w) AS seen_in,
       (SELECT count(*)::int FROM mine) AS answer_total,
+      (SELECT coalesce(json_agg(d ORDER BY d.date), '[]'::json) FROM (
+        SELECT to_char(t.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date,
+               count(*)::int AS executions, count(m.task_id)::int AS appearances,
+               count(m.best_rank)::int AS ordered,
+               count(*) FILTER (WHERE m.best_rank = 1)::int AS wins
+        FROM tasks t LEFT JOIN mine m ON m.task_id = t.task_id
+        GROUP BY 1
+      ) d) AS trend,
+      (SELECT json_build_object(
+                'first', count(*) FILTER (WHERE best_rank = 1),
+                'second', count(*) FILTER (WHERE best_rank = 2),
+                'third', count(*) FILTER (WHERE best_rank = 3),
+                'lower', count(*) FILTER (WHERE best_rank > 3)) FROM mine) AS rank_split,
+      (SELECT CASE WHEN count(best_rank) > 0 THEN json_build_object('best', min(best_rank),
+                   'median', percentile_cont(0.5) WITHIN GROUP (ORDER BY best_rank),
+                   'worst', max(best_rank)) END FROM mine) AS ranks,
       (SELECT p.description FROM commerce_products p
        WHERE p.id = ${holder} AND p.workspace_id = ${ws} AND p.project_id = ${project}) AS description,
       (SELECT o.observed_image_url FROM commerce_recommendation_observations o
@@ -225,6 +249,18 @@ async function catalogRecord(db: Database, scope: CommerceScope, holder: string)
   });
 }
 
+const rated = <
+  T extends { executions: number; appearances: number; ordered: number; wins: number },
+>({
+  ordered,
+  wins,
+  ...row
+}: T) => ({
+  ...row,
+  visibility: ratio(row.appearances, row.executions),
+  win_rate: ratio(wins, ordered),
+});
+
 export async function productDetail(
   db: Database,
   scope: CommerceScope,
@@ -243,14 +279,14 @@ export async function productDetail(
   });
   const [row] = page.items;
   if (!row) commerceMissing('Product not found');
-  const detail = await sections(db, scope, executions, row.holder_id);
   const owned = row.kind === 'owned';
-  const [actions, record, merchantCenter] = await Promise.all([
+  const [detail, actions, record, merchantCenter] = await Promise.all([
+    sections(db, scope, executions, row.holder_id),
     owned ? targetActions(db, scope, { kind: 'product', id: holder }) : [],
     owned ? catalogRecord(db, scope, holder) : null,
     owned ? merchantCenterPanel(db, scope, holder) : null,
   ]);
-  const { description, image_url, prompts, answers, ...lists } = detail;
+  const { description, image_url, prompts, answers, trend, ...lists } = detail;
   return commerceProductDetailSchema.parse({
     window_days: page.window_days,
     executions: page.executions,
@@ -263,13 +299,8 @@ export async function productDetail(
     },
     merchant_center: merchantCenter,
     ...lists,
-    prompts: prompts.map(({ ordered, wins, appearances, executions: asked, ...prompt }) => ({
-      ...prompt,
-      executions: asked,
-      appearances,
-      visibility: ratio(appearances, asked),
-      win_rate: ratio(wins, ordered),
-    })),
+    prompts: prompts.map(rated),
+    trend: trend.map(rated),
     answers: answers.map(({ rank, completed_at, ...answer }) => ({
       ...answer,
       completed_at: wireUtc(completed_at),

@@ -40,9 +40,16 @@ async function used(tenant: Tenant) {
 }
 
 async function startCrawl(tenant: Tenant) {
-  const response = await request(tenant, '/site-crawls', 'POST', { project_id: tenant.projectId });
-  expect(response.status, await response.clone().text()).toBe(201);
-  return siteCrawlSchema.parse(await response.json()).id;
+  const held = Array.from({ length: interactiveCapacity.slots }, () => interactiveSlots.acquire());
+  try {
+    const response = await request(tenant, '/site-crawls', 'POST', {
+      project_id: tenant.projectId,
+    });
+    expect(response.status, await response.clone().text()).toBe(201);
+    return siteCrawlSchema.parse(await response.json()).id;
+  } finally {
+    for (const slot of held) slot.release();
+  }
 }
 
 describe('Site Health crawl budgets', () => {
@@ -113,7 +120,7 @@ describe('Site Health crawl budgets', () => {
       .updateTable('site_crawl_tasks')
       .set({ status: 'succeeded' })
       .where('crawl_id', '=', discovered)
-      .where('task_kind', 'in', ['discover', 'site_setup'])
+      .where('task_kind', '=', 'site_setup')
       .executeTakeFirstOrThrow();
     expect(discovery.numUpdatedRows).toBeGreaterThan(0n);
     expect((await request(tenant, `/site-crawls/${discovered}/cancel`, 'POST')).status).toBe(200);

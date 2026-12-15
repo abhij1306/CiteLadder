@@ -3,7 +3,7 @@ import { useEffect, useState, useSyncExternalStore, type ComponentProps } from '
 import { Button } from '@/components/ui/button';
 import type { CommandPalette, PaletteLaunch } from '@/components/ui/command-palette';
 import { Kbd } from '@/components/ui/kbd';
-import { Search } from '@/lib/icons';
+import { Search } from '@/lib/icons-shell';
 import { reportClientError } from '@/lib/client-errors';
 import { OPEN_COMMAND_PALETTE_EVENT } from '@/lib/navigation/shell-events';
 import { Icon } from '@/components/ui/icon';

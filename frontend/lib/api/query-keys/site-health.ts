@@ -6,12 +6,13 @@ const siteHealth = scopedKeys('site-health');
 
 const crawlResource = <const Resource extends string>(crawlId: string, resource: Resource) =>
   ['site-health', 'crawl', crawlId, resource] as const;
-const crawlRead = <const Resource extends string, const Args extends readonly unknown[]>(
-  resource: Resource,
-  workspaceId: string | null,
-  crawlId: string,
-  ...args: Args
-) => [...crawlResource(crawlId, resource), workspaceId, ...args] as const;
+const crawlRead = <const Resource extends string, const Args extends readonly unknown[]>({
+  resource,
+  workspaceId,
+  crawlId,
+  args,
+}: Readonly<{ resource: Resource; workspaceId: string | null; crawlId: string; args: Args }>) =>
+  [...crawlResource(crawlId, resource), workspaceId, ...args] as const;
 
 export const siteHealthKeys = {
   ...siteHealth,
@@ -40,7 +41,6 @@ export const siteHealthKeys = {
     siteHealth.read('robots-history', scope, page.cursor ?? 'first', page.limit ?? null),
   crawls: (scope: ProjectScope, filters: ListFilters = {}) =>
     siteHealth.read('crawls', scope, filters),
-  monitored: (scope: ProjectScope) => siteHealth.read('monitored', scope),
   crawlSchedule: (scope: ProjectScope) => siteHealth.read('crawl-schedule', scope),
   crawlBudgets: (scope: ProjectScope) => siteHealth.read('crawl-budgets', scope),
   internalLinks: (scope: ProjectScope, analysisId?: string) =>
@@ -51,23 +51,28 @@ export const siteHealthKeys = {
     siteHealth.read('latest-crawl-issues', scope, filters),
 
   crawl: (workspaceId: string | null, crawlId: string) =>
-    crawlRead('summary', workspaceId, crawlId),
+    crawlRead({ resource: 'summary', workspaceId, crawlId, args: [] }),
   crawlRow: (crawlId: string) => crawlResource(crawlId, 'summary'),
   inventory: (workspaceId: string | null, crawlId: string, filters: ListFilters = {}) =>
-    crawlRead('inventory', workspaceId, crawlId, filters),
+    crawlRead({ resource: 'inventory', workspaceId, crawlId, args: [filters] }),
   crawlInventory: (crawlId: string) => crawlResource(crawlId, 'inventory'),
   pages: (workspaceId: string | null, crawlId: string, filters: ListFilters = {}) =>
-    crawlRead('pages', workspaceId, crawlId, filters),
+    crawlRead({ resource: 'pages', workspaceId, crawlId, args: [filters] }),
   crawlPages: (crawlId: string) => crawlResource(crawlId, 'pages'),
   issues: (workspaceId: string | null, crawlId: string, filters: ListFilters = {}) =>
-    crawlRead('issues', workspaceId, crawlId, filters),
+    crawlRead({ resource: 'issues', workspaceId, crawlId, args: [filters] }),
   crawlIssues: (crawlId: string) => crawlResource(crawlId, 'issues'),
-  issue: (
-    workspaceId: string | null,
-    crawlId: string,
-    groupId: string,
-    filters: ListFilters = {},
-  ) => crawlRead('issue', workspaceId, crawlId, groupId, filters),
+  issue: ({
+    workspaceId,
+    crawlId,
+    groupId,
+    filters = {},
+  }: Readonly<{
+    workspaceId: string | null;
+    crawlId: string;
+    groupId: string;
+    filters?: ListFilters;
+  }>) => crawlRead({ resource: 'issue', workspaceId, crawlId, args: [groupId, filters] }),
   crawlIssueDetails: (crawlId: string) => crawlResource(crawlId, 'issue'),
   crawlIssueFixes: (crawlId: string) => crawlResource(crawlId, 'issue-fixes'),
   allMetaSuggestions: () => ['site-health', 'meta-suggestions'] as const,
@@ -85,17 +90,22 @@ export const siteHealthKeys = {
       siteUrlIds.join(','),
     ] as const,
   issueFixes: (workspaceId: string | null, crawlId: string) =>
-    crawlRead('issue-fixes', workspaceId, crawlId),
+    crawlRead({ resource: 'issue-fixes', workspaceId, crawlId, args: [] }),
   crawlPage: (crawlId: string, siteUrlId: string) =>
     [...crawlResource(crawlId, 'page'), siteUrlId] as const,
   page: (workspaceId: string | null, crawlId: string, siteUrlId: string) =>
     [...crawlResource(crawlId, 'page'), siteUrlId, workspaceId] as const,
-  issueHistory: (
-    workspaceId: string | null,
-    crawlId: string,
-    siteUrlId: string,
-    filters: ListFilters = {},
-  ) => crawlRead('issue-history', workspaceId, crawlId, siteUrlId, filters),
+  issueHistory: ({
+    workspaceId,
+    crawlId,
+    siteUrlId,
+    filters = {},
+  }: Readonly<{
+    workspaceId: string | null;
+    crawlId: string;
+    siteUrlId: string;
+    filters?: ListFilters;
+  }>) => crawlRead({ resource: 'issue-history', workspaceId, crawlId, args: [siteUrlId, filters] }),
   isFirstPage: (queryKey: readonly unknown[]): boolean => {
     const filters = queryKey.at(-1);
     return !isRecord(filters) || filters.cursor == null;

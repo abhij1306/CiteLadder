@@ -115,11 +115,13 @@ export function PagesTable({
   sort,
   onSort,
   onClearFilters,
+  actions,
 }: TrafficTableScope &
   Readonly<{
     sort: TrafficPagesSort;
     onSort: (sort: TrafficPagesSort) => void;
     onClearFilters: (() => void) | null;
+    actions?: ReactNode;
   }>) {
   const [urlHash, setUrlHash] = useState<string | null>(null);
   const { page, table } = useCursorTableQuery({
@@ -147,6 +149,7 @@ export function PagesTable({
         label="Pages with search, analytics, AI and site health signals"
         columns={columns}
         {...table}
+        actions={actions}
         state={nothingMeasured ? NOTHING_MEASURED : table.state}
       >
         {rows.map((r) => (

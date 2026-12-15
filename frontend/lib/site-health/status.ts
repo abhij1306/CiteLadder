@@ -21,7 +21,11 @@ import type {
 } from '@citeladder/contracts';
 import type { PagesSort } from '@/lib/api/site-health';
 import type { RunStatusValue, StatusTone } from '@/components/ui/status-mark';
-import { checksRunSchema, type InternalLinkAnalysis } from '@citeladder/contracts/site-health';
+import {
+  checksRunSchema,
+  TERMINAL_DISCOVERY,
+  type InternalLinkAnalysis,
+} from '@citeladder/contracts/site-health';
 import type { z } from 'zod';
 import { CRAWL_POLL_MS, CRAWL_VIEW_REFRESH_MS } from '@/lib/config/operational';
 import { RERUN_POLL_INTERVAL_MS } from '@/lib/config/site-health';
@@ -78,13 +82,6 @@ export const CRAWL_STATES = {
   failed: { label: 'Failed', badge: 'failed', active: false },
   cancelled: { label: 'Cancelled', badge: 'cancelled', active: false },
 } as const satisfies JobStates<CrawlOverallStatus, RunStatusValue>;
-
-const TERMINAL_DISCOVERY: ReadonlySet<CrawlDiscoveryStatus> = new Set<CrawlDiscoveryStatus>([
-  'completed',
-  'sample_completed',
-  'failed',
-  'cancelled',
-]);
 
 export function crawlPollInterval(
   crawl: Pick<SiteCrawl, 'status' | 'started_at' | 'created_at' | 'updated_at'>,
@@ -240,10 +237,6 @@ export function pageStatusBadgeValue(status: PageAnalysisStatus): StatusTone {
       return unhandled;
     }
   }
-}
-
-export function isFetchFailure(status: PageAnalysisStatus): boolean {
-  return status === 'error' || status === 'blocked';
 }
 
 export function statusLabel(status: string): string {

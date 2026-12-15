@@ -19,7 +19,6 @@ export { resolveSettingSpec, type SettingSource } from './config/settings.ts';
 import { brandEvidence } from './config/brand-evidence.ts';
 import { abuse } from './config/abuse.ts';
 import { errors } from './config/errors.ts';
-import { compareText } from './text-order.ts';
 import agentRuntime from './config/agent-runtime.json' with { type: 'json' };
 import modelGateway from './config/model-gateway.json' with { type: 'json' };
 import { discovery } from './config/discovery.ts';
@@ -67,6 +66,7 @@ import { perception } from './config/perception.ts';
 import { alerts } from './config/alerts.ts';
 import { rankTracking } from './config/rank-tracking.ts';
 import { metaSuggestions } from './config/meta-suggestions.ts';
+import { webMap } from './config/web-map.ts';
 
 export const policy = {
   development_env_names: api.development_env_names,
@@ -146,14 +146,8 @@ export const policy = {
   site_health: siteHealth,
   site_health_runtime: siteHealthRuntime,
   web_fetch: siteHealth.web_fetch,
-  traffic: {
-    ...traffic,
-    url_schemes: siteHealth.web_fetch.schemes,
-    url_ports: siteHealth.web_fetch.ports,
-    ignored_query_keys: [...siteHealth.tracking_params, ...siteHealth.ignored_query_keys].sort(
-      compareText,
-    ),
-  },
+  web_map: webMap,
+  traffic,
   agent_context: agentContext,
   agent_skills: agentSkills,
   mcp: {

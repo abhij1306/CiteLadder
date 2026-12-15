@@ -44,7 +44,7 @@ function page(title: string, overrides: Partial<InternalLinkPage> = {}): Interna
   };
 }
 const pairs = (pages: InternalLinkPage[]) =>
-  linkCandidates(pages).map((candidate) => [candidate.source, candidate.target]);
+  linkCandidates(pages).candidates.map((candidate) => [candidate.source, candidate.target]);
 
 describe('internal link candidates', () => {
   it('suggests related unlinked pages and never a self, linked or ineligible destination', () => {
@@ -93,7 +93,7 @@ describe('internal link candidates', () => {
     const pages = words.map((_, index) =>
       page([0, 1, 2, 3, 4].map((offset) => words[(index + offset) % words.length]).join(' ')),
     );
-    const candidates = linkCandidates(pages);
+    const { candidates } = linkCandidates(pages);
     for (const source of pages)
       expect(candidates.filter((item) => item.source === source.analysis_id)).toHaveLength(
         policy.internal_links.targets_per_page,
@@ -105,7 +105,9 @@ describe('internal link candidates', () => {
     const text =
       'Start by enabling autocapture to collect clicks and pageviews in your application.';
     const pages = [page('Getting started', { source_passages: sourcePassages(text) }), target];
-    const candidate = linkCandidates(pages).find((item) => item.target === target.analysis_id)!;
+    const candidate = linkCandidates(pages).candidates.find(
+      (item) => item.target === target.analysis_id,
+    )!;
     expect(candidate.placements).toEqual([
       {
         text,
@@ -171,7 +173,9 @@ describe('internal link candidates', () => {
       'Track your AI visibility across engines and compare pricing before you upgrade.',
     );
     const anchors = (terms: string[], names: string[]) =>
-      sourcePlacements(passages, new Set(terms), names).map((placement) => placement.anchor);
+      sourcePlacements(passages, { terms: new Set(terms), names }).map(
+        (placement) => placement.anchor,
+      );
     expect(anchors(['visibility', 'report'], ['Visibility report'])).toEqual([]);
     expect(anchors(['ai', 'visibility'], ['AI visibility'])).toEqual(['AI visibility']);
     expect(anchors(['pricing', 'plans'], ['Pricing'])).toEqual(['pricing']);
@@ -188,7 +192,7 @@ describe('internal link candidates', () => {
     const pages = words.map((_, index) =>
       page([0, 1, 2, 3].map((offset) => words[(index + offset) % words.length]).join(' ')),
     );
-    const candidates = linkCandidates(pages);
+    const { candidates } = linkCandidates(pages);
     const requests = linkRequests(pages, candidates);
     expect(requests).toHaveLength(new Set(candidates.map((item) => item.source)).size);
     expect(requests.flatMap((item) => item.candidates.map(({ id }) => id)).sort()).toEqual(
@@ -216,7 +220,7 @@ describe('internal link publication', () => {
   const target = page('Soil testing kit', { h1: 'Home soil testing' });
   const manifest = {
     pages: [source, target],
-    candidates: linkCandidates([source, target]),
+    candidates: linkCandidates([source, target]).candidates,
     policy: policy.internal_links,
     omitted_pages: 0,
   };
@@ -282,7 +286,7 @@ describe('internal link publication', () => {
     const competing = page('Soil testing methods');
     const compost = page('Compost');
     const pages = [source, target, competing, compost];
-    const candidates = linkCandidates(pages).filter(
+    const candidates = linkCandidates(pages).candidates.filter(
       (candidate) => candidate.source === source.analysis_id,
     );
     const decisions = new Map(
@@ -311,7 +315,7 @@ describe('internal link publication', () => {
       }),
     );
     const pages = [...sources, target];
-    const candidates = linkCandidates(pages).filter(
+    const candidates = linkCandidates(pages).candidates.filter(
       (candidate) => candidate.target === target.analysis_id,
     );
     const usefulness = new Map(

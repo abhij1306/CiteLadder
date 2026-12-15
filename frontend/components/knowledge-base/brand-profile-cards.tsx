@@ -45,7 +45,7 @@ export function CompanyFactsCard({ form }: Readonly<{ form: BrandProfileForm }>)
     <SettingsGroup title="Company facts">
       <ProfileSaveNotices form={form} />
       <SettingRows foot={<ProfileSaveFoot form={form} />}>
-        <SettingField label="Category" inline="fill">
+        <SettingField label="Category" inline="wide">
           {(field) => (
             <Input
               {...field}
@@ -121,7 +121,7 @@ function FacetChoice<T extends string>({
   onPick: (value: T) => void;
 }>) {
   return (
-    <SettingField inline label={label}>
+    <SettingField inline="wide" label={label}>
       {(field) => (
         <Select<T | ''>
           id={field.id}
