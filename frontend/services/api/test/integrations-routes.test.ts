@@ -219,6 +219,11 @@ describe('integration connection routes', () => {
     expect(location.pathname).toBe('/performance');
     expect(location.searchParams.get('range')).toBe('28d');
     expect(location.searchParams.getAll('error')).toEqual(['oauth_not_configured']);
+    for (const page of ['/projects', '/web-analytics/sources', '/prompts/build']) {
+      const landed = new URL((await start(`${page}?project=p1`)).headers.get('location')!);
+      expect(landed.pathname).toBe(page);
+      expect(landed.searchParams.get('project')).toBe('p1');
+    }
     for (const hostile of ['//evil.test/performance', 'https://evil.test/performance', '/admin']) {
       const response = await start(hostile);
       const landed = new URL(response.headers.get('location')!);

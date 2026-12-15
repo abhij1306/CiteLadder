@@ -355,7 +355,7 @@ export function generationContext(
           : null,
       })),
     };
-    const matching = projectEntityMatching(persistedBusiness, offerings, [
+    const matching = projectEntityMatching(persistedBusiness, [
       { name: context.brand_name, aliases: context.brand_aliases },
       ...context.competitors,
     ]);

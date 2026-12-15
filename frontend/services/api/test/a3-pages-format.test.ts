@@ -34,3 +34,34 @@ describe('Pages path formatting', () => {
     ]);
   });
 });
+
+describe('Pages findings', () => {
+  it('counts the same open findings for a shown page whether or not the sort reads every page', async () => {
+    const seed = await fixtures.crawl();
+    const flagged = await fixtures.page(seed, '/flagged', {}, { observed: true });
+    await fixtures.page(seed, '/clean', {}, { observed: true });
+    const evaluationId = await fixtures.evaluation(
+      seed,
+      flagged,
+      'technical.client_side_redirect',
+      'missing',
+    );
+    await fixtures.issue(seed, flagged, 'technical.client_side_redirect', evaluationId);
+    const scope = { workspaceId: seed.workspaceId, projectId: seed.projectId };
+    const findings = async (extra: Record<string, string>) =>
+      (await pagesRead(db, scope, { start_date: day, end_date: day, ...extra })).items.map((r) => [
+        r.display_path,
+        r.findings.value,
+      ]);
+    expect(await findings({ sort: 'url_asc' })).toEqual([
+      ['/clean', 0],
+      ['/flagged', 1],
+    ]);
+    expect(await findings({ sort: 'url_asc', folder: '/flagged' })).toEqual([['/flagged', 1]]);
+    expect(await findings({ sort: 'findings_desc' })).toEqual([
+      ['/flagged', 1],
+      ['/clean', 0],
+    ]);
+    expect(await findings({ sort: 'url_asc', signal: 'findings' })).toEqual([['/flagged', 1]]);
+  });
+});

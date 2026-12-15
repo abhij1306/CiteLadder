@@ -2,8 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { DeclarationStatus } from '@/components/agent/declaration-status';
-import { TextLink } from '@/components/ui/text-link';
-import { ActionButton } from '@/components/ui/actions';
+import { ActionButton, QuietLink } from '@/components/ui/actions';
 import { Button } from '@/components/ui/button';
 import { DateField } from '@/components/ui/date-field';
 import { Dialog } from '@/components/ui/dialog';
@@ -412,8 +411,6 @@ const SELECT_IMPLEMENTED_LINKS = {
 
 export function ContextualLinkDeclarationRoute() {
   return (
-    <TextLink text="link" underline="hover" box="go" href={SELECT_IMPLEMENTED_LINKS.href}>
-      {SELECT_IMPLEMENTED_LINKS.label}
-    </TextLink>
+    <QuietLink href={SELECT_IMPLEMENTED_LINKS.href}>{SELECT_IMPLEMENTED_LINKS.label}</QuietLink>
   );
 }

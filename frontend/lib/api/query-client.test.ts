@@ -18,38 +18,55 @@ describe('shouldRetryQuery', () => {
 
   it('retries 408 / 429 / 5xx once, so a server error surfaces quickly', () => {
     for (const status of [408, 429, 500, 503]) {
-      expect(shouldRetryQuery(0, new ApiError('down', status, ''))).toBe(true);
-      expect(shouldRetryQuery(1, new ApiError('down', status, ''))).toBe(false);
+      expect(shouldRetryQuery(0, new ApiError({ message: 'down', status, body: '' }))).toBe(true);
+      expect(shouldRetryQuery(1, new ApiError({ message: 'down', status, body: '' }))).toBe(false);
     }
   });
 
   it('does not retry ordinary 4xx', () => {
-    expect(shouldRetryQuery(0, new ApiError('bad', 400, ''))).toBe(false);
-    expect(shouldRetryQuery(0, new ApiError('unauth', 401, ''))).toBe(false);
-    expect(shouldRetryQuery(0, new ApiError('forbidden', 403, ''))).toBe(false);
-    expect(shouldRetryQuery(0, new ApiError('missing', 404, ''))).toBe(false);
+    expect(shouldRetryQuery(0, new ApiError({ message: 'bad', status: 400, body: '' }))).toBe(
+      false,
+    );
+    expect(shouldRetryQuery(0, new ApiError({ message: 'unauth', status: 401, body: '' }))).toBe(
+      false,
+    );
+    expect(shouldRetryQuery(0, new ApiError({ message: 'forbidden', status: 403, body: '' }))).toBe(
+      false,
+    );
+    expect(shouldRetryQuery(0, new ApiError({ message: 'missing', status: 404, body: '' }))).toBe(
+      false,
+    );
   });
 
   it('never retries aborts', () => {
     expect(shouldRetryQuery(0, new DOMException('Aborted', 'AbortError'))).toBe(false);
   });
 
-  it('retries the A3 timeout surface once, since each attempt already waited the full timeout', () => {
-    const timeout = new ApiError('timed out', 0, '', 'req-t', {
+  it('never retries the client timeout, since a retry re-runs the statement that just timed out', () => {
+    const timeout = new ApiError({
+      message: 'timed out',
+      status: 0,
+      body: '',
+      requestId: 'req-t',
       code: 'request_timeout',
       retryable: true,
     });
-    expect(shouldRetryQuery(0, timeout)).toBe(true);
-    expect(shouldRetryQuery(1, timeout)).toBe(false);
+    expect(shouldRetryQuery(0, timeout)).toBe(false);
   });
 
   it('honors an explicit retryable classification over the status heuristic', () => {
     expect(
-      shouldRetryQuery(0, new ApiError('down', 503, '', undefined, { retryable: false })),
+      shouldRetryQuery(
+        0,
+        new ApiError({ message: 'down', status: 503, body: '', retryable: false }),
+      ),
     ).toBe(false);
-    expect(shouldRetryQuery(0, new ApiError('busy', 400, '', undefined, { retryable: true }))).toBe(
-      true,
-    );
+    expect(
+      shouldRetryQuery(
+        0,
+        new ApiError({ message: 'busy', status: 400, body: '', retryable: true }),
+      ),
+    ).toBe(true);
   });
 });
 
@@ -119,7 +136,7 @@ describe('warmQuery', () => {
 
   it('leaves an already-failed key untouched so a settled error cannot flicker', async () => {
     const queryFn = vi.fn(async () => {
-      throw new ApiError('gone', 404, '');
+      throw new ApiError({ message: 'gone', status: 404, body: '' });
     });
     const app = createAppQueryClient();
     await app.fetchQuery({ queryKey: KEY, queryFn }).catch(() => undefined);

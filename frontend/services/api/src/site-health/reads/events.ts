@@ -1,14 +1,13 @@
-import { siteCrawlEventSchema } from '@citeladder/contracts/site-health';
+import { isTerminalCrawl, siteCrawlEventSchema } from '@citeladder/contracts/site-health';
 import { sql } from 'kysely';
 import type { z } from 'zod';
 
 import { policy } from '../../config.ts';
 import type { Database } from '../../db/database.ts';
 import { record } from '../../db/json.ts';
-import { ApiError } from '../../errors.ts';
 import type { EventTail } from '../../http/event-stream.ts';
 import { siteReadSettings } from '../runtime.ts';
-import { countDisclosure, isTerminal, loadCrawl, type Crawl } from './crawl.ts';
+import { countDisclosure, crawlStatus, loadCrawl, type Crawl } from './crawl.ts';
 
 const COUNT_BEARING = new Set<string>(policy.site_health.reads.event_count_bearing_keys);
 const TERMINAL_GRACE_POLLS = policy.site_health.reads.terminal_grace_polls;
@@ -66,25 +65,21 @@ export function crawlEventTail(
   after: string | undefined,
 ): EventTail {
   const settings = siteReadSettings();
-  let current = crawl;
+  const disclose = countDisclosure(crawl);
   return {
     stream: 'site_health',
     subjectId: crawl.id,
     after,
     page: async (cursor) =>
-      (await loadEvents(db, current, cursor, settings.maxEventPage)).map((event) => ({
+      (await loadEvents(db, crawl, cursor, settings.maxEventPage)).map((event) => ({
         id: event.id,
         event: event.event_type,
-        data: eventView(event, countDisclosure(current)),
+        data: eventView(event, disclose),
       })),
     poll: async () => {
-      try {
-        current = await loadCrawl(db, workspaceId, current.id);
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 404) return 'gone';
-        throw error;
-      }
-      return isTerminal(current) ? 'terminal' : 'open';
+      const status = await crawlStatus(db, workspaceId, crawl.id);
+      if (status === null) return 'gone';
+      return isTerminalCrawl(status) ? 'terminal' : 'open';
     },
     settings: {
       pageSize: settings.maxEventPage,

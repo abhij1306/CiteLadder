@@ -18,7 +18,7 @@ export async function transitionAudit(
     .select(['id', 'status', 'project_id', 'audit_scope', 'launch_id'])
     .where('workspace_id', '=', workspaceId)
     .where('id', '=', auditId)
-    .forUpdate()
+    .forNoKeyUpdate()
     .executeTakeFirst();
   if (!audit) throw notFound('Audit');
   const transitions: Record<string, readonly string[]> = auditPolicy.transitions;

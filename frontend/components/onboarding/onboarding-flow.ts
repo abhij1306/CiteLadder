@@ -260,14 +260,16 @@ export function useOnboardingFlow(transactionKey: string) {
       const timingStarted = startOnboardingCompletionRequest();
       try {
         const result = await brandDiscoveriesApi.complete(
-          discoveryState.id,
           {
-            name: brand.brand_name.trim(),
-            profile,
-            domains: selectedDomains(domains),
-            competitors: selectedCompetitors(competitors),
+            id: discoveryState.id,
+            input: {
+              name: brand.brand_name.trim(),
+              profile,
+              domains: selectedDomains(domains),
+              competitors: selectedCompetitors(competitors),
+            },
+            idempotencyKey: `complete:${discoveryState.id}`,
           },
-          `complete:${discoveryState.id}`,
           { workspaceId: activeWorkspaceId, timeoutMs: ONBOARDING_COMPLETION_REQUEST_TIMEOUT_MS },
         );
         if (!result.project_id) {

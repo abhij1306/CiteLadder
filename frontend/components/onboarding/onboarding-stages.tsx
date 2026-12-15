@@ -22,6 +22,8 @@ import { hasConfirmedIcp, IcpAudience, IcpCategory } from './icp-confirmation';
 import { ReviewStep } from './review-step';
 import { useStaggeredSteps } from './use-staggered-steps';
 import { Notice } from '@/components/ui/notice';
+import { Rocket } from '@/lib/icons';
+import { Icon } from '@/components/ui/icon';
 import { TitledSection } from '@/components/ui/section';
 
 const MARKET_OPTIONS = [{ value: 'GLOBAL', label: 'Global' }, ...MARKET_COUNTRIES];
@@ -139,6 +141,7 @@ export function DiscoveryStage({
   const missing = warnings.some((code) => MISSING_WARNINGS.has(code));
   const rerun = (
     <Button variant="secondary" onClick={onRerun} disabled={discovery.isRunning}>
+      <Icon icon={Rocket} />
       Run discovery again
     </Button>
   );
@@ -384,7 +387,7 @@ function FailureRecovery({
   if (!SITE_FAILURES.has(code)) return rerun;
   return (
     <>
-      <Button variant="secondary" onClick={onEdit}>
+      <Button variant="quiet" onClick={onEdit}>
         Edit website
       </Button>
       {rerun}

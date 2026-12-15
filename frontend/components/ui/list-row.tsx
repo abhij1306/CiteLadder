@@ -17,6 +17,7 @@ import { ClampText } from '@/components/ui/clamp-text';
 import { Check, ChevronDown, ChevronRight, type IconGlyph } from '@/lib/icons';
 import { formatCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 function listRowClasses() {
   return cn(ROW_FACE.base, ROW_FACE.rest);
@@ -87,7 +88,7 @@ export function OptionRow({
     >
       <span className="flex min-w-0 flex-1 items-start gap-3">
         <span className="min-w-0 flex-1">
-          <ClampText text={disabled ? 'description' : 'body'}>{title}</ClampText>
+          <ClampText text="body">{title}</ClampText>
           {caption ? (
             <ClampText text="caption" numeric>
               {caption}
@@ -136,7 +137,9 @@ export function DisclosureRow({
           <ClampText phoneWrap text="label" box="phone-row">
             {title}
           </ClampText>
-          <span className="text-caption text-ink-2 flex shrink-0 items-center gap-3">{meta}</span>
+          <span className={cn(textRoleClass('caption'), 'flex shrink-0 items-center gap-3')}>
+            {meta}
+          </span>
         </span>
         <Icon icon={ChevronDown} tone="ink-2" flip={open} />
       </Pressable>
@@ -183,7 +186,9 @@ export function TreeItem({
         {label}
       </ClampText>
       {typeof count === 'number' ? (
-        <span className="text-caption text-ink-2 shrink-0 tabular-nums">{formatCount(count)}</span>
+        <span className={cn(textRoleClass('caption'), 'shrink-0 tabular-nums')}>
+          ({formatCount(count)})
+        </span>
       ) : null}
       {actions}
     </li>
@@ -264,15 +269,23 @@ export function ItemRow({
           {icon}
         </span>
         <div className="grid min-w-0 gap-0.5">
-          <p className="text-label text-ink">{title}</p>
+          <p className={textRoleClass('label')}>{title}</p>
           <div
             data-item-caption=""
-            className="text-caption text-ink-2 flex min-w-0 flex-wrap items-baseline gap-x-1 gap-y-0.5"
+            className={cn(
+              textRoleClass('caption'),
+              'flex min-w-0 flex-wrap items-baseline gap-x-1 gap-y-0.5',
+            )}
           >
             {caption}
           </div>
         </div>
-        <div className="text-caption text-ink-2 phone:col-start-2 flex min-h-5 min-w-0 items-center gap-2">
+        <div
+          className={cn(
+            textRoleClass('caption'),
+            'phone:col-start-2 flex min-h-5 min-w-0 items-center gap-2',
+          )}
+        >
           {status}
         </div>
         <div className="@row-wide:col-auto col-start-2 -col-end-1 flex flex-wrap items-center gap-2">
@@ -305,7 +318,7 @@ export function LinkListRow({
         <LineMark>
           <Icon icon={icon} tone="ink-2" />
         </LineMark>
-        <span className="text-body text-ink flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className={cn(textRoleClass('plain'), 'flex min-w-0 flex-1 flex-col gap-0.5')}>
           <ProjectLink
             href={href}
             aria-label={linkLabel}
@@ -322,7 +335,7 @@ export function LinkListRow({
           <LineMark>
             <span
               id={`${detailId}-end`}
-              className="text-caption text-ink-2 shrink-0 whitespace-nowrap"
+              className={cn(textRoleClass('caption'), 'shrink-0 whitespace-nowrap')}
             >
               {end}
             </span>

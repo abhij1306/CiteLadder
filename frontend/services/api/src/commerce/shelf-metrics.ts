@@ -17,6 +17,7 @@ type Observation = Pick<
   | 'product_id'
   | 'competitor_candidate_id'
   | 'surface_kind'
+  | 'observed_title'
 >;
 
 const orderedRank = (row: Pick<Observation, 'order_observable' | 'rank'>) =>
@@ -53,7 +54,15 @@ function shelfSlots(observations: Observation[]) {
     const kept = held.get(key);
     if (!kept || outranks(row, kept)) held.set(key, row);
   }
-  return [...held.values()];
+  const slots = new Map<string, Observation>();
+  for (const row of held.values()) {
+    const slot =
+      row.classification === 'owned'
+        ? [row.task_id, row.surface_kind, row.rank, row.observed_title]
+        : [row.id];
+    slots.set(JSON.stringify(slot), slots.get(JSON.stringify(slot)) ?? row);
+  }
+  return [...slots.values()];
 }
 
 export function shelfMetrics(taskIds: string[], observations: Observation[]) {

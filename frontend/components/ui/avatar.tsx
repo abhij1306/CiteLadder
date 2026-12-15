@@ -1,4 +1,5 @@
 import { cn, emailDisplayName, emailInitials } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export function Avatar({
   name,
@@ -11,7 +12,7 @@ export function Avatar({
         'font-emphasis grid shrink-0 place-items-center overflow-hidden border border-transparent uppercase',
         tone === 'self'
           ? 'bg-primary text-on-primary text-caption rounded-mark size-6'
-          : 'bg-well text-ink text-caption size-7 rounded-full',
+          : cn(textRoleClass('caption', 'ink'), 'bg-well size-7 rounded-full'),
       )}
     >
       {tone === 'self' ? emailDisplayName(name).charAt(0) : emailInitials(name)}

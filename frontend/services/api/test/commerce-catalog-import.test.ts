@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { readFileSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -137,13 +138,6 @@ describe('the category review step', () => {
       .where('project_id', '=', t.projectId)
       .executeTakeFirstOrThrow();
     expect(revision).toMatchObject({ source_kind: 'import', source_id: staged.import_id });
-    const backfill = await db
-      .selectFrom('analytics_tasks')
-      .select('payload')
-      .where('workspace_id', '=', t.workspaceId)
-      .where('task_kind', '=', 'commerce_answer_matching')
-      .execute();
-    expect(backfill).toEqual([{ payload: { catalog_revision_id: revision.id } }]);
   });
 });
 
@@ -245,8 +239,8 @@ describe('Merchant Center feeds', () => {
       limit: 10,
     });
     expect(page.items.map((row) => [row.name, row.catalog_price])).toEqual([
-      ['Trail Runner - Size 9', { min: 119, max: 129, currency: 'EUR' }],
-      ['Wool Sock', { min: 12, max: 12, currency: 'EUR' }],
+      ['Trail Runner - Size 9', { min: 119, max: 129, list: null, currency: 'EUR' }],
+      ['Wool Sock', { min: 12, max: 12, list: null, currency: 'EUR' }],
     ]);
   });
 });
@@ -291,6 +285,12 @@ describe('Shopify storefronts', () => {
       }),
       expect.objectContaining({ name: 'Wool Sock', price: '12.00', price_max: null }),
     ]);
+    const sources = await db
+      .selectFrom('commerce_products')
+      .select(sql<string>`field_sources->'price'->>'kind'`.as('kind'))
+      .where('workspace_id', '=', t.workspaceId)
+      .execute();
+    expect(sources.map((row) => row.kind)).toEqual(['shopify', 'shopify']);
   });
 
   it('fetch only the project’s own hosts or a myshopify store, redirects included', async () => {

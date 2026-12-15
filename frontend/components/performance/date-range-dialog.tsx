@@ -1,8 +1,6 @@
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
-import { X } from '@/lib/icons';
 import { formatWindowDate } from '@/lib/format';
 import { isIsoDay } from '@/lib/iso-day';
 import { Dialog } from '@/components/ui/dialog';
@@ -135,7 +133,6 @@ export function DateRangeDialog({
       footer={
         <>
           <Button variant="quiet" onClick={() => onOpenChange(false)}>
-            <Icon icon={X} />
             Cancel
           </Button>
           <Button

@@ -40,7 +40,9 @@ async function used(tenant: Tenant) {
 }
 
 async function startCrawl(tenant: Tenant) {
-  const response = await request(tenant, '/site-crawls', 'POST', { project_id: tenant.projectId });
+  const response = await request(tenant, '/site-crawls', 'POST', {
+    project_id: tenant.projectId,
+  });
   expect(response.status, await response.clone().text()).toBe(201);
   return siteCrawlSchema.parse(await response.json()).id;
 }
@@ -86,54 +88,6 @@ describe('Site Health crawl budgets', () => {
     expect(await pageRefused.json()).toMatchObject({
       error: { code: 'site_health_crawl_budget_exhausted' },
     });
-  });
-
-  it('gives a start back when its crawl is cancelled before any page was fetched, not after', async () => {
-    const tenant = await fixtures.tenant({ websiteUrl: 'https://example.test/' });
-    await allow(tenant, 2);
-
-    const unfetched = await startCrawl(tenant);
-    expect(await used(tenant)).toEqual({ full: 1, page: 0 });
-    expect((await request(tenant, `/site-crawls/${unfetched}/cancel`, 'POST')).status).toBe(200);
-    expect(await used(tenant)).toEqual({ full: 0, page: 0 });
-
-    const fetched = await startCrawl(tenant);
-    const marked = await db
-      .updateTable('site_crawl_tasks')
-      .set({ status: 'succeeded' })
-      .where('crawl_id', '=', fetched)
-      .where('task_kind', '=', 'analyze')
-      .executeTakeFirstOrThrow();
-    expect(marked.numUpdatedRows).toBe(1n);
-    expect((await request(tenant, `/site-crawls/${fetched}/cancel`, 'POST')).status).toBe(200);
-    expect(await used(tenant)).toEqual({ full: 1, page: 0 });
-
-    const discovered = await startCrawl(tenant);
-    const discovery = await db
-      .updateTable('site_crawl_tasks')
-      .set({ status: 'succeeded' })
-      .where('crawl_id', '=', discovered)
-      .where('task_kind', 'in', ['discover', 'site_setup'])
-      .executeTakeFirstOrThrow();
-    expect(discovery.numUpdatedRows).toBeGreaterThan(0n);
-    expect((await request(tenant, `/site-crawls/${discovered}/cancel`, 'POST')).status).toBe(200);
-    expect(await used(tenant)).toEqual({ full: 2, page: 0 });
-  });
-
-  it('gives a start back once when the same crawl is cancelled twice at the same time', async () => {
-    const tenant = await fixtures.tenant({ websiteUrl: 'https://example.test/' });
-    await allow(tenant, 2);
-    await spendBudget(db, budget('site_health_full_crawl', {}), tenant.workspaceId);
-    const crawl = await startCrawl(tenant);
-    expect(await used(tenant)).toEqual({ full: 2, page: 0 });
-
-    const cancels = await Promise.all([
-      request(tenant, `/site-crawls/${crawl}/cancel`, 'POST'),
-      request(tenant, `/site-crawls/${crawl}/cancel`, 'POST'),
-    ]);
-
-    expect(cancels.map((response) => response.status)).toEqual([200, 200]);
-    expect(await used(tenant)).toEqual({ full: 1, page: 0 });
   });
 
   it('lets only one of two simultaneous starts take the last full crawl, and only in its own workspace', async () => {

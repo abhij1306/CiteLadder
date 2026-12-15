@@ -149,7 +149,12 @@ function linksControls({
         ],
         onChange: (value) => update('links_status', value),
       }),
-      ...savedAnalysisFilter(data.history, analysis.id, update, timeZone),
+      ...savedAnalysisFilter({
+        history: data.history,
+        analysisId: analysis.id,
+        update,
+        timeZone,
+      }),
     ],
     status: (
       <ClampText>
@@ -164,12 +169,17 @@ function linksControls({
   };
 }
 
-function savedAnalysisFilter(
-  history: NonNullable<LinksRead['data']>['history'],
-  analysisId: string,
-  update: ParamChange,
-  timeZone: string,
-): FilterDefinition[] {
+function savedAnalysisFilter({
+  history,
+  analysisId,
+  update,
+  timeZone,
+}: Readonly<{
+  history: NonNullable<LinksRead['data']>['history'];
+  analysisId: string;
+  update: ParamChange;
+  timeZone: string;
+}>): FilterDefinition[] {
   if (history.length < 2) return [];
   return [
     choiceFilter({

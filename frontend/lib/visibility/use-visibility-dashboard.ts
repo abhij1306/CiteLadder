@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { retainPreviousDataForScope, warmQuery } from '@/lib/api/query-client';
+import { keepScope, warmQuery } from '@/lib/api/query-client';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import {
   cohortUrlCodec,
@@ -312,7 +312,7 @@ export function useVisibilityQueries(
   const visibilityQuery = useQuery({
     ...projectionOptions,
     enabled: active,
-    placeholderData: (data, query) => retainPreviousDataForScope(projectId, data, query),
+    placeholderData: keepScope(projectId),
   });
   const { activeRunId, selectedRunIds } = resolvedSelection(visibilityQuery.data);
   const selectionKnown = active && (!asksWindow || rangeHasRuns !== undefined);
@@ -332,19 +332,19 @@ export function useVisibilityQueries(
   const topicsQuery = useQuery({
     ...visibilityQueries.topics(requestScope, topicParams),
     enabled: insights,
-    placeholderData: (data, query) => retainPreviousDataForScope(projectId, data, query),
+    placeholderData: keepScope(projectId),
   });
   const { baseline_id: _matrixBaseline, ...matrixParams } = selectedParams;
   const matrixQuery = useQuery({
     ...visibilityQueries.matrix(requestScope, matrixParams),
     enabled: insights,
-    placeholderData: (data, query) => retainPreviousDataForScope(projectId, data, query),
+    placeholderData: keepScope(projectId),
   });
   const trendOptions = visibilityQueries.trends(requestScope, trendParams);
   const trendQuery = useQuery({
     ...trendOptions,
     enabled: insights || view === 'competitor',
-    placeholderData: (data, query) => retainPreviousDataForScope(projectId, data, query),
+    placeholderData: keepScope(projectId),
   });
   const { surfaceEngine, surfaceRatesQuery } = useSurfaceRates({
     requestScope,
@@ -355,13 +355,18 @@ export function useVisibilityQueries(
     selectedRunIds,
   });
   const hasEvidenceScope = Boolean(activeRunId) && selectedRunIds?.length !== 0;
-  const evidenceParams = evidenceSelectionParams(filters, activeRunId, selectedRunIds, engine);
+  const evidenceParams = evidenceSelectionParams({
+    filters,
+    activeRunId,
+    selectedRunIds,
+    engine,
+  });
   const evidenceOptions = {
     ...visibilityQueries.evidence(requestScope, evidenceParams),
   };
   const evidenceQuery = useQuery({
     ...evidenceOptions,
-    placeholderData: (data, query) => retainPreviousDataForScope(projectId, data, query),
+    placeholderData: keepScope(projectId),
     enabled: hasEvidenceScope && isEvidenceTab(view),
   });
   const prefetchTab = (tab: VisibilityTab) => {
@@ -436,12 +441,17 @@ function selectionParams(
   };
 }
 
-function evidenceSelectionParams(
-  filters: ReturnType<typeof useVisibilityFilters>,
-  activeRunId: string | null,
-  selectedRunIds: string[] | undefined,
-  engine: string | undefined,
-) {
+function evidenceSelectionParams({
+  filters,
+  activeRunId,
+  selectedRunIds,
+  engine,
+}: Readonly<{
+  filters: ReturnType<typeof useVisibilityFilters>;
+  activeRunId: string | null;
+  selectedRunIds: string[] | undefined;
+  engine: string | undefined;
+}>) {
   return {
     audit_id: selectedRunIds ? undefined : (activeRunId ?? undefined),
     audit_ids: selectedRunIds,

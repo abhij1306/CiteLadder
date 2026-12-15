@@ -182,10 +182,10 @@ function measuredChoicesFor({
 }
 
 function libraryTabs(
-  hasPrompts: boolean,
+  countsRead: boolean,
   counts: ComponentProps<typeof PromptStatusTabs>['counts'],
 ): ReactNode {
-  return hasPrompts ? <PromptStatusTabs counts={counts} /> : undefined;
+  return countsRead ? <PromptStatusTabs counts={counts} /> : undefined;
 }
 
 // react-doctor-disable-next-line react-doctor/no-giant-component
@@ -407,6 +407,7 @@ export function PromptLibrary() {
           <HeldTabRow
             labels={Object.values(STATUS_LABELS)}
             selected={STATUS_LABELS[statusFilter]}
+            counted
           />
         }
       >
@@ -425,7 +426,7 @@ export function PromptLibrary() {
             inEmptyState={!hasPrompts && !failedEmpty}
           />
         }
-        tabs={libraryTabs(hasPrompts, statusCounts)}
+        tabs={libraryTabs(!failedEmpty, statusCounts)}
       >
         <>
           <ActiveRunProgress scope={scope} />

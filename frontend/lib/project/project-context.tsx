@@ -28,7 +28,9 @@ export {
   useActiveWorkspaceId,
   useNavScope,
   useOptionalProjectContext,
+  useOptionalProjectSelection,
   useProjectContext,
+  useProjectSelection,
   useWorkspaceCapability,
   type ProjectContextValue,
 } from '@/lib/project/project-scope';
@@ -174,17 +176,13 @@ export function ProjectProvider({ children }: Readonly<{ children: ReactNode }>)
   });
 
   const setActiveProjectId = useCallback(
-    (projectId: string) => {
-      setSelectedProjectId(projectId);
-      writeStoredActiveProjectId(projectId);
-    },
+    (projectId: string) => setSelectedProjectId(projectId),
     [setSelectedProjectId],
   );
 
   const selectWorkspace = useCallback(
     (workspaceId: string) => {
       setSelectedWorkspaceId(workspaceId);
-      writeStoredActiveWorkspaceId(workspaceId);
       setSelectedProjectId(null);
       writeStoredActiveProjectId(null);
     },

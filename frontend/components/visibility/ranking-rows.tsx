@@ -21,7 +21,6 @@ import {
 import { Delta } from '@/components/ui/delta';
 import { SentimentValue } from '@/components/visibility/sentiment-value';
 import { TextLink } from '@/components/ui/text-link';
-
 const TITLE = 'You and your competitors';
 
 const SENTIMENT_HINT =
@@ -118,9 +117,9 @@ function VisibilityValue({ row }: Readonly<{ row: RankingRow }>) {
         value={row.mention_rate}
         max={1}
         valueText={value}
-        tone={row.is_brand ? 'accent' : 'ink'}
+        tone="accent"
       />
-      <span>{value}</span>
+      <ClampText box="figure">{value}</ClampText>
     </Inline>
   );
 }

@@ -1,12 +1,13 @@
 import { render, screen } from '@testing-library/react';
 import { createRef } from 'react';
-import { describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { Field } from './field';
 import { Input } from './input';
+import { PageBody } from './page-chrome';
 import { ProgressMeter } from '@/components/ui/progress-meter';
 import { BusyRung } from '@/components/ui/rung-meter';
-import { Skeleton } from './skeleton';
+import { StateBlock } from './state-block';
 import { Select } from '@/components/ui/select';
 
 describe('Input + Field', () => {
@@ -58,16 +59,52 @@ describe('Select', () => {
   });
 });
 
-describe('Skeleton', () => {
+describe('Loading shape', () => {
   it('draws a table of blocks, never lines, and announces its verb only after the delay', async () => {
     const { container } = render(
-      <Skeleton variant="table" columns={4} rows={3} label="Loading prompts" />,
+      <StateBlock
+        kind="loading"
+        label="Loading prompts"
+        shape={{ kind: 'table', columns: 4, rows: 3 }}
+      />,
     );
-    expect(container.firstElementChild).toHaveAttribute('aria-busy', 'true');
+    expect(container.querySelector('[data-skeleton="table"]')).toHaveAttribute('aria-busy', 'true');
     expect(container.querySelectorAll('[data-skeleton-block]')).toHaveLength(12);
     expect(screen.queryByRole('status')).toBeNull();
     expect(await screen.findByRole('status', { name: 'Loading prompts' })).toBeVisible();
     expect(screen.getAllByRole('status')).toHaveLength(1);
+  });
+});
+
+describe('Route enter', () => {
+  const body = (container: HTMLElement) => container.querySelector('[data-page-body]');
+  const page = (children: string) => (
+    <PageBody width="full" variant="page">
+      {children}
+    </PageBody>
+  );
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('fades a page body in, but not a loading frame or the page that replaces one', () => {
+    vi.useFakeTimers();
+    const loading = render(
+      <PageBody width="full" variant="page">
+        <StateBlock kind="loading" label="Loading prompts" />
+      </PageBody>,
+    );
+    expect(body(loading.container)).not.toHaveAttribute('data-enter');
+    loading.unmount();
+
+    const after = render(page('Loaded'));
+    expect(body(after.container)).not.toHaveAttribute('data-enter');
+    after.unmount();
+
+    vi.advanceTimersByTime(1000);
+    const later = render(page('Loaded'));
+    expect(body(later.container)).toHaveAttribute('data-enter');
   });
 });
 

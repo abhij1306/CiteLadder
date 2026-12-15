@@ -349,6 +349,8 @@ describe('ChatGPT shopping carousel parsing', () => {
       domain: 'www.nike.com',
       external_product_id: '1015989646-00198966953284',
       image_url: 'https://images.example/card-1.jpg',
+      rating: null,
+      reviews: null,
     });
     expect(cards[2]).toMatchObject({ tag: null, merchant_name: 'Nordstrom Rack' });
   });
@@ -365,6 +367,8 @@ describe('ChatGPT shopping carousel parsing', () => {
         domain: '',
         external_product_id: null,
         image_url: 'https://images.example/card-1.jpg?purpose=fullsize',
+        rating: null,
+        reviews: null,
       },
       {
         position: 2,
@@ -377,6 +381,8 @@ describe('ChatGPT shopping carousel parsing', () => {
         domain: '',
         external_product_id: null,
         image_url: 'https://images.example/card-2.jpg',
+        rating: null,
+        reviews: null,
       },
       {
         position: 3,
@@ -389,6 +395,8 @@ describe('ChatGPT shopping carousel parsing', () => {
         domain: '',
         external_product_id: null,
         image_url: 'https://images.example/card-3.jpg',
+        rating: null,
+        reviews: null,
       },
       {
         position: 4,
@@ -401,6 +409,8 @@ describe('ChatGPT shopping carousel parsing', () => {
         domain: '',
         external_product_id: null,
         image_url: 'https://images.example/card-4.jpg',
+        rating: null,
+        reviews: null,
       },
     ]);
     expect(
@@ -437,7 +447,7 @@ describe('ChatGPT shopping carousel parsing', () => {
                     card('Organic Runner', {
                       price: '12',
                       merchants: ['Shop'],
-                      rating: 4.8,
+                      rating: { rating_type: 'Max5', value: 4.8, votes_count: 537, rating_max: 5 },
                       images: [5, 'ftp://img.example/a.png', 'https://img.example/b.png'],
                     }),
                   ],
@@ -460,6 +470,8 @@ describe('ChatGPT shopping carousel parsing', () => {
         domain: '',
         external_product_id: null,
         image_url: 'https://img.example/b.png',
+        rating: 4.8,
+        reviews: 537,
       },
     ]);
     expect(parseShoppingResults({ status_code: 20000, tasks: [] })).toEqual([]);

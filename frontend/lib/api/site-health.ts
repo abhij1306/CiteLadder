@@ -29,7 +29,6 @@ import {
   issueRerunResponseSchema,
   metaSuggestionRequestResponseSchema,
   metaSuggestionsSchema,
-  monitoredUrlsResponseSchema,
   pageDetailSchema,
   pagesPageSchema,
   rerunPageResponseSchema,
@@ -61,7 +60,6 @@ import type {
   IssueRerunResponse,
   IssueSection,
   IssueSort,
-  MonitoredUrlsResponse,
   PageDetail,
   PagesPage,
   RerunPageResponse,
@@ -86,7 +84,7 @@ export type InventoryParams = {
 };
 
 export type CrawlListParams = { project_id: string; limit?: number; cursor?: string };
-export type PagesSort = 'status' | 'url' | 'inbound' | 'main_content_inbound' | 'depth';
+export type PagesSort = 'status' | 'url' | 'inbound' | 'main_content_inbound';
 export type PageScoreRole = 'web_fundamentals' | 'aeo_readiness';
 export type PageFilterParams = {
   status?: string;
@@ -97,8 +95,6 @@ export type PageFilterParams = {
   rule?: string;
   with_issues?: boolean;
   indexable?: boolean;
-  min_depth?: number;
-  max_depth?: number;
   score_role?: PageScoreRole;
   max_score?: number;
 };
@@ -164,13 +160,6 @@ export const siteHealthApi = {
     const res = await apiClient.get<InventoryPage>(path, options);
     return strictValidate(inventoryPageSchema, res, 'siteHealth.getInventory');
   },
-  getMonitoredUrls: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<MonitoredUrlsResponse>(
-      `/projects/${projectId}/monitored-urls`,
-      options,
-    );
-    return strictValidate(monitoredUrlsResponseSchema, res, 'siteHealth.getMonitoredUrls');
-  },
   getCrawlBudgets: async (projectId: string, options?: ApiRequestOptions) => {
     const res = await apiClient.get<CrawlBudgets>(`/projects/${projectId}/crawl-budgets`, options);
     return strictValidate(crawlBudgetsSchema, res, 'siteHealth.getCrawlBudgets');
@@ -220,9 +209,11 @@ export const siteHealthApi = {
     return strictValidate(siteIssuesPageSchema, res, 'siteHealth.getIssues');
   },
   getIssue: async (
-    crawlId: string,
-    groupId: string,
-    params?: IssueDetailParams,
+    {
+      crawlId,
+      groupId,
+      params,
+    }: Readonly<{ crawlId: string; groupId: string; params?: IssueDetailParams }>,
     options?: ApiRequestOptions,
   ) => {
     const path = withQuery(`/site-crawls/${crawlId}/issues/${groupId}`, definedQuery(params));
@@ -278,9 +269,11 @@ export const siteHealthApi = {
     return strictValidate(issueRerunResponseSchema, res, 'siteHealth.rerunIssue');
   },
   getIssueHistory: async (
-    crawlId: string,
-    siteUrlId: string,
-    params?: IssueHistoryParams,
+    {
+      crawlId,
+      siteUrlId,
+      params,
+    }: Readonly<{ crawlId: string; siteUrlId: string; params?: IssueHistoryParams }>,
     options?: ApiRequestOptions,
   ) => {
     const path = withQuery(
@@ -330,11 +323,19 @@ export const siteHealthApi = {
     return strictValidate(changeSummarySchema, res, 'siteHealth.getChangesSummary');
   },
   getChanges: async (
-    projectId: string,
-    crawlAId: string,
-    crawlBId: string,
-    cursor?: string,
-    limit?: number,
+    {
+      projectId,
+      crawlAId,
+      crawlBId,
+      cursor,
+      limit,
+    }: Readonly<{
+      projectId: string;
+      crawlAId: string;
+      crawlBId: string;
+      cursor?: string;
+      limit?: number;
+    }>,
     options?: ApiRequestOptions,
   ) => {
     const path = withQuery(
@@ -345,12 +346,17 @@ export const siteHealthApi = {
     return strictValidate(changesPageSchema, res, 'siteHealth.getChanges');
   },
   eventsUrl: (crawlId: string) => `${API_BASE_URL}/site-crawls/${crawlId}/events?stream=true`,
-  exportUrl: (
-    crawlId: string,
-    format: ExportFormat,
-    view: ExportView,
-    filters: ExportFilters = {},
-  ) =>
+  exportUrl: ({
+    crawlId,
+    format,
+    view,
+    filters = {},
+  }: Readonly<{
+    crawlId: string;
+    format: ExportFormat;
+    view: ExportView;
+    filters?: ExportFilters;
+  }>) =>
     withQuery(
       `${API_BASE_URL}/site-crawls/${crawlId}/export.${format}`,
       definedQuery({ view, ...filters }),

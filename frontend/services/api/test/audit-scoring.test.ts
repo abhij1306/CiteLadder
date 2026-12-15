@@ -2,12 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { scoreExecution, scoringConfig } from '../src/analysis/scoring.ts';
 import { assessEntities, brandNamed } from '../src/analysis/entity-assessment.ts';
 import { citationIdentity } from '../src/source-pages/identity.ts';
-import {
-  aliasSuggestions,
-  normalizeAlias,
-  firstAliasOffset,
-  namesEntity,
-} from '../src/analysis/aliases.ts';
+import { withInlineLinks } from '../src/analysis/inline-citations.ts';
+import { aliasSuggestions, entityOffset, namesEntity } from '../src/analysis/aliases.ts';
 import {
   entityKey,
   frozenEntityMatching,
@@ -133,17 +129,13 @@ describe('frozen deterministic execution scoring', () => {
     expect(brand!.evidence_spans[0]!.text).toContain('Target store');
     expect(assessEntities('Define the target audience first.', target)[0]!.state).toBe('absent');
   });
-  it('counts a common-word competitor named beside another tracked brand', () => {
-    const matching = projectEntityMatching(
-      {},
-      ['Homewares'],
-      [
-        { name: 'Best & Less', aliases: [] },
-        { name: 'Kmart', aliases: [] },
-        { name: 'Target', aliases: [] },
-        { name: 'Next', aliases: [] },
-      ],
-    );
+  it('counts a common-word competitor only where the answer writes it capitalised', () => {
+    const matching = projectEntityMatching({}, [
+      { name: 'Best & Less', aliases: [] },
+      { name: 'Kmart', aliases: [] },
+      { name: 'Target', aliases: [] },
+      { name: 'Next', aliases: [] },
+    ]);
     const target = matching[entityKey('Target')];
     expect(
       namesEntity(
@@ -153,31 +145,35 @@ describe('frozen deterministic execution scoring', () => {
       ),
     ).toBe(true);
     expect(namesEntity('Next on the list, Target for plush towels.', ['Target'], target)).toBe(
-      false,
+      true,
     );
     expect(namesEntity('Set a target for plush towels.', ['Target'], target)).toBe(false);
-    const australia = projectEntityMatching(
-      {},
-      [],
-      [{ name: 'Target Australia', aliases: ['Target'] }],
-    )[entityKey('Target Australia')];
+    const australia = projectEntityMatching({}, [
+      { name: 'Target Australia', aliases: ['Target'] },
+    ])[entityKey('Target Australia')];
     const aliases = ['Target Australia', 'Target'];
     expect(australia?.mode).toBe('context_required');
     expect(
       namesEntity('Target Australia is good for budget-friendly basics.', aliases, australia),
     ).toBe(true);
     expect(namesEntity('Know your target audience first.', aliases, australia)).toBe(false);
-  });
-  it('counts a common-word competitor listed in the same table column or list as a tracked brand', () => {
-    const matching = projectEntityMatching(
-      {},
-      ['Kids clothing'],
-      [
-        { name: 'Best & Less', aliases: [] },
-        { name: 'Kmart', aliases: [] },
-        { name: 'Target', aliases: [] },
-      ],
+    const judged = (commonWords: Record<string, boolean>) =>
+      projectEntityMatching({ entity_matching: { common_words: commonWords } }, [
+        { name: 'Target Australia', aliases: ['Target'] },
+      ])[entityKey('Target Australia')];
+    expect(namesEntity('Know your target audience first.', aliases, judged({ target: true }))).toBe(
+      false,
     );
+    expect(
+      namesEntity('Know your target audience first.', aliases, judged({ target: false })),
+    ).toBe(true);
+  });
+  it('counts a capitalised common-word competitor in a table cell or list item', () => {
+    const matching = projectEntityMatching({}, [
+      { name: 'Best & Less', aliases: [] },
+      { name: 'Kmart', aliases: [] },
+      { name: 'Target', aliases: [] },
+    ]);
     const config = scoringConfig({
       brand_name: 'Best & Less',
       competitors: [{ name: 'Kmart' }, { name: 'Target' }],
@@ -211,11 +207,6 @@ describe('frozen deterministic execution scoring', () => {
         '1. **Kmart**: tees from $2, the widest range of sizes and colours for growing kids.\n2. Target – clearance trackpants that last through several siblings.',
       ),
     ).toEqual(['Kmart', 'Target']);
-    expect(
-      mentioned(
-        'Kmart has tees from $2 in every size and colour for growing kids this season.\n\n| Goal | Plan |\n| --- | --- |\n| Target | Spend under $50 a season |',
-      ),
-    ).toEqual(['Kmart']);
   });
   it('finds names inside sentences of scripts written without spaces', () => {
     const score = (brand_name: string, answerText: string) =>
@@ -331,9 +322,43 @@ describe('frozen deterministic execution scoring', () => {
     ]);
     expect(assessed.map((row) => row.state)).toEqual(['absent', 'absent']);
   });
+  it('cites the owned domain from an inline answer link that does not name the brand', () => {
+    const answer =
+      'Slim wallets: [read this guide](https://summitwear.example/guides/wallets) and https://www.rival.example/x. ' +
+      '![photo](https://images.example/p.png) [search](https://www.google.com/search?q=x) ' +
+      '[img](https://images.openai.com/a.png) [local](http://localhost:3000/a) [again](https://provider.example/a).';
+    const citations = withInlineLinks([{ url: 'https://provider.example/a' }], answer);
+    expect(citations.map((citation) => [citation.url, citation.citation_origin])).toEqual([
+      ['https://provider.example/a', undefined],
+      ['https://summitwear.example/guides/wallets', 'inline_link'],
+      ['https://www.rival.example/x', 'inline_link'],
+    ]);
+    expect(
+      withInlineLinks(
+        [],
+        '[w](https://en.wikipedia.org/wiki/Target_(store)) [![logo](https://img.example/l.png)](https://page.example/a)',
+      ).map((citation) => citation.url),
+    ).toEqual(['https://en.wikipedia.org/wiki/Target_(store)', 'https://page.example/a']);
+    const score = scoreExecution({
+      config,
+      answerText: answer,
+      promptText: 'best slim wallets',
+      promptNamesBrand: false,
+      searchUsed: true,
+      queryTextAvailable: true,
+      searchEvents: [],
+      citations,
+    });
+    expect(score).toMatchObject({
+      brand_mentioned: false,
+      owned_domain_cited: true,
+      competitors_mentioned: [],
+      competitor_domains_cited: ['Rival'],
+    });
+  });
   it('preserves code-point ordering after Unicode folding', () => {
-    expect(firstAliasOffset('Straße', normalizeAlias('😀 Rival then STRASSE'))).toBe(11);
-    expect(firstAliasOffset('DuranDuran', normalizeAlias('Duran DuranDuran'))).toBe(6);
+    expect(entityOffset('😀 Rival then STRASSE', ['Straße'])).toBe(11);
+    expect(entityOffset('Duran DuranDuran', ['DuranDuran'])).toBe(6);
   });
   it('retains first-mention recommendation limits and raw Unicode evidence spans', () => {
     for (const tense of ['', 'is ', 'are ', 'was ', 'were ']) {

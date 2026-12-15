@@ -3,9 +3,9 @@ import { useContext, type ComponentProps } from 'react';
 import { StatusMark } from '@/components/ui/status-mark';
 import { DataTable, type DataTableColumn, type DataTableState } from '@/components/ui/data-table';
 import type { TableToolbarProps } from '@/components/ui/filter-bar';
-import { Inline, Stack } from '@/components/ui/layout';
+import { Inline } from '@/components/ui/layout';
 import { ClampText } from '@/components/ui/clamp-text';
-import { TableCell, TableRow, TableTime, UrlText } from '@/components/ui/table';
+import { TableCell, TableCellStack, TableRow, TableTime, UrlText } from '@/components/ui/table';
 import { sharedOrigin } from '@/lib/format';
 import { Absence } from '@/components/ui/absence';
 import type { RefreshError } from '@/components/ui/state-block';
@@ -20,23 +20,9 @@ import {
   formatIssueCount,
   pageDisplayTitle,
   pageStatusBadgeValue,
-  isFetchFailure,
   statusLabel,
 } from '@/lib/site-health/status';
 import { MeasurementValue } from '@/components/site-health/measurement-value';
-import { Text } from '@/components/ui/typography';
-
-function LinkedFromLine({ page }: Readonly<{ page: PageSummary }>) {
-  const [first, ...rest] = page.linked_from;
-  if (!first || !isFetchFailure(page.analysis_status)) return null;
-  return (
-    <ClampText lines={1} text="caption">
-      {rest.length
-        ? `Linked from ${first.url} and ${rest.length} more`
-        : `Linked from ${first.url}`}
-    </ClampText>
-  );
-}
 
 function pagesColumns(
   sort: PagesSort,
@@ -57,7 +43,6 @@ function pagesColumns(
     { key: 'issues', label: 'Issues', kind: 'number', width: 'figure' },
     { key: 'web', label: 'Web fundamentals', kind: 'number', width: 'figure' },
     { key: 'aeo', label: 'AEO readiness', kind: 'number', width: 'figure' },
-    { key: 'depth', label: 'Depth', kind: 'number', priority: 'low', sort: sortBy('depth', false) },
     {
       key: 'inlinks',
       label: 'Inlinks',
@@ -113,26 +98,25 @@ export function PagesTable({
         return (
           <TableRow key={page.site_url_id} onOpen={() => openPage(page)}>
             <TableCell>
-              <Stack as="span" gap="tight" box="shrink">
-                <Inline as="span" wrap="phone">
-                  <ClampText box="fixed-full">
-                    <PageLink
-                      text="inherit"
-                      underline="hover"
-                      crawlId={page.crawl_id}
-                      siteUrlId={page.site_url_id}
-                      aria-label={`View ${title}, ${page.display_url}`}
-                    >
-                      {title}
-                    </PageLink>
-                  </ClampText>
-                  {page.robots_excluded ? <RobotsExcludedBadge /> : null}
-                </Inline>
-                <Text variant="caption" box="clip">
-                  <UrlText url={page.display_url} origin={origin} />
-                </Text>
-                <LinkedFromLine page={page} />
-              </Stack>
+              <TableCellStack
+                primary={
+                  <Inline as="span" wrap="phone">
+                    <ClampText box="fixed-full">
+                      <PageLink
+                        text="inherit"
+                        underline="hover"
+                        crawlId={page.crawl_id}
+                        siteUrlId={page.site_url_id}
+                        aria-label={`View ${title}, ${page.display_url}`}
+                      >
+                        {title}
+                      </PageLink>
+                    </ClampText>
+                    {page.robots_excluded ? <RobotsExcludedBadge /> : null}
+                  </Inline>
+                }
+                secondary={<UrlText url={page.display_url} origin={origin} />}
+              />
             </TableCell>
             <TableCell wrap="nowrap">
               <StatusMark tone={pageStatusBadgeValue(page.analysis_status)}>
@@ -159,9 +143,6 @@ export function PagesTable({
                 state={page.aeo_measurement_state}
               />
             </TableCell>
-            <TableCell numeric>
-              <DepthValue page={page} />
-            </TableCell>
             <TableCell numeric>{page.inbound_count ?? <Absence state="not_measured" />}</TableCell>
             <TableCell>
               <TableTime value={page.last_audited} fallback={<Absence state="not_measured" />} />
@@ -171,10 +152,4 @@ export function PagesTable({
       })}
     </DataTable>
   );
-}
-
-function DepthValue({ page }: Readonly<{ page: PageSummary }>) {
-  if (page.depth_from_home !== null) return page.depth_from_home;
-  if (page.inbound_count === null) return <Absence state="not_measured" />;
-  return <Absence state="unavailable" label="Not reached" />;
 }

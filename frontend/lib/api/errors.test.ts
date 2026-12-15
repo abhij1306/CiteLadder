@@ -4,7 +4,11 @@ import { ApiError, humanizeApiError, httpErrorStatus, isTimeoutError } from './e
 
 describe('ApiError', () => {
   it('carries the envelope code / retryable classification when given', () => {
-    const error = new ApiError('Nope', 422, '{}', 'req-1', {
+    const error = new ApiError({
+      message: 'Nope',
+      status: 422,
+      body: '{}',
+      requestId: 'req-1',
       code: 'validation_error',
       retryable: false,
       retryAfterSeconds: 60,
@@ -16,7 +20,7 @@ describe('ApiError', () => {
   });
 
   it('leaves code / retryable undefined for callers that send no envelope', () => {
-    const error = new ApiError('Nope', 404, '{}');
+    const error = new ApiError({ message: 'Nope', status: 404, body: '{}' });
     expect(error.code).toBeUndefined();
     expect(error.retryable).toBeUndefined();
   });
@@ -24,7 +28,11 @@ describe('ApiError', () => {
 
 describe('humanizeApiError', () => {
   it('projects an ApiError with its status, code, retryable flag, and request id', () => {
-    const error = new ApiError('no completed sync window is available', 422, '{}', 'req-9', {
+    const error = new ApiError({
+      message: 'no completed sync window is available',
+      status: 422,
+      body: '{}',
+      requestId: 'req-9',
       code: 'precondition_failed',
       retryable: false,
       retryAfterSeconds: 120,
@@ -40,14 +48,18 @@ describe('humanizeApiError', () => {
   });
 
   it('never surfaces a raw JSON blob stored on the body', () => {
-    const error = new ApiError('Bad Request', 400, '{"unexpected":[{"msg":"x"}]}');
+    const error = new ApiError({
+      message: 'Bad Request',
+      status: 400,
+      body: '{"unexpected":[{"msg":"x"}]}',
+    });
     const humanized = humanizeApiError(error);
     expect(humanized.message).toBe('Bad Request');
     expect(humanized.message).not.toContain('{');
   });
 
   it('falls back when the message is blank', () => {
-    expect(humanizeApiError(new ApiError('  ', 500, '')).message).toBe(
+    expect(humanizeApiError(new ApiError({ message: '  ', status: 500, body: '' })).message).toBe(
       'Something went wrong. Try again.',
     );
   });
@@ -63,7 +75,11 @@ describe('humanizeApiError', () => {
   });
 
   it('treats a zero status as no status (network-class errors)', () => {
-    const timeout = new ApiError('timed out', 0, '', 'req-t', {
+    const timeout = new ApiError({
+      message: 'timed out',
+      status: 0,
+      body: '',
+      requestId: 'req-t',
       code: 'request_timeout',
       retryable: true,
     });

@@ -83,6 +83,7 @@ describe('cloro answers through its async task queue', () => {
     expect(calls[0]!.body).toEqual({
       taskType: 'GEMINI',
       idempotencyKey: done.provider_submission_ref,
+      deliverWithinMinutes: 1380,
       payload: { prompt: t.task.prompt_text, country: 'US', include: { markdown: true } },
     });
     const artifact = await db
@@ -131,6 +132,41 @@ describe('cloro answers through its async task queue', () => {
     });
     expect(calls[1]!.body!.idempotencyKey).toBe(calls[0]!.body!.idempotencyKey);
   });
+
+  it.each([
+    ['PROMPT_REFUSED', 'content_filter'],
+    ['DELIVERY_DEADLINE_EXCEEDED', 'timeout'],
+    ['INTERNAL_SERVER_ERROR', 'server_error'],
+    ['constructor', 'server_error'],
+  ])(
+    'fails a task cloro ended with %s as %s, once, and leaves the connection running',
+    async (code, errorCode) => {
+      const t = await seed(true, [], 'gemini_cloro');
+      let tick = Date.now();
+      const { calls, send } = cloro([
+        () => task('QUEUED'),
+        () => task('FAILED', { response: { error: { code, message: 'ended' } } }),
+      ]);
+      const w = worker(t, send, undefined, () => new Date(tick));
+      await w.runOnce();
+      tick += 60000;
+      await ready(t.task.id);
+      await w.runOnce();
+      expect(await stored(t.task.id)).toMatchObject({
+        status: 'failed',
+        error_code: errorCode,
+        attempt_count: 1,
+      });
+      expect(calls).toHaveLength(2);
+      const connection = await db
+        .selectFrom('provider_connections')
+        .select('paused_at')
+        .where('workspace_id', '=', t.workspaceId)
+        .where('transport_provider', '=', 'cloro')
+        .executeTakeFirstOrThrow();
+      expect(connection.paused_at).toBeNull();
+    },
+  );
 
   it('fails a task cloro dropped for lack of credit and pauses the connection', async () => {
     const t = await seed(true, [], 'gemini_cloro');

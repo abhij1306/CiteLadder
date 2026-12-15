@@ -42,6 +42,7 @@ import {
 import { strictValidate } from '@citeladder/contracts/validation';
 import { definedQuery, withQuery } from './shared';
 import { startLiveTurn } from '@/lib/agent/live-turns';
+import { afterMutation, afterMutationError, afterSettled } from './mutation-callbacks';
 
 export type AgentRun = z.infer<typeof agentRunSchema>;
 export type AgentRevision = z.infer<typeof agentRevisionSchema>;
@@ -74,9 +75,7 @@ const withKey = (idempotencyKey: string, options?: ApiRequestOptions): ApiReques
 });
 
 async function admitTurn(
-  path: string,
-  input: unknown,
-  idempotencyKey: string,
+  { path, input, idempotencyKey }: { path: string; input: unknown; idempotencyKey: string },
   options?: ApiRequestOptions,
 ) {
   const accepted = strictValidate(
@@ -109,9 +108,11 @@ const agentApi = {
       'agent.listChats',
     ),
   createChat: async (
-    projectId: string,
-    input: AgentChatCreateRequest,
-    idempotencyKey: string,
+    {
+      projectId,
+      input,
+      idempotencyKey,
+    }: { projectId: string; input: AgentChatCreateRequest; idempotencyKey: string },
     options?: ApiRequestOptions,
   ) => {
     const accepted = strictValidate(
@@ -134,11 +135,13 @@ const agentApi = {
       'agent.getChat',
     ),
   sendMessage: async (
-    chatId: string,
-    input: AgentMessageRequest,
-    idempotencyKey: string,
+    {
+      chatId,
+      input,
+      idempotencyKey,
+    }: { chatId: string; input: AgentMessageRequest; idempotencyKey: string },
     options?: ApiRequestOptions,
-  ) => admitTurn(`/agent/chats/${chatId}/messages`, input, idempotencyKey, options),
+  ) => admitTurn({ path: `/agent/chats/${chatId}/messages`, input, idempotencyKey }, options),
   runPageFetch: async (chatId: string, options?: ApiRequestOptions) =>
     strictValidate(
       agentPageFetchSchema,
@@ -195,9 +198,11 @@ const agentApi = {
       'agent.suggestions',
     ),
   changeSuggestion: async (
-    target: SuggestionRef,
-    change: SuggestionChange,
-    baseRevisionId: string,
+    {
+      target,
+      change,
+      baseRevisionId,
+    }: { target: SuggestionRef; change: SuggestionChange; baseRevisionId: string },
     options?: ApiRequestOptions,
   ) =>
     strictValidate(
@@ -309,15 +314,19 @@ export const agentQueries = {
       queryKey: queryKeys.agent.chat(workspaceId, chatId),
       queryFn: ({ signal }) => agentApi.getChat(chatId, { signal, workspaceId }),
     }),
-  revisions: (
-    workspaceId: string | null,
-    chatId: string,
-    outputId: string,
-    latestRevisionId: string,
-  ) =>
+  revisions: (revision: {
+    workspaceId: string | null;
+    chatId: string;
+    outputId: string;
+    latestRevisionId: string;
+  }) =>
     queryOptions({
-      queryKey: queryKeys.agent.revisions(workspaceId, chatId, outputId, latestRevisionId),
-      queryFn: ({ signal }) => agentApi.revisions(chatId, outputId, { signal, workspaceId }),
+      queryKey: queryKeys.agent.revisions(revision),
+      queryFn: ({ signal }) =>
+        agentApi.revisions(revision.chatId, revision.outputId, {
+          signal,
+          workspaceId: revision.workspaceId,
+        }),
     }),
   suggestions: (
     workspaceId: string | null,
@@ -325,12 +334,12 @@ export const agentQueries = {
     marker: { revisionId: string; messageId: string | null },
   ) =>
     queryOptions({
-      queryKey: queryKeys.agent.suggestions(
+      queryKey: queryKeys.agent.suggestions({
         workspaceId,
-        document.chatId,
-        document.outputId,
+        chatId: document.chatId,
+        outputId: document.outputId,
         marker,
-      ),
+      }),
       queryFn: ({ signal }) => agentApi.suggestions(document, { signal, workspaceId }),
     }),
   instructions: (scope: ProjectScope) =>
@@ -375,13 +384,13 @@ export const agentMutations = {
         projectId: string;
         input: AgentChatCreateRequest;
         idempotencyKey: string;
-      }) => agentApi.createChat(vars.projectId, vars.input, vars.idempotencyKey, { workspaceId }),
-      onSuccess: async (accepted, vars, _result, { client }) => {
+      }) => agentApi.createChat(vars, { workspaceId }),
+      onSuccess: afterMutation(async ({ client, data: accepted, variables: vars }) => {
         void refreshAgentChatLists(client, vars.projectId);
         if (vars.input.action_id)
           void client.invalidateQueries({ queryKey: queryKeys.actions.all });
         await client.prefetchQuery(agentQueries.chat(workspaceId, accepted.chat_id));
-      },
+      }),
     }),
   sendMessage: (scope: ProjectScope) =>
     mutationOptions({
@@ -397,20 +406,22 @@ export const agentMutations = {
         idempotencyKey: string;
       }) =>
         agentApi.sendMessage(
-          vars.chatId,
           {
-            message: vars.message,
-            skill_id: vars.skillId,
-            mentions: vars.mentions,
-            attachments: vars.attachments,
-            model: vars.model,
-            reasoning_effort: vars.reasoning_effort,
-            connectors_off: vars.connectorsOff,
+            chatId: vars.chatId,
+            input: {
+              message: vars.message,
+              skill_id: vars.skillId,
+              mentions: vars.mentions,
+              attachments: vars.attachments,
+              model: vars.model,
+              reasoning_effort: vars.reasoning_effort,
+              connectors_off: vars.connectorsOff,
+            },
+            idempotencyKey: vars.idempotencyKey,
           },
-          vars.idempotencyKey,
           { workspaceId: scope.workspaceId },
         ),
-      onSuccess: (accepted, vars, _result, { client }) => {
+      onSuccess: afterMutation(({ client, data: accepted, variables: vars }) => {
         client.setQueryData<AgentChatDetail>(
           queryKeys.agent.chat(scope.workspaceId, vars.chatId),
           (current) => (current ? { ...current, latest_run: accepted.run } : current),
@@ -419,19 +430,22 @@ export const agentMutations = {
           refreshAgentChat(client, vars.chatId),
           refreshAgentChatLists(client, scope.projectId),
         ]);
-      },
+      }),
     }),
   runPageFetch: (workspaceId: string | null) =>
     mutationOptions({
       mutationFn: (vars: { chatId: string }) => agentApi.runPageFetch(vars.chatId, { workspaceId }),
-      onSettled: (_fetch, _error, vars, _result, { client }) =>
+      onSettled: afterSettled(({ client, variables: vars }) =>
         refreshAgentChat(client, vars.chatId),
+      ),
     }),
   cancelRun: (workspaceId: string | null) =>
     mutationOptions({
       mutationFn: (vars: { chatId: string; runId: string }) =>
         agentApi.cancelRun(vars.chatId, vars.runId, { workspaceId }),
-      onSuccess: (_run, vars, _result, { client }) => void refreshAgentChat(client, vars.chatId),
+      onSuccess: afterMutation(
+        ({ client, variables: vars }) => void refreshAgentChat(client, vars.chatId),
+      ),
     }),
   editOutput: (workspaceId: string | null) =>
     mutationOptions({
@@ -447,29 +461,36 @@ export const agentMutations = {
           { base_revision_id: vars.baseRevisionId, title: vars.title, body: vars.body },
           { workspaceId },
         ),
-      onSuccess: (_revision, vars, _result, { client }) => refreshAgentOutput(client, vars.chatId),
+      onSuccess: afterMutation(({ client, variables: vars }) =>
+        refreshAgentOutput(client, vars.chatId),
+      ),
     }),
   restoreRevision: (workspaceId: string | null) =>
     mutationOptions({
       mutationFn: (vars: { chatId: string; outputId: string; revisionId: string }) =>
         agentApi.restoreRevision(vars, vars.revisionId, { workspaceId }),
-      onSuccess: (_revision, vars, _result, { client }) => refreshAgentOutput(client, vars.chatId),
+      onSuccess: afterMutation(({ client, variables: vars }) =>
+        refreshAgentOutput(client, vars.chatId),
+      ),
     }),
   chooseOutputTarget: (workspaceId: string | null) =>
     mutationOptions({
       mutationFn: (vars: { chatId: string; outputId: string; decision: 'link' | 'keep' }) =>
         agentApi.chooseOutputTarget(vars, { decision: vars.decision }, { workspaceId }),
-      onSuccess: (detail, vars, _result, { client }) => {
+      onSuccess: afterMutation(({ client, data: detail, variables: vars }) => {
         client.setQueryData(queryKeys.agent.chat(workspaceId, vars.chatId), detail);
-      },
-      onError: (_error, vars, _context, { client }) => void refreshAgentChat(client, vars.chatId),
-      onSettled: (_result, _error, _vars, _context, { client }) =>
+      }),
+      onError: afterMutationError(
+        ({ client, variables: vars }) => void refreshAgentChat(client, vars.chatId),
+      ),
+      onSettled: afterSettled(({ client }) =>
         client.invalidateQueries({ queryKey: queryKeys.actions.all }),
+      ),
     }),
   decideProposal: (workspaceId: string | null) =>
     mutationOptions({
       mutationFn: (vars: ProposalChoice) => agentApi.decideProposal(vars, { workspaceId }),
-      onSuccess: (detail, vars, _result, { client }) => {
+      onSuccess: afterMutation(({ client, data: detail, variables: vars }) => {
         client.setQueryData(queryKeys.agent.chat(workspaceId, vars.chatId), detail);
         const projectId = detail.chat.project_id;
         if (vars.decision === 'confirm')
@@ -477,36 +498,44 @@ export const agentMutations = {
             predicate: ({ queryKey }) =>
               queryKey.includes(projectId) || RECORD_KEYED.has(String(queryKey[0])),
           });
-      },
-      onError: (_error, vars, _context, { client }) => void refreshAgentChat(client, vars.chatId),
+      }),
+      onError: afterMutationError(
+        ({ client, variables: vars }) => void refreshAgentChat(client, vars.chatId),
+      ),
     }),
   changeSuggestion: (workspaceId: string | null) =>
     mutationOptions({
       mutationFn: (vars: SuggestionRef & { change: SuggestionChange; baseRevisionId: string }) =>
-        agentApi.changeSuggestion(vars, vars.change, vars.baseRevisionId, { workspaceId }),
-      onSettled: (_result, _error, vars, _context, { client }) =>
+        agentApi.changeSuggestion(
+          { target: vars, change: vars.change, baseRevisionId: vars.baseRevisionId },
+          { workspaceId },
+        ),
+      onSettled: afterSettled(({ client, variables: vars }) =>
         refreshPageDocument(client, vars.chatId),
+      ),
     }),
   applyAllSuggestions: (workspaceId: string | null) =>
     mutationOptions({
       mutationFn: (vars: { chatId: string; outputId: string; baseRevisionId: string }) =>
         agentApi.applyAllSuggestions(vars, vars.baseRevisionId, { workspaceId }),
-      onSettled: (_result, _error, vars, _context, { client }) =>
+      onSettled: afterSettled(({ client, variables: vars }) =>
         refreshPageDocument(client, vars.chatId),
+      ),
     }),
   dismissAllSuggestions: (workspaceId: string | null) =>
     mutationOptions({
       mutationFn: (vars: { chatId: string; outputId: string; baseRevisionId: string }) =>
         agentApi.dismissAllSuggestions(vars, vars.baseRevisionId, { workspaceId }),
-      onSettled: (_result, _error, vars, _context, { client }) =>
+      onSettled: afterSettled(({ client, variables: vars }) =>
         refreshPageDocument(client, vars.chatId),
+      ),
     }),
   saveInstructions: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (text: string) =>
         agentApi.saveInstructions(scope.projectId, text, { workspaceId: scope.workspaceId }),
-      onSuccess: (saved, _text, _result, { client }) => {
+      onSuccess: afterMutation(({ client, data: saved }) => {
         client.setQueryData(queryKeys.agent.instructions(scope), saved);
-      },
+      }),
     }),
 };

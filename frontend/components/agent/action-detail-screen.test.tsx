@@ -208,7 +208,7 @@ describe('An issue-group Action page', () => {
     renderDetail();
 
     const urls = await screen.findByRole('list', { name: 'URLs' });
-    expect(screen.getByRole('heading', { name: 'URLs · 12' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'URLs (12)' })).toBeVisible();
     expect(within(urls).getAllByRole('listitem')).toHaveLength(10);
     expect(within(urls).getAllByRole('listitem')[0]).toHaveTextContent('/shop/p01Product2 actions');
     await user.click(screen.getByRole('button', { name: 'Show 2 more' }));
@@ -227,7 +227,7 @@ describe('An issue-group Action page', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     await user.click(within(urls).getAllByRole('link')[0]!);
     expect(await screen.findByRole('dialog', { name: 'Page' })).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'URLs · 12', hidden: true })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'URLs (12)', hidden: true })).toBeInTheDocument();
     expect(cursors).toEqual(['after-ten']);
     expect(screen.queryByRole('button', { name: /more/ })).toBeNull();
   });

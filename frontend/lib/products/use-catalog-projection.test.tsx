@@ -57,6 +57,7 @@ function serve(
       return HttpResponse.json({
         products: served.products,
         product_total: served.products.length,
+        archived_total: 0,
         categories: [],
         projection: { applicability: 'applicable', in_flight: served.in_flight, failed: 0 },
       });

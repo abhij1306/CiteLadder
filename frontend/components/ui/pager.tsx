@@ -12,6 +12,7 @@ import { ChevronLeft, ChevronRight, ChevronsLeft } from '@/lib/icons';
 import { formatCount } from '@/lib/format';
 import { useUrlState, type UrlCodec } from '@/lib/navigation/url-state';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 type PagerRange = Readonly<
   { from: number; to: number; noun: string } & ({ total: number } | { cursor: true })
@@ -50,7 +51,7 @@ export function pageNumberControls(
 
 function PagerSummary({ range }: Readonly<{ range: PagerRange }>) {
   return (
-    <output className="text-body text-ink-2 pe-2 whitespace-nowrap tabular-nums">
+    <output className={cn(textRoleClass('description'), 'pe-2 whitespace-nowrap tabular-nums')}>
       {`${formatCount(range.from)}–${formatCount(range.to)}`}
       {'total' in range ? ` of ${formatCount(range.total)}` : null}
       <span className="sr-only">{` ${range.noun}`}</span>
@@ -62,7 +63,7 @@ function PageSizeSelect({ pageSize, noun }: Readonly<{ pageSize: PagerPageSize; 
   const id = useId();
   return (
     <div className="flex items-center gap-1">
-      <label className="text-caption text-ink-2 phone:sr-only" htmlFor={id}>
+      <label className={cn(textRoleClass('caption'), 'phone:sr-only')} htmlFor={id}>
         Rows per page
       </label>
       <Select

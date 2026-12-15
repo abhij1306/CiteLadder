@@ -15,7 +15,7 @@ import { Stack } from '@/components/ui/layout';
 import { Notice } from '@/components/ui/notice';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { projectMutations } from '@/lib/api/projects';
+import { projectKnowledgeMutations } from '@/lib/api/project-knowledge';
 import { TOPIC_LABELS } from '@/lib/visibility/accuracy';
 
 const TOPIC_OPTIONS = factTopicSchema.options.map((topic) => ({
@@ -55,8 +55,8 @@ export function BrandFactDialog({
   maxChars: number;
   onClose: () => void;
 }>) {
-  const create = useMutation(projectMutations.createBrandFact(scope));
-  const update = useMutation(projectMutations.updateBrandFact(scope));
+  const create = useMutation(projectKnowledgeMutations.createBrandFact(scope));
+  const update = useMutation(projectKnowledgeMutations.updateBrandFact(scope));
   const [draft, setDraft] = useState(() => initialDraft(edit));
   const fields = {
     topic: draft.topic,

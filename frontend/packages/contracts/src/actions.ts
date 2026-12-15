@@ -66,6 +66,7 @@ export const actionTargetKindSchema = z.enum([
   'prompt',
   'planned_page',
   'issue_family',
+  'catalog',
 ]);
 export type ActionTargetKind = z.infer<typeof actionTargetKindSchema>;
 

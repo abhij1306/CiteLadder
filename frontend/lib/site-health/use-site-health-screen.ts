@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 
 import { TABLE_DEFAULT_PAGE_SIZE } from '@/lib/config/tables';
 import {
@@ -81,11 +81,6 @@ export function useSiteHealthScreen() {
   // chain racing three independently-loading queries any more.
   const phase: SiteHealthPhase = dashboardQuery.data?.phase ?? 'resolving';
 
-  const pagesQuery = useQuery({
-    ...siteHealthQueries.pages(workspaceId, crawl?.id ?? '', monitoredPagePreviewParams(active)),
-    enabled: canLoadPagePreview(crawl?.id, phase),
-  });
-
   const inventoryMode: InventoryMode = inventoryModeForPhase(phase);
 
   const [starting, setStarting] = useState<{
@@ -136,7 +131,6 @@ export function useSiteHealthScreen() {
 
   return {
     dashboardQuery,
-    pagesQuery,
     crawl,
     active,
     stalled,

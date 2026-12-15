@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import {
   acquireCapacity,
+  awaitSlot,
   releaseCapacity,
   type CapacityRequest,
 } from '../src/providers/capacity.ts';
+import { wakeCapacityWaiters } from '../src/queue/audit-queue.ts';
 import { connectionPoolIdentity } from '../src/providers/dataforseo-identity.ts';
 import { createSecretCipher } from '../src/integrations/fernet.ts';
 import { createAudits } from '../src/audits/creation.ts';
@@ -76,6 +78,52 @@ describe('shared PostgreSQL provider capacity', () => {
     expect((await acquireCapacity(db, requests[blockedIndex]!, limited, future)).acquired).toBe(
       true,
     );
+  });
+  it('a release wakes one waiter parked on the freed pool, and a slot freed before the park is seen', async () => {
+    const t = await seed();
+    const limited = { ...runtime, audits: { ...runtime.audits, per_transport_concurrency: 1 } };
+    const [holder, first, second] = t.tasks.map((task) => ({ ...t.request, taskId: task.id }));
+    const at = new Date();
+    const until = new Date(at.getTime() + 30_000);
+    expect((await acquireCapacity(db, holder!, limited, at)).acquired).toBe(true);
+    for (const [order, waiter] of [first!, second!].entries()) {
+      const decision = await acquireCapacity(db, waiter, limited, at); // NOSONAR
+      if (decision.acquired) throw new Error('the pool should be full');
+      await db // NOSONAR
+        .updateTable('audit_tasks')
+        .set({ status: 'capacity_wait', available_at: until })
+        .where('id', '=', waiter.taskId!)
+        .execute();
+      expect(
+        await awaitSlot(
+          db,
+          { bucketId: decision.bucketId, taskId: waiter.taskId!, attempt: 1, until },
+          new Date(at.getTime() + order),
+        ),
+      ).toBe(true);
+    }
+    const woken = await releaseCapacity(db, holder!, limited, {}, at);
+    expect(woken).toEqual([first!.taskId]);
+    await wakeCapacityWaiters(db, woken, at);
+    const parked = await db
+      .selectFrom('audit_tasks')
+      .select(['id', 'available_at'])
+      .where('id', 'in', [first!.taskId!, second!.taskId!])
+      .execute();
+    expect(
+      Object.fromEntries(parked.map((task) => [task.id, task.available_at.getTime()])),
+    ).toEqual({ [first!.taskId!]: at.getTime(), [second!.taskId!]: until.getTime() });
+    expect((await acquireCapacity(db, first!, limited, at)).acquired).toBe(true);
+    const late = await acquireCapacity(db, second!, limited, at);
+    if (late.acquired) throw new Error('the woken waiter holds the only slot');
+    await releaseCapacity(db, first!, limited, {}, at);
+    expect(
+      await awaitSlot(
+        db,
+        { bucketId: late.bucketId, taskId: second!.taskId!, attempt: 1, until },
+        at,
+      ),
+    ).toBe(false);
   });
   it('purges long-expired leases in maintenance while live leases keep holding capacity', async () => {
     const t = await seed();

@@ -19,6 +19,7 @@ import type {
 } from '@citeladder/contracts/prompt-requests';
 import { strictValidate } from '@citeladder/contracts/validation';
 import type { SeedQueries, Topic, TopicPreview } from '@citeladder/contracts';
+import { afterMutation } from './mutation-callbacks';
 
 const topicListSchema = z.array(topicSchema);
 
@@ -83,24 +84,18 @@ export const topicsMutations = {
     mutationOptions({
       mutationFn: (input: TopicCreateRequest) =>
         topicsApi.create(scope.projectId, input, scoped(scope)),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_topic, _input, _result, { client }) =>
-        refreshPromptLibrary(client, scope.projectId),
+      onSuccess: afterMutation(({ client }) => refreshPromptLibrary(client, scope.projectId)),
     }),
   rename: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: ({ topic, name }: { topic: Topic; name: string }) =>
         topicsApi.update(topic.id, { name }, scoped(scope)),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_topic, _input, _result, { client }) =>
-        refreshPromptLibrary(client, scope.projectId),
+      onSuccess: afterMutation(({ client }) => refreshPromptLibrary(client, scope.projectId)),
     }),
   remove: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (topic: Topic) => topicsApi.remove(topic.id, scoped(scope)),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_data, _topic, _result, { client }) =>
-        refreshPromptLibrary(client, scope.projectId),
+      onSuccess: afterMutation(({ client }) => refreshPromptLibrary(client, scope.projectId)),
     }),
   preview: (scope: ProjectScope) =>
     mutationOptions({ mutationFn: () => topicsApi.preview(scope.projectId, scoped(scope)) }),
@@ -108,8 +103,6 @@ export const topicsMutations = {
     mutationOptions({
       mutationFn: (plan: TopicConfirmRequest) =>
         topicsApi.confirm(scope.projectId, plan, scoped(scope)),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_topics, _plan, _result, { client }) =>
-        refreshPromptLibrary(client, scope.projectId),
+      onSuccess: afterMutation(({ client }) => refreshPromptLibrary(client, scope.projectId)),
     }),
 };

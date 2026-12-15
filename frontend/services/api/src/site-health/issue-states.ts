@@ -5,7 +5,7 @@ import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { subjectXactLock } from '../db/advisory-lock.ts';
 import type { SiteIssueStates } from '../generated/db-schema.ts';
-import { eachPageAuditBatch, type PageAudit } from './issue-audits.ts';
+import { eachPageAuditBatch, pageAudits, type PageAudit } from './issue-audits.ts';
 import type { Crawl } from './site-task.ts';
 
 const config = policy.site_health.reads.issue_states;
@@ -191,7 +191,11 @@ async function newerAudited(db: Database, crawl: Crawl, pageIds: string[], audit
   return new Set(rows.map((row) => row.site_url_id));
 }
 
-export async function landIssueStates(db: Database, crawl: Crawl): Promise<void> {
+export async function landIssueStates(
+  db: Database,
+  crawl: Crawl,
+  pages?: readonly string[],
+): Promise<void> {
   const scope = {
     workspaceId: crawl.workspace_id,
     projectId: crawl.project_id,
@@ -204,12 +208,14 @@ export async function landIssueStates(db: Database, crawl: Crawl): Promise<void>
     now,
   };
   let landed = false;
-  await eachPageAuditBatch(db, crawl, async (audits) => {
+  const land = async (audits: PageAudit[]) => {
     if (!audits.length) return;
     if (!landed) await lockIssueStates(db, scope);
     landed = true;
     await landAuditBatch(db, { crawl, scope, landing, audits });
-  });
+  };
+  if (pages) await land(await pageAudits(db, crawl, [...pages]));
+  else await eachPageAuditBatch(db, crawl, land);
   if (!landed) return;
   await releaseUntrackedStates(db, scope, now);
   await writeTrendPoint(db, crawl, now);

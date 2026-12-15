@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import {
   skipToken,
   useMutation,
@@ -17,8 +16,9 @@ import { performanceMutations, type PerformanceSyncEnqueueResponse } from '@/lib
 import { queryKeys } from '@/lib/api/query-keys';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { isSyncInFlight, pollSyncRun } from '@/lib/integrations/status';
+import { useOnSettle } from '@/lib/jobs/use-on-settle';
 
-type SyncBatch = { runs: PerformanceSyncEnqueueResponse; startedAt: string };
+type SyncBatch = { runs: PerformanceSyncEnqueueResponse; startedAt: string; refreshed?: true };
 
 export function usePerformanceSync() {
   const { workspaceId, projectId } = useProjectScope();
@@ -61,7 +61,10 @@ export function usePerformanceSync() {
     const allSucceeded = runQueries.every((query) => query.data?.status === 'succeeded');
     outcome = allSucceeded ? 'succeeded' : 'failed';
   }
-  useRefreshWhenSettled(settled);
+  useOnSettle(settled && !currentBatch?.refreshed ? startedAt : null, () => {
+    client.setQueryData<SyncBatch>(batchKey, (batch) => batch && { ...batch, refreshed: true });
+    void refreshImportedReads(client);
+  });
   return {
     mutation,
     start,
@@ -73,11 +76,4 @@ export function usePerformanceSync() {
       ? humanizeApiError(mutation.error, "Couldn't start the sync. Try again.").message
       : null,
   };
-}
-
-function useRefreshWhenSettled(settled: boolean) {
-  const client = useQueryClient();
-  useEffect(() => {
-    if (settled) void refreshImportedReads(client);
-  }, [settled, client]);
 }

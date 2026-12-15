@@ -5,56 +5,9 @@ import { admissionRuntime, createPageRerunCrawl } from './planner.ts';
 import { withCrawlStart } from './crawl-budgets.ts';
 import { crawlRequest } from './crawl-request.ts';
 import { controls, crawlError } from './planner-policy.ts';
-import { monitoredQuota } from './reads/runtime.ts';
 import { lockTrackedSet } from './tracked-set.ts';
 import { canonicalIdentity } from './url-identity.ts';
 
-export async function monitoredSet(db: Database, workspaceId: string, projectId: string) {
-  const rows = await db
-    .selectFrom('monitored_site_urls as m')
-    .innerJoin('site_urls as u', (join) =>
-      join
-        .onRef('u.id', '=', 'm.site_url_id')
-        .onRef('u.workspace_id', '=', 'm.workspace_id')
-        .onRef('u.project_id', '=', 'm.project_id'),
-    )
-    .select([
-      'm.site_url_id',
-      'u.normalized_url',
-      'u.display_url',
-      'u.latest_title',
-      'm.active',
-      'm.selection_source',
-      'm.selected_at',
-      'm.deselected_at',
-    ])
-    .where('m.workspace_id', '=', workspaceId)
-    .where('m.project_id', '=', projectId)
-    .orderBy('u.normalized_url')
-    .orderBy('u.id')
-    .execute();
-  return {
-    project_id: projectId,
-    monitored_urls: rows.map((row) => ({
-      site_url_id: row.site_url_id,
-      normalized_url: row.normalized_url,
-      display_url: row.display_url || row.normalized_url,
-      title: row.latest_title || null,
-      active: row.active,
-      selection_source: row.selection_source as 'bootstrap' | 'free_sample',
-      selected_at: row.selected_at?.toISOString() ?? null,
-      deselected_at: row.deselected_at?.toISOString() ?? null,
-    })),
-    quota: await monitoredQuota(db, workspaceId),
-  };
-}
-
-/**
- * Lock a project's Site Health controls in the combined lock DAG: project,
- * runtime, membership, the active crawl, then profile. Workers publish
- * runtime, membership, crawl, task and settle crawl, profile, so neither waits
- * on a lock the other holds out of order.
- */
 async function lockControlScope(db: Database, workspaceId: string, projectId: string) {
   const project = await db
     .selectFrom('projects')

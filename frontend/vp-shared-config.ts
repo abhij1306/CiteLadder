@@ -140,6 +140,7 @@ const SCREEN_RULES = {
   'design/surface-variant': 'error',
   'design/raw-media': 'error',
 } satisfies LintRules;
+const PRIMITIVE_RULES = { 'design/role-pair': 'error' } satisfies LintRules;
 const WEBSITE_SOURCES = ['components/marketing/**', 'apps/marketing/**', 'apps/docs/**'];
 const offRules = (rules: LintRules): LintRules =>
   Object.fromEntries(Object.keys(rules).map((rule) => [rule, 'off']));
@@ -222,7 +223,7 @@ export const lintConfig: OxlintConfig = {
   },
   overrides: [
     {
-      files: ['**/lib/icons.ts'],
+      files: ['**/lib/icons.ts', '**/lib/icons-shell.ts'],
       rules: {
         'no-restricted-imports': [
           'error',
@@ -340,12 +341,16 @@ export const lintConfig: OxlintConfig = {
       files: ['components/ui/**'],
       rules: { ...offRules(SCREEN_RULES), 'shadcn/no-arbitrary-values': 'off' },
     },
+    { files: ['components/ui/**', DESIGN_CANARY], rules: PRIMITIVE_RULES },
     { files: WEBSITE_SOURCES, rules: { 'design/raw-media': 'off' } },
     {
       files: DESIGN_SOURCES.map((glob) => `${glob}/*.astro`),
       rules: { 'design/astro-class': 'error' },
     },
-    { files: TEST_FILES, rules: offRules({ ...DESIGN_RULES, ...SCREEN_RULES }) },
+    {
+      files: TEST_FILES,
+      rules: offRules({ ...DESIGN_RULES, ...SCREEN_RULES, ...PRIMITIVE_RULES }),
+    },
     {
       files: ['**/*.ts', '**/*.tsx', '**/*.mts', '**/*.cts'],
       rules: {

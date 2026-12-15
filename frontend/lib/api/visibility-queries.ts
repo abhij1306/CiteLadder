@@ -12,6 +12,7 @@ import type { ProjectScope } from './query-keys/scope';
 import type { Visibility } from '@citeladder/contracts';
 import type { VerdictOverrideRequest } from '@citeladder/contracts/project-requests';
 import { visibilityApi, type ProjectVisibilityParams } from './visibility';
+import { afterMutation } from './mutation-callbacks';
 
 type Api = typeof visibilityApi;
 type ParamsOf<Read extends keyof Api> = Parameters<Api[Read]>[1];
@@ -174,8 +175,7 @@ export const visibilityQueries = {
       queryKey: queryKeys.visibility.prompts(scope, auditId),
       queryFn: ({ signal }) =>
         visibilityApi.getPromptMetrics(
-          scope.projectId,
-          auditId ?? undefined,
+          { projectId: scope.projectId, auditId: auditId ?? undefined },
           scoped(scope, signal),
         ),
     }),
@@ -183,19 +183,23 @@ export const visibilityQueries = {
     queryOptions({
       queryKey: queryKeys.visibility.latestPerPrompt(scope),
       queryFn: ({ signal }) =>
-        visibilityApi.getPromptMetrics(scope.projectId, undefined, scoped(scope, signal), {
-          latest: 'prompt',
-        }),
+        visibilityApi.getPromptMetrics(
+          { projectId: scope.projectId, filters: { latest: 'prompt' } },
+          scoped(scope, signal),
+        ),
     }),
   promptHistory: (
     scope: ProjectScope,
     promptId: string,
-    params: Parameters<Api['getPromptHistory']>[2],
+    params: Parameters<Api['getPromptHistory']>[0]['params'],
   ) =>
     queryOptions({
       queryKey: queryKeys.visibility.promptHistory(scope, promptId, params),
       queryFn: ({ signal }) =>
-        visibilityApi.getPromptHistory(scope.projectId, promptId, params, scoped(scope, signal)),
+        visibilityApi.getPromptHistory(
+          { projectId: scope.projectId, promptId, params },
+          scoped(scope, signal),
+        ),
     }),
   competitorSuggestions: (scope: ProjectScope) =>
     queryOptions({
@@ -212,35 +216,38 @@ export const visibilityMutations = {
     mutationOptions({
       mutationFn: (candidateId: string) =>
         visibilityApi.acceptCompetitorSuggestion(scope.projectId, candidateId, scoped(scope)),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_competitor, _candidateId, _result, { client }) =>
+      onSuccess: afterMutation(({ client }) =>
         Promise.all([
           client.invalidateQueries({ queryKey: queryKeys.visibility.project(scope.projectId) }),
           client.invalidateQueries({ queryKey: queryKeys.projects.all }),
         ]),
+      ),
     }),
   rejectCompetitorSuggestion: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (candidateId: string) =>
         visibilityApi.rejectCompetitorSuggestion(scope.projectId, candidateId, scoped(scope)),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_suggestion, _candidateId, _result, { client }) =>
+      onSuccess: afterMutation(({ client }) =>
         client.invalidateQueries({
           queryKey: queryKeys.visibility.resource(scope.projectId, 'competitor-suggestions'),
         }),
+      ),
     }),
   overrideVerdict: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: ({ verdictId, input }: { verdictId: string; input: VerdictOverrideRequest }) =>
-        visibilityApi.overrideVerdict(scope.projectId, verdictId, input, scoped(scope)),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_override, _input, _result, { client }) =>
+        visibilityApi.overrideVerdict(
+          { projectId: scope.projectId, verdictId, input },
+          scoped(scope),
+        ),
+      onSuccess: afterMutation(({ client }) =>
         Promise.all(
           [
             ...VERDICT_READS.map((read) => queryKeys.visibility.resource(scope.projectId, read)),
             queryKeys.runs.anyExecution(),
           ].map((queryKey) => client.invalidateQueries({ queryKey })),
         ),
+      ),
     }),
 };
 

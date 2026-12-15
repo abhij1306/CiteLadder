@@ -34,12 +34,12 @@ function sameProject(key: unknown, { workspaceId, projectId }: ProjectScope): bo
   return Array.isArray(key) && key.includes(workspaceId) && key.includes(projectId);
 }
 
-export function useStatusTree(
-  scope: ProjectScope,
-  view: ActionsView,
-  status: ActionStatus,
+export function useStatusTree({
+  scope,
+  view,
+  status,
   enabled = true,
-) {
+}: Readonly<{ scope: ProjectScope; view: ActionsView; status: ActionStatus; enabled?: boolean }>) {
   return useQuery({
     ...actionsQueries.tree(scope, treeParams(view, status)),
     enabled,

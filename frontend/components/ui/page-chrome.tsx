@@ -1,8 +1,10 @@
-import type { ReactNode, Ref, RefObject } from 'react';
+import { useRef, type ReactNode, type Ref, type RefObject } from 'react';
 
+import { useRouteEnter } from '@/components/ui/route-enter';
 import { SectionStack } from '@/components/ui/section';
 import { TAB_BASELINE } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export type PageWidth = 'full' | 'narrow' | 'detail' | 'reading' | 'fill';
 
@@ -55,7 +57,7 @@ export function PageHeadingRow({
       ref={ref}
       data-page-heading=""
       className={cn(
-        'rail:pt-page-block flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2',
+        'rail:pt-page-block phone:has-[>div>h1]:pt-page-block flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2',
         strips && 'pb-rhythm',
         pageColumn(width),
       )}
@@ -67,7 +69,12 @@ export function PageHeadingRow({
 
 export function PageTitle({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <h1 className="text-page-title text-ink min-h-control-md flex min-w-0 items-center break-words">
+    <h1
+      className={cn(
+        textRoleClass('page-title'),
+        'min-h-control-md phone:wrap-anywhere flex min-w-0 items-center break-words',
+      )}
+    >
       {children}
     </h1>
   );
@@ -86,7 +93,10 @@ export function PageTabBand({
         <div
           ref={endRef}
           data-page-tab-end=""
-          className="text-caption text-ink-2 ms-auto flex min-w-0 items-center gap-3 self-stretch overflow-hidden whitespace-nowrap empty:hidden"
+          className={cn(
+            textRoleClass('caption'),
+            'ms-auto flex min-w-0 items-center gap-3 self-stretch overflow-hidden whitespace-nowrap empty:hidden',
+          )}
         />
       </div>
     </div>
@@ -106,8 +116,11 @@ export function PageBody({
   variant,
   children,
 }: Readonly<{ width: PageWidth; variant: PageVariant; children: ReactNode }>) {
+  const body = useRef<HTMLDivElement>(null);
+  useRouteEnter(body);
   return (
     <div
+      ref={body}
       data-page-body=""
       className={cn(
         'flex min-w-0 flex-1 flex-col pt-rhythm',

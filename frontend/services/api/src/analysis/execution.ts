@@ -22,6 +22,7 @@ import {
 } from './opportunities/source-patterns.ts';
 import { citationIdentity } from '../source-pages/identity.ts';
 import { fanoutProjection } from './fanout.ts';
+import { citationOrigin, withInlineLinks } from './inline-citations.ts';
 import { answerAds, persistAds } from './ads.ts';
 import { answerFormatColumns } from './answer-formats.ts';
 import { firstNamed, firstNamedColumns } from './win-rate.ts';
@@ -63,7 +64,10 @@ async function scoredArtifact(
     .executeTakeFirstOrThrow();
   const config = scoringConfig(audit.configuration),
     metadata = record(artifact.provider_metadata);
-  const citations = jsonObjects(artifact.citations ?? [], 'artifact.citations');
+  const citations = withInlineLinks(
+    jsonObjects(artifact.citations ?? [], 'artifact.citations'),
+    artifact.answer_text,
+  );
   const retrieved =
     artifact.retrieved_sources === null
       ? null
@@ -138,6 +142,7 @@ async function persistCitations(
             ordinal: typeof citation.ordinal === 'number' ? citation.ordinal : ordinal,
             url: scalarText(citation.url),
             title: scalarText(citation.title),
+            citation_origin: citationOrigin(citation),
             domain: classified.domain,
             classification: citationClassification(classified),
             source_class: classifySourceDomain(

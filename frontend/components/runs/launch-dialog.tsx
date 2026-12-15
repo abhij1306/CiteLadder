@@ -32,14 +32,21 @@ function fixedPromptSelection(
   };
 }
 
-function batchSelection(
-  promptSets: PromptSet[] | undefined,
-  selectedPromptSetId: string | null,
-  fixedPromptSetId: string | undefined,
-  fixedPromptIds: string[] | undefined,
-  batchIndex: number | null,
-  locked: boolean,
-) {
+function batchSelection({
+  promptSets,
+  selectedPromptSetId,
+  fixedPromptSetId,
+  fixedPromptIds,
+  batchIndex,
+  locked,
+}: Readonly<{
+  promptSets: PromptSet[] | undefined;
+  selectedPromptSetId: string | null;
+  fixedPromptSetId: string | undefined;
+  fixedPromptIds: string[] | undefined;
+  batchIndex: number | null;
+  locked: boolean;
+}>) {
   const effectivePromptSetId =
     fixedPromptSetId ?? selectedPromptSetId ?? mainPromptSet(promptSets ?? [])?.id ?? null;
   const set = promptSets?.find((item) => item.id === effectivePromptSetId);
@@ -108,14 +115,14 @@ export function LaunchDialog({
   const [batchIndex, setBatchIndex] = useState<number | null>(null);
   const promptSelection = useMemo(
     () =>
-      batchSelection(
-        promptSetsQuery.data?.prompt_sets,
-        promptSetId,
+      batchSelection({
+        promptSets: promptSetsQuery.data?.prompt_sets,
+        selectedPromptSetId: promptSetId,
         fixedPromptSetId,
         fixedPromptIds,
         batchIndex,
-        fixedSelection.locked,
-      ),
+        locked: fixedSelection.locked,
+      }),
     [
       promptSetsQuery.data,
       promptSetId,

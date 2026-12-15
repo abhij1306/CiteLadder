@@ -51,6 +51,22 @@ export function useShownSpan(keys: readonly string[]): number {
   return shown ? keys.filter((key) => shown.has(key)).length : keys.length;
 }
 
+const columnSignature = (columns: readonly DataTableColumn[]) =>
+  JSON.stringify(
+    columns.map((column) => [
+      column.key,
+      column.label,
+      column.sublabel,
+      column.kind,
+      column.width,
+      column.priority,
+      column.desktopOnly,
+      column.hideLabel,
+      column.order,
+      column.sort !== undefined,
+    ]),
+  );
+
 const sameList = (a: readonly number[], b: readonly number[]) =>
   a.length === b.length && a.every((value, index) => value === b[index]);
 
@@ -71,6 +87,10 @@ export function useFittedColumns({
   const hiddenRef = useRef<readonly number[]>([]);
   const renderedRef = useRef(new Map<string, number>());
   const hasLow = columns.some((column) => column.priority === 'low');
+  const signature = columnSignature(columns);
+  const [fit, setFit] = useState({ signature, columns });
+  if (fit.signature !== signature) setFit({ signature, columns });
+  const measured = fit.columns;
 
   useLayoutEffect(() => {
     const frame = frameRef.current;
@@ -92,7 +112,7 @@ export function useFittedColumns({
       );
       const heads = frame.querySelector('thead tr')?.children;
       const offset = selection ? 1 : 0;
-      columns
+      measured
         .filter((_, index) => !hiddenRef.current.includes(index))
         .forEach((column, at) => {
           const head = heads?.item(at + offset)?.getBoundingClientRect().width;
@@ -100,11 +120,11 @@ export function useFittedColumns({
         });
       const fitted = fitFloors({
         probe: floors,
-        rendered: columns.map((column) => rendered.get(column.key)),
-        flexible: columns.map(isFlexible),
+        rendered: measured.map((column) => rendered.get(column.key)),
+        flexible: measured.map(isFlexible),
       });
       const next = hiddenLowColumns({
-        columns: columns.map((column, index) => ({
+        columns: measured.map((column, index) => ({
           floor: fitted[index] ?? 0,
           low: column.priority === 'low',
         })),
@@ -117,8 +137,10 @@ export function useFittedColumns({
     update();
     const observer = new ResizeObserver(update);
     observer.observe(frame);
+    const table = frame.querySelector('table');
+    if (table) observer.observe(table);
     return () => observer.disconnect();
-  }, [columns, hasLow, selection]);
+  }, [measured, hasLow, selection]);
 
   const hiddenSet = new Set(hidden);
   const shown = columns.filter((_, index) => !hiddenSet.has(index));

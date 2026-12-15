@@ -12,36 +12,38 @@ import { parseUuid } from '../../http/uuid.ts';
 import { failedAs } from '../task-outcome.ts';
 import { inventoryCrawlIds, isTerminal, pageAuditsSql, type Crawl } from './crawl.ts';
 import { ROW_TASK, ROW_TASK_ORDER } from './crawl-counters.ts';
-import { pageFilterSql, type PageRowFilters } from './page-filters.ts';
+import {
+  pageAnalysisFilters,
+  pageFilterSql,
+  pageSetDecides,
+  pageSetFilterSql,
+  type PageRowFilters,
+} from './page-filters.ts';
 import { siteLevelRuleOf } from './rules.ts';
 
 const PERSISTED = ['completed', 'partially_completed'];
 const DUPLICATE = policy.site_health.crawl.exclusions.duplicate;
-const UNMEASURED_DEPTH = 2_147_483_647;
-const MAX_REFERRERS = policy.site_health.crawl.max_referrers_per_url;
+const BOT_BLOCK_STOPPED =
+  policy.site_health.page_analysis.acquisition.error_codes.crawl_bot_blocked;
 
-export const PAGE_SORTS = ['status', 'url', 'inbound', 'main_content_inbound', 'depth'] as const;
+export const PAGE_SORTS = ['status', 'url', 'inbound', 'main_content_inbound'] as const;
 export type PageSort = (typeof PAGE_SORTS)[number];
 
+type PageKey = { value: string; id: string };
 type SortSpec = { value: RawBuilder<unknown>; kind: 'text' | 'int'; descending: boolean };
 
 const SORTS: Record<PageSort, SortSpec> = {
   status: {
-    value: sql`(case when a.status = any(${PERSISTED}::text[]) then '0:' else '1:' end) || u.normalized_url`,
+    value: sql`(case when k.analysis_state = any(${PERSISTED}::text[]) then '0:' else '1:' end) || k.normalized_url`,
     kind: 'text',
     descending: false,
   },
-  url: { value: sql`u.normalized_url`, kind: 'text', descending: false },
-  inbound: { value: sql`coalesce(l.inbound_count, 0)`, kind: 'int', descending: true },
+  url: { value: sql`k.normalized_url`, kind: 'text', descending: false },
+  inbound: { value: sql`coalesce(k.inbound_count, 0)`, kind: 'int', descending: true },
   main_content_inbound: {
-    value: sql`coalesce(l.main_content_inbound_count, 0)`,
+    value: sql`coalesce(k.main_content_inbound_count, 0)`,
     kind: 'int',
     descending: true,
-  },
-  depth: {
-    value: sql`coalesce(l.depth_from_home, ${UNMEASURED_DEPTH})`,
-    kind: 'int',
-    descending: false,
   },
 };
 
@@ -58,7 +60,6 @@ export type PageRow = {
   title: string | null;
   content_type: string | null;
   source: string | null;
-  depth: number | null;
   first_seen_at: Date | null;
   last_seen_at: Date | null;
   monitored: boolean;
@@ -83,7 +84,6 @@ export type PageRow = {
   issue_count: number | null;
   inbound_count: number | null;
   main_content_inbound_count: number | null;
-  depth_from_home: number | null;
   sort_value: string | number;
 };
 
@@ -142,10 +142,76 @@ function statusFilter(status: string | null | undefined) {
   return sql`and analysis_status = ${status}`;
 }
 
-function latestAuditsJoin(crawl: Crawl, siteUrlId?: string) {
-  return siteUrlId
-    ? sql`left join lateral (${pageAuditsSql(crawl, sql.ref('u.id'))}) latest on true`
-    : sql`left join (${pageAuditsSql(crawl)}) latest on latest.site_url_id = u.id`;
+function keysetSql(spec: SortSpec, after: PageKey | null | undefined) {
+  if (!after) return sql``;
+  const value = spec.kind === 'int' ? sql`${Number(after.value)}::int` : sql`${after.value}::text`;
+  return spec.descending
+    ? sql`and (sort_value, site_url_id) < (${value}, ${after.id}::uuid)`
+    : sql`and (sort_value, site_url_id) > (${value}, ${after.id}::uuid)`;
+}
+
+function urlWindowSql(
+  applies: boolean,
+  { limit, after }: { limit: number; after?: PageKey | null },
+) {
+  if (!applies) return { setAfter: sql``, setWindow: sql`` };
+  return {
+    setAfter: after
+      ? sql`and (u.normalized_url, u.id) > (${after.value}::text, ${after.id}::uuid)`
+      : sql``,
+    setWindow: sql`order by u.normalized_url, u.id limit ${limit + 1}`,
+  };
+}
+
+const NO_TASKS = sql`select null::uuid as site_url_id, null::text as status, null::text as error_code
+  where false`;
+const NO_LINKS = sql`select null::uuid as site_url_id, null::int as inbound_count,
+  null::int as main_content_inbound_count where false`;
+
+function taskSetSql(crawl: Crawl, onePage: RawBuilder<unknown>) {
+  return sql`select distinct on (t.site_url_id) t.site_url_id, t.status, t.error_code
+    from site_crawl_tasks t
+    where t.workspace_id = ${crawl.workspace_id} and t.crawl_id = ${crawl.id}
+      and t.site_url_id is not null and ${ROW_TASK} ${onePage}
+    order by t.site_url_id, ${ROW_TASK_ORDER}, t.created_at desc`;
+}
+
+function linkSetSql(crawl: Crawl, onePage: RawBuilder<unknown>) {
+  return sql`-- The formula the crawl's own link-metrics run wrote, not today's configuration.
+    select distinct on (l.site_url_id) l.site_url_id, l.inbound_count,
+      l.main_content_inbound_count
+    from site_page_link_metrics l
+    where l.workspace_id = ${crawl.workspace_id} and l.project_id = ${crawl.project_id}
+      and l.crawl_id = ${crawl.id} and l.extractor_version = ${crawl.extractor_version} ${onePage}
+    order by l.site_url_id, l.created_at, l.formula_version`;
+}
+
+type StatusRefs = { analysis: string; task: 't' | 'k'; disposition: string };
+
+function statusColumnsSql(refs: StatusRefs, unmonitoredStatus: string) {
+  const analysis = sql.ref(refs.analysis);
+  const status = sql.ref(`${refs.task}.status`);
+  const error = sql.ref(`${refs.task}.error_code`);
+  const disposition = sql.ref(refs.disposition);
+  return sql`case
+      when ${analysis} = any(${PERSISTED}::text[]) then ${analysis}
+      when ${status} is null then
+        case when k.monitored then ${unmonitoredStatus} else 'not_selected' end
+      when ${status} = 'cancelled' and ${error} = ${BOT_BLOCK_STOPPED} then 'not_measured'
+      when ${status} = 'cancelled' then 'cancelled'
+      -- Finalization retired the analysis of a canonical alias: settled, never pending.
+      when ${status} = 'succeeded' and ${disposition} = ${DUPLICATE} then 'not_measured'
+      when ${status} = 'failed' then
+        case when ${failedAs(refs.task, ['blocked', 'excluded'])} then 'blocked' else 'error' end
+      when ${status} in ('running', 'leased') then 'running'
+      else 'pending'
+    end as analysis_status,
+    case
+      when ${analysis} = any(${PERSISTED}::text[]) then ''
+      when ${status} in ('cancelled', 'failed') then coalesce(${error}, '')
+      when ${status} = 'succeeded' and ${disposition} = ${DUPLICATE} then ${disposition}
+      else ''
+    end as error_code`;
 }
 
 function pageSet(trackedOnly: boolean) {
@@ -159,6 +225,63 @@ function pageSet(trackedOnly: boolean) {
         and m.site_url_id = u.id and m.active`;
 }
 
+type OnePage = (column: string) => RawBuilder<unknown>;
+
+function statusDecision(
+  crawl: Crawl,
+  filters: PageRowFilters,
+  scope: { onePage: OnePage; unmonitoredStatus: string },
+) {
+  const persisted = filters.status ? PERSISTED.includes(filters.status) : false;
+  const analysed = persisted ? sql`and k.analysis_state = ${filters.status}` : sql``;
+  if (!filters.status || persisted)
+    return {
+      tasks: NO_TASKS,
+      analysed,
+      columns: sql``,
+      where: sql``,
+      disposition: sql`null::text`,
+    };
+  const refs = {
+    analysis: 'k.analysis_state',
+    task: 'k',
+    disposition: 'k.disposition_reason',
+  } as const;
+  return {
+    tasks: taskSetSql(crawl, scope.onePage('t.site_url_id')),
+    analysed,
+    columns: sql`${statusColumnsSql(refs, scope.unmonitoredStatus)},`,
+    where: statusFilter(filters.status),
+    disposition: sql`u.disposition_reason`,
+  };
+}
+
+function observedSql(crawl: Crawl, urlWindow: boolean, onePage: OnePage) {
+  const lineage = inventoryCrawlIds(crawl);
+  if (urlWindow)
+    return {
+      observedPage: sql`and exists (
+        select 1 from site_url_observations o
+        where o.workspace_id = u.workspace_id and o.site_url_id = u.id
+          and o.crawl_id = any(${lineage}::uuid[]))`,
+      observed: sql`select null::uuid as site_url_id where false`,
+      merged: sql``,
+    };
+  return {
+    observedPage: sql``,
+    observed: sql`select o.site_url_id from site_url_observations o
+      where o.workspace_id = ${crawl.workspace_id} and o.crawl_id = any(${lineage}::uuid[])
+        ${onePage('o.site_url_id')}`,
+    merged: sql`and bool_or(f.source = 4)`,
+  };
+}
+
+const measuredSql = (crawl: Crawl, filters: PageRowFilters) =>
+  pageAnalysisFilters(filters)
+    ? sql`left join site_page_analyses a
+        on a.workspace_id = ${crawl.workspace_id} and a.id = k.analysis_id`
+    : sql``;
+
 export async function pageRows(
   db: Database,
   crawl: Crawl,
@@ -166,7 +289,7 @@ export async function pageRows(
     filters: PageRowFilters;
     sort: PageSort;
     limit: number;
-    after?: { value: string; id: string } | null;
+    after?: PageKey | null;
   },
 ): Promise<PageRow[]> {
   const { filters, sort, limit, after } = options;
@@ -174,82 +297,80 @@ export async function pageRows(
   const lineage = inventoryCrawlIds(crawl);
   const partial = crawl.sample_mode || !crawl.inventory_complete;
   const unmonitoredStatus = isTerminal(crawl) ? 'not_measured' : 'pending';
-  let keyset = sql``;
-  if (after) {
-    const value =
-      spec.kind === 'int' ? sql`${Number(after.value)}::int` : sql`${after.value}::text`;
-    keyset = spec.descending
-      ? sql`and (sort_value, site_url_id) < (${value}, ${after.id}::uuid)`
-      : sql`and (sort_value, site_url_id) > (${value}, ${after.id}::uuid)`;
-  }
+  const keyset = keysetSql(spec, after);
   const direction = sql.raw(spec.descending ? 'desc' : 'asc');
-  const duplicate = sql`(k.analysis_id is null and k.error_code = ${DUPLICATE})`;
+  const duplicate = sql`(k.analysis_id is null and s.error_code = ${DUPLICATE})`;
   const unmeasured = sql`case when ${duplicate} then 'excluded' else 'not_measured' end`;
-  const latestAudits = latestAuditsJoin(crawl, filters.siteUrlId);
   const onePage = (column: string) =>
     filters.siteUrlId ? sql`and ${sql.ref(column)} = ${filters.siteUrlId}::uuid` : sql``;
+  const status = statusDecision(crawl, filters, { onePage, unmonitoredStatus });
+  const links = spec.kind === 'int' ? linkSetSql(crawl, onePage('l.site_url_id')) : NO_LINKS;
+  const page = filters.siteUrlId ? sql`${filters.siteUrlId}::uuid` : undefined;
+  const urlWindow = sort === 'url' && pageSetDecides(filters);
+  const { setAfter, setWindow } = urlWindowSql(urlWindow, options);
+  const { observedPage, observed, merged } = observedSql(crawl, urlWindow, onePage);
   const result = await sql<PageRow>`
-    with keyed as (
-      select
-        u.id as site_url_id,
-        m.site_url_id is not null as monitored,
-        a.id as analysis_id,
-        case
-          when a.status = any(${PERSISTED}::text[]) then a.status
-          when t.status is null then
-            case when m.site_url_id is not null then ${unmonitoredStatus} else 'not_selected' end
-          when t.status = 'cancelled' then 'cancelled'
-          -- Finalization retired the analysis of a canonical alias: settled, never pending.
-          when t.status = 'succeeded' and u.disposition_reason = ${DUPLICATE} then 'not_measured'
-          when t.status = 'failed' then
-            case when ${failedAs('t', ['blocked', 'excluded'])}
-              then 'blocked' else 'error' end
-          when t.status in ('running', 'leased') then 'running'
-          else 'pending'
-        end as analysis_status,
-        case
-          when a.status = any(${PERSISTED}::text[]) then ''
-          when t.status in ('cancelled', 'failed') then coalesce(t.error_code, '')
-          when t.status = 'succeeded' and u.disposition_reason = ${DUPLICATE} then u.disposition_reason
-          else ''
-        end as error_code,
-        case when ${partial} and l.inbound_count = 0 then null else l.inbound_count end
-          as inbound_count,
-        l.main_content_inbound_count,
-        l.depth_from_home,
-        ${spec.value} as sort_value
-      ${pageSet(filters.monitored === true)}
+    with latest as materialized (
       -- The page's latest audit as the crawl shows it (SH-B9).
-      ${latestAudits}
-      left join site_page_analyses a
-        on a.workspace_id = u.workspace_id and a.id = latest.analysis_id
-      -- The crawl's tasks and link metrics join as sets, never probed per URL.
-      left join (
-        select distinct on (t.site_url_id) t.site_url_id, t.status, t.error_code
-        from site_crawl_tasks t
-        where t.workspace_id = ${crawl.workspace_id} and t.crawl_id = ${crawl.id}
-          and t.site_url_id is not null and ${ROW_TASK} ${onePage('t.site_url_id')}
-        order by t.site_url_id, ${ROW_TASK_ORDER}, t.created_at desc
-      ) t on t.site_url_id = u.id
-      left join (
-        -- The formula the crawl's own link-metrics run wrote, not today's configuration.
-        select distinct on (l.site_url_id) l.site_url_id, l.inbound_count,
-          l.main_content_inbound_count, l.depth_from_home
-        from site_page_link_metrics l
-        where l.workspace_id = ${crawl.workspace_id} and l.project_id = ${crawl.project_id}
-          and l.crawl_id = ${crawl.id} and l.extractor_version = ${crawl.extractor_version}
-          ${onePage('l.site_url_id')}
-        order by l.site_url_id, l.created_at, l.formula_version
-      ) l on l.site_url_id = u.id
+      ${pageAuditsSql(crawl, page)}
+    ),
+    -- Only a status the analysis cannot decide reads every page's task, and only a link sort
+    -- every page's link metrics; the window reads both for its own rows.
+    tasks as materialized (${status.tasks}), links as materialized (${links}),
+    -- A URL window checks each page it walks; any other read merges the observed pages as a set.
+    observed as materialized (${observed}), pages as materialized (
+      select u.id as site_url_id, m.site_url_id is not null as monitored, u.normalized_url,
+        ${status.disposition} as disposition_reason
+      ${pageSet(filters.monitored === true)}
       where u.workspace_id = ${crawl.workspace_id} and u.project_id = ${crawl.project_id}
-        and exists (
-          select 1 from site_url_observations o
-          where o.workspace_id = u.workspace_id and o.site_url_id = u.id
-            and o.crawl_id = any(${lineage}::uuid[]))
-        ${pageFilterSql(filters, shownIssueFilter('i', 'a'))}
+        ${pageSetFilterSql(filters)} ${setAfter} ${observedPage}
+      -- URL order with only page-level filters windows here, so the merge reads only those pages.
+      ${setWindow}
+    ), merged as (
+      -- Each source is a set keyed by page, merged by one GROUP BY: linear in pages whatever
+      -- the planner estimates, where joining the sets picked nested loops over every page
+      -- when a new crawl was estimated at one row.
+      select f.site_url_id, bool_or(f.monitored) as monitored,
+        -- Only the page set's row carries the URL's columns.
+        max(f.normalized_url) as normalized_url, max(f.disposition_reason) as disposition_reason,
+        (array_agg(f.analysis_id) filter (where f.source = 1))[1] as analysis_id,
+        (array_agg(f.analysis_state) filter (where f.source = 1))[1] as analysis_state,
+        -- The crawl's row task for the page.
+        (array_agg(f.status) filter (where f.source = 2))[1] as status,
+        (array_agg(f.error_code) filter (where f.source = 2))[1] as error_code,
+        (array_agg(f.inbound_count) filter (where f.source = 3))[1] as inbound_count,
+        (array_agg(f.main_content_inbound_count) filter (where f.source = 3))[1]
+          as main_content_inbound_count
+      from (
+        select site_url_id, 0 as source, monitored, normalized_url, disposition_reason,
+          null::uuid as analysis_id, null::text as analysis_state, null::text as status,
+          null::text as error_code, null::int as inbound_count,
+          null::int as main_content_inbound_count
+        from pages
+        union all select site_url_id, 1, false, null, null, analysis_id, status, null, null,
+          null, null
+        from latest
+        union all select site_url_id, 2, false, null, null, null, null, status, error_code,
+          null, null
+        from tasks
+        union all select site_url_id, 3, false, null, null, null, null, null, null,
+          inbound_count, main_content_inbound_count
+        from links
+        union all select site_url_id, 4, false, null, null, null, null, null, null, null, null
+        from observed
+      ) f
+      group by f.site_url_id
+      having bool_or(f.source = 0) ${merged}
+    ), keyed as (
+      -- Only the columns the filters and the sort decide on; the window reads the rest.
+      select k.site_url_id, k.monitored, k.analysis_id,
+        ${status.columns}
+        ${spec.value} as sort_value
+      from merged k ${measuredSql(crawl, filters)}
+      where true ${status.analysed} ${pageFilterSql(filters, shownIssueFilter('i', 'a'))}
     ), windowed as (
       select * from keyed
-      where true ${statusFilter(filters.status)} ${keyset}
+      where true ${status.where} ${keyset}
       order by sort_value ${direction}, site_url_id ${direction}
       limit ${limit + 1}
     )
@@ -266,13 +387,12 @@ export async function pageRows(
       nullif(u.latest_title, '') as title,
       nullif(u.latest_content_type, '') as content_type,
       nullif(u.latest_source_kind, '') as source,
-      u.depth,
       u.first_seen_at,
       u.last_seen_at,
       k.monitored,
       k.analysis_id,
-      k.analysis_status,
-      k.error_code,
+      s.analysis_status,
+      s.error_code,
       a.page_kind,
       a.web_fundamentals_score,
       a.web_fundamentals_coverage,
@@ -280,7 +400,7 @@ export async function pageRows(
       a.aeo_readiness_score,
       a.aeo_measurement_coverage,
       coalesce(a.aeo_measurement_state, ${unmeasured}) as aeo_measurement_state,
-      coalesce(a.aeo_measurement_reason, case when ${duplicate} then k.error_code else '' end)
+      coalesce(a.aeo_measurement_reason, case when ${duplicate} then s.error_code else '' end)
         as aeo_measurement_reason,
       a.technical_determinate_weight::int as web_checks_run,
       a.technical_expected_weight::int as web_checks_total,
@@ -299,13 +419,19 @@ export async function pageRows(
         select count(*)::int from site_issues i
         where i.workspace_id = u.workspace_id and ${shownIssueFilter('i', 'a')}
       ) end as issue_count,
-      k.inbound_count,
-      k.main_content_inbound_count,
-      k.depth_from_home,
+      case when ${partial} and l.inbound_count = 0 then null else l.inbound_count end
+        as inbound_count,
+      l.main_content_inbound_count,
       k.sort_value
     from windowed k
     join site_urls u on u.workspace_id = ${crawl.workspace_id} and u.id = k.site_url_id
     left join site_page_analyses a on a.workspace_id = u.workspace_id and a.id = k.analysis_id
+    -- The wide reads run for the window's rows only.
+    left join lateral (${taskSetSql(crawl, sql`and t.site_url_id = k.site_url_id`)}) t on true
+    left join lateral (${linkSetSql(crawl, sql`and l.site_url_id = k.site_url_id`)}) l on true
+    cross join lateral (
+      select ${statusColumnsSql({ analysis: 'a.status', task: 't', disposition: 'u.disposition_reason' }, unmonitoredStatus)}
+    ) s
     order by k.sort_value ${direction}, k.site_url_id ${direction}`.execute(db);
   return result.rows;
 }
@@ -341,39 +467,6 @@ export async function currentRuleEvidence(
       and a.id = any(${analysisIds}::uuid[]) and i.rule_id = ${ruleId}
     order by a.id, i.created_at, i.id`.execute(db);
   for (const row of rows) result.set(row.analysis_id, row.evidence);
-  return result;
-}
-
-export type Referrer = { site_url_id: string; url: string };
-
-export async function linkedFrom(db: Database, crawl: Crawl, siteUrlIds: string[]) {
-  const result = new Map<string, Referrer[]>();
-  if (!siteUrlIds.length) return result;
-  const { rows } = await sql<{ site_url_id: string; referrer_id: string; url: string }>`
-    select x.site_url_id, r.id as referrer_id,
-      coalesce(nullif(r.display_url, ''), r.normalized_url) as url
-    from (
-      select u.id as site_url_id, f.referrer_site_url_ids as ids, 0 as source
-      from site_urls u
-      join site_discovery_frontier f
-        on f.workspace_id = u.workspace_id and f.crawl_id = ${crawl.id} and f.url_hash = u.url_hash
-      where u.workspace_id = ${crawl.workspace_id} and u.id = any(${siteUrlIds}::uuid[])
-      union all
-      select o.site_url_id, array[o.parent_site_url_id], 1
-      from site_url_observations o
-      where o.workspace_id = ${crawl.workspace_id} and o.crawl_id = ${crawl.id}
-        and o.site_url_id = any(${siteUrlIds}::uuid[]) and o.parent_site_url_id is not null
-    ) x
-    cross join lateral unnest(x.ids) with ordinality as e(id, position)
-    join site_urls r on r.id = e.id and r.workspace_id = ${crawl.workspace_id}
-    order by x.site_url_id, x.source, e.position`.execute(db);
-  for (const row of rows) {
-    const referrers = result.get(row.site_url_id) ?? [];
-    const known = referrers.some((referrer) => referrer.site_url_id === row.referrer_id);
-    if (!known && referrers.length < MAX_REFERRERS)
-      referrers.push({ site_url_id: row.referrer_id, url: row.url });
-    result.set(row.site_url_id, referrers);
-  }
   return result;
 }
 

@@ -40,4 +40,31 @@ describe('SidebarScrollList', () => {
     rerender(list('/performance'));
     expect(scrollTop).toBe(14);
   });
+
+  it('moves the pill to the row that becomes current after the location key settled', async () => {
+    const list = (current: 'one' | 'two') => (
+      <SidebarScrollList label="Chats" revealKey="/agent/chats/two">
+        <SidebarNavGroup>
+          {(['one', 'two'] as const).map((id) => (
+            <li key={id}>
+              <a href={`/${id}`} aria-current={current === id ? 'page' : undefined}>
+                {id}
+              </a>
+            </li>
+          ))}
+        </SidebarNavGroup>
+      </SidebarScrollList>
+    );
+    const { container, rerender } = render(list('one'));
+    const [one, two] = container.querySelectorAll('a');
+    one!.getBoundingClientRect = () => DOMRect.fromRect({ y: 0, width: 200, height: 54 });
+    two!.getBoundingClientRect = () => DOMRect.fromRect({ y: 54, width: 200, height: 54 });
+    const pill = container.querySelector<HTMLElement>('[data-sidebar-pill]')!;
+
+    rerender(list('two'));
+    await Promise.resolve();
+
+    expect(pill.style.translate).toBe('0px 54px');
+    expect(container.querySelector('nav')!.hasAttribute('data-sidebar-slider')).toBe(true);
+  });
 });

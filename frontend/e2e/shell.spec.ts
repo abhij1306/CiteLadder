@@ -24,9 +24,9 @@ test('the first-load indicator keeps pulsing until the workspace answers', async
     .getByRole('status', { name: 'Loading the Overview' });
   try {
     await expect(indicator).toBeVisible();
-    const block = page.locator('[data-skeleton="overview"] [data-skeleton-block]').first();
+    const sweep = page.locator('[data-skeleton="overview"] .skeleton-sweep').first();
     const shimmer = () =>
-      block.evaluate((element) => getComputedStyle(element, '::after').translate);
+      sweep.evaluate((element) => getComputedStyle(element, '::after').translate);
     const initial = await shimmer();
     await expect.poll(shimmer).not.toBe(initial);
   } finally {

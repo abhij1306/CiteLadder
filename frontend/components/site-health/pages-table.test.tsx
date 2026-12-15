@@ -62,7 +62,6 @@ describe('PagesTable', () => {
       'Issues',
       'Web fundamentals',
       'AEO readiness',
-      'Depth',
       'Inlinks',
       'Last audit',
     ]);
@@ -124,35 +123,6 @@ describe('PagesTable', () => {
     expect(within(row!).queryByText(/confidence/i)).not.toBeInTheDocument();
   });
 
-  it('tells a page not reached from home apart from one without link metrics', () => {
-    renderPages(
-      <PagesTable
-        pages={[
-          page({ title: 'Linked page', inbound_count: 4, depth_from_home: 2 }),
-          page({
-            site_url_id: SOURCE_CRAWL,
-            title: 'Orphan page',
-            inbound_count: 0,
-            depth_from_home: null,
-          }),
-          page({
-            site_url_id: CRAWL,
-            title: 'Unmeasured page',
-            inbound_count: null,
-            depth_from_home: null,
-          }),
-        ]}
-      />,
-    );
-    const depthOf = (title: RegExp) => {
-      const cells = within(screen.getByRole('row', { name: title })).getAllByRole('cell');
-      return cells[6]!.textContent;
-    };
-    expect(depthOf(/Linked page/)).toBe('2');
-    expect(depthOf(/Orphan page/)).toBe('—Not reached');
-    expect(depthOf(/Unmeasured page/)).toContain('Not measured');
-  });
-
   it('renders the not-measured state for an unclassified page (null page_kind)', () => {
     renderPages(<PagesTable pages={[page({ page_kind: null })]} />);
     expect(screen.queryByText('Article')).not.toBeInTheDocument();
@@ -206,32 +176,6 @@ describe('PagesTable', () => {
     expect(screen.queryByText('0')).not.toBeInTheDocument();
     expect(screen.getByText('Blocked')).toBeInTheDocument();
     expect(screen.getAllByText('Not measured').length).toBeGreaterThan(0);
-  });
-
-  it('names where a failing URL is linked from, and only for a failing URL', () => {
-    const referrers = [
-      { site_url_id: UUID, url: 'https://example.com/' },
-      { site_url_id: SOURCE_CRAWL, url: 'https://example.com/docs' },
-    ];
-    renderPages(
-      <PagesTable
-        pages={[
-          page({
-            display_url: 'https://example.com/gone',
-            analysis_status: 'error',
-            linked_from: referrers,
-          }),
-          page({
-            site_url_id: SOURCE_CRAWL,
-            display_url: 'https://example.com/fine',
-            linked_from: referrers,
-          }),
-        ]}
-      />,
-    );
-    expect(screen.getAllByText(/^Linked from/u).map((node) => node.textContent)).toEqual([
-      'Linked from https://example.com/ and 1 more',
-    ]);
   });
 
   it('opens the page drawer in place when the row or its title is clicked', () => {

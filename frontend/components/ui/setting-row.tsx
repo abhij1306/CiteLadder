@@ -14,6 +14,7 @@ import { Check, Pencil, Trash2, X } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 
 import './setting-row.css';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export function SettingsGroup({
   title,
@@ -41,7 +42,7 @@ export function SettingsGroup({
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h2
             id={titleId}
-            className="text-label text-ink flex min-w-0 items-center gap-2 break-words"
+            className={cn(textRoleClass('label'), 'flex min-w-0 items-center gap-2 break-words')}
           >
             <span>
               {title}
@@ -81,7 +82,11 @@ export function SettingRows({
       role={label ? 'group' : undefined}
     >
       {children}
-      {foot ? <div className="flex flex-wrap items-center justify-end gap-2">{foot}</div> : null}
+      {foot ? (
+        <div data-setting-foot="" className="flex flex-wrap items-center justify-end gap-2">
+          {foot}
+        </div>
+      ) : null}
     </SectionBleed>
   );
 }
@@ -104,6 +109,7 @@ export function SettingRow({
   action,
   control,
   width = 'standard',
+  actionWidth,
   children,
 }: Readonly<{
   label: ReactNode;
@@ -112,17 +118,35 @@ export function SettingRow({
   width?: keyof typeof CONTROL_WIDTH;
   value?: ReactNode;
   action?: ReactNode;
+  actionWidth?: keyof typeof CONTROL_WIDTH;
   children?: ReactNode;
 }>) {
   const hasValue = value !== undefined && value !== null;
+  const bare = !control && (description === undefined || description === null);
   return (
     <div data-setting-row="" className="grid min-h-13 min-w-0 content-center gap-3">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2">
-        <RowName label={label} description={description} />
+      <div
+        className={cn(
+          'flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2',
+          bare && 'phone:flex-wrap flex-nowrap',
+          bare && hasValue && 'phone:items-center items-baseline',
+        )}
+      >
+        <RowName label={label} description={description} fit={bare} />
         {hasValue || action ? (
-          <div className="phone:ms-0 phone:justify-start ms-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
+          <div
+            className={cn(
+              'phone:ms-0 phone:justify-start ms-auto flex max-w-full min-w-0 flex-wrap items-center gap-2',
+              actionWidth ? CONTROL_WIDTH[actionWidth] : 'justify-end',
+            )}
+          >
             {hasValue ? (
-              <div className="text-body text-ink-2 phone:text-start min-w-0 text-end break-words">
+              <div
+                className={cn(
+                  textRoleClass('description'),
+                  'phone:text-start min-w-0 text-end break-words',
+                )}
+              >
                 {value}
               </div>
             ) : null}
@@ -152,7 +176,7 @@ const FIELD_LAYOUT = {
   wide: {
     row: cn(INLINE_ROW, 'items-center'),
     label: 'flex-1',
-    control: 'w-80 max-w-full *:w-full',
+    control: cn(CONTROL_WIDTH.standard, 'max-w-full *:w-full'),
   },
   fill: {
     row: cn(INLINE_ROW, 'items-baseline'),
@@ -190,11 +214,11 @@ export function SettingField({
   return (
     <div data-setting-row="" className={layout.row}>
       <div className={cn('grid min-w-0 basis-60 content-start gap-0.5', layout.label)}>
-        <label htmlFor={id} className="text-label text-ink">
+        <label htmlFor={id} className={textRoleClass('label')}>
           <FieldName label={label} required={required} />
         </label>
         {hint ? (
-          <p id={hintId} className="text-caption text-ink-2">
+          <p id={hintId} className={textRoleClass('caption')}>
             {hint}
           </p>
         ) : null}
@@ -207,12 +231,21 @@ export function SettingField({
   );
 }
 
-function RowName({ label, description }: Readonly<{ label: ReactNode; description?: ReactNode }>) {
+function RowName({
+  label,
+  description,
+  fit,
+}: Readonly<{ label: ReactNode; description?: ReactNode; fit: boolean }>) {
   return (
-    <div className="grid min-w-0 flex-1 basis-60 gap-0.5">
-      <div className="text-label text-ink">{label}</div>
+    <div
+      className={cn(
+        'grid min-w-0 flex-1 basis-60 gap-0.5',
+        fit && 'phone:basis-60 phone:min-w-0 min-w-max basis-auto',
+      )}
+    >
+      <div className={textRoleClass('label')}>{label}</div>
       {description === undefined || description === null ? null : (
-        <div className="text-caption text-ink-2 min-w-0 break-words">{description}</div>
+        <div className={cn(textRoleClass('caption'), 'min-w-0 break-words')}>{description}</div>
       )}
     </div>
   );

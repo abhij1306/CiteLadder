@@ -164,7 +164,7 @@ export function AreaChart({
   };
   const note = legend ? breakNote : 'caption';
   return (
-    <ChartFrame height={heightRole} summary={summarise(label, data, lines, shown)}>
+    <ChartFrame height={heightRole} summary={summarise({ label, data, lines, shown })}>
       <div className="flex min-w-0 flex-col gap-4">
         {legend ? (
           <div className="flex min-w-0 items-start justify-between gap-4">
@@ -246,6 +246,7 @@ function AreaPlot({
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
       role="group"
       aria-label={label}
+      data-chart-plot=""
       className={cn('w-full', CHART_HEIGHT_CLASS[heightRole])}
     >
       <RechartsAreaChart

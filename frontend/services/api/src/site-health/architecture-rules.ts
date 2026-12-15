@@ -19,7 +19,14 @@ const p = policy.site_health.architecture;
 
 type KindRow = ReturnType<typeof buildArchitecture>['page_kinds'][number];
 type Sample = Pick<PageListEvidence, 'pages'> | Pick<UnhubbedPageKindEvidence, 'page_kinds'>;
-const pageSample = (pages: PageListEvidence['pages']) => ({ pages });
+const pageSample = (pages: PageListEvidence['pages']) => ({
+  pages: pages.map(({ site_url_id, url, title, page_kind }) => ({
+    site_url_id,
+    url,
+    title,
+    page_kind,
+  })),
+});
 const evidencePage = (page: ArchitecturePage) => ({
   site_url_id: page.id,
   url: page.url,
@@ -170,7 +177,7 @@ function unreachableFromHome(
   const unreachable = pages.filter(
     (page) =>
       page.page_kind !== 'homepage' &&
-      page.depth_from_home === null &&
+      page.reachable_from_home !== true &&
       byId.get(page.site_url_id)!.inbound > 0,
   );
   const result = evaluation(
@@ -181,7 +188,7 @@ function unreachableFromHome(
     true,
   );
   if (result.outcome === 'unknown') return result;
-  if (!pages.some((page) => page.depth_from_home === 0))
+  if (!pages.some((page) => page.page_kind === 'homepage' && page.reachable_from_home === true))
     return {
       ...result,
       outcome: 'unknown',
@@ -201,15 +208,6 @@ export function architectureRules(
   const byId = new Map(source.map((page) => [page.id, page]));
   const parents = new Map(pages.map((page) => [page.site_url_id, page.parent_site_url_id]));
   return [
-    evaluation(
-      'architecture.excessive_depth',
-      pages.filter(
-        (page) => page.depth_from_home !== null && page.depth_from_home >= p.excessive_depth_min,
-      ),
-      pageSample,
-      coverage,
-      true,
-    ),
     evaluation(
       'architecture.breadcrumb_hierarchy_conflict',
       pages.filter(

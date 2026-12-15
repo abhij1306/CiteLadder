@@ -1,7 +1,6 @@
 import { Absence } from '@/components/ui/absence';
 import { Button } from '@/components/ui/button';
 import { Disclosure } from '@/components/ui/disclosure';
-import { Icon } from '@/components/ui/icon';
 import { Inline, Stack } from '@/components/ui/layout';
 import { Pressable } from '@/components/ui/pressable';
 import { StatusMark } from '@/components/ui/status-mark';
@@ -16,7 +15,6 @@ import {
   type AgentPageField,
 } from '@/lib/agent/page-workspace';
 import type { AgentRevision, AgentSuggestion } from '@/lib/api/agent';
-import { X } from '@/lib/icons';
 
 import type { HighlightAct } from './editor-highlights';
 
@@ -88,7 +86,6 @@ function Proposal({
             aria-label={`Dismiss suggestion: ${label}`}
             onClick={() => onAct(suggestion.id, 'dismiss')}
           >
-            <Icon icon={X} />
             Dismiss
           </Button>
         </Inline>

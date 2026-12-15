@@ -10,7 +10,7 @@ import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
 import { useToast } from '@/components/ui/toast';
 import { Text } from '@/components/ui/typography';
-import { projectMutations, projectQueries } from '@/lib/api/projects';
+import { projectKnowledgeMutations, projectKnowledgeQueries } from '@/lib/api/project-knowledge';
 import { formatCount } from '@/lib/format';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 
@@ -35,7 +35,7 @@ function groupState(prompts: readonly Prompt[], checked: ReadonlySet<string>) {
 
 export function FactPromptsDialog({ onClose }: Readonly<{ onClose: () => void }>) {
   const scope = useProjectScope();
-  const query = useQuery(projectQueries.factCheckPrompts(scope));
+  const query = useQuery(projectKnowledgeQueries.factCheckPrompts(scope));
   return (
     <Dialog
       open
@@ -44,7 +44,13 @@ export function FactPromptsDialog({ onClose }: Readonly<{ onClose: () => void }>
         if (!open) onClose();
       }}
       title="Fact-check these prompts"
-      footer={query.data ? undefined : <Button onClick={onClose}>Cancel</Button>}
+      footer={
+        query.data ? undefined : (
+          <Button variant="quiet" onClick={onClose}>
+            Cancel
+          </Button>
+        )
+      }
     >
       {query.isPending ? <StateBlock kind="loading" label="Loading prompts…" /> : null}
       {query.isError ? (
@@ -66,7 +72,7 @@ function PromptPicker({
 }: Readonly<{ list: FactCheckPromptList; onClose: () => void }>) {
   const scope = useProjectScope();
   const { notify } = useToast();
-  const save = useMutation(projectMutations.setFactCheckPrompts(scope));
+  const save = useMutation(projectKnowledgeMutations.setFactCheckPrompts(scope));
   const [checked, setChecked] = useState(
     () => new Set(list.prompts.filter((prompt) => prompt.checked).map((prompt) => prompt.id)),
   );

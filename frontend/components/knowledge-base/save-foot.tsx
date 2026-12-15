@@ -1,8 +1,6 @@
 import { useId } from 'react';
 
-import { Save } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
 import { Tooltip } from '@/components/ui/tooltip';
 
 const NO_CHANGES = 'No changes to save';
@@ -24,7 +22,6 @@ export function SaveFoot({
           aria-describedby={reasonId}
           aria-label={label}
         >
-          <Icon icon={Save} />
           Save
         </Button>
       </Tooltip>
@@ -41,7 +38,6 @@ export function SaveFoot({
       pendingLabel="Saving…"
       aria-label={label}
     >
-      <Icon icon={Save} />
       Save
     </Button>
   );

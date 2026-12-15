@@ -273,7 +273,7 @@ describe('apiClient', () => {
 
   it('httpErrorStatus reads status from ApiError and duck-typed errors', async () => {
     const { ApiError, httpErrorStatus } = await import('./client');
-    expect(httpErrorStatus(new ApiError('x', 403, '{}'))).toBe(403);
+    expect(httpErrorStatus(new ApiError({ message: 'x', status: 403, body: '{}' }))).toBe(403);
     expect(httpErrorStatus({ status: 401 })).toBe(401);
     expect(httpErrorStatus(new Error('no'))).toBeUndefined();
   });

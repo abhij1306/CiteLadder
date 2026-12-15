@@ -21,7 +21,11 @@ export type Read<T> =
 
 export type ChannelAction =
   | Readonly<{ kind: 'launch' }>
-  | Readonly<{ kind: 'link'; label: string; href: string }>;
+  | Readonly<{ kind: 'link'; verb: ChannelVerb; label: string; href: string }>
+  | Readonly<{ kind: 'source'; provider: 'gsc' | 'ga4' }>
+  | Readonly<{ kind: 'crawl-logs' }>;
+
+export type ChannelVerb = 'add' | 'run' | 'import';
 
 export type ChannelStamp =
   | Readonly<{ kind: 'at'; verb: string; at: string }>
@@ -76,7 +80,12 @@ const missing = (
   action: ChannelAction | null = null,
 ): ChannelState => ({ kind: 'missing', absence, action });
 
-const link = (label: string, href: string): ChannelAction => ({ kind: 'link', label, href });
+const link = (verb: ChannelVerb, label: string, href: string): ChannelAction => ({
+  kind: 'link',
+  verb,
+  label,
+  href,
+});
 
 function fromRead<T>(read: Read<T>, state: (data: T) => ChannelState): ChannelState {
   if (read.kind === 'loaded') return state(read.data);
@@ -97,7 +106,7 @@ function answersState({ data, visibility }: ChannelInputs): ChannelState {
   const run = data.measurement;
   if (!run) {
     if (data.active_prompt_count === 0)
-      return missing('not_run', link('Add prompts', PROMPT_BUILDER_HREF));
+      return missing('not_run', link('add', 'Add prompts', PROMPT_BUILDER_HREF));
     if (data.next_action.kind === 'audit_running') return { kind: 'working', label: 'Running' };
     return missing('not_run', { kind: 'launch' });
   }
@@ -152,7 +161,7 @@ function websiteState({ site }: ChannelInputs): ChannelState {
   return fromRead(site, ({ crawl, phase, score_summary: scores }) => {
     if (phase === 'discovering' || phase === 'analyzing')
       return { kind: 'working', label: 'Crawling' };
-    if (!crawl?.completed_at) return missing('not_run', link('Run crawl', '/site'));
+    if (!crawl?.completed_at) return missing('not_run', link('run', 'Run crawl', '/site'));
     if (!scores) return missing('unavailable');
     const fundamentals = formatScore(scores.web_fundamentals_score);
     const readiness = formatScore(scores.aeo_readiness_score);
@@ -170,7 +179,7 @@ function websiteState({ site }: ChannelInputs): ChannelState {
 function shoppingState({ shopping }: ChannelInputs): ChannelState {
   return fromRead(shopping, (overview) => {
     if (overview.executions === 0)
-      return missing('not_run', link('Import Shopify store', '/products'));
+      return missing('not_run', link('import', 'Import Shopify store', '/products'));
     const owned = overview.brands.find((brand) => brand.owned)?.share_of_shelf ?? null;
     return {
       kind: 'live',
@@ -190,7 +199,7 @@ function shoppingState({ shopping }: ChannelInputs): ChannelState {
 function searchState({ search }: ChannelInputs): ChannelState {
   return fromRead(search, ({ selected, coverage }) => {
     if (selected.evidence_state === 'not_run')
-      return missing('not_connected', link('Connect Search Console', '/performance'));
+      return missing('not_connected', { kind: 'source', provider: 'gsc' });
     const { clicks, impressions } = selected.totals;
     const value = [
       clicks === null ? null : pluralCount(clicks, 'click'),
@@ -209,8 +218,7 @@ function searchState({ search }: ChannelInputs): ChannelState {
 
 function referralState({ analytics }: ChannelInputs): ChannelState {
   return fromRead(analytics, ({ connected, visits, day }) => {
-    if (!connected)
-      return missing('not_connected', link('Connect Google Analytics', '/ai-traffic'));
+    if (!connected) return missing('not_connected', { kind: 'source', provider: 'ga4' });
     if (!day) return missing('not_measured');
     return {
       kind: 'live',
@@ -224,7 +232,7 @@ function referralState({ analytics }: ChannelInputs): ChannelState {
 function crawlerState({ traffic }: ChannelInputs): ChannelState {
   return fromRead(traffic, ({ crawl }) => {
     if (crawl.connection === 'not_connected')
-      return missing('not_connected', link('Connect crawl logs', '/ai-traffic'));
+      return missing('not_connected', { kind: 'crawl-logs' });
     if (crawl.connection === 'awaiting_data' || !crawl.last_processed_at)
       return { kind: 'working', label: 'Awaiting data' };
     return {

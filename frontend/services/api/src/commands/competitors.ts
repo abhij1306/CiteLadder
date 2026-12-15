@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 
+import { flagCommonWords } from '../analysis/common-words.ts';
 import type { Database } from '../db/database.ts';
 import type { ProjectScope } from '../projects/brand-profile.ts';
 import * as suggestions from '../projects/competitor-suggestions.ts';
@@ -13,6 +14,11 @@ const scopeOf = (actor: CompetitorWriter, projectId: string): ProjectScope => ({
   workspaceId: actor.workspaceId,
   projectId,
 });
+async function flagged<T>(db: Database, scope: ProjectScope, saved: Promise<T>): Promise<T> {
+  const result = await saved;
+  await flagCommonWords(db, scope);
+  return result;
+}
 const decisionOf = (actor: CompetitorWriter, projectId: string) => ({
   ...scopeOf(actor, projectId),
   userId: actor.userId,
@@ -24,7 +30,8 @@ export function addCompetitor(
   projectId: string,
   input: z.output<typeof competitors.competitorCreate>,
 ) {
-  return competitors.addCompetitor(db, scopeOf(actor, projectId), input);
+  const scope = scopeOf(actor, projectId);
+  return flagged(db, scope, competitors.addCompetitor(db, scope, input));
 }
 
 export function updateCompetitor(
@@ -34,7 +41,8 @@ export function updateCompetitor(
   competitorId: string,
   input: z.output<typeof competitors.competitorUpdate>,
 ) {
-  return competitors.updateCompetitor(db, scopeOf(actor, projectId), competitorId, input);
+  const scope = scopeOf(actor, projectId);
+  return flagged(db, scope, competitors.updateCompetitor(db, scope, competitorId, input));
 }
 
 export function saveCompetitorList(
@@ -43,7 +51,8 @@ export function saveCompetitorList(
   projectId: string,
   items: Parameters<typeof competitors.saveCompetitorList>[2],
 ) {
-  return competitors.saveCompetitorList(db, scopeOf(actor, projectId), items);
+  const scope = scopeOf(actor, projectId);
+  return flagged(db, scope, competitors.saveCompetitorList(db, scope, items));
 }
 
 export function removeCompetitor(
@@ -61,7 +70,11 @@ export function acceptSuggestion(
   projectId: string,
   candidateId: string,
 ) {
-  return suggestions.acceptSuggestion(db, decisionOf(actor, projectId), candidateId);
+  return flagged(
+    db,
+    scopeOf(actor, projectId),
+    suggestions.acceptSuggestion(db, decisionOf(actor, projectId), candidateId),
+  );
 }
 
 export function rejectSuggestion(

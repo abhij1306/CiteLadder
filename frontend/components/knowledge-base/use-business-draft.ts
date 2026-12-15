@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 
-import { projectMutations, projectQueries } from '@/lib/api/projects';
+import { projectKnowledgeMutations, projectKnowledgeQueries } from '@/lib/api/project-knowledge';
 import {
   businessDraft,
   mapChanges,
@@ -14,8 +14,8 @@ export function useBusinessDraft({
   workspaceId,
 }: Readonly<{ projectId: string; workspaceId: string }>) {
   const scope = { workspaceId, projectId };
-  const profileQuery = useQuery(projectQueries.brandProfile(scope));
-  const mapQuery = useQuery(projectQueries.businessMap(scope));
+  const profileQuery = useQuery(projectKnowledgeQueries.brandProfile(scope));
+  const mapQuery = useQuery(projectKnowledgeQueries.businessMap(scope));
   const saved = useMemo(
     () =>
       profileQuery.data && mapQuery.data ? businessDraft(profileQuery.data, mapQuery.data) : null,
@@ -27,7 +27,7 @@ export function useBusinessDraft({
   const mapUpdate = edited && saved ? mapChanges(edited, saved) : null;
   const dirty = Object.keys(profileUpdate).length > 0 || mapUpdate !== null;
 
-  const saveBusiness = useMutation(projectMutations.saveBusiness(scope));
+  const saveBusiness = useMutation(projectKnowledgeMutations.saveBusiness(scope));
   const save = {
     isPending: saveBusiness.isPending,
     error: saveBusiness.error,

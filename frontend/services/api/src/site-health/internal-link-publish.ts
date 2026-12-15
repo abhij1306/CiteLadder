@@ -10,7 +10,9 @@ import { sql } from 'kysely';
 
 import { policy } from '../config.ts';
 import { record } from '../db/json.ts';
+import type { Database } from '../db/database.ts';
 import type { Executor } from '../queue/executor.ts';
+import type { QueueTask } from '../queue/task-queue.ts';
 import { payloadString, taskProject } from '../queue/executor.ts';
 import { enqueueTask } from '../queue/enqueue.ts';
 import type { LinkCandidate } from './internal-link-candidates.ts';
@@ -112,18 +114,21 @@ function resolveCandidate(
   };
 }
 
-function linkState(diagnostics: Diagnostics, omittedPages: unknown) {
+function linkState(diagnostics: Diagnostics, incomplete: boolean) {
   if (diagnostics.pending) return 'running';
   if (diagnostics.candidates && diagnostics.unavailable === diagnostics.candidates)
     return 'unavailable';
-  if (diagnostics.unavailable || Number(omittedPages)) return 'partial';
+  if (diagnostics.unavailable || incomplete) return 'partial';
   return 'completed';
 }
 
-function dedupeOverlaps(links: InternalLink[], perTarget: number, diagnostics: Diagnostics) {
+type Caps = { perTarget: number; anchorReuse: number };
+
+function dedupeOverlaps(links: InternalLink[], caps: Caps, diagnostics: Diagnostics) {
   const anchorStart = (link: InternalLink) => link.placement!.start + link.placement!.anchor_start;
   const recommendations: InternalLink[] = [];
   const kept = new Map<string, number>();
+  const anchors = new Map<string, number>();
   for (const link of links.toSorted(
     (a, b) =>
       b.usefulness - a.usefulness ||
@@ -140,10 +145,14 @@ function dedupeOverlaps(links: InternalLink[], perTarget: number, diagnostics: D
       );
     });
     const targetCount = kept.get(link.target.analysis_id) ?? 0;
+    const anchorKey = `${link.target.analysis_id}\0${link.anchor.toLocaleLowerCase().replaceAll(/\s+/gu, ' ')}`;
+    const anchorCount = anchors.get(anchorKey) ?? 0;
     if (overlaps) countReason(diagnostics, 'overlapping_placement');
-    else if (targetCount >= perTarget) countReason(diagnostics, 'target_cap');
+    else if (targetCount >= caps.perTarget) countReason(diagnostics, 'target_cap');
+    else if (anchorCount >= caps.anchorReuse) countReason(diagnostics, 'anchor_reuse');
     else {
       kept.set(link.target.analysis_id, targetCount + 1);
+      anchors.set(anchorKey, anchorCount + 1);
       recommendations.push(link);
     }
   }
@@ -160,7 +169,10 @@ export function projectLinks(manifest: Record<string, unknown>, outcomes: Map<st
   const candidates = manifest.candidates as LinkCandidate[];
   const frozen = record(manifest.policy);
   const threshold = Number(frozen.accept_threshold);
-  const perTarget = Number(frozen.max_links_per_target);
+  const caps = {
+    perTarget: Number(frozen.max_links_per_target),
+    anchorReuse: Number(frozen.max_anchor_reuse_per_target),
+  };
   const diagnostics = emptyDiagnostics(candidates.length);
   const sourcesWithoutPassages = [...pages.values()].filter(
     (page) => !page.source_passages?.length,
@@ -175,12 +187,28 @@ export function projectLinks(manifest: Record<string, unknown>, outcomes: Map<st
     const link = resolveCandidate(candidate, outcome, pages, threshold, diagnostics);
     if (link) links.push(link);
   }
-  const state = linkState(diagnostics, manifest.omitted_pages);
+  const state = linkState(
+    diagnostics,
+    Number(manifest.omitted_pages) > 0 || Number(manifest.unscored_sources) > 0,
+  );
   return {
-    recommendations: dedupeOverlaps(links, perTarget, diagnostics),
+    recommendations: dedupeOverlaps(links, caps, diagnostics),
     diagnostics: { ...diagnostics, sources_without_passages: sourcesWithoutPassages },
     state,
   };
+}
+
+export async function holdsLease(trx: Database, task: QueueTask) {
+  return !!(await trx
+    .selectFrom('analytics_tasks')
+    .select('id')
+    .where('id', '=', task.id)
+    .where('workspace_id', '=', task.workspace_id)
+    .where('lease_owner', '=', task.lease_owner)
+    .where('status', '=', policy.task_queue.statuses.running)
+    .where('lease_expires_at', '>', sql<Date>`clock_timestamp()`)
+    .forUpdate()
+    .executeTakeFirst());
 }
 
 export const publishInternalLinks: Executor = async (task, { db, checkCancelled }) => {
@@ -189,16 +217,7 @@ export const publishInternalLinks: Executor = async (task, { db, checkCancelled 
   if (!runId) throw new Error('Internal link publication missing run');
   await checkCancelled('publication');
   await db.transaction().execute(async (trx) => {
-    const lease = await trx
-      .selectFrom('analytics_tasks')
-      .select('id')
-      .where('id', '=', task.id)
-      .where('lease_owner', '=', task.lease_owner)
-      .where('status', '=', policy.task_queue.statuses.running)
-      .where('lease_expires_at', '>', sql<Date>`clock_timestamp()`)
-      .forUpdate()
-      .executeTakeFirst();
-    if (!lease) return;
+    if (!(await holdsLease(trx, task))) return;
     const run = await trx
       .selectFrom('site_internal_link_runs')
       .selectAll()

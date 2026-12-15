@@ -21,7 +21,13 @@ afterAll(async () => {
   await db.destroy();
 });
 
-async function derive(tenant: Tenant, auditId: string, engine: string, rawResponse: unknown) {
+async function derive(
+  tenant: Tenant,
+  auditId: string,
+  engine: string,
+  rawResponse: unknown,
+  answer = 'Acme and Rival both make good road shoes.',
+) {
   const { taskId } = await fixtures.execution(tenant, { auditId, engine, analysis: null });
   const artifactId = randomUUID();
   await db
@@ -34,7 +40,7 @@ async function derive(tenant: Tenant, auditId: string, engine: string, rawRespon
       logical_engine: engine,
       transport_provider: 'dataforseo',
       transport_model: 'test-model',
-      answer_text: 'Acme and Rival both make good road shoes.',
+      answer_text: answer,
       search_used: true,
       citations: JSON.stringify([{ url: 'https://rival.example/shoes', title: 'Rival shoes' }]),
       provider_metadata: JSON.stringify({ raw_response: rawResponse }),
@@ -118,6 +124,30 @@ describe('ads persistence', () => {
       .where('ra.task_id', '=', taskId)
       .execute();
     expect(citations).toEqual([{ url: 'https://rival.example/shoes' }]);
+  });
+
+  it('persists an uncited answer link as an inline-link citation beside the provider citation', async () => {
+    const tenant = await fixtures.tenant();
+    const auditId = await fixtures.audit(tenant, { configuration: CONFIGURATION });
+    const taskId = await derive(
+      tenant,
+      auditId,
+      'chatgpt_search',
+      {},
+      'Try the [trail guide](https://acme.example/trail) or [Rival](https://rival.example/shoes).',
+    );
+    const citations = await db
+      .selectFrom('citations')
+      .innerJoin('response_analyses as ra', 'ra.id', 'citations.analysis_id')
+      .select(['citations.url', 'citations.citation_origin', 'citations.is_owned'])
+      .where('ra.task_id', '=', taskId)
+      .orderBy('citations.ordinal')
+      .execute();
+    expect(citations).toEqual([
+      { url: 'https://rival.example/shoes', citation_origin: 'provider', is_owned: false },
+      { url: 'https://acme.example/trail', citation_origin: 'inline_link', is_owned: true },
+    ]);
+    expect(await analysisOf(taskId)).toMatchObject({ citation_count: 2, brand_mentioned: false });
   });
 
   it('marks zero ads as observed only when the answer was parsed for ads', async () => {

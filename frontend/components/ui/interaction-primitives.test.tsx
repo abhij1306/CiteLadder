@@ -1,15 +1,15 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef, useState } from 'react';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vite-plus/test';
 
 import { Button } from './button';
 import { Checkbox } from './checkbox';
 import { ChipInput, type ChipItem } from './chip-input';
-import { CsvImportFileInput } from './csv-import';
+import { FilePicker } from './file-picker';
 import { RadioGroup } from './radio-group';
 import { SearchField } from './search-field';
-import { TabPanel, Tabs } from './tabs';
+import { TabPanel, TabRow, Tabs, TabsRoot } from './tabs';
 
 describe('authenticated interaction primitives', () => {
   it('swallows clicks, keys and form submits while pending and keeps keyboard focus', async () => {
@@ -112,6 +112,36 @@ describe('authenticated interaction primitives', () => {
     expect(list.scrollLeft).toBe(280);
     await user.keyboard('{ArrowLeft}');
     expect(list.scrollLeft).toBe(0);
+  });
+
+  it('glides the line-tab underline to the selected tab and hides it when the tab has no width', async () => {
+    const user = userEvent.setup();
+    function Harness() {
+      const [value, setValue] = useState<'one' | 'two'>('one');
+      return (
+        <TabsRoot value={value} onValueChange={setValue}>
+          <TabRow
+            ariaLabel="Views"
+            items={[
+              { value: 'one', label: 'One' },
+              { value: 'two', label: 'Two' },
+            ]}
+          />
+        </TabsRoot>
+      );
+    }
+    const { container } = render(<Harness />);
+    const list = screen.getByRole('tablist');
+    const glider = container.querySelector<HTMLElement>('[data-tab-glider]');
+    expect(list).not.toHaveAttribute('data-tab-glide');
+    const two = screen.getByRole('tab', { name: 'Two' });
+    two.getBoundingClientRect = () => DOMRect.fromRect({ x: 80.4, y: 0, width: 60.6, height: 40 });
+    await user.click(two);
+    expect(list).toHaveAttribute('data-tab-glide');
+    expect(glider?.style.translate).toBe('80.4px');
+    expect(glider?.style.width).toBe('60.6px');
+    await user.click(screen.getByRole('tab', { name: 'One' }));
+    expect(list).not.toHaveAttribute('data-tab-glide');
   });
 
   it('scrolls the page on PageDown from a tab and keeps the selection', async () => {
@@ -219,8 +249,7 @@ describe('authenticated interaction primitives', () => {
 
   it('resets the CSV field after forwarding its selected file', () => {
     const onSelect = vi.fn();
-    const inputRef = createRef<HTMLInputElement>();
-    render(<CsvImportFileInput inputRef={inputRef} onSelect={onSelect} />);
+    render(<FilePicker label="CSV file" accept=".csv" fileName={null} onSelect={onSelect} />);
     const input = screen.getByLabelText('CSV file');
     const file = new File(['text'], 'prompts.csv', { type: 'text/csv' });
 

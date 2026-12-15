@@ -2,8 +2,7 @@ export const agentContext = {
   content_context_status_included: 'included',
   content_context_status_unavailable: 'unavailable',
   content_context_max_pages: 10,
-  content_context_background_max_pages: 100,
-  content_context_read_batch_size: 100,
+  content_context_candidate_margin: 20,
   context_max_h1: 3,
   context_max_h2: 8,
   content_context_per_page_body_chars: 2000,
@@ -17,6 +16,6 @@ export const agentContext = {
   content_score_url: 10,
   content_score_body: 2,
   content_score_monitored: 5,
-  content_crawl_fragment_selection_version: 'crawl-fragment-selection-1',
+  content_crawl_fragment_selection_version: 'crawl-fragment-selection-2',
   content_context_version: 'content-context-v1',
 };

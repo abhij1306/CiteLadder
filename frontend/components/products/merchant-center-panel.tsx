@@ -32,15 +32,15 @@ const ISSUE_COLUMNS: readonly DataTableColumn[] = [
 
 const countries = (list: readonly string[]) => list.join(', ');
 
-function statusRows(merchant: CommerceMerchantCenter | null) {
-  if (merchant?.kind !== 'listed') return [];
+function statusRows(merchant: CommerceMerchantCenter) {
+  if (merchant.kind !== 'listed') return [];
   return merchant.offers.flatMap((offer) =>
     offer.destinations.map((destination) => ({ offer: offer.offer_id, ...destination })),
   );
 }
 
-function issueRows(merchant: CommerceMerchantCenter | null) {
-  if (merchant?.kind !== 'listed') return [];
+function issueRows(merchant: CommerceMerchantCenter) {
+  if (merchant.kind !== 'listed') return [];
   return merchant.offers.flatMap((offer) =>
     offer.issues.map((issue) => ({ offer: offer.offer_id, ...issue })),
   );

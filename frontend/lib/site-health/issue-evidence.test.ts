@@ -141,19 +141,15 @@ describe('evidenceFacts', () => {
           title: 'June - "Win-a-Net" Contest Winner Announced',
           page_kind: 'article',
           site_url_id: 'a80abae1-a069-4f97-a5bd-76d3fc7d041a',
-          depth_from_home: 5,
         },
       ],
       page_kind_counts: { article: 11 },
       coverage_state: 'complete',
     };
-    expect(evidenceFacts('architecture.excessive_depth', evidence)).toEqual([
-      '/blogs/news/june-contest-winner-announced (5 clicks)',
-    ]);
     expect(evidenceFacts('architecture.orphan_pages', evidence)).toEqual([
       '/blogs/news/june-contest-winner-announced',
     ]);
-    expect(siteLevelEvidence('architecture.excessive_depth', evidence)).toEqual({
+    expect(siteLevelEvidence('architecture.orphan_pages', evidence)).toEqual({
       kind: 'pages',
       total: 11,
       pages: [
@@ -162,7 +158,6 @@ describe('evidenceFacts', () => {
           url: 'https://www.acme.com/blogs/news/june-contest-winner-announced',
           title: 'June - "Win-a-Net" Contest Winner Announced',
           pageKind: 'article',
-          clicksFromHome: 5,
         },
       ],
       sections: [],
@@ -196,7 +191,6 @@ describe('evidenceFacts', () => {
           url: 'https://www.thenetreturn.com/products/net',
           title: 'Net',
           pageKind: 'product',
-          clicksFromHome: null,
         },
       ],
       sections: [],
@@ -287,7 +281,6 @@ describe('evidenceFacts', () => {
               url: 'https://shop.example/',
               title: 'Example Shop',
               pageKind: 'homepage',
-              clicksFromHome: null,
             },
           ],
         },

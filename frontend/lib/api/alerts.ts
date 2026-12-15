@@ -9,6 +9,7 @@ import { strictValidate } from '@citeladder/contracts/validation';
 
 import { apiClient } from './client';
 import { queryKeys } from './query-keys';
+import { afterMutation } from './mutation-callbacks';
 
 const settingsPath = (projectId: string) => `/projects/${projectId}/alerts/settings`;
 const WEBHOOK_PATH = '/alerts/slack-webhook';
@@ -47,25 +48,22 @@ export const alertMutations = {
   save: (projectId: string) =>
     mutationOptions({
       mutationFn: (request: AlertSettingsRequest) => alertsApi.save(projectId, request),
-      // oxlint-disable-next-line max-params
-      onSuccess: (settings, _request, _result, { client }) => {
+      onSuccess: afterMutation(({ client, data: settings }) => {
         client.setQueryData(queryKeys.alerts.settings(projectId), settings);
-      },
+      }),
     }),
   saveWebhook: (workspaceId: string) =>
     mutationOptions({
       mutationFn: (url: string) => alertsApi.saveWebhook(workspaceId, url),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_data, _url, _result, { client }) => {
+      onSuccess: afterMutation(({ client }) => {
         void client.invalidateQueries({ queryKey: queryKeys.alerts.all });
-      },
+      }),
     }),
   removeWebhook: (workspaceId: string) =>
     mutationOptions({
       mutationFn: () => alertsApi.removeWebhook(workspaceId),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_data, _input, _result, { client }) => {
+      onSuccess: afterMutation(({ client }) => {
         void client.invalidateQueries({ queryKey: queryKeys.alerts.all });
-      },
+      }),
     }),
 };

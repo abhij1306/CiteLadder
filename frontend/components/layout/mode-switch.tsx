@@ -2,7 +2,7 @@ import { Link, useLocation } from 'react-router-dom';
 
 import { SidebarModeSegment, SidebarModeTrack } from '@/components/ui/sidebar';
 import { SidebarRowTooltip } from '@/components/ui/sidebar-tooltip';
-import { ICONS, PanelsTopLeft, type IconGlyph } from '@/lib/icons';
+import { ICONS, PanelsTopLeft, type IconGlyph } from '@/lib/icons-shell';
 import { MODE_HOMES, navigationMode, type NavigationMode } from '@/lib/navigation/app-routes';
 import { scopedNavigationDestination } from '@/lib/navigation/project-destination';
 import { useNavScope } from '@/lib/project/project-context';
@@ -24,12 +24,12 @@ export function ModeSwitch({ rail }: Readonly<{ rail: boolean }>) {
           <SidebarRowTooltip key={mode} label={label}>
             <SidebarModeSegment asChild current={selected} rail={rail}>
               <Link
-                to={scopedNavigationDestination(
-                  MODE_HOMES[mode],
-                  'project',
-                  activeProjectId,
-                  activeWorkspaceId,
-                )}
+                to={scopedNavigationDestination({
+                  href: MODE_HOMES[mode],
+                  scope: 'project',
+                  projectId: activeProjectId,
+                  workspaceId: activeWorkspaceId,
+                })}
                 aria-current={selected ? 'true' : undefined}
               >
                 {rail ? <Icon aria-hidden /> : null}

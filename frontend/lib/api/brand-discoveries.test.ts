@@ -60,7 +60,11 @@ describe('brand discovery completion contract', () => {
     );
 
     await expect(
-      brandDiscoveriesApi.complete(DISCOVERY_ID, completion, 'complete-once'),
+      brandDiscoveriesApi.complete({
+        id: DISCOVERY_ID,
+        input: completion,
+        idempotencyKey: 'complete-once',
+      }),
     ).resolves.toEqual({
       discovery_id: DISCOVERY_ID,
       project_id: PROJECT_ID,

@@ -1,102 +1,31 @@
+import { useState } from 'react';
+
 import { AnswerTranscript } from '@/components/runs/answer-transcript';
-import { BrandsRail, FanoutRail, LinksRail, SourcesRail } from '@/components/runs/answer-rail';
+import { BrandsRail, CitationsRail, FanoutRail } from '@/components/runs/answer-rail';
+import { SourceCards } from '@/components/runs/answer-sources';
 import { EvidenceAds } from '@/components/runs/evidence-ads';
-import { claimHighlights, EvidenceClaims } from '@/components/runs/evidence-claims';
-import {
-  AttributesRail,
-  EvidencePerception,
-  perceptionHighlights,
-} from '@/components/runs/evidence-perception';
+import { EvidenceClaims } from '@/components/runs/evidence-claims';
+import { AttributesRail, EvidencePerception } from '@/components/runs/evidence-perception';
 import { SurfaceEvidence } from '@/components/runs/surface-evidence';
 import { AnswerLayout } from '@/components/ui/answer-chat';
-import { Icon } from '@/components/ui/icon';
-import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
-import { Text } from '@/components/ui/typography';
 import type { ExecutionEvidence } from '@citeladder/contracts';
-import { CheckCircle2, XCircle } from '@/lib/icons';
 import { useProjectScope } from '@/lib/project/active-project-scope';
+import { answerHighlights } from '@/lib/runs/answer-highlights';
 import { answerBrands, answerLinks, answerSources } from '@/lib/runs/answer-transcript';
-import { Inline } from '@/components/ui/layout';
 
-function Outcome({
-  label,
-  detail,
-  passed,
-}: Readonly<{ label: string; detail: string; passed: boolean }>) {
-  return (
-    <Inline as="li" align="start">
-      <Icon icon={passed ? CheckCircle2 : XCircle} tone={passed ? 'positive' : 'ink-2'} />
-      <div className="min-w-0">
-        <Text as="p" variant="body">
-          {label}
-        </Text>
-        <Text as="p" variant="caption" wrap="truncate" title={detail}>
-          {detail}
-        </Text>
-      </div>
-    </Inline>
-  );
+function countOf(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
 }
 
-function searchDetail(evidence: ExecutionEvidence): string {
-  switch (evidence.search) {
-    case 'used': {
-      const noun = evidence.search_query_count === 1 ? 'search' : 'searches';
-      return `${evidence.search_query_count} ${noun} recorded`;
-    }
-    case 'not_used':
-      return 'The engine ran no web search';
-    case 'not_reported':
-      return 'Not reported: this engine does not say whether it searched the web';
-    default: {
-      const unreachable: never = evidence.search;
-      return unreachable;
-    }
-  }
-}
-
-function brandOutcomeDetail(evidence: ExecutionEvidence): string {
-  if (!evidence.brand_mentioned) return 'No tracked brand alias appeared in the answer';
-  if (evidence.brand_first_offset === null) return 'Brand detected; match position unavailable';
-  return `First match at character ${evidence.brand_first_offset}`;
-}
-
-function EvidenceOutcomes({ evidence }: Readonly<{ evidence: ExecutionEvidence }>) {
-  const ownedNoun = evidence.owned_citation_count === 1 ? 'source' : 'sources';
-  const competitorDetail =
-    evidence.competitors_mentioned.length > 0
-      ? evidence.competitors_mentioned.join(', ')
-      : 'No configured competitors appeared';
-
-  return (
-    <Section>
-      <SectionHeader>
-        <SectionTitle level={3}>Why it scored this way</SectionTitle>
-      </SectionHeader>
-      <SectionBleed as="ul" rows>
-        <Outcome
-          label="Brand detected"
-          detail={brandOutcomeDetail(evidence)}
-          passed={evidence.brand_mentioned}
-        />
-        <Outcome
-          label="Owned source cited"
-          detail={`${evidence.owned_citation_count} owned ${ownedNoun} found`}
-          passed={evidence.owned_domain_cited}
-        />
-        <Outcome
-          label="Grounded with search"
-          detail={searchDetail(evidence)}
-          passed={evidence.search === 'used'}
-        />
-        <Outcome
-          label="Competitor pressure"
-          detail={competitorDetail}
-          passed={evidence.competitors_mentioned.length === 0}
-        />
-      </SectionBleed>
-    </Section>
-  );
+function answerMeta(evidence: ExecutionEvidence, sourceCount: number): string {
+  const parts: string[] = [];
+  if (evidence.search === 'used') {
+    parts.push('Searched the web');
+    if (evidence.search_query_count > 0)
+      parts.push(countOf(evidence.search_query_count, 'query', 'queries'));
+  } else if (evidence.search === 'not_used') parts.push('No web search');
+  parts.push(countOf(sourceCount, 'source', 'sources'));
+  return parts.join(' · ');
 }
 
 const SURFACE_ABSENCE: Partial<Record<string, string>> = {
@@ -118,28 +47,31 @@ export function AnswerEvidence({
   promptText,
   promptId,
   attributes = false,
+  highlighted = true,
 }: Readonly<{
   evidence: ExecutionEvidence;
   promptText: string | null;
   promptId?: string;
   attributes?: boolean;
+  highlighted?: boolean;
 }>) {
   const { project } = useProjectScope();
+  const [activeSource, setActiveSource] = useState<string | null>(null);
   const brands = answerBrands(evidence, project);
-  const sources = answerSources(evidence.citations);
+  const sources = answerSources(
+    evidence.citations,
+    answerLinks(evidence.answer_text, project),
+    project,
+  );
   return (
     <AnswerLayout
-      railLabel="Brands, sources, links and searches"
+      railLabel="Brands, searches and citations"
       rail={
         <>
           <BrandsRail brands={brands} />
           {attributes ? <AttributesRail perception={evidence.perception} /> : null}
-          <SourcesRail sources={sources} />
-          <LinksRail
-            links={answerLinks(evidence.answer_text, project)}
-            formats={evidence.answer_formats}
-          />
           <FanoutRail evidence={evidence} promptId={promptId} />
+          <CitationsRail citations={evidence.citations} />
         </>
       }
       main={
@@ -147,13 +79,13 @@ export function AnswerEvidence({
           <AnswerTranscript
             promptText={promptText}
             engine={evidence.logical_engine}
+            meta={answerMeta(evidence, sources.length)}
             body={transcriptBody(evidence)}
             brands={brands}
             sources={sources}
-            highlights={[
-              ...perceptionHighlights(evidence.perception),
-              ...claimHighlights(evidence.claims),
-            ]}
+            sourceCards={<SourceCards sources={sources} active={activeSource} />}
+            onSource={setActiveSource}
+            highlights={highlighted ? answerHighlights(evidence) : []}
           />
           <EvidencePerception perception={evidence.perception} />
           <EvidenceClaims claims={evidence.claims} />
@@ -161,7 +93,6 @@ export function AnswerEvidence({
           {evidence.search_surface ? (
             <SurfaceEvidence evidence={evidence.search_surface} engine={evidence.logical_engine} />
           ) : null}
-          <EvidenceOutcomes evidence={evidence} />
         </>
       }
     />

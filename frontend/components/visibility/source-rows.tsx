@@ -73,12 +73,14 @@ function TypeChip({
   );
 }
 
-function domainColumns(
-  sort: SortState,
-  onSort: (column: string) => void,
-  retrieval: SourcesData['retrieval'] | undefined,
-  engineLabel: (key: string) => string,
-): DataTableColumn[] {
+type ColumnArgs = Readonly<{
+  sort: SortState;
+  onSort: (column: string) => void;
+  retrieval: SourcesData['retrieval'] | undefined;
+  engineLabel: (key: string) => string;
+}>;
+
+function domainColumns({ sort, onSort, retrieval, engineLabel }: ColumnArgs): DataTableColumn[] {
   return [
     { key: 'source', kind: 'identity', label: 'Source', sort: sortProps(sort, onSort, 'key') },
     {
@@ -172,7 +174,7 @@ export function DomainTable({
   return (
     <DataTable
       label="Cited domains"
-      columns={domainColumns(sort, onSort, retrieval, engines.label)}
+      columns={domainColumns({ sort, onSort, retrieval, engineLabel: engines.label })}
       {...frame}
     >
       {rows.map((row) => (
@@ -228,12 +230,7 @@ function PageStandingCell({
   );
 }
 
-function urlColumns(
-  sort: SortState,
-  onSort: (column: string) => void,
-  retrieval: SourcesData['retrieval'] | undefined,
-  engineLabel: (key: string) => string,
-): DataTableColumn[] {
+function urlColumns({ sort, onSort, retrieval, engineLabel }: ColumnArgs): DataTableColumn[] {
   return [
     { key: 'url', kind: 'identity', label: 'URL', sort: sortProps(sort, onSort, 'key') },
     {
@@ -332,7 +329,7 @@ export function UrlTable({
   return (
     <DataTable
       label="Cited URLs"
-      columns={urlColumns(sort, onSort, retrieval, engines.label)}
+      columns={urlColumns({ sort, onSort, retrieval, engineLabel: engines.label })}
       {...frame}
     >
       {rows.map((row) => (

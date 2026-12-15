@@ -14,6 +14,7 @@ import { useDisplayTimeZone } from '@/lib/display-timezone';
 import { UrlText } from '@/components/ui/table';
 import { formatDisplayDate } from '@/lib/format';
 import { ClampText } from '@/components/ui/clamp-text';
+import { Inline } from '@/components/ui/layout';
 
 function StatusValue({
   action,
@@ -23,13 +24,13 @@ function StatusValue({
     !action.declaration.resolved_before_snapshot_id &&
     action.declaration.checks.length > 0;
   return (
-    <>
+    <Inline as="span" inline>
       <ProgressGlyph value={ACTION_PROGRESS[action.status]} />
       {ACTION_STATUS_LABEL[action.status]}
       {action.status === 'done' && action.measurement && checked ? (
         <Tag>{ACTION_MEASUREMENT_LABEL[action.measurement]}</Tag>
       ) : null}
-    </>
+    </Inline>
   );
 }
 

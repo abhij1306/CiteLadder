@@ -7,21 +7,30 @@ import type { Crawl } from './site-task.ts';
 import { compareText } from '../text-order.ts';
 
 function snapshotIssueRows(crawl: Crawl, analysisIds: string[]) {
-  return sql`select i.id, i.crawl_id, i.rule_id, i.site_url_id, i.severity, i.category,
+  return sql`with sourced as materialized (
+      select a.crawl_id, unnest(a.source_evaluation_ids) as id from site_page_analyses a
+      where a.workspace_id = ${crawl.workspace_id} and a.id = any(${analysisIds}::uuid[])
+      union all
+      select o.crawl_id, e2.id from site_rule_evaluations e2
+      join site_observed_architectures o
+        on o.id = e2.source_architecture_id and o.workspace_id = e2.workspace_id
+      where o.workspace_id = ${crawl.workspace_id} and o.project_id = ${crawl.project_id}
+        and o.crawl_id = ${crawl.id}),
+    crawl_issues as materialized (
+      select i.id, i.crawl_id, i.rule_id, i.site_url_id, i.severity, i.category,
+        i.evaluation_id, i.analysis_id
+      from site_issues i
+      where i.workspace_id = ${crawl.workspace_id} and i.project_id = ${crawl.project_id}
+        and i.crawl_id = any(array(select distinct s.crawl_id from sourced s))),
+    matched as materialized (
+      select c.* from crawl_issues c
+      where (c.crawl_id, c.evaluation_id) in (select s.crawl_id, s.id from sourced s))
+    select i.id, i.crawl_id, i.rule_id, i.site_url_id, i.severity, i.category,
       e.scope, e.score_roles
-    from site_issues i
-    join site_rule_evaluations e on e.id = i.evaluation_id and e.workspace_id = i.workspace_id
-      and e.analysis_id = i.analysis_id and e.rule_id = i.rule_id
-    where i.workspace_id = ${crawl.workspace_id} and i.project_id = ${crawl.project_id}
-      and (i.crawl_id, i.evaluation_id) in (
-        select a.crawl_id, unnest(a.source_evaluation_ids) from site_page_analyses a
-        where a.workspace_id = ${crawl.workspace_id} and a.id = any(${analysisIds}::uuid[])
-        union all
-        select o.crawl_id, e2.id from site_rule_evaluations e2
-        join site_observed_architectures o
-          on o.id = e2.source_architecture_id and o.workspace_id = e2.workspace_id
-        where o.workspace_id = ${crawl.workspace_id} and o.project_id = ${crawl.project_id}
-          and o.crawl_id = ${crawl.id})`;
+    from matched i
+    join site_rule_evaluations e on e.id = i.evaluation_id
+      and e.workspace_id = ${crawl.workspace_id}
+      and e.analysis_id = i.analysis_id and e.rule_id = i.rule_id`;
 }
 
 const technicalRow = sql`'web_fundamentals' = any(m.score_roles)`;

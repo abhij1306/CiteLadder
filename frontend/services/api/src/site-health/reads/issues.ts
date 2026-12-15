@@ -18,7 +18,7 @@ import {
 import { containsPattern } from '../../db/like.ts';
 import { parseUuid } from '../../http/uuid.ts';
 import { firstOf } from '../../lists.ts';
-import { loadCrawl, viewIssuesSql, type Crawl } from './crawl.ts';
+import { auditedPagesView, loadCrawl, viewIssuesSql, type Crawl } from './crawl.ts';
 import { issueChanges } from './issue-changes.ts';
 import { issueValue } from './issue-values.ts';
 import { decodeGroupCursor, groupCursorAfter, groupOrder, resumeIndex } from './issue-order.ts';
@@ -63,10 +63,13 @@ function onPageOfKind(crawl: Crawl, pageKind: string, also = sql``) {
       and a.page_kind = ${pageKind} ${also})`;
 }
 
-const currentIssues = (crawl: Crawl) => viewIssuesSql(crawl);
+const currentIssues = (crawl: Crawl, pages?: RawBuilder<unknown>) =>
+  viewIssuesSql(crawl, 'i', pages);
 
-function issueWhere(crawl: Crawl, filters: IssueFilters): RawBuilder<unknown> {
-  const clauses = [currentIssues(crawl)];
+export type IssueScope = { crawl: Crawl; filters: IssueFilters; pages?: RawBuilder<unknown> };
+
+function issueWhere({ crawl, filters, pages }: IssueScope): RawBuilder<unknown> {
+  const clauses = [currentIssues(crawl, pages)];
   if (filters.severity === 'high') clauses.push(sql`i.severity in ('high', 'critical')`);
   else if (filters.severity) clauses.push(sql`i.severity = ${filters.severity}`);
   if (filters.category) clauses.push(sql`i.category = ${filters.category}`);
@@ -106,16 +109,17 @@ const isUnfiltered = (filters: IssueFilters) =>
   !filters.siteUrlId &&
   !filters.pageKind;
 
-async function issueGroups(db: Database, crawl: Crawl, filters: IssueFilters): Promise<Group[]> {
+async function issueGroups(db: Database, scope: IssueScope): Promise<Group[]> {
+  const { crawl, filters } = scope;
   const { rows } = await sql<IssueRow & { affected_url_count: number }>`
     with matching as (
       select i.rule_id, count(distinct i.site_url_id)::int as affected_url_count
-      from site_issues i where ${issueWhere(crawl, filters)} group by i.rule_id
+      from site_issues i where ${issueWhere(scope)} group by i.rule_id
     )
     select distinct on (i.rule_id) i.*, '' as reason_code, m.affected_url_count
     from site_issues i
     join matching m on m.rule_id = i.rule_id
-    where ${currentIssues(crawl)}
+    where ${currentIssues(crawl, scope.pages)}
     order by i.rule_id, i.created_at, i.id`.execute(db);
   return rows
     .map((row) => ({
@@ -139,47 +143,57 @@ function sectionCounts(groups: readonly Pick<IssueItem, 'dimension' | 'category'
   return counts;
 }
 
-function summaryScope(crawl: Crawl, filters: IssueFilters) {
+function summaryScope(scope: IssueScope) {
+  const { crawl, filters } = scope;
   const unchipped = { ...filters, severity: null, dimension: null };
   return {
-    scoped: issueWhere(crawl, unchipped),
+    scoped: issueWhere({ ...scope, filters: unchipped }),
     countedPage: filters.pageKind
       ? sql`not ${siteLevelRule} or ${onPageOfKind(crawl, filters.pageKind)}`
       : sql`true`,
   };
 }
 
-export async function issueSummary(
-  db: Database,
-  crawl: Crawl,
-  filters: IssueFilters,
-): Promise<IssueSummary> {
-  const { scoped, countedPage } = summaryScope(crawl, filters);
-  const [types, severities, dimensions, totals, siteLevel, monitored] = await Promise.all([
-    sql<{ count: number }>`
-      select count(distinct i.rule_id)::int as count
-      from site_issues i where ${scoped}`.execute(db),
-    sql<{ severity: string; count: number }>`
-      select i.severity, count(distinct i.rule_id)::int as count
+type SummaryRow = {
+  issue_count: number;
+  occurrences: number;
+  affected: number;
+  monitored: number;
+  severities: { severity: string; count: number }[];
+  dimensions: { dimension: string; count: number }[];
+  site_level: { rule_id: string; evidence: unknown }[];
+};
+
+export async function issueSummary(db: Database, scope: IssueScope): Promise<IssueSummary> {
+  const { crawl, filters } = scope;
+  const { scoped, countedPage } = summaryScope(scope);
+  const { rows } = await sql<SummaryRow>`
+    with s as materialized (
+      select i.rule_id, i.severity, i.dimension, i.site_url_id, ${siteLevelRule} as site_level,
+        case when ${siteLevelRule} then i.evidence end as evidence,
+        (${countedPage}) as counted,
+        i.site_url_id in (
+          select m.site_url_id from monitored_site_urls m
+          where m.workspace_id = ${crawl.workspace_id} and m.project_id = ${crawl.project_id}
+            and m.active) as monitored
       from site_issues i where ${scoped}
-      group by i.severity`.execute(db),
-    sql<{ dimension: string; count: number }>`
-      select i.dimension, count(distinct i.rule_id)::int as count
-      from site_issues i where ${scoped} group by i.dimension`.execute(db),
-    sql<{ affected: number; occurrences: number }>`
-      select count(distinct i.site_url_id) filter (where ${countedPage})::int as affected,
-        count(*)::int as occurrences
-      from site_issues i where ${scoped}`.execute(db),
-    sql<{ rule_id: string; evidence: unknown }>`
-      select i.rule_id, i.evidence from site_issues i
-      where ${scoped} and ${siteLevelRule}`.execute(db),
-    sql<{ monitored: number }>`
-      select count(distinct i.site_url_id) filter (where (${countedPage}) and i.site_url_id in (
-        select m.site_url_id from monitored_site_urls m
-        where m.workspace_id = ${crawl.workspace_id} and m.project_id = ${crawl.project_id}
-          and m.active))::int as monitored
-      from site_issues i where ${scoped}`.execute(db),
-  ]);
+    )
+    select
+      (select count(distinct rule_id) from s)::int as issue_count,
+      (select count(*) from s)::int as occurrences,
+      (select count(distinct site_url_id) filter (where counted) from s)::int as affected,
+      (select count(distinct site_url_id) filter (where counted and monitored) from s)::int
+        as monitored,
+      (select coalesce(json_agg(x), '[]') from (
+        select severity, count(distinct rule_id)::int as count from s group by severity) x
+      ) as severities,
+      (select coalesce(json_agg(x), '[]') from (
+        select dimension, count(distinct rule_id)::int as count from s group by dimension) x
+      ) as dimensions,
+      (select coalesce(json_agg(x), '[]') from (
+        select rule_id, evidence from s where site_level) x
+      ) as site_level`.execute(db);
+  const summary = firstOf(rows, 'the issue summary');
   const severityCounts: Record<string, number> = {
     critical: 0,
     high: 0,
@@ -187,32 +201,35 @@ export async function issueSummary(
     low: 0,
     info: 0,
   };
-  for (const row of severities.rows) {
+  for (const row of summary.severities) {
     const key = row.severity === 'critical' ? 'high' : row.severity;
     severityCounts[key] = (severityCounts[key] ?? 0) + row.count;
   }
   const dimensionCounts: Record<string, number> = Object.fromEntries(
     reads.rule_dimensions.map((name) => [name, 0]),
   );
-  for (const row of dimensions.rows) dimensionCounts[row.dimension] = row.count;
-  const total = firstOf(totals.rows, 'the issue totals');
+  for (const row of summary.dimensions) dimensionCounts[row.dimension] = row.count;
   const siteLevelAffected = Math.max(
     0,
-    ...siteLevel.rows.map(
+    ...summary.site_level.map(
       (row) => siteLevelScope(row.rule_id, row.evidence, filters.pageKind)?.affected ?? 0,
     ),
   );
   return {
-    issue_count: firstOf(types.rows, 'the issue type count').count,
-    occurrence_count: total.occurrences,
+    issue_count: summary.issue_count,
+    occurrence_count: summary.occurrences,
     severity_counts: severityCounts,
     dimension_counts: dimensionCounts,
-    affected_url_count: Math.max(total.affected, siteLevelAffected),
-    monitored_affected_url_count: firstOf(monitored.rows, 'the monitored affected count').monitored,
+    affected_url_count: Math.max(summary.affected, siteLevelAffected),
+    monitored_affected_url_count: summary.monitored,
   };
 }
 
-async function pageKindsByRule(db: Database, crawl: Crawl, ruleIds: string[] | null) {
+async function pageKindsByRule(
+  db: Database,
+  { crawl, pages }: Omit<IssueScope, 'filters'>,
+  ruleIds: string[] | null,
+) {
   if (ruleIds?.length === 0) return new Map<string, string[]>();
   const { rows } = await sql<{ rule_id: string; kinds: string[] }>`
     select i.rule_id, array_agg(distinct a.page_kind order by a.page_kind)
@@ -220,7 +237,7 @@ async function pageKindsByRule(db: Database, crawl: Crawl, ruleIds: string[] | n
     from site_issues i
     join site_page_analyses a on a.workspace_id = i.workspace_id and a.crawl_id = i.crawl_id
       and a.site_url_id = i.site_url_id and a.is_current
-    where ${currentIssues(crawl)}
+    where ${currentIssues(crawl, pages)}
       ${ruleIds ? sql`and i.rule_id = any(${ruleIds}::text[])` : sql``}
     group by i.rule_id`.execute(db);
   return new Map(rows.map((row) => [row.rule_id, row.kinds ?? []]));
@@ -228,13 +245,11 @@ async function pageKindsByRule(db: Database, crawl: Crawl, ruleIds: string[] | n
 
 export async function issues(
   db: Database,
-  workspaceId: string,
-  crawlId: string,
+  crawl: Crawl,
   filters: IssueFilters,
   paging: Paging,
   view: IssueView = ALL_SECTIONS_BY_SEVERITY,
 ) {
-  const crawl = await loadCrawl(db, workspaceId, crawlId);
   const fingerprint = {
     crawl_id: crawl.id,
     query: filters.query?.trim() || null,
@@ -249,10 +264,7 @@ export async function issues(
   };
   const after = decodeGroupCursor(paging.cursor, fingerprint);
   const catalog = isUnfiltered(filters) ? await persistedCatalog(db, crawl) : null;
-  const [listed, summary] = await Promise.all([
-    catalog?.items ?? catalogItems(db, crawl, filters),
-    catalog?.summary ?? issueSummary(db, crawl, filters),
-  ]);
+  const { items: listed, summary } = catalog ?? (await liveCatalog(db, crawl, filters));
   const ranked = listed
     .filter((group) => view.section === null || issueSection(group) === view.section)
     .sort(groupOrder(view.sort));
@@ -267,20 +279,23 @@ export async function issues(
   });
 }
 
-export async function catalogItems(
-  db: Database,
-  crawl: Crawl,
-  filters: IssueFilters,
-): Promise<IssueItem[]> {
-  const groups = await issueGroups(db, crawl, filters);
+async function liveCatalog(db: Database, crawl: Crawl, filters: IssueFilters) {
+  const scope = { crawl, filters, pages: await auditedPagesView(db, crawl) };
+  const [items, summary] = await Promise.all([catalogItems(db, scope), issueSummary(db, scope)]);
+  return { items, summary };
+}
+
+export async function catalogItems(db: Database, scope: IssueScope): Promise<IssueItem[]> {
+  const { crawl, filters } = scope;
+  const groups = await issueGroups(db, scope);
   const [kinds, changeOf] = await Promise.all([
     pageKindsByRule(
       db,
-      crawl,
+      scope,
       groups.map((group) => group.rule_id),
     ),
     issueChanges(db, crawl, {
-      matching: issueWhere(crawl, filters),
+      matching: issueWhere(scope),
       siteUrlId: filters.siteUrlId,
       pageKind: filters.pageKind,
     }),

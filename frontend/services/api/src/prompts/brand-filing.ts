@@ -54,11 +54,7 @@ export async function brandFiling(
     : [];
   const name = brand?.name ?? project.brand_name;
   const rivals = competitors.map((row) => ({ name: row.name, aliases: strings(row.aliases) }));
-  const matching = projectEntityMatching(
-    profile?.business_context,
-    strings(profile?.products_services),
-    [{ name, aliases }, ...rivals],
-  );
+  const matching = projectEntityMatching(profile?.business_context, [{ name, aliases }, ...rivals]);
   const names = [name, ...aliases].filter(Boolean);
   return (text) => {
     if (!names.length || !namesEntity(text, names, matching[entityKey(name)])) return 'core';

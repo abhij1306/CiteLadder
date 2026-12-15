@@ -1,11 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { sql, type Insertable, type Selectable } from 'kysely';
 
+import { catalogImportStageSchema } from '@citeladder/contracts/commerce-suite';
+
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
+import { record } from '../db/json.ts';
 import type { CommerceProducts, CommerceProductObservations } from '../generated/db-schema.ts';
 import { categoryKey, isCategoryName, UNCATEGORIZED_KEY } from './projection-facts.ts';
 import { commerceMissing, type CommerceScope } from './reads.ts';
+
+const IMPORT_KINDS = new Set<unknown>(catalogImportStageSchema.shape.source_format.options);
+export const importedSource = (provenance: unknown) => IMPORT_KINDS.has(record(provenance).kind);
+export const lockedSource = (provenance: unknown) =>
+  record(provenance).kind === 'edit' || importedSource(provenance);
 
 export async function lockCatalog(db: Database, scope: CommerceScope) {
   const project = await db

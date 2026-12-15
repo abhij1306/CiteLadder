@@ -20,7 +20,10 @@ export type MeteredFeature =
   | 'commerce_competitor_discovery'
   | 'research_evidence'
   | 'meta_suggestions'
-  | 'search_intelligence';
+  | 'search_intelligence'
+  | 'site_discovery'
+  | 'source_page_inspection'
+  | 'common_word_judge';
 
 /**
  * The model's configured price. The configured gateway's model is priced at the

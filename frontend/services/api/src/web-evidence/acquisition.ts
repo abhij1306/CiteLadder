@@ -87,6 +87,18 @@ export async function authorizeAcquisition(db: Database, url: URL) {
   }
   if (blocked) throw new FetchError('acquisition_unavailable');
 }
+const CONTROL_CACHE_HOSTS = 1000;
+
+export function cachedAcquisitionControl(db: Database, ttlSeconds: number) {
+  const allowedUntil = new Map<string, number>();
+  return async (url: URL) => {
+    const host = url.hostname.toLowerCase();
+    if ((allowedUntil.get(host) ?? 0) > performance.now()) return;
+    await authorizeAcquisition(db, url);
+    if (allowedUntil.size >= CONTROL_CACHE_HOSTS) allowedUntil.clear();
+    allowedUntil.set(host, performance.now() + ttlSeconds * 1000);
+  };
+}
 type HostState = { chain: Promise<void>; last: number; active: number; waiting: (() => void)[] };
 
 export class HostPacer {
@@ -154,7 +166,6 @@ export class HostPacer {
       }
       return await send();
     } finally {
-      state.last = Math.max(state.last, performance.now());
       state.active--;
       state.waiting.shift()?.();
       if (!state.active && !state.waiting.length && state.last + seconds * 1000 < performance.now())
@@ -216,7 +227,7 @@ export class PageAcquirer {
     authorize: (url: URL) => Promise<void>,
     fetcher: WebsiteFetcher = fetchWebsite,
     settings = acquisitionSettings(),
-    floor = policy.source_pages.per_host_delay_seconds,
+    floor = settings.defaultDelay,
     concurrency = 1,
   ) {
     this.#pacer = new HostPacer(concurrency);

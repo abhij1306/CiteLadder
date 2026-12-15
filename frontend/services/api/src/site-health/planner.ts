@@ -69,7 +69,6 @@ type TaskInput = {
   kind: CrawlTaskSeed['kind'];
   url: string;
   siteUrlId?: string;
-  depth?: number;
   position?: number;
   priority?: number;
   generation?: number;
@@ -81,7 +80,6 @@ const taskSeed = (input: TaskInput): CrawlTaskSeed => ({
   url: input.url,
   hash: canonicalIdentity(input.url).hash,
   siteUrlId: input.siteUrlId ?? null,
-  depth: input.depth,
   generation: input.generation,
   position: input.position,
   priority: input.priority,
@@ -108,13 +106,9 @@ function seedObservation(url: Selectable<SiteUrls>, rerun = false): Observation 
     sourceKind: rerun ? 'root' : url.latest_source_kind || 'link',
     valueKind: '',
     valuePriority: 0,
-    rewriteReason: '',
-    rewriteVersion: '',
-    depth: rerun ? 0 : url.depth,
     observedUrl: url.normalized_url,
     finalUrl: url.normalized_url,
     artifactId: null,
-    parentSiteUrlId: null,
     statusCode: null,
     contentType: rerun ? '' : url.latest_content_type || '',
     title: url.latest_title || '',
@@ -152,7 +146,7 @@ async function seedMonitored(db: Database, crawl: Crawl) {
         .select('url_hash')
         .where('workspace_id', '=', crawl.workspace_id)
         .where('crawl_id', '=', crawl.id)
-        .where('task_kind', 'in', ['discover', 'analyze'])
+        .where('task_kind', '=', 'analyze')
         .execute()
     ).map((task) => task.url_hash),
   );
@@ -298,10 +292,7 @@ async function trackRoot(db: Database, crawl: Crawl) {
   const root = candidate(decision, {
     url: decision.url,
     hash: decision.hash,
-    depth: 0,
     sourceKind: 'root',
-    parentPosition: 0,
-    linkOrdinal: 0,
   });
   await fillTrackedSet(db, crawl, [root]);
 }
@@ -362,6 +353,7 @@ export async function createCrawl(db: Database, workspaceId: string, request: Cr
       .where(pageRerunSql, '=', false)
       .orderBy('created_at', 'desc')
       .orderBy('id', 'desc')
+      .limit(1)
       .executeTakeFirst();
     if (previous)
       configuration[policy.site_health.reads.inventory_source_crawl_ids_key] = inventoryCrawlIds(
@@ -379,8 +371,6 @@ export async function createCrawl(db: Database, workspaceId: string, request: Cr
     discoveryLimit: sample ? limit : Math.max(discoveryCap, limit),
     rerunPages: 0,
   });
-  if (sample && limit > 0)
-    await enqueueCrawlTask(db, crawl, { kind: 'discover', url: root, position: 0 });
   await enqueueCrawlTask(db, crawl, {
     kind: 'site_setup',
     url: root,

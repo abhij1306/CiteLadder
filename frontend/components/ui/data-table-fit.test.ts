@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { render } from '@testing-library/react';
+import { createElement, Fragment } from 'react';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
-import { fitFloors, hiddenLowColumns, type FitColumn } from './data-table-fit';
+import type { DataTableColumn } from './data-table-columns';
+import { fitFloors, hiddenLowColumns, useFittedColumns, type FitColumn } from './data-table-fit';
 
 const column = (floor: number, low = false): FitColumn => ({ floor, low });
 
@@ -36,5 +39,33 @@ describe('table fit', () => {
       });
     expect(fit(probe)).toEqual([]);
     expect(fit(floors)).toEqual([8]);
+  });
+});
+
+function Fitted({ columns }: Readonly<{ columns: readonly DataTableColumn[] }>) {
+  const fit = useFittedColumns({ columns, selection: false, scope: 'fit', widths: {} });
+  return createElement(Fragment, null, createElement('div', { ref: fit.frameRef }), fit.probe);
+}
+
+describe('fitted columns', () => {
+  it('re-measures when a column changes, not when the parent rebuilds an equal list', () => {
+    const columns = (label: string): DataTableColumn[] => [
+      { key: 'name', label: 'Name', kind: 'identity' },
+      {
+        key: 'seen',
+        label,
+        kind: 'date',
+        priority: 'low',
+        sort: { active: false, descending: false, onSort: () => undefined },
+      },
+    ];
+    const measure = vi.spyOn(globalThis, 'getComputedStyle');
+    const view = render(createElement(Fitted, { columns: columns('Seen') }));
+    measure.mockClear();
+    view.rerender(createElement(Fitted, { columns: columns('Seen') }));
+    expect(measure).toHaveBeenCalledTimes(0);
+    view.rerender(createElement(Fitted, { columns: columns('Last seen') }));
+    expect(measure).toHaveBeenCalledTimes(1);
+    measure.mockRestore();
   });
 });

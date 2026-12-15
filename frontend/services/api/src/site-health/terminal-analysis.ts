@@ -131,6 +131,8 @@ export async function appendFinalRevisions(
         : [initial.artifact_id],
       page_kind_evidence:
         initial.page_kind_evidence === null ? null : JSON.stringify(initial.page_kind_evidence),
+      context_sources:
+        initial.context_sources === null ? null : JSON.stringify(initial.context_sources),
       expected_checkpoint_profile: JSON.stringify(
         scores.expected_checkpoint_profile.map((entry) => ({
           ...entry,

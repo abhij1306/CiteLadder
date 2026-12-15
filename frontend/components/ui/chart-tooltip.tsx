@@ -12,6 +12,7 @@ import { POP_FACE } from '@/components/ui/slip';
 
 import type { Formatted } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export const seriesColor = (tone: SeriesTone) => `var(--color-data-${tone})`;
 
@@ -121,16 +122,19 @@ export function ChartTooltipCard({
 }: Readonly<{ title: string; note?: string; rows: readonly TooltipRow[] }>) {
   return (
     <div className={cn(POP_FACE, 'grid min-w-44 gap-2 px-3 py-2')}>
-      <p className="text-caption-strong text-ink-2 tabular-nums">{title}</p>
+      <p className={cn(textRoleClass('caption-strong'), 'tabular-nums')}>{title}</p>
       {rows.map((row) => (
-        <div key={row.name} className="text-caption text-ink-2 flex min-w-0 items-center gap-2">
+        <div
+          key={row.name}
+          className={cn(textRoleClass('caption'), 'flex min-w-0 items-center gap-2')}
+        >
           <SeriesIndicator color={row.color} shape={row.shape} />
           {row.mark}
           <span className="text-ink-2 min-w-0 flex-1 truncate">{row.name}</span>
           <span className="text-ink font-emphasis tabular-nums">{printed(row.value)}</span>
         </div>
       ))}
-      {note ? <p className="text-caption text-warning">{note}</p> : null}
+      {note ? <p className={textRoleClass('caption', 'warning')}>{note}</p> : null}
     </div>
   );
 }
@@ -151,7 +155,10 @@ export function LineTooltipCard({
     <div className={cn(POP_FACE, 'grid min-w-56 gap-3 px-4 py-3')}>
       <p className="font-emphasis text-ink-2">{title}</p>
       {rows.map((row) => (
-        <div key={row.key} className="text-body text-ink flex min-w-0 items-center gap-3">
+        <div
+          key={row.key}
+          className={cn(textRoleClass('plain'), 'flex min-w-0 items-center gap-3')}
+        >
           <span
             aria-hidden
             className={cn(

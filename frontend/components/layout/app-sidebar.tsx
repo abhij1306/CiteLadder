@@ -10,11 +10,11 @@ import {
   SidebarRailList,
 } from '@/components/ui/sidebar';
 import { Tooltip } from '@/components/ui/tooltip';
-import { Settings } from '@/lib/icons';
+import { Settings } from '@/lib/icons-shell';
 import { navigationMode } from '@/lib/navigation/app-routes';
 import { scopedNavigationDestination } from '@/lib/navigation/project-destination';
 import { useNavScope } from '@/lib/project/project-context';
-import { useSidebarCollapsed } from '@/lib/sidebar-width';
+import { useSidebarRail } from '@/lib/sidebar-width';
 
 import { ModeSwitch } from './mode-switch';
 import { ProjectSwitcher } from './project-switcher';
@@ -25,7 +25,7 @@ export function AppSidebar({
   inDrawer = false,
   pending = false,
 }: Readonly<{ inDrawer?: boolean; pending?: boolean }>) {
-  const collapsed = useSidebarCollapsed();
+  const collapsed = useSidebarRail();
   const rail = collapsed && !inDrawer;
   const mode = navigationMode(useLocation().pathname ?? '');
   let nav = mode === 'agent' ? <AgentNav /> : <DashboardNav />;
@@ -67,12 +67,12 @@ function IdentPlaceholder() {
 
 function SettingsLink() {
   const { activeProjectId, activeWorkspaceId } = useNavScope();
-  const to = scopedNavigationDestination(
-    '/settings',
-    'workspace',
-    activeProjectId,
-    activeWorkspaceId,
-  );
+  const to = scopedNavigationDestination({
+    href: '/settings',
+    scope: 'workspace',
+    projectId: activeProjectId,
+    workspaceId: activeWorkspaceId,
+  });
   return (
     <Tooltip content="Settings" describe={false}>
       <Button variant="quiet" asChild shape="icon" box="fixed">

@@ -1,4 +1,12 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import type { FilterDefinition } from '@/components/ui/all-filters';
 import { Button } from '@/components/ui/button';
@@ -23,13 +31,15 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from '@/components/ui/menu';
+import { ACTIONS_MIN_W } from '@/components/ui/section';
 import { ControlCount } from '@/components/ui/tabs';
 import { PageFilterBandContext, PageTabEnd } from '@/components/templates/page-tab-end';
-import { ChevronLeft, ListFilter, X } from '@/lib/icons';
+import { ChevronLeft, ListFilter } from '@/lib/icons-shell';
 import { MEDIA } from '@/lib/breakpoints';
 import { batchUrlWrites } from '@/lib/navigation/url-state';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export type TableToolbarProps = Readonly<{
   view?: ReactNode;
@@ -62,13 +72,12 @@ export function FilterBar({ view, filters = [], status, actions }: FilterBarProp
       aria-label="Filters"
       className="min-h-control-md flex w-full min-w-0 flex-wrap items-center gap-2"
     >
-      <ViewSlot view={view} />
+      <ViewSlot view={view} align="start" />
       <div
         className={cn(
           'flex min-w-0 flex-wrap items-center gap-2',
-          view
-            ? 'phone:justify-start min-w-[min(100%,16rem)] grow basis-0 justify-end'
-            : 'contents',
+          view ? 'phone:justify-start grow basis-0 justify-end' : 'contents',
+          view && ACTIONS_MIN_W,
         )}
       >
         {filters.length > 0 ? (
@@ -98,9 +107,15 @@ export function HeadControls({ view, filters = [], status, actions }: FilterBarP
   );
 }
 
-function ViewSlot({ view }: Readonly<{ view: ReactNode }>) {
+type MenuAlign = 'start' | 'end';
+
+const ChoiceAlignContext = createContext<MenuAlign>('end');
+
+function ViewSlot({ view, align = 'end' }: Readonly<{ view: ReactNode; align?: MenuAlign }>) {
   return view ? (
-    <div className="flex max-w-full min-w-0 shrink-0 flex-wrap items-center gap-2">{view}</div>
+    <div className="flex max-w-full min-w-0 shrink-0 flex-wrap items-center gap-2">
+      <ChoiceAlignContext value={align}>{view}</ChoiceAlignContext>
+    </div>
   ) : null;
 }
 
@@ -108,7 +123,10 @@ function StatusLine({ status }: Readonly<{ status: ReactNode }>) {
   return (
     <output
       aria-live="polite"
-      className="text-caption text-ink-2 block min-w-0 shrink truncate *:not-first:ms-2 empty:hidden"
+      className={cn(
+        textRoleClass('caption'),
+        'block min-w-0 shrink truncate *:not-first:ms-2 empty:hidden',
+      )}
     >
       {status}
     </output>
@@ -137,14 +155,14 @@ function ChipGroup({
       ref={ref}
       data-filter-chips=""
       className={cn(
-        'phone:basis-full flex min-w-0 grow basis-0 flex-wrap items-center gap-2',
+        'phone:flex-nowrap phone:overflow-x-auto phone:min-w-[min(100%,12rem)] phone:-m-1 phone:p-1 flex min-w-0 grow basis-0 flex-wrap items-center gap-2',
         end && 'phone:justify-start justify-end',
       )}
     >
       {lead ? (
         <span
           data-filter-trailing=""
-          className="text-caption text-ink-2 shrink-0 whitespace-nowrap"
+          className={cn(textRoleClass('caption'), 'shrink-0 whitespace-nowrap')}
         >
           {lead}
         </span>
@@ -186,7 +204,6 @@ function ChipGroup({
               })
             }
           >
-            <Icon icon={X} />
             Clear
           </Button>
         </div>
@@ -204,7 +221,7 @@ function StripMeta({
   const content = (
     <>
       {windowLabel ? (
-        <span className="text-caption text-ink-2 min-w-0 shrink truncate">
+        <span className={cn(textRoleClass('caption'), 'min-w-0 shrink truncate')}>
           {windowLabel}
           {status ? ' ·' : null}
         </span>
@@ -235,7 +252,7 @@ function StripMeta({
 export function FilterControls({
   filters,
   align = 'start',
-}: Readonly<{ filters: readonly FilterDefinition[]; align?: 'start' | 'end' }>) {
+}: Readonly<{ filters: readonly FilterDefinition[]; align?: MenuAlign }>) {
   const [only, ...rest] = filters;
   if (!only) return null;
   if (rest.length > 0) return <AllFiltersMenu filters={filters} align={align} />;
@@ -255,6 +272,7 @@ export function FilterChoice<T extends string>({
   options: readonly { value: T; label: string }[];
   onChange: (value: T) => void;
 }>) {
+  const align = useContext(ChoiceAlignContext);
   return (
     <Menu>
       <MenuTrigger asChild>
@@ -264,7 +282,7 @@ export function FilterChoice<T extends string>({
           active={defaultValue !== undefined && value !== defaultValue}
         />
       </MenuTrigger>
-      <MenuContent align="end">
+      <MenuContent align={align}>
         <MenuLabel>{label}</MenuLabel>
         <MenuRadioGroup value={value}>
           {options.map((option) => (
@@ -287,7 +305,7 @@ const ALL_FILTERS = 'All filters';
 export function AllFiltersMenu({
   filters,
   align = 'start',
-}: Readonly<{ filters: readonly FilterDefinition[]; align?: 'start' | 'end' }>) {
+}: Readonly<{ filters: readonly FilterDefinition[]; align?: MenuAlign }>) {
   const narrow = useMediaQuery(MEDIA.narrow);
   if (filters.length === 0) return null;
   const active = filters.filter((filter) => !filter.isDefault).length;
@@ -430,6 +448,13 @@ function widthsOf(node: HTMLElement, selector: string): number[] {
   return [...node.querySelectorAll<HTMLElement>(selector)].map((item) => item.offsetWidth);
 }
 
+function contentWidth(node: HTMLElement): number {
+  const style = getComputedStyle(node);
+  return (
+    node.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight)
+  );
+}
+
 function useKeptFilters(
   filters: readonly Readonly<{ id: string; isDefault: boolean }>[],
   menuAlways: boolean,
@@ -457,7 +482,7 @@ function useKeptFilters(
           values: filters.map((filter) =>
             filter.isDefault ? 0 : (values.current.get(filter.id) ?? 0),
           ),
-          available: node.clientWidth,
+          available: contentWidth(node),
           gap: CHIP_GAP,
           trailing: spanOf(widthsOf(node, '[data-filter-trailing]'), CHIP_GAP),
           menu: menu.current,

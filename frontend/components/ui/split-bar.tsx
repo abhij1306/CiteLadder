@@ -1,6 +1,8 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
 
+import { ProportionFill } from '@/components/ui/proportion-fill';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export type SplitSegment = Readonly<{ key: string; label: string }>;
 
@@ -97,10 +99,11 @@ export function SplitBar({
       >
         <div aria-hidden className="rounded-control flex min-w-0 flex-1 overflow-hidden">
           {segments.map((segment, index) => (
-            <span
+            <ProportionFill
               key={segment.key}
-              className={cn(FILLS[index % FILLS.length], 'h-full w-(--share)')}
-              style={{ '--share': `${values[index] ?? 0}%` }}
+              value={values[index] ?? 0}
+              of={100}
+              tone={FILLS[index % FILLS.length]}
             />
           ))}
         </div>
@@ -135,7 +138,10 @@ export function SplitBar({
       </div>
       <ul className="flex flex-wrap gap-x-4 gap-y-1">
         {segments.map((segment, index) => (
-          <li key={segment.key} className="text-caption text-ink-2 flex items-center gap-1.5">
+          <li
+            key={segment.key}
+            className={cn(textRoleClass('caption'), 'flex items-center gap-1.5')}
+          >
             <span aria-hidden className={cn('size-1.5 rounded-full', DOTS[index % DOTS.length])} />
             {segment.label}
             <span className="text-ink tabular-nums">{percent(values[index])}</span>

@@ -30,15 +30,6 @@ test('Site Health retries only its failed initial read inside the authenticated 
           json: { error: { message: 'Dashboard temporarily unavailable' } },
         });
   });
-  await page.route(`**/api/v1/projects/${PROJECT}/monitored-urls`, (route) =>
-    route.fulfill({
-      json: {
-        project_id: PROJECT,
-        monitored_urls: [],
-        quota: { used: 0, limit: 50 },
-      },
-    }),
-  );
   await page.route('**/api/v1/site-crawls', (route) => {
     crawlCreates += 1;
     return route.fulfill({

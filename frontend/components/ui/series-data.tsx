@@ -6,6 +6,8 @@ import { ChartTable } from '@/components/ui/chart-frame';
 
 import { Value } from '@/components/ui/value';
 import { absent, type Formatted, formattedText } from '@/lib/format';
+import { textRoleClass } from '@/components/ui/text-role';
+import { cn } from '@/lib/utils';
 
 export type TrendPoint = {
   label: string;
@@ -89,12 +91,17 @@ export function SeriesTable({
   );
 }
 
-export function summarise(
-  label: string,
-  data: readonly TrendPoint[],
-  lines: readonly Readonly<{ name: string; values: readonly (number | null)[] }>[],
-  shown: Shown,
-) {
+export function summarise({
+  label,
+  data,
+  lines,
+  shown,
+}: Readonly<{
+  label: string;
+  data: readonly TrendPoint[];
+  lines: readonly Readonly<{ name: string; values: readonly (number | null)[] }>[];
+  shown: Shown;
+}>) {
   const text = (value: number | null | undefined) => formattedText(shown(value));
   const parts = lines.flatMap((line) => {
     const first = line.values.findIndex((value) => value !== null);
@@ -129,13 +136,13 @@ export function SingleMeasurements({
           const value = line.values[0];
           return (
             <li key={line.name} className="flex max-w-60 min-w-0 flex-col gap-1">
-              <span className="text-caption text-ink-2 flex min-w-0 items-center gap-1.5">
+              <span className={cn(textRoleClass('caption'), 'flex min-w-0 items-center gap-1.5')}>
                 <ShareSwatch tone={line.tone} />
                 <span className="truncate" title={line.name}>
                   {line.name}
                 </span>
               </span>
-              <span className="text-figure font-figure text-ink tabular-nums">
+              <span className={textRoleClass('figure')}>
                 <Value
                   text="figure"
                   value={value === null || value === undefined ? null : format(value)}
@@ -145,7 +152,7 @@ export function SingleMeasurements({
           );
         })}
       </ul>
-      <p className="text-caption text-ink-2">{`Measured ${point.axisLabel ?? point.label}`}</p>
+      <p className={textRoleClass('caption')}>{`Measured ${point.axisLabel ?? point.label}`}</p>
     </div>
   );
 }

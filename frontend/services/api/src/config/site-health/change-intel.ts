@@ -1,6 +1,7 @@
 const config = {
   analyzer_version: 'site-change-v1',
   max_pages: 5000,
+  page_batch: 250,
   max_crawl_candidates: 50,
   default_limit: 50,
   max_limit: 200,

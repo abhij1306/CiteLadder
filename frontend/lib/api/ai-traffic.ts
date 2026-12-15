@@ -32,6 +32,7 @@ import type {
 } from '@citeladder/contracts/crawl-log-requests';
 import { strictValidate } from '@citeladder/contracts/validation';
 import { definedQuery, withQuery } from './shared';
+import { afterMutation } from './mutation-callbacks';
 
 type SnapshotGranularity = z.infer<typeof snapshotGranularitySchema>;
 export type AiReferrals = z.infer<typeof aiReferralsSchema>;
@@ -49,118 +50,186 @@ export type AiReferralsWindowParams = (AiReferralsWindow | AiReferralsRangeParam
 
 export const aiTrafficApi = {
   pages: (projectId: string, filters: TrafficFilters = {}, options?: ApiRequestOptions) =>
-    read(projectId, 'ai-traffic/pages', aiTrafficPagesSchema, filters, options),
+    read({ projectId, path: 'ai-traffic/pages', schema: aiTrafficPagesSchema, filters }, options),
   url: (
-    projectId: string,
-    urlHash: string,
-    filters: TrafficFilters = {},
+    {
+      projectId,
+      urlHash,
+      filters = {},
+    }: Readonly<{ projectId: string; urlHash: string; filters?: TrafficFilters }>,
     options?: ApiRequestOptions,
-  ) => read(projectId, 'ai-traffic/pages/' + urlHash, aiTrafficUrlSchema, filters, options),
+  ) =>
+    read(
+      { projectId, path: 'ai-traffic/pages/' + urlHash, schema: aiTrafficUrlSchema, filters },
+      options,
+    ),
   insights: (projectId: string, filters: TrafficFilters = {}, options?: ApiRequestOptions) =>
-    read(projectId, 'ai-traffic/insights', aiTrafficInsightsSchema, filters, options),
+    read(
+      { projectId, path: 'ai-traffic/insights', schema: aiTrafficInsightsSchema, filters },
+      options,
+    ),
   overview: (projectId: string, filters: TrafficFilters = {}, options?: ApiRequestOptions) =>
-    read(projectId, 'ai-traffic/overview', aiTrafficOverviewSchema, filters, options),
+    read(
+      { projectId, path: 'ai-traffic/overview', schema: aiTrafficOverviewSchema, filters },
+      options,
+    ),
   crawlers: (projectId: string, filters: TrafficFilters = {}, options?: ApiRequestOptions) =>
-    read(projectId, 'ai-traffic/crawlers', botCrawlersResponseSchema, filters, options),
+    read(
+      { projectId, path: 'ai-traffic/crawlers', schema: botCrawlersResponseSchema, filters },
+      options,
+    ),
   activity: (projectId: string, filters: TrafficFilters = {}, options?: ApiRequestOptions) =>
-    read(projectId, 'ai-traffic/activity', botActivityResponseSchema, filters, options),
+    read(
+      { projectId, path: 'ai-traffic/activity', schema: botActivityResponseSchema, filters },
+      options,
+    ),
   coverage: (projectId: string, filters: TrafficFilters = {}, options?: ApiRequestOptions) =>
-    read(projectId, 'ai-traffic/coverage', crawlCoverageResponseSchema, filters, options),
+    read(
+      { projectId, path: 'ai-traffic/coverage', schema: crawlCoverageResponseSchema, filters },
+      options,
+    ),
   sources: (projectId: string, options?: ApiRequestOptions) =>
-    read(projectId, 'crawl-logs/sources', crawlSourceListSchema, {}, options),
+    read(
+      { projectId, path: 'crawl-logs/sources', schema: crawlSourceListSchema, filters: {} },
+      options,
+    ),
   catalog: (projectId: string, options?: ApiRequestOptions) =>
-    read(projectId, 'crawl-logs/catalog', crawlCatalogSchema, {}, options),
+    read(
+      { projectId, path: 'crawl-logs/catalog', schema: crawlCatalogSchema, filters: {} },
+      options,
+    ),
   createSource: (projectId: string, input: CrawlSourceCreateRequest, options?: ApiRequestOptions) =>
-    write(projectId, 'crawl-logs/sources', input, crawlTokenSchema, options),
+    write({ projectId, path: 'crawl-logs/sources', input, schema: crawlTokenSchema }, options),
   mutateSource: (
-    projectId: string,
-    sourceId: string,
-    action: 'rotate' | 'revoke',
+    {
+      projectId,
+      sourceId,
+      action,
+    }: Readonly<{ projectId: string; sourceId: string; action: 'rotate' | 'revoke' }>,
     options?: ApiRequestOptions,
   ) =>
     write(
-      projectId,
-      'crawl-logs/sources/' + sourceId + '/' + action,
-      {},
-      crawlTokenSchema,
+      {
+        projectId,
+        path: 'crawl-logs/sources/' + sourceId + '/' + action,
+        input: {},
+        schema: crawlTokenSchema,
+      },
       options,
     ),
   verifySource: (projectId: string, sourceId: string, options?: ApiRequestOptions) =>
     write(
-      projectId,
-      'crawl-logs/sources/' + sourceId + '/verify',
-      {},
-      crawlVerificationSchema,
+      {
+        projectId,
+        path: 'crawl-logs/sources/' + sourceId + '/verify',
+        input: {},
+        schema: crawlVerificationSchema,
+      },
       options,
     ),
   confirmSinkFilter: (projectId: string, sourceId: string, options?: ApiRequestOptions) =>
     write(
-      projectId,
-      'crawl-logs/sources/' + sourceId + '/filter-confirmation',
-      {},
-      crawlSourceIdSchema,
+      {
+        projectId,
+        path: 'crawl-logs/sources/' + sourceId + '/filter-confirmation',
+        input: {},
+        schema: crawlSourceIdSchema,
+      },
       options,
     ),
   createUpload: (
-    projectId: string,
-    sourceId: string,
-    filename: string,
-    size: number,
+    {
+      projectId,
+      sourceId,
+      filename,
+      size,
+    }: Readonly<{ projectId: string; sourceId: string; filename: string; size: number }>,
     options?: ApiRequestOptions,
   ) =>
     write(
-      projectId,
-      'crawl-logs/sources/' + sourceId + '/uploads',
-      { filename, size_bytes: size } satisfies CrawlUploadCreateRequest,
-      crawlUploadSchema,
+      {
+        projectId,
+        path: 'crawl-logs/sources/' + sourceId + '/uploads',
+        input: { filename, size_bytes: size } satisfies CrawlUploadCreateRequest,
+        schema: crawlUploadSchema,
+      },
       options,
     ),
   uploadStatus: (
-    projectId: string,
-    sourceId: string,
-    uploadId: string,
+    {
+      projectId,
+      sourceId,
+      uploadId,
+    }: Readonly<{ projectId: string; sourceId: string; uploadId: string }>,
     options?: ApiRequestOptions,
   ) =>
     read(
-      projectId,
-      'crawl-logs/sources/' + sourceId + '/uploads/' + uploadId,
-      crawlUploadSchema,
-      {},
+      {
+        projectId,
+        path: 'crawl-logs/sources/' + sourceId + '/uploads/' + uploadId,
+        schema: crawlUploadSchema,
+        filters: {},
+      },
       options,
     ),
   uploadBatch: (
-    projectId: string,
-    sourceId: string,
-    uploadId: string,
-    seq: number,
-    lines: string[],
+    {
+      projectId,
+      sourceId,
+      uploadId,
+      seq,
+      lines,
+    }: Readonly<{
+      projectId: string;
+      sourceId: string;
+      uploadId: string;
+      seq: number;
+      lines: string[];
+    }>,
     options?: ApiRequestOptions,
   ) =>
     write(
-      projectId,
-      'crawl-logs/sources/' + sourceId + '/uploads/' + uploadId + '/batches',
-      { seq, lines } satisfies CrawlUploadBatchRequest,
-      crawlReceiptSchema,
+      {
+        projectId,
+        path: 'crawl-logs/sources/' + sourceId + '/uploads/' + uploadId + '/batches',
+        input: { seq, lines } satisfies CrawlUploadBatchRequest,
+        schema: crawlReceiptSchema,
+      },
       options,
     ),
   completeUpload: (
-    projectId: string,
-    sourceId: string,
-    uploadId: string,
-    input: CrawlUploadCompleteRequest,
+    {
+      projectId,
+      sourceId,
+      uploadId,
+      input,
+    }: Readonly<{
+      projectId: string;
+      sourceId: string;
+      uploadId: string;
+      input: CrawlUploadCompleteRequest;
+    }>,
     options?: ApiRequestOptions,
   ) =>
     write(
-      projectId,
-      'crawl-logs/sources/' + sourceId + '/uploads/' + uploadId + '/complete',
-      input,
-      crawlUploadSchema,
+      {
+        projectId,
+        path: 'crawl-logs/sources/' + sourceId + '/uploads/' + uploadId + '/complete',
+        input,
+        schema: crawlUploadSchema,
+      },
       options,
     ),
   export: (
-    projectId: string,
-    view: 'crawlers' | 'activity' | 'pages',
-    filters: TrafficFilters = {},
+    {
+      projectId,
+      view,
+      filters = {},
+    }: Readonly<{
+      projectId: string;
+      view: 'crawlers' | 'activity' | 'pages';
+      filters?: TrafficFilters;
+    }>,
     options?: ApiRequestOptions,
   ) =>
     apiClient.getBlob(
@@ -242,7 +311,11 @@ export const aiTrafficQueries = {
     queryOptions({
       queryKey: queryKeys.aiTraffic.view(scope, 'url', { urlHash, ...filters }),
       queryFn: urlHash
-        ? ({ signal }) => aiTrafficApi.url(scope.projectId, urlHash, filters, scoped(scope, signal))
+        ? ({ signal }) =>
+            aiTrafficApi.url(
+              { projectId: scope.projectId, urlHash, filters },
+              scoped(scope, signal),
+            )
         : skipToken,
     }),
   dashboard: (scope: ProjectScope, params: AiReferralsWindowParams) =>
@@ -273,31 +346,33 @@ export const aiTrafficMutations = {
       mutationFn: (action: CrawlSourceAction) =>
         action.kind === 'create'
           ? aiTrafficApi.createSource(scope.projectId, action.input, scoped(scope))
-          : aiTrafficApi.mutateSource(scope.projectId, action.id, action.kind, scoped(scope)),
-      onSuccess: (_token, _action, _result, { client }) =>
-        refreshAiTraffic(client, scope.projectId),
+          : aiTrafficApi.mutateSource(
+              { projectId: scope.projectId, sourceId: action.id, action: action.kind },
+              scoped(scope),
+            ),
+      onSuccess: afterMutation(({ client }) => refreshAiTraffic(client, scope.projectId)),
     }),
   verifySource: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (sourceId: string) =>
         aiTrafficApi.verifySource(scope.projectId, sourceId, scoped(scope)),
-      onSuccess: (_outcome, _sourceId, _result, { client }) =>
-        refreshAiTraffic(client, scope.projectId),
+      onSuccess: afterMutation(({ client }) => refreshAiTraffic(client, scope.projectId)),
     }),
   confirmSinkFilter: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (sourceId: string) =>
         aiTrafficApi.confirmSinkFilter(scope.projectId, sourceId, scoped(scope)),
-      onSuccess: (_source, _sourceId, _result, { client }) =>
-        refreshAiTraffic(client, scope.projectId),
+      onSuccess: afterMutation(({ client }) => refreshAiTraffic(client, scope.projectId)),
     }),
 };
 
 async function read<T>(
-  projectId: string,
-  path: string,
-  schema: z.ZodType<T>,
-  filters: TrafficFilters,
+  {
+    projectId,
+    path,
+    schema,
+    filters,
+  }: Readonly<{ projectId: string; path: string; schema: z.ZodType<T>; filters: TrafficFilters }>,
   options?: ApiRequestOptions,
 ): Promise<T> {
   return strictValidate(
@@ -310,10 +385,17 @@ async function read<T>(
   );
 }
 async function write<T>(
-  projectId: string,
-  path: string,
-  input: Record<string, unknown>,
-  schema: z.ZodType<T>,
+  {
+    projectId,
+    path,
+    input,
+    schema,
+  }: Readonly<{
+    projectId: string;
+    path: string;
+    input: Record<string, unknown>;
+    schema: z.ZodType<T>;
+  }>,
   options?: ApiRequestOptions,
 ): Promise<T> {
   return strictValidate(

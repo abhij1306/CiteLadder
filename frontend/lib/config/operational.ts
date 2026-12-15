@@ -1,22 +1,10 @@
-/**
- * Frontend operational configuration.
- *
- * This is the single owner for tunable client limits, request bounds, polling
- * cadences, and the same-origin API base. Feature modules import values from
- * here; they never re-export or redefine them.
- */
+import apiConfig from '../../services/api/src/config/api.json' with { type: 'json' };
 
-// Same-origin API transport.
 export const API_BASE_URL = '/api/v1';
 
-/**
- * Bounded default fetch timeout (A3). Every API request attempt is wrapped in
- * `AbortSignal.timeout(...)`; an expiry surfaces as a retryable network-class
- * `ApiError` (`code: 'request_timeout'`). Env-overridable via
- * `NEXT_PUBLIC_API_REQUEST_TIMEOUT_MS`; read lazily so tests and
- * Next.js environments can change it without re-importing this module.
- */
-export const DEFAULT_API_REQUEST_TIMEOUT_MS = 30_000;
+const SERVER_ERROR_HEADROOM_MS = 5_000;
+export const DEFAULT_API_REQUEST_TIMEOUT_MS =
+  apiConfig.settings.db_statement_timeout_ms.default + SERVER_ERROR_HEADROOM_MS;
 const MAX_API_REQUEST_TIMEOUT_MS = 2_147_483_647;
 
 export function getApiRequestTimeoutMs(): number {
@@ -81,6 +69,7 @@ export const RELEASE_META_NAME = 'citeladder-release';
 
 export const EVIDENCE_LIMIT = 100;
 export const TABLE_SEARCH_DEBOUNCE_MS = 300;
+export const NAV_HOVER_INTENT_MS = 120;
 
 export const DEFAULT_REPETITIONS = 1;
 

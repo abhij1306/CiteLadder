@@ -14,6 +14,7 @@ import { InfoHint } from '@/components/ui/info-hint';
 
 import { ABSENCE_MARK, type Formatted, isAbsent } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 const FRAME_HEIGHT = {
   sm: 'min-h-chart-sm',
@@ -89,16 +90,20 @@ type KeyEntry = Readonly<{
 
 function KeyValue({ value }: Readonly<{ value: Formatted }>) {
   if (isAbsent(value))
-    return <span className="text-caption text-ink-2 shrink-0">{ABSENCE_MARK}</span>;
-  return <span className="text-caption text-ink shrink-0 tabular-nums">{value}</span>;
+    return <span className={cn(textRoleClass('caption'), 'shrink-0')}>{ABSENCE_MARK}</span>;
+  return (
+    <span className={cn(textRoleClass('caption', 'ink'), 'shrink-0 tabular-nums')}>{value}</span>
+  );
 }
 
 export function ChartKey({
   entries,
   eventsLabel,
 }: Readonly<{ entries: readonly KeyEntry[]; eventsLabel?: string }>) {
-  const item =
-    'text-caption text-ink-2 inline-flex max-w-[min(100%,20rem)] min-w-0 items-center gap-2';
+  const item = cn(
+    textRoleClass('caption'),
+    'inline-flex max-w-[min(100%,20rem)] min-w-0 items-center gap-2',
+  );
   return (
     <ul aria-hidden className="flex min-w-0 flex-wrap gap-x-6 gap-y-2">
       {entries.map((entry) => (
@@ -217,5 +222,5 @@ export function ChartBreakNote({
         <InfoHint label="About breaks in the line">{note}</InfoHint>
       </span>
     );
-  return <p className="text-caption text-ink-2">{note}</p>;
+  return <p className={textRoleClass('caption')}>{note}</p>;
 }

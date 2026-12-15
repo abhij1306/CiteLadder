@@ -14,33 +14,34 @@ import { ProjectLink } from '@/components/ui/project-link';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 
-import type { IconGlyph } from '@/lib/icons';
+import type { IconGlyph } from '@/lib/icons-shell';
 import { cn } from '@/lib/utils';
 import './button.css';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'quiet' | 'danger' | 'danger-confirm';
 
 const HOVER_OVERLAY =
   'not-aria-pressed:not-data-[state=open]:not-disabled:hover:overlay-hover aria-pressed:overlay-pressed data-[state=open]:overlay-pressed not-disabled:active:overlay-pressed';
 
-const BUTTON_BASE =
-  'focus-ring press text-label text-ink relative inline-flex shrink-0 items-center justify-center gap-2 rounded-control whitespace-nowrap no-underline pointer-coarse:min-h-control-coarse disabled:cursor-not-allowed aria-disabled:cursor-not-allowed site:disabled:opacity-disabled site:aria-disabled:opacity-disabled';
+const BUTTON_BASE = cn(
+  textRoleClass('label'),
+  'focus-ring press relative inline-flex shrink-0 items-center justify-center gap-2 rounded-control whitespace-nowrap no-underline pointer-coarse:min-h-control-coarse disabled:cursor-not-allowed aria-disabled:cursor-not-allowed site:disabled:opacity-disabled site:aria-disabled:opacity-disabled',
+);
 
 const BUTTON_SIZE = 'min-h-control-md px-control-x';
 
 const BUTTON_VARIANT: Record<ButtonVariant, string> = {
-  primary:
-    'face face-primary bg-primary border border-primary text-on-primary not-disabled:hover:bg-primary-hover not-disabled:hover:border-primary-hover',
-  secondary:
-    'face bg-control-face border border-transparent not-disabled:hover:bg-control-face-hover not-disabled:active:bg-control-face-hover aria-pressed:bg-control-face-hover data-[state=open]:bg-control-face-hover text-ink app:shadow-[var(--control-face-shadow,var(--shadow-field,0_0_transparent))]',
+  primary: 'face face-primary border',
+  secondary: 'face border border-transparent',
   quiet: cn(
-    'bg-transparent text-ink-2 app:text-ink border border-transparent not-disabled:hover:text-ink aria-pressed:text-ink data-[state=open]:text-ink',
+    'bg-transparent text-ink-2 border border-transparent not-disabled:hover:text-ink aria-pressed:text-ink data-[state=open]:text-ink',
     HOVER_OVERLAY,
   ),
   danger:
     'bg-transparent text-negative border border-transparent not-disabled:hover:bg-negative-wash not-disabled:active:bg-negative-wash aria-pressed:bg-negative-wash data-[state=open]:bg-negative-wash',
   'danger-confirm':
-    'face face-filled bg-negative text-on-ink border border-negative not-disabled:hover:bg-negative-hover not-disabled:hover:border-negative-hover',
+    'face face-filled text-on-ink border border-negative not-disabled:hover:border-negative-hover',
 };
 
 export function buttonClasses(variant: ButtonVariant = 'secondary', className?: string) {
@@ -67,6 +68,8 @@ const BUTTON_BOX = {
     'opacity-0 group-hover/token:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 disabled:hidden',
   'field-corner': 'absolute end-1 top-1',
   'hide-split': 'column-split:hidden',
+  joined: 'self-stretch rounded-none! pointer-coarse:min-h-control-md',
+  'fine-only': 'shrink-0 w-control-sm pointer-coarse:hidden',
   'rail-toggle':
     'rail:inline-flex not-labelled:size-rail-button hidden shrink-0 self-center in-data-[nav-drawer]:hidden',
 } as const;
@@ -93,7 +96,7 @@ const SHAPE = {
   floating: cn(ICON_SHAPE, 'shadow-sheet rounded-full'),
   close: cn(
     ICON_SHAPE,
-    'size-target min-h-target pointer-coarse:min-h-target press-firm [--button-hit:var(--spacing-target)]',
+    'size-target min-h-target pointer-coarse:min-h-target press-firm [--button-hit:var(--target-hit)]',
   ),
 } as const;
 
@@ -195,6 +198,7 @@ type Emphasis = Partial<Record<ButtonVariant, ButtonVariant>>;
 export const DEMOTE: Emphasis = { primary: 'secondary' };
 export const PROMOTE: Emphasis = { secondary: 'primary' };
 export const ButtonEmphasis = createContext<Emphasis | null>(null);
+export const ButtonLead = createContext(false);
 
 type SlotClass = { className?: string };
 

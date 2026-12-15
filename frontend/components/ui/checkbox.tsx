@@ -144,7 +144,7 @@ export function Checkbox({
     <label
       className={cn(
         'text-ink inline-flex cursor-pointer items-start gap-2',
-        disabled && 'cursor-not-allowed opacity-disabled',
+        disabled && 'cursor-not-allowed site:opacity-disabled',
         nested && 'ms-6',
         className,
       )}

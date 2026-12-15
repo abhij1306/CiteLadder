@@ -5,7 +5,6 @@ import {
   competitorCandidateSchema,
   competitorDiscoveryTaskSchema,
 } from '@citeladder/contracts/commerce-suite';
-import { sql } from 'kysely';
 
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
@@ -35,27 +34,35 @@ export async function catalog(db: Database, scope: CommerceScope) {
     .selectFrom('commerce_product_categories')
     .where('workspace_id', '=', scope.workspaceId)
     .where('project_id', '=', scope.projectId);
-  const [products, total, categories, memberships, categoryCounts, projection] = await Promise.all([
-    listed.select(['id', 'canonical_url', 'name', 'brand']).execute(),
-    ownedProducts.select(db.fn.countAll<string>().as('count')).executeTakeFirstOrThrow(),
-    db
-      .selectFrom('commerce_categories')
-      .select(['id', 'name', 'parent_category_id'])
-      .where('workspace_id', '=', scope.workspaceId)
-      .where('project_id', '=', scope.projectId)
-      .where('normalized_name', '!=', UNCATEGORIZED_KEY)
-      .execute(),
-    ownedMemberships
-      .select(['product_id', 'category_id'])
-      .where('product_id', 'in', listed.select('id'))
-      .execute(),
-    ownedMemberships
-      .select((eb) => ['category_id', eb.fn.countAll<string>().as('count')])
-      .where('product_id', 'in', ownedProducts.select('id'))
-      .groupBy('category_id')
-      .execute(),
-    catalogProjection(db, scope),
-  ]);
+  const [products, total, archived, categories, memberships, categoryCounts, projection] =
+    await Promise.all([
+      listed.select(['id', 'canonical_url', 'name', 'brand']).execute(),
+      ownedProducts.select(db.fn.countAll<string>().as('count')).executeTakeFirstOrThrow(),
+      db
+        .selectFrom('commerce_products')
+        .select(db.fn.countAll<string>().as('count'))
+        .where('workspace_id', '=', scope.workspaceId)
+        .where('project_id', '=', scope.projectId)
+        .where('lifecycle_state', '=', 'archived')
+        .executeTakeFirstOrThrow(),
+      db
+        .selectFrom('commerce_categories')
+        .select(['id', 'name', 'parent_category_id'])
+        .where('workspace_id', '=', scope.workspaceId)
+        .where('project_id', '=', scope.projectId)
+        .where('normalized_name', '!=', UNCATEGORIZED_KEY)
+        .execute(),
+      ownedMemberships
+        .select(['product_id', 'category_id'])
+        .where('product_id', 'in', listed.select('id'))
+        .execute(),
+      ownedMemberships
+        .select((eb) => ['category_id', eb.fn.countAll<string>().as('count')])
+        .where('product_id', 'in', ownedProducts.select('id'))
+        .groupBy('category_id')
+        .execute(),
+      catalogProjection(db, scope),
+    ]);
   const shown = new Set(categories.map((row) => row.id));
   const byProduct = new Map<string, string[]>();
   for (const row of memberships) {
@@ -71,6 +78,7 @@ export async function catalog(db: Database, scope: CommerceScope) {
       category_ids: (byProduct.get(row.id) ?? []).sort((a, b) => a.localeCompare(b)),
     })),
     product_total: Number(total.count),
+    archived_total: Number(archived.count),
     categories: categories
       .map(({ parent_category_id: parent, ...row }) => ({
         ...row,
@@ -90,17 +98,11 @@ export async function catalog(db: Database, scope: CommerceScope) {
 const PROJECTION_TASK = 'commerce_catalog_projection';
 
 export async function catalogProjection(db: Database, scope: CommerceScope) {
-  const terminal = [...policy.task_queue.terminal];
   const tasks = db
     .selectFrom('analytics_tasks as t')
     .where('t.workspace_id', '=', scope.workspaceId)
     .where('t.project_id', '=', scope.projectId)
     .where('t.task_kind', '=', PROJECTION_TASK);
-  const sources = tasks
-    .innerJoin('site_page_analyses as a', (join) =>
-      join.on(sql`a.id::text`, '=', sql`t.payload->>'source_analysis_id'`),
-    )
-    .where('a.workspace_id', '=', scope.workspaceId);
   const [profile, inFlight, latest] = await Promise.all([
     db
       .selectFrom('brand_profiles')
@@ -110,21 +112,14 @@ export async function catalogProjection(db: Database, scope: CommerceScope) {
       .executeTakeFirst(),
     tasks
       .select(db.fn.countAll<string>().as('count'))
-      .where('t.status', 'not in', terminal)
+      .where('t.status', 'in', policy.task_queue.active)
       .executeTakeFirstOrThrow(),
-    sources.select('a.crawl_id').orderBy('t.created_at', 'desc').limit(1).executeTakeFirst(),
+    tasks.select('t.status').orderBy('t.created_at', 'desc').limit(1).executeTakeFirst(),
   ]);
-  const failed = latest
-    ? await sources
-        .select(db.fn.countAll<string>().as('count'))
-        .where('a.crawl_id', '=', latest.crawl_id)
-        .where('t.status', 'in', ['failed', 'cancelled'])
-        .executeTakeFirstOrThrow()
-    : { count: '0' };
   return commerceProjectionSchema.parse({
     applicability: catalogApplicability(profile?.business_context),
     in_flight: Number(inFlight.count),
-    failed: Number(failed.count),
+    failed: latest && ['failed', 'cancelled'].includes(latest.status) ? 1 : 0,
   });
 }
 

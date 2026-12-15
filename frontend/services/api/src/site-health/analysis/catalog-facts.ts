@@ -14,7 +14,17 @@ const product = z.looseObject({
   category: texts,
   availability: texts,
   variants: texts,
+  list_price: texts.default([]),
+  group_id: texts.default([]),
   image_count: z.number().int().nonnegative().nullable().default(null),
+  images: texts.default([]),
+  rating: texts.default([]),
+  review_count: texts.default([]),
+  color: texts.default([]),
+  material: texts.default([]),
+  gender: texts.default([]),
+  condition: texts.default([]),
+  product_id: texts.default([]),
 });
 const commerce = z.looseObject({
   breadcrumbs: texts,
@@ -23,11 +33,23 @@ const commerce = z.looseObject({
   category_role: z.string(),
   visible_price: z.string(),
   visible_price_context: z.string().optional(),
+  visible_list_price: z.string().optional(),
 });
 export const catalogFactsSchema = z.looseObject({
   title: z.string(),
   meta_description: z.string(),
   canonical_url: z.string(),
+  robots: z.looseObject({ noindex: z.boolean().default(false) }).default({ noindex: false }),
+  open_graph: z.record(z.string(), z.string()).default({}),
+  twitter: z.record(z.string(), z.string()).default({}),
+  product_meta: z.record(z.string(), z.string()).default({}),
+  delivery: z.looseObject({ final_url: z.string().default('') }).default({ final_url: '' }),
+  accessibility: z
+    .looseObject({ document_language: z.string().default('') })
+    .default({ document_language: '' }),
+  hreflang_alternates: z
+    .array(z.looseObject({ hreflang: z.string(), url: z.string() }))
+    .default([]),
   structured_data: z.looseObject({ product }),
   commerce,
   headings: z.looseObject({ h1_texts: texts }),

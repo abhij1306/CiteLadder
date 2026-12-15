@@ -31,7 +31,7 @@ export function SiteHealthView({
   const query = useQuery(siteHealthQueries.dashboard(scope, view.crawl_id ?? undefined));
   return (
     <ViewFrame title="Site health" href={agentViewHref(view)}>
-      <ViewRead query={query} subject="Site health" shape={{ kind: 'figures' }}>
+      <ViewRead query={query} view={view.kind}>
         {(dashboard) => <ScoreSection crawl={dashboard.crawl} dashboard={dashboard} />}
       </ViewRead>
     </ViewFrame>
@@ -55,15 +55,10 @@ export function AiTrafficView({
   };
   return (
     <ViewFrame title="AI traffic" href={agentViewHref(view)}>
-      <ViewRead query={read} subject="AI traffic" shape={{ kind: 'figures' }}>
+      <ViewRead query={read} view={view.kind}>
         {(data) => (
           <SectionStack>
-            <OverviewFigures
-              data={data}
-              projectId={scope.projectId}
-              crawlAvailable={crawlAvailable}
-              ga4={ga4}
-            />
+            <OverviewFigures data={data} crawlAvailable={crawlAvailable} ga4={ga4} />
             {data.crawl.series.length ? <RequestsByPurpose series={data.crawl.series} /> : null}
           </SectionStack>
         )}
@@ -96,7 +91,7 @@ export function KeywordRowsView({
   const query = kind === null ? dataset : rows;
   return (
     <ViewFrame title="Keyword research" href={agentViewHref(view, kind)}>
-      <ViewRead query={query} subject="the saved rows" shape={{ kind: 'table' }}>
+      <ViewRead query={query} view={view.kind}>
         {(page) => (
           <DataTable
             label={page.dataset.target_hostname}

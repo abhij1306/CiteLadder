@@ -261,7 +261,7 @@ describe('PromptLibrary row changes', () => {
 });
 
 describe('PromptLibrary never filled', () => {
-  it('offers Add prompts and no status, search or filters, with Launch run held', async () => {
+  it('offers Add prompts under zero status tabs, no search or filters, with Launch run held', async () => {
     const emptySet = makeSet([]);
     mswServer.use(
       http.get('/api/v1/prompt-sets', () => HttpResponse.json(makeSetList([emptySet]))),
@@ -276,7 +276,10 @@ describe('PromptLibrary never filled', () => {
       'Add an active prompt to launch a run.',
     );
     expect(screen.queryByRole('textbox', { name: 'Search prompts' })).toBeNull();
-    expect(screen.queryByRole('tab', { name: /Active/ })).toBeNull();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Active (0)',
+      'Archived (0)',
+    ]);
     expect(screen.queryByRole('button', { name: /^All filters/ })).toBeNull();
   });
 });

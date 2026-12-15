@@ -15,12 +15,11 @@ import {
 import { hardNavigate } from '@/lib/navigation/hard-navigate';
 import { queryKeys } from '@/lib/api/query-keys';
 import { mswServer } from '@/test/msw-server';
-import { projectScope, renderWithProviders, type TestRole } from '@/test/render';
+import { LocationProbe, projectScope, renderWithProviders, type TestRole } from '@/test/render';
 import { makeProject } from '@/test/fixtures/project';
 import { DISPLAY_TIME_ZONE_COOKIE } from '@/lib/display-timezone';
 
 let search = '';
-const replaceState = vi.spyOn(window.history, 'replaceState');
 vi.mock('@/lib/navigation/hard-navigate', () => ({ hardNavigate: vi.fn() }));
 const assignMock = vi.mocked(hardNavigate);
 
@@ -41,10 +40,16 @@ const activeProject = makeProject({
 });
 
 function renderSettings(role: TestRole = 'owner') {
-  return renderWithProviders(<IntegrationSettings />, {
-    initialEntries: [`/settings${search ? `?${search}` : ''}`],
-    projectSelection: projectScope(activeProject, role),
-  });
+  return renderWithProviders(
+    <>
+      <IntegrationSettings />
+      <LocationProbe />
+    </>,
+    {
+      initialEntries: [`/settings${search ? `?${search}` : ''}`],
+      projectSelection: projectScope(activeProject, role),
+    },
+  );
 }
 
 import { IntegrationSettings } from './integration-settings';
@@ -148,15 +153,15 @@ describe('IntegrationSettings — empty state + OAuth navigation', () => {
   beforeEach(() => {
     search = '';
     assignMock.mockClear();
-    replaceState.mockClear();
   });
 
-  it('renders the empty state and Connect CTAs hard-navigate to the OAuth start endpoints', async () => {
+  it('lists every provider as available with nothing connected, and Connect hard-navigates to the OAuth start', async () => {
     const ue = userEvent.setup();
     mockList([]);
     renderSettings();
 
-    expect(await screen.findByText('No integrations connected')).toBeInTheDocument();
+    expect(await screen.findByTestId('available-row-google')).toHaveTextContent('Google');
+    expect(screen.queryByRole('region', { name: /^Connected/ })).toBeNull();
 
     await ue.click(screen.getByRole('button', { name: 'Connect Google' }));
     expect(assignMock).toHaveBeenCalledWith(
@@ -170,26 +175,28 @@ describe('IntegrationSettings — empty state + OAuth navigation', () => {
   });
 });
 
-describe('IntegrationSettings — grant cards', () => {
+describe('IntegrationSettings — connected rows', () => {
   beforeEach(() => {
     search = '';
     assignMock.mockClear();
-    replaceState.mockClear();
   });
 
-  it('Reconnect hard-navigates to the family OAuth start endpoint', async () => {
+  it('Reconnect hard-navigates to the family OAuth start endpoint, shown on the row only when sign-in is lost', async () => {
     const ue = userEvent.setup();
     mockList([gscConnection, ga4Connection, bingConnection]);
     renderSettings();
 
-    const googleCard = await screen.findByTestId('grant-card-google');
-    await ue.click(within(googleCard).getByRole('button', { name: 'Reconnect' }));
+    const gscRow = await screen.findByTestId('connection-row-gsc');
+    expect(within(gscRow).queryByRole('button', { name: /^Reconnect/ })).toBeNull();
+    await ue.click(within(gscRow).getByRole('button', { name: 'Google Search Console actions' }));
+    await ue.click(await screen.findByRole('menuitem', { name: 'Reconnect' }));
     expect(assignMock).toHaveBeenCalledWith(
       `/api/v1/integrations/workspaces/${WS}/oauth/gsc/start`,
     );
 
-    const msCard = screen.getByTestId('grant-card-microsoft');
-    await ue.click(within(msCard).getByRole('button', { name: 'Reconnect' }));
+    const bingRow = screen.getByTestId('connection-row-bing');
+    expect(bingRow).toHaveTextContent('Reconnect needed');
+    await ue.click(within(bingRow).getByRole('button', { name: 'Reconnect Bing' }));
     expect(assignMock).toHaveBeenCalledWith(
       `/api/v1/integrations/workspaces/${WS}/oauth/bing/start`,
     );
@@ -218,20 +225,109 @@ describe('IntegrationSettings — grant cards', () => {
   });
 
   it('lets a Member sync without offering the credential controls the Member lacks', async () => {
+    const ue = userEvent.setup();
     mockList([gscConnection, ga4Connection]);
     renderSettings('member');
 
     const row = await screen.findByTestId('connection-row-gsc');
-    expect(await within(row).findByText('sc-domain:example.com')).toBeInTheDocument();
+    expect(await within(row).findByText('Connected')).toBeInTheDocument();
+    await ue.click(within(row).getByRole('button', { name: 'Google Search Console actions' }));
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getByText('sc-domain:example.com')).toBeInTheDocument();
     expect(
-      within(row).getByRole('button', { name: 'Sync Google Search Console now' }),
-    ).toBeEnabled();
-    expect(within(row).queryByRole('button', { name: / actions$/ })).toBeNull();
-    const googleCard = screen.getByTestId('grant-card-google');
-    expect(within(googleCard).queryByRole('button', { name: 'Reconnect' })).toBeNull();
-    expect(within(googleCard).queryByRole('button', { name: /^Disconnect/ })).toBeNull();
-    const msCard = screen.getByTestId('grant-card-microsoft');
-    expect(within(msCard).queryByRole('button', { name: 'Connect Bing' })).toBeNull();
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Sync now']);
+    expect(within(menu).getByRole('menuitem', { name: 'Sync now' })).not.toHaveAttribute(
+      'data-disabled',
+    );
+    expect(within(row).queryByRole('button', { name: /^Choose/ })).toBeNull();
+    const bing = screen.getByTestId('available-row-microsoft');
+    expect(screen.getAllByText('Ask a workspace owner or admin.')).toHaveLength(1);
+    expect(within(bing).queryByRole('button', { name: 'Connect Bing' })).toBeNull();
+  });
+
+  it('offers Choose property on the row while no property is selected', async () => {
+    const ue = userEvent.setup();
+    mockList([gscConnection, ga4Connection]);
+    mswServer.use(
+      http.get('/api/v1/integrations/:connectionId/mappings', () => HttpResponse.json([])),
+      http.post(`/api/v1/integrations/${CONN_GSC}/properties`, () => HttpResponse.json([])),
+    );
+    renderSettings();
+
+    const row = await screen.findByTestId('connection-row-gsc');
+    expect(await within(row).findByText('No property selected')).toBeInTheDocument();
+    await ue.click(within(row).getByRole('button', { name: 'Choose property for Search Console' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Choose a Search Console property' }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('IntegrationSettings — crawl-log sources', () => {
+  const crawlSource = (overrides: Record<string, unknown>) => ({
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    kind: 'webhook',
+    setup: 'cloudflare_logpush',
+    preset: 'cloudflare_logpush',
+    buffer_interval_seconds: null,
+    format: 'ndjson',
+    collection_point: 'cdn_edge',
+    sampling: { kind: 'none' },
+    origin: 'https://www.example.com',
+    host: 'www.example.com',
+    status: 'active',
+    state: 'active',
+    stall_reason: null,
+    stalled_at: null,
+    token_prefix: 'clw_abcdefgh',
+    connection: 'connected',
+    last_accepted_batch: '2026-07-22T00:00:00Z',
+    last_processed_at: '2026-07-22T00:05:00Z',
+    rejected_lines: 3,
+    overlapping_lines: 0,
+    unsupported_uploads: 0,
+    unsupported_batches: 0,
+    pull: null,
+    ...overrides,
+  });
+
+  it('lists live sources as Connected rows, drops revoked ones, and still offers another host', async () => {
+    mockList([]);
+    mswServer.use(
+      http.get(`/api/v1/projects/${activeProject.id}/crawl-logs/sources`, () =>
+        HttpResponse.json({
+          availability: 'available',
+          gcp_pull: {
+            availability: 'available',
+            reader_email: null,
+            log_filter: '',
+            catalog_version: '2',
+          },
+          items: [
+            crawlSource({}),
+            crawlSource({
+              id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+              host: 'old.example.com',
+              status: 'revoked',
+              state: 'revoked',
+              connection: 'not_connected',
+            }),
+          ],
+        }),
+      ),
+    );
+    renderSettings();
+
+    const connected = await screen.findByRole('region', { name: 'Connected' });
+    const rows = within(connected).getAllByTestId(/^crawl-source-row-/);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('www.example.comCloudflare LogpushConnected');
+    expect(within(connected).queryByText('old.example.com')).toBeNull();
+    expect(screen.getByTestId('available-row-crawl-logs')).toHaveTextContent('Crawl logs');
+    expect(screen.getByRole('button', { name: 'Connect crawl logs' })).toBeEnabled();
   });
 });
 
@@ -240,7 +336,7 @@ describe('IntegrationSettings — BigCommerce', () => {
     search = '';
   });
 
-  it('connects a store with its hash and token, then lists it beside the analytics cards', async () => {
+  it('connects a store with its hash and token, then lists it with the connected rows', async () => {
     const ue = userEvent.setup();
     const listed: Record<string, unknown>[] = [gscConnection];
     const sent: unknown[] = [];
@@ -263,8 +359,7 @@ describe('IntegrationSettings — BigCommerce', () => {
     );
     renderSettings();
 
-    const card = await screen.findByTestId('grant-card-bigcommerce');
-    expect(within(card).getByText('Not connected')).toBeInTheDocument();
+    const card = await screen.findByTestId('available-row-bigcommerce');
     await ue.click(within(card).getByRole('button', { name: 'Connect BigCommerce' }));
     const dialog = await screen.findByRole('dialog', { name: 'Connect a BigCommerce store' });
     await ue.type(within(dialog).getByLabelText('Store hash'), ' abc123 ');
@@ -274,20 +369,46 @@ describe('IntegrationSettings — BigCommerce', () => {
     await waitFor(() =>
       expect(sent).toEqual([{ store_hash: 'abc123', access_token: 'secret-token' }]),
     );
-    const row = await within(card).findByTestId('connection-row-bigcommerce');
-    expect(row).toHaveTextContent('Acme Store');
-    expect(row).toHaveTextContent('abc123');
+    const connected = await screen.findByRole('region', { name: 'Connected' });
+    const row = await within(connected).findByTestId('connection-row-bigcommerce');
+    expect(row).toHaveTextContent('Acme Storeabc123ConnectedNever');
     expect(row).not.toHaveTextContent('secret-token');
-    expect(screen.getByTestId('grant-card-google')).not.toHaveTextContent('Acme Store');
+    expect(screen.getByRole('heading', { name: 'Connected (2)' })).toBeInTheDocument();
   });
 
   it('tells a Member to ask an admin instead of offering the token form', async () => {
     mockList([]);
     renderSettings('member');
 
-    const card = await screen.findByTestId('grant-card-bigcommerce');
-    expect(within(card).getByText('Ask a workspace owner or admin.')).toBeInTheDocument();
+    const card = await screen.findByTestId('available-row-bigcommerce');
+    expect(screen.getAllByText('Ask a workspace owner or admin.')).toHaveLength(1);
     expect(within(card).queryByRole('button', { name: 'Connect BigCommerce' })).toBeNull();
+  });
+
+  it('drops a disconnected store from Connected but keeps one being disconnected', async () => {
+    const store = (id: string, grant_status: 'revoked' | 'pending_revocation') =>
+      connection({
+        id,
+        grant_id: id,
+        provider: 'bigcommerce',
+        label: grant_status,
+        account_ref: id,
+        granted_scopes: [],
+        grant_status,
+      });
+    mockList([
+      store('00000000-0000-4000-8000-0000000000a1', 'revoked'),
+      store('00000000-0000-4000-8000-0000000000a2', 'pending_revocation'),
+    ]);
+    renderSettings();
+
+    const connected = await screen.findByRole('region', { name: 'Connected' });
+    expect(
+      within(connected)
+        .getAllByTestId('connection-row-bigcommerce')
+        .map((row) => row.textContent),
+    ).toEqual([expect.stringContaining('pending_revocation')]);
+    expect(screen.getByRole('heading', { name: 'Connected (1)' })).toBeInTheDocument();
   });
 });
 
@@ -295,7 +416,6 @@ describe('IntegrationSettings — disconnect and remove', () => {
   beforeEach(() => {
     search = '';
     assignMock.mockClear();
-    replaceState.mockClear();
   });
 
   it('disconnects the whole grant after confirmation, keeping imported data', async () => {
@@ -310,13 +430,17 @@ describe('IntegrationSettings — disconnect and remove', () => {
     );
     renderSettings();
 
-    const card = await screen.findByTestId('grant-card-google');
-    await ue.click(within(card).getByRole('button', { name: 'Disconnect Google' }));
+    const row = await screen.findByTestId('connection-row-ga4');
+    const openDisconnect = async () => {
+      await ue.click(within(row).getByRole('button', { name: 'Google Analytics 4 actions' }));
+      await ue.click(await screen.findByRole('menuitem', { name: 'Disconnect Google' }));
+    };
+    await openDisconnect();
     const dialog = await screen.findByRole('alertdialog', { name: 'Disconnect Google?' });
     await ue.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(deleted).toBe('');
 
-    await ue.click(within(card).getByRole('button', { name: 'Disconnect Google' }));
+    await openDisconnect();
     await ue.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Disconnect' }),
     );
@@ -324,7 +448,7 @@ describe('IntegrationSettings — disconnect and remove', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   });
 
-  it("folds Change, Test and Remove into the row's More menu, Remove removing only this project's property", async () => {
+  it("folds every action into the row's menu, destructive last, Remove removing only this project's property", async () => {
     const ue = userEvent.setup();
     let removed = '';
     mockList([gscConnection, ga4Connection]);
@@ -337,17 +461,15 @@ describe('IntegrationSettings — disconnect and remove', () => {
     renderSettings();
 
     const row = await screen.findByTestId('connection-row-gsc');
-    expect(
-      await within(row).findByRole('button', { name: 'Sync Google Search Console now' }),
-    ).toBeInTheDocument();
-    expect(within(row).queryByRole('button', { name: /^(Change|Test|Remove)\b/ })).toBeNull();
+    expect(await within(row).findByText('Connected')).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: /^(Choose|Sync|Test|Remove)\b/ })).toBeNull();
     await ue.click(within(row).getByRole('button', { name: 'Google Search Console actions' }));
     const menu = await screen.findByRole('menu');
     expect(
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['Change', 'Test', 'Remove']);
+    ).toEqual(['Choose property', 'Sync now', 'Test', 'Reconnect', 'Remove', 'Disconnect Google']);
     await ue.click(within(menu).getByRole('menuitem', { name: 'Remove' }));
     await waitFor(() => expect(removed).toBe(MAPPING_ID));
   });
@@ -357,7 +479,6 @@ describe('IntegrationSettings — sync polling', () => {
   beforeEach(() => {
     search = '';
     assignMock.mockClear();
-    replaceState.mockClear();
   });
 
   it('Sync now enqueues, polls the run until its reports are built, then refreshes the connections list', async () => {
@@ -394,16 +515,23 @@ describe('IntegrationSettings — sync polling', () => {
     });
 
     const row = await screen.findByTestId('connection-row-gsc');
-    const syncName = 'Sync Google Search Console now';
-    const syncButton = within(row).getByRole('button', { name: syncName });
+    const syncItem = async () => {
+      await ue.click(within(row).getByRole('button', { name: 'Google Search Console actions' }));
+      return screen.findByRole('menuitem', { name: 'Sync now' });
+    };
+    const syncDisabled = async () => {
+      const disabled = (await syncItem()).hasAttribute('data-disabled');
+      await ue.keyboard('{Escape}');
+      return disabled;
+    };
     await waitFor(() => expect(listCalls).toBe(1));
-    await waitFor(() => expect(syncButton).toBeEnabled());
-    await ue.click(syncButton);
+    expect(await within(row).findByText('Connected')).toBeInTheDocument();
+    await ue.click(await syncItem());
     await waitFor(() => expect(syncBody).toEqual({ project_id: activeProject.id }));
 
     expect(await within(row).findByText('Running')).toBeInTheDocument();
     expect(within(row).getByText(/2,148 rows · window Jul 16–Jul 22/)).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: syncName })).toBeDisabled();
+    expect(await syncDisabled()).toBe(true);
 
     runStatus = 'succeeded';
     processing = true;
@@ -412,7 +540,7 @@ describe('IntegrationSettings — sync polling', () => {
     });
     expect(await within(row).findByText('Processing')).toBeInTheDocument();
     expect(within(row).getByText('2,148 rows imported · updating reports')).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: syncName })).toBeDisabled();
+    expect(await syncDisabled()).toBe(true);
 
     processing = false;
     await queryClient.invalidateQueries({
@@ -421,18 +549,17 @@ describe('IntegrationSettings — sync polling', () => {
     expect(await within(row).findByText('Succeeded')).toBeInTheDocument();
     expect(within(row).getByText('2,148 rows imported · window Jul 16–Jul 22')).toBeInTheDocument();
     await waitFor(() => expect(listCalls).toBeGreaterThan(1));
-    expect(within(row).getByRole('button', { name: syncName })).toBeEnabled();
+    expect(await syncDisabled()).toBe(false);
   });
 });
 
 describe('IntegrationSettings — OAuth callback notice (C2)', () => {
   beforeEach(() => {
     assignMock.mockClear();
-    replaceState.mockClear();
   });
 
   it('shows the success notice for ?connected= and strips the params from the URL', async () => {
-    search = 'tab=integrations&connected=gsc';
+    search = `tab=integrations&project=${activeProject.id}&connected=gsc`;
     mockList([gscConnection, ga4Connection]);
     renderSettings();
 
@@ -441,7 +568,9 @@ describe('IntegrationSettings — OAuth callback notice (C2)', () => {
     expect(notice.textContent).toMatch(/Nothing imports until you choose a property/);
     expect(notice.textContent).not.toMatch(/OAuth|grant/);
     await waitFor(() =>
-      expect(replaceState).toHaveBeenCalledWith(null, '', '/settings?tab=integrations'),
+      expect(screen.getByTestId('location').textContent).toBe(
+        `/settings?tab=integrations&project=${activeProject.id}`,
+      ),
     );
   });
 
@@ -453,9 +582,9 @@ describe('IntegrationSettings — OAuth callback notice (C2)', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Connection failed.');
     expect(alert).not.toHaveTextContent('oauth_exchange_failed');
-    expect(await screen.findByText('No integrations connected')).toBeInTheDocument();
+    expect(await screen.findByTestId('available-row-google')).toBeInTheDocument();
     await waitFor(() =>
-      expect(replaceState).toHaveBeenCalledWith(null, '', '/settings?tab=integrations'),
+      expect(screen.getByTestId('location').textContent).toBe('/settings?tab=integrations'),
     );
   });
 
@@ -464,8 +593,8 @@ describe('IntegrationSettings — OAuth callback notice (C2)', () => {
     mockList([gscConnection, ga4Connection]);
     renderSettings();
 
-    await screen.findByTestId('grant-card-google');
+    await screen.findByTestId('connection-row-gsc');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(replaceState).not.toHaveBeenCalled();
+    expect(screen.getByTestId('location').textContent).toBe('/settings?tab=integrations');
   });
 });

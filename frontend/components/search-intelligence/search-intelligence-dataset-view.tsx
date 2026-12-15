@@ -1,6 +1,5 @@
 import { useState } from 'react';
 
-import { TextLink } from '@/components/ui/text-link';
 import { DataTable } from '@/components/ui/data-table';
 import { SearchField } from '@/components/ui/search-field';
 import { Text } from '@/components/ui/typography';
@@ -25,6 +24,7 @@ import {
   searchIntelligenceColumns,
 } from './search-intelligence-rows-table';
 import { StateBlock } from '@/components/ui/state-block';
+import { QuietLink } from '@/components/ui/actions';
 
 export function SearchIntelligenceDatasetView({
   dataset,
@@ -92,14 +92,9 @@ export function SearchIntelligenceDatasetView({
           <>
             <SearchIntelligenceExport dataset={dataset} params={filters} />
             {rows.length > 0 ? (
-              <TextLink
-                text="link"
-                underline="hover"
-                box="go"
-                href={agentHandoffHref(rowsHandoff(dataset.id, rows, title))}
-              >
+              <QuietLink href={agentHandoffHref(rowsHandoff(dataset.id, rows, title))}>
                 Ask agent
-              </TextLink>
+              </QuietLink>
             ) : null}
           </>
         ),

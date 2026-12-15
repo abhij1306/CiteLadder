@@ -107,7 +107,7 @@ export function productHref(holderId: string, filters: ProductScopeFilters): str
 }
 
 export function useProductScopeFilters() {
-  const [windowDays, setWindow] = useUrlState('window', WINDOW_CODEC);
+  const [windowDays, setWindow] = useProductWindow();
   const [engine, setEngine] = useUrlState('engine', optionalStringUrlCodec);
   const [promptSet, setPromptSet] = useUrlState('prompt_set', optionalStringUrlCodec);
   const filters: ProductScopeFilters = { window: windowDays, engine, promptSet };
@@ -117,18 +117,14 @@ export function useProductScopeFilters() {
 export function useProductFilters() {
   const [source, setSource] = useUrlState('source', SOURCE_CODEC);
   const [category, setCategory] = useUrlState('category', optionalStringUrlCodec);
-  const [windowDays, setWindow] = useUrlState('window', WINDOW_CODEC);
-  const [engine, setEngine] = useUrlState('engine', optionalStringUrlCodec);
-  const [promptSet, setPromptSet] = useUrlState('prompt_set', optionalStringUrlCodec);
+  const scope = useProductScopeFilters();
   const [q, setQ] = useUrlState('q', optionalStringUrlCodec, { history: 'replace' });
   const [sort, setSort] = useUrlState('sort', SORT_CODEC);
   const [issues, setIssues] = useUrlState('issues', ISSUES_CODEC);
   const filters: ProductFilters = {
     source,
     category,
-    window: windowDays,
-    engine,
-    promptSet,
+    ...scope.filters,
     q: q ?? '',
     issues,
     sort,
@@ -137,9 +133,9 @@ export function useProductFilters() {
     filters,
     setSource,
     setCategory,
-    setWindow,
-    setEngine,
-    setPromptSet,
+    setWindow: scope.setWindow,
+    setEngine: scope.setEngine,
+    setPromptSet: scope.setPromptSet,
     setQ: (value: string) => setQ(value || null),
     setSort,
     setIssues,

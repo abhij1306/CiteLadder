@@ -3,21 +3,18 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 import { auditRuntime } from '../src/audits/config.ts';
 import { categoryByName } from '../src/commerce/catalog-store.ts';
-import { importCatalog } from './commerce-support.ts';
+import { enqueueCatalogProjection, projectCatalog } from '../src/commerce/projection.ts';
+import { commerceFixture, importCatalog } from './commerce-support.ts';
 import { prepareSavedShelf } from '../src/commerce/shelf-recovery.ts';
 import { finalizeCommerceShelf } from '../src/commerce/shelf-metrics.ts';
-import { loadWorkerSettings } from '../src/config/analytics.ts';
-import { enqueueTask } from '../src/queue/enqueue.ts';
-import { AnalyticsWorker } from '../src/workers/analytics-worker.ts';
 import { auditTenant } from './audit-fixtures.ts';
-import { recordAnswer } from './commerce-answer-fixtures.ts';
+import { carousel, carouselCard, recordAnswer } from './commerce-answer-fixtures.ts';
 import { asOwner, testDatabase } from './support.ts';
 import { VisibilityFixtures } from './visibility-fixtures.ts';
 
 const db = testDatabase(),
   fixtures = new VisibilityFixtures(db),
-  runtime = auditRuntime({}),
-  settings = loadWorkerSettings({});
+  runtime = auditRuntime({});
 const tasks: string[] = [];
 afterEach(async () => {
   if (tasks.length) {
@@ -62,6 +59,7 @@ async function passes(workspaceId: string) {
       'p.target_kind',
       'r.revision_number',
       'o.observed_product',
+      'o.observed_brand',
       'o.classification',
       'o.rank',
       'o.target_id',
@@ -81,27 +79,13 @@ async function passes(workspaceId: string) {
       revision: row.revision_number,
       observed: [],
     };
-    if (row.observed_product)
-      pass.observed.push(`${row.rank}:${row.classification}:${row.observed_product}`);
+    if (row.classification)
+      pass.observed.push(
+        `${row.rank}:${row.classification}:${row.observed_product || row.observed_brand}`,
+      );
     grouped.set(row.id, pass);
   }
   return [...grouped.values()];
-}
-
-const matchingTasks = (workspaceId: string) =>
-  db
-    .selectFrom('analytics_tasks')
-    .select(['id', 'payload', 'status'])
-    .where('workspace_id', '=', workspaceId)
-    .where('task_kind', '=', 'commerce_answer_matching')
-    .orderBy('created_at')
-    .execute();
-
-async function runMatching(workspaceId: string, taskIds: string[]) {
-  await new AnalyticsWorker(db, settings, {
-    owner: 'matching-test',
-    taskScope: { workspaceId, taskIds },
-  }).runOnce();
 }
 
 describe('catalog matching in every answer', () => {
@@ -121,71 +105,98 @@ describe('catalog matching in every answer', () => {
         mode: 'live',
         target: null,
         revision: 1,
-        observed: ['1:owned:Acme Road Runner'],
+        observed: ['1:owned:Acme Road Runner', '2:brand_mention:Acme'],
       },
     ]);
   });
 
-  it('backfills earlier answers once per revision and keeps older passes as history', async () => {
+  it('credits each gendered row when the answer names the model alone', async () => {
     const t = await auditTenant(db, fixtures);
-    const foreign = await auditTenant(db, fixtures);
+    await importCatalog(
+      db,
+      scopeOf(t),
+      csv([
+        "https://shop.example/products/road-m,Acme Road Runner Men's,Acme",
+        "https://shop.example/products/road-w,Acme Road Runner Women's,Acme",
+      ]),
+    );
+    await brandAnswer(t, '1. Acme Road Runner for daily road miles');
+    const [pass] = await passes(t.workspaceId);
+    expect(pass!.observed.toSorted()).toEqual([
+      "1:owned:Acme Road Runner Men's",
+      "1:owned:Acme Road Runner Women's",
+    ]);
+  });
+
+  it('keeps crediting both gendered rows when a later card carries only the remembered key', async () => {
+    const t = await auditTenant(db, fixtures);
+    await importCatalog(
+      db,
+      scopeOf(t),
+      csv([
+        "https://shop.example/products/road-m,Acme Road Runner Men's,Acme",
+        "https://shop.example/products/road-w,Acme Road Runner Women's,Acme",
+      ]),
+    );
+    for (const title of ['Acme Road Runner', 'Renamed listing']) {
+      const recorded = await recordAnswer(db, t, 'These are the top picks.', {
+        runtime,
+        worker: 'matching-worker',
+        rawResponse: carousel([carouselCard({ title, product_id: 'road-key' })]),
+      });
+      tasks.push(recorded.taskId);
+    }
+    const credited = await db
+      .selectFrom('commerce_recommendation_observations as o')
+      .innerJoin('commerce_products as p', 'p.id', 'o.product_id')
+      .select(['o.task_id', 'p.name'])
+      .where('o.workspace_id', '=', t.workspaceId)
+      .where('o.surface_kind', '=', 'shopping_result')
+      .execute();
+    expect(
+      Object.values(Object.groupBy(credited, (row) => row.task_id)).map((rows) =>
+        rows!.map((row) => row.name).toSorted(),
+      ),
+    ).toEqual([
+      ["Acme Road Runner Men's", "Acme Road Runner Women's"],
+      ["Acme Road Runner Men's", "Acme Road Runner Women's"],
+    ]);
+  });
+
+  it('never re-matches an earlier answer after a catalog change; the next run matches the new revision', async () => {
+    const t = await auditTenant(db, fixtures);
+    await importCatalog(db, scopeOf(t), csv([ROAD]));
     await brandAnswer(t, ANSWER);
-    await brandAnswer(foreign, ANSWER);
-    expect(await passes(t.workspaceId)).toEqual([]);
-
-    await importCatalog(db, scopeOf(t), csv([ROAD]));
-    await db
-      .deleteFrom('analytics_tasks')
-      .where('workspace_id', '=', t.workspaceId)
-      .where('task_kind', '=', 'opportunity_refresh')
-      .execute();
-    const [first] = await matchingTasks(t.workspaceId);
-    await runMatching(t.workspaceId, [first!.id]);
-    expect(await passes(t.workspaceId)).toEqual([
-      { mode: 'backfill', target: null, revision: 1, observed: ['1:owned:Acme Road Runner'] },
-    ]);
-    const refreshes = await db
-      .selectFrom('analytics_tasks')
-      .select(['payload', 'status'])
-      .where('workspace_id', '=', t.workspaceId)
-      .where('task_kind', '=', 'opportunity_refresh')
-      .execute();
-    expect(refreshes).toEqual([
+    const first = [
       {
-        payload: {
-          trigger_kind: 'commerce_catalog_revision',
-          trigger_id: (first!.payload as Record<string, unknown>).catalog_revision_id,
-        },
-        status: 'queued',
+        mode: 'live',
+        target: null,
+        revision: 1,
+        observed: ['1:owned:Acme Road Runner', '2:brand_mention:Acme'],
       },
-    ]);
-
-    const again = await enqueueTask(db, {
-      workspaceId: t.workspaceId,
-      projectId: t.projectId,
-      kind: 'commerce_answer_matching',
-      payload: first!.payload as Record<string, unknown>,
-      keyParts: [],
-      idempotencyKey: `test:${first!.id}:again`,
-    });
-    await runMatching(t.workspaceId, [again!]);
-    expect(await passes(t.workspaceId)).toHaveLength(1);
-    await importCatalog(db, scopeOf(t), csv([ROAD]));
-    expect(await matchingTasks(t.workspaceId)).toHaveLength(2);
+    ];
+    expect(await passes(t.workspaceId)).toEqual(first);
 
     await importCatalog(db, scopeOf(t), csv([ROAD, TRAIL]));
-    const queued = await matchingTasks(t.workspaceId);
-    await runMatching(t.workspaceId, [queued.at(-1)!.id]);
+    const revisions = await db
+      .selectFrom('commerce_catalog_revisions')
+      .select('revision_number')
+      .where('workspace_id', '=', t.workspaceId)
+      .orderBy('revision_number')
+      .execute();
+    expect(revisions.map((row) => row.revision_number)).toEqual([1, 2]);
+    expect(await passes(t.workspaceId)).toEqual(first);
+
+    await brandAnswer(t, ANSWER);
     expect(await passes(t.workspaceId)).toEqual([
-      { mode: 'backfill', target: null, revision: 1, observed: ['1:owned:Acme Road Runner'] },
+      ...first,
       {
-        mode: 'backfill',
+        mode: 'live',
         target: null,
         revision: 2,
         observed: ['1:owned:Acme Road Runner', '2:owned:Acme Trail Climber'],
       },
     ]);
-    expect(await passes(foreign.workspaceId)).toEqual([]);
   });
 
   it("counts a Commerce answer's latest pass in its AI Shelf snapshot", async () => {
@@ -210,28 +221,12 @@ describe('catalog matching in every answer', () => {
       .execute();
     const auditId = await brandAnswer(t, ANSWER, 'commerce');
     await importCatalog(db, scopeOf(t), shoes([ROAD, TRAIL]));
-    const queued = await matchingTasks(t.workspaceId);
-    await runMatching(t.workspaceId, [queued.at(-1)!.id]);
     expect(await passes(t.workspaceId)).toEqual([
       {
         mode: 'live',
         target: 'category',
         revision: 1,
-        observed: [
-          '1:owned:Acme Road Runner',
-          '2:unresolved:Acme Trail Climber for rocky trails',
-          '3:unresolved:A generic foam trainer',
-        ],
-      },
-      {
-        mode: 'backfill',
-        target: 'category',
-        revision: 2,
-        observed: [
-          '1:owned:Acme Road Runner',
-          '2:owned:Acme Trail Climber',
-          '3:unresolved:A generic foam trainer',
-        ],
+        observed: ['1:owned:Acme Road Runner', '2:brand_mention:Acme', '3:unresolved:'],
       },
     ]);
 
@@ -253,7 +248,6 @@ describe('catalog matching in every answer', () => {
       .innerJoin('commerce_match_passes as p', 'p.id', 'o.pass_id')
       .select('o.id')
       .where('o.workspace_id', '=', t.workspaceId)
-      .where('p.mode', '=', 'backfill')
       .execute();
     expect(latest).toHaveLength(3);
     expect(snapshot.successful_execution_count).toBe(1);
@@ -269,11 +263,6 @@ describe('catalog matching in every answer', () => {
         return { recommendations: [] };
       },
     };
-    await db
-      .deleteFrom('commerce_match_passes')
-      .where('workspace_id', '=', t.workspaceId)
-      .where('mode', '=', 'live')
-      .execute();
     expect((await prepareSavedShelf(db, t.workspaceId, auditId, resolver)).size).toBe(0);
     expect(calls).toBe(0);
     await db
@@ -284,39 +273,7 @@ describe('catalog matching in every answer', () => {
     expect(calls).toBe(1);
   });
 
-  it('refuses a revision from another workspace', async () => {
-    const t = await auditTenant(db, fixtures);
-    const foreign = await auditTenant(db, fixtures);
-    await brandAnswer(foreign, ANSWER);
-    await importCatalog(db, scopeOf(t), csv([ROAD]));
-    const [own] = await matchingTasks(t.workspaceId);
-    const stolen = await enqueueTask(db, {
-      workspaceId: foreign.workspaceId,
-      projectId: foreign.projectId,
-      kind: 'commerce_answer_matching',
-      payload: own!.payload as Record<string, unknown>,
-      keyParts: [],
-      idempotencyKey: `test:${own!.id}:stolen`,
-    });
-    await runMatching(foreign.workspaceId, [stolen!]);
-    expect(await passes(foreign.workspaceId)).toEqual([]);
-    const foreignRevisions = await db
-      .selectFrom('commerce_catalog_revisions')
-      .select('id')
-      .where('workspace_id', '=', foreign.workspaceId)
-      .execute();
-    expect(foreignRevisions).toEqual([]);
-    await importCatalog(db, scopeOf(foreign), csv([ROAD]));
-    const [foreignOwn] = await matchingTasks(foreign.workspaceId).then((rows) =>
-      rows.filter((row) => row.id !== stolen),
-    );
-    await runMatching(foreign.workspaceId, [foreignOwn!.id]);
-    expect(await passes(foreign.workspaceId)).toEqual([
-      { mode: 'backfill', target: null, revision: 1, observed: ['1:owned:Acme Road Runner'] },
-    ]);
-  });
-
-  it('gives a project without a catalog no matching work', async () => {
+  it('matches no answer for a project without a catalog', async () => {
     const withoutCatalog = await auditTenant(db, fixtures);
     for (const t of [withoutCatalog]) {
       const auditId = await brandAnswer(t, ANSWER);
@@ -326,15 +283,49 @@ describe('catalog matching in every answer', () => {
         .where('id', '=', auditId)
         .executeTakeFirstOrThrow();
       expect(audit.configuration).not.toHaveProperty('commerce_catalog');
-      expect(await matchingTasks(t.workspaceId)).toEqual([]);
       expect(await passes(t.workspaceId)).toEqual([]);
     }
     const qualifying = await auditTenant(db, fixtures);
     await importCatalog(db, scopeOf(qualifying), csv([ROAD]));
     await brandAnswer(qualifying, ANSWER);
-    expect(await matchingTasks(qualifying.workspaceId)).toHaveLength(1);
     expect((await passes(qualifying.workspaceId)).map((pass) => pass.observed)).toEqual([
-      ['1:owned:Acme Road Runner'],
+      ['1:owned:Acme Road Runner', '2:brand_mention:Acme'],
     ]);
+  });
+});
+
+describe('catalog revision per crawl', () => {
+  it('records one projection revision for the crawl, and none again for an unchanged rerun', async () => {
+    const s = await commerceFixture<{
+      workspaceId: string;
+      projectId: string;
+      userId: string;
+      crawlId: string;
+    }>('seed');
+    try {
+      const context = { db, maxAttempts: 3, checkCancelled: async () => {} };
+      await enqueueCatalogProjection(db, s, s.crawlId);
+      const [task, ...extra] = await db
+        .selectFrom('analytics_tasks')
+        .selectAll()
+        .where('workspace_id', '=', s.workspaceId)
+        .where('task_kind', '=', 'commerce_catalog_projection')
+        .execute();
+      expect(extra).toEqual([]);
+      const revisions = () =>
+        db
+          .selectFrom('commerce_catalog_revisions')
+          .select(['revision_number', 'source_kind', 'source_id'])
+          .where('workspace_id', '=', s.workspaceId)
+          .execute();
+      await projectCatalog(task!, context);
+      await projectCatalog(task!, context);
+      expect(await revisions()).toEqual([
+        { revision_number: 1, source_kind: 'projection', source_id: s.crawlId },
+      ]);
+    } finally {
+      await db.deleteFrom('workspaces').where('id', '=', s.workspaceId).execute();
+      await db.deleteFrom('users').where('id', '=', s.userId).execute();
+    }
   });
 });

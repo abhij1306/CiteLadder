@@ -170,7 +170,11 @@ export function agentLabel(
 function useIssueFamilyBrief(action: ActionDetail, workspaceId: string): IssueFamilyBrief | null {
   const cohort = action.cohort;
   const issue = useQuery({
-    ...siteHealthQueries.issue(workspaceId, cohort?.crawl_id ?? '', cohort?.group_id ?? ''),
+    ...siteHealthQueries.issue({
+      workspaceId,
+      crawlId: cohort?.crawl_id ?? '',
+      groupId: cohort?.group_id ?? '',
+    }),
     enabled: Boolean(cohort),
   });
   if (!cohort) return null;

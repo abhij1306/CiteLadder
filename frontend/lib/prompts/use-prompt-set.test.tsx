@@ -91,7 +91,9 @@ it('serializes simultaneous creates from different consumers in the same project
 });
 
 it('does not interpret a failed lookup as an empty project', async () => {
-  vi.spyOn(promptsApi, 'listPromptSets').mockRejectedValue(new ApiError('unavailable', 403, ''));
+  vi.spyOn(promptsApi, 'listPromptSets').mockRejectedValue(
+    new ApiError({ message: 'unavailable', status: 403, body: '' }),
+  );
   const create = vi.spyOn(promptsApi, 'createPromptSet');
   renderConsumers();
   await userEvent.setup().click(screen.getByRole('button', { name: 'First' }));

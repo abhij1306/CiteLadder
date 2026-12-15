@@ -100,25 +100,34 @@ function gutters(columns: readonly DataTableColumn[]): boolean[] {
   });
 }
 
-const IDENTITY_MIN = '25ch';
+const IDENTITY_FLOOR = 'var(--identity-min, 25ch)';
 
-function sizing(column: DataTableColumn, width: number | undefined): string[] {
+function sizing(column: DataTableColumn, width: number | undefined, absorbs: boolean): string[] {
   const role = COLUMN_WIDTH[widthOf(column)];
   if (width !== undefined)
     return [`width: ${width}px`, `min-width: ${width}px`, `max-width: ${width}px`];
-  return role.kind === 'rest'
-    ? [`width: var(--data-table-share)`, 'max-width: 0', `min-width: ${IDENTITY_MIN}`]
-    : ['width: 1px', 'white-space: nowrap', `min-width: ${steps(role.steps)}`];
+  if (role.kind === 'rest')
+    return [`width: var(--data-table-share)`, 'max-width: 0', `min-width: ${IDENTITY_FLOOR}`];
+  return [
+    absorbs ? 'width: var(--data-table-share)' : 'width: 1px',
+    'white-space: nowrap',
+    `min-width: ${steps(role.steps)}`,
+  ];
 }
 
 function cellRules(
   column: DataTableColumn,
-  flags: Readonly<{ gutter: boolean; padEnd: boolean; width: number | undefined }>,
+  flags: Readonly<{
+    gutter: boolean;
+    padEnd: boolean;
+    width: number | undefined;
+    absorbs: boolean;
+  }>,
 ) {
   const kind = KIND[columnKind(column)];
   return [
     `text-align: ${kind.align}`,
-    ...sizing(column, flags.width),
+    ...sizing(column, flags.width, flags.absorbs),
     flags.gutter && `padding-inline-start: calc(var(--spacing-cell-x) + ${steps(GUTTER_STEPS)})`,
     flags.padEnd && `padding-inline-end: ${steps(EDGE_PAD_STEPS)}`,
   ].filter(Boolean);
@@ -147,7 +156,11 @@ export function columnLayout({
   const frame = `[data-data-table-frame="${scope}"]`;
   const cell = (position: number, rows = 'tr:not([data-table-state])') =>
     `${frame} ${rows}:not(${frame} [data-data-table-frame] tr) > :nth-child(${position})`;
-  const share = (100 / Math.max(1, shown.filter(isFlexible).length)).toFixed(3);
+  const unsized = shown.filter((column) => widths[column.key] === undefined);
+  const flexible = unsized.filter(isFlexible);
+  const resized = unsized.length < shown.length;
+  const absorber = resized && !flexible.length ? unsized.at(-1) : null;
+  const share = (100 / Math.max(1, flexible.length)).toFixed(3);
   const rules = [
     `${frame} { --data-table-share: ${share}%; }`,
     selection
@@ -160,6 +173,7 @@ export function columnLayout({
       gutter: gutter.has(column),
       padEnd: column === padEnd,
       width: widths[column.key],
+      absorbs: column === absorber,
     });
     rules.push(`${cell(position)} { ${body.join('; ')}; }`);
     if (!isFlexible(column))
@@ -203,7 +217,7 @@ function labelFloor(column: DataTableColumn, edge: ColumnEdge): string | null {
 
 export function fitFloor(column: DataTableColumn, edge: ColumnEdge): string {
   const role = COLUMN_WIDTH[widthOf(column)];
-  const parts = [role.kind === 'steps' ? steps(role.steps) : IDENTITY_MIN];
+  const parts = [role.kind === 'steps' ? steps(role.steps) : IDENTITY_FLOOR];
   if (role.kind === 'rest' && 'steps' in role) parts.push(steps(role.steps));
   if (columnKind(column) === 'date') parts.push(steps(DATE_FLOOR_STEPS));
   const label = labelFloor(column, edge);

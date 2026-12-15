@@ -184,12 +184,17 @@ const HEADERLESS_COLUMNS: ColumnMap = {
   enabled: -1,
 };
 
-function parseRow(
-  cells: string[],
-  map: ColumnMap,
-  line: number,
-  personaMaxChars: number,
-): ParsedPromptRow {
+function parseRow({
+  cells,
+  map,
+  line,
+  personaMaxChars,
+}: Readonly<{
+  cells: string[];
+  map: ColumnMap;
+  line: number;
+  personaMaxChars: number;
+}>): ParsedPromptRow {
   const cell = (col: number) => (col >= 0 ? cells[col] : undefined);
   const text = (cell(map.text) ?? '').trim();
   const topic = (cell(map.topic) ?? '').trim();
@@ -228,7 +233,12 @@ export function parsePromptCsv(raw: string, limits: PromptCsvLimits): ParsedCsv 
   const hasHeader = columns !== null;
   const dataRows = hasHeader ? matrix.slice(1) : matrix;
   const rows = dataRows.map((cells, index) =>
-    parseRow(cells, columns ?? HEADERLESS_COLUMNS, index + 1, limits.persona_max_chars),
+    parseRow({
+      cells,
+      map: columns ?? HEADERLESS_COLUMNS,
+      line: index + 1,
+      personaMaxChars: limits.persona_max_chars,
+    }),
   );
 
   const errors: string[] = [];

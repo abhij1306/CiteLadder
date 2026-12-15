@@ -9,15 +9,17 @@ import { sql, type Insertable, type Selectable } from 'kysely';
 import type { z } from 'zod';
 
 import { aliasSuggestions } from '../analysis/aliases.ts';
+import { flagCommonWords } from '../analysis/common-words.ts';
 import {
   entityKey,
   matchingBlock,
   projectEntityMatching,
+  storedCommonWords,
   storedEntityMatching,
 } from '../analysis/entity-matching.ts';
 import { policy } from '../config.ts';
 import { inTransaction, type Database } from '../db/database.ts';
-import { jsonObject, strings } from '../db/json.ts';
+import { jsonObject } from '../db/json.ts';
 import { ApiError, notFound } from '../errors.ts';
 import type { Projects } from '../generated/db-schema.ts';
 import { promptSetView } from '../prompts/views.ts';
@@ -129,11 +131,10 @@ async function views(
     const ownedDomains = owned
       .filter((item) => item.project_id === row.id)
       .map((item) => item.domain);
-    const matching = projectEntityMatching(
-      profile?.business_context,
-      strings(profile?.products_services),
-      [{ name: brandName, aliases: brandAliases }, ...rivals],
-    );
+    const matching = projectEntityMatching(profile?.business_context, [
+      { name: brandName, aliases: brandAliases },
+      ...rivals,
+    ]);
     return {
       id: row.id,
       workspace_id: row.workspace_id,
@@ -427,6 +428,7 @@ export async function createProject(
   const projectId = await db
     .transaction()
     .execute((trx) => insertProject(trx, workspaceId, userId, input));
+  await flagCommonWords(db, { workspaceId, projectId });
   return readProject(db, { workspaceId, projectId });
 }
 async function replaceEntityMatching(
@@ -473,7 +475,7 @@ async function replaceEntityMatching(
     .set({
       business_context: JSON.stringify({
         ...context,
-        entity_matching: matchingBlock(entities),
+        entity_matching: matchingBlock(entities, storedCommonWords(context)),
       }),
       updated_at: new Date(),
     })
@@ -536,6 +538,7 @@ export async function updateProject(
       await saveCompetitorListCommand(trx, actor, scope.projectId, competitors);
     if (entity_matching !== undefined) await replaceEntityMatching(trx, scope, entity_matching);
   });
+  await flagCommonWords(db, scope);
   return readProject(db, scope);
 }
 

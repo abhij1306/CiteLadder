@@ -225,7 +225,7 @@ describe('PerformanceScreen evidence states', () => {
     expect(screen.queryAllByRole('alert')).toHaveLength(0);
   });
 
-  it('draws no range controls and no Sync now before any history, then both once it exists', async () => {
+  it('keeps the range controls before any history and draws Sync now once, in the empty state', async () => {
     mswServer.use(
       http.get(`/api/v1/projects/${PROJECT}/performance`, () => HttpResponse.json(dashboard())),
     );
@@ -233,7 +233,7 @@ describe('PerformanceScreen evidence states', () => {
     expect(
       await screen.findByRole('heading', { name: 'No Search Console history yet' }),
     ).toBeVisible();
-    expect(screen.queryByRole('radiogroup', { name: 'Date range' })).toBeNull();
+    expect(screen.getByRole('radiogroup', { name: 'Date range' })).toBeVisible();
     expect(
       within(screen.getByRole('region', { name: 'Connect Search Console' })).getByTestId(
         'sync-now-button',

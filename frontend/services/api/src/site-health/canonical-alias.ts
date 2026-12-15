@@ -35,60 +35,6 @@ function targetHash(crawl: Crawl, hash: string, declared: string, base: string) 
   return target.hash;
 }
 
-export async function duplicateOf(
-  trx: Database,
-  crawl: Crawl,
-  page: { hash: string; declaredCanonical: string; baseUrl: string },
-) {
-  const target = targetHash(crawl, page.hash, page.declaredCanonical, page.baseUrl);
-  if (!target) return '';
-  const rows = await trx
-    .selectFrom('site_urls as u')
-    .innerJoin('site_url_observations as o', (join) =>
-      join
-        .onRef('o.site_url_id', '=', 'u.id')
-        .onRef('o.workspace_id', '=', 'u.workspace_id')
-        .onRef('o.project_id', '=', 'u.project_id')
-        .on('o.crawl_id', '=', crawl.id),
-    )
-    .leftJoin('monitored_site_urls as m', (join) =>
-      join
-        .onRef('m.site_url_id', '=', 'u.id')
-        .onRef('m.workspace_id', '=', 'u.workspace_id')
-        .onRef('m.project_id', '=', 'u.project_id'),
-    )
-    .select(['u.url_hash', 'm.active'])
-    .distinct()
-    .where('u.workspace_id', '=', crawl.workspace_id)
-    .where('u.project_id', '=', crawl.project_id)
-    .where('u.url_hash', 'in', [page.hash, target])
-    .execute();
-  const source = rows.find((row) => row.url_hash === page.hash);
-  const destination = rows.find((row) => row.url_hash === target);
-  if (!source || (crawl.sample_mode && !source.active) || !destination?.active) return '';
-  const fetched = await trx
-    .selectFrom('site_crawl_tasks as t')
-    .innerJoin('site_fetch_artifacts as a', (join) =>
-      join
-        .onRef('a.task_id', '=', 't.id')
-        .onRef('a.workspace_id', '=', 't.workspace_id')
-        .onRef('a.crawl_id', '=', 't.crawl_id'),
-    )
-    .select('a.id')
-    .where('t.workspace_id', '=', crawl.workspace_id)
-    .where('t.crawl_id', '=', crawl.id)
-    .where('t.task_kind', 'in', ['discover', 'analyze'])
-    .where('t.url_hash', '=', target)
-    .limit(1)
-    .executeTakeFirst();
-  return fetched ? target : '';
-}
-
-/**
- * Exclude fetched aliases, release their sample memberships and retire their
- * current analyses. A tracked alias stays tracked (only a lowered limit removes a
- * tracked page); its analysis is retired each crawl like any alias's.
- */
 export async function markDuplicates(trx: Database, crawl: Crawl, hashes: string[]) {
   if (!hashes.length) return;
   const urls = await trx

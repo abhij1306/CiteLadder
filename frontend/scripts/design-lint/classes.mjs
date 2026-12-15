@@ -138,6 +138,43 @@ export function isArbitraryBreakpoint(token) {
   return /(?:^|:)(?:@|@min-|@max-|min-|max-)\[/.test(variants);
 }
 
+const ROLE_SIZES = new Set(
+  [
+    'page-title',
+    'title',
+    'heading',
+    'figure',
+    'label',
+    'caption-strong',
+    'body',
+    'body-lg',
+    'code',
+    'caption',
+    'table-head',
+  ].map((size) => `text-${size}`),
+);
+const ROLE_INKS = new Set(
+  [
+    'ink',
+    'ink-soft',
+    'ink-2',
+    'faint',
+    'accent-text',
+    'positive',
+    'negative',
+    'warning',
+    'info',
+    'ink-placeholder',
+  ].map((ink) => `text-${ink}`),
+);
+
+export function rolePairIn(text) {
+  const plain = splitTokens(text).filter((token) => utilityOf(token) === token);
+  const size = plain.find((token) => ROLE_SIZES.has(token));
+  const ink = plain.find((token) => ROLE_INKS.has(token));
+  return size && ink ? `${size} ${ink}` : null;
+}
+
 const SURVIVORS = [
   /^leading-(?:\d+(?:\.\d+)?|none|px)$/,
   /^text-[a-z][\w-]*\/(?:\d+(?:\.\d+)?|px)$/,

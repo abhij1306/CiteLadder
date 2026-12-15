@@ -6,11 +6,13 @@ import {
 } from '@/lib/config/commerce';
 import { formatCount } from '@/lib/format';
 import { nestedCategories } from '@/lib/products/category-tree';
+import type { useProductScopeFilters } from '@/lib/products/product-filters';
 import type { useEngineCatalog } from '@/lib/providers/engines';
 import {
   commerceProductIssuesFilterSchema,
   type CommerceCatalog,
   type CommerceProductIssuesFilter,
+  type CommerceProductSource,
 } from '@citeladder/contracts/commerce-suite';
 
 export function windowFilter(
@@ -30,16 +32,10 @@ export function productScopeFilters({
   engines,
   promptSets,
 }: Readonly<{
-  scope: Readonly<{
-    filters: Readonly<{
-      window: ProductWindowDays;
-      engine: string | null;
-      promptSet: string | null;
-    }>;
-    setWindow: (value: ProductWindowDays) => void;
-    setEngine: (value: string | null) => void;
-    setPromptSet: (value: string | null) => void;
-  }>;
+  scope: Pick<
+    ReturnType<typeof useProductScopeFilters>,
+    'filters' | 'setWindow' | 'setEngine' | 'setPromptSet'
+  >;
   engines: ReturnType<typeof useEngineCatalog>;
   promptSets: readonly { id: string; name: string }[];
 }>): FilterDefinition[] {
@@ -62,6 +58,26 @@ export function productScopeFilters({
       onChange: scope.setPromptSet,
     }),
   ];
+}
+
+const HOLDER_OPTIONS = [
+  { value: 'competitors', label: 'Competitors' },
+  { value: 'all', label: 'Both' },
+] as const;
+
+export function holderFilter(
+  value: CommerceProductSource,
+  onChange: (value: CommerceProductSource) => void,
+): FilterDefinition {
+  return singleFilter({
+    id: 'holders',
+    label: 'Products',
+    allLabel: 'Yours',
+    value: value === 'competitors' || value === 'all' ? value : null,
+    options: HOLDER_OPTIONS,
+    onChange: (next) =>
+      onChange(HOLDER_OPTIONS.find((option) => option.value === next)?.value ?? 'catalog'),
+  });
 }
 
 export function issuesFilter(

@@ -1,0 +1,43 @@
+{
+  "status": "success",
+  "id": "4b0a90bf-c951-42e4-95b3-a95a65ba69fc",
+  "completed": true,
+  "completed_count": 3,
+  "progress": 1,
+  "created_at": "2026-12-08T10:30:00Z",
+  "tasks": [
+    {
+      "id": "a1b2c3d4-0000-4000-8000-000000000001",
+      "state": "success",
+      "status_code": 200,
+      "status_url": "https://sdk.nimbleway.com/v2/tasks/a1b2c3d4-0000-4000-8000-000000000001",
+      "created_at": "2026-12-08T10:30:00Z",
+      "input": {
+        "url": "https://publisher.example/review"
+      },
+      "_query": {}
+    },
+    {
+      "id": "a1b2c3d4-0000-4000-8000-000000000002",
+      "state": "error",
+      "status_code": 403,
+      "error": "Blocked by anti-bot",
+      "error_type": "anti_bot_blocked",
+      "status_url": "https://sdk.nimbleway.com/v2/tasks/a1b2c3d4-0000-4000-8000-000000000002",
+      "created_at": "2026-12-08T10:30:00Z",
+      "input": null,
+      "_query": {}
+    },
+    {
+      "id": "a1b2c3d4-0000-4000-8000-000000000003",
+      "state": "in_progress",
+      "status_url": "https://sdk.nimbleway.com/v2/tasks/a1b2c3d4-0000-4000-8000-000000000003",
+      "created_at": "2026-12-08T10:30:00Z",
+      "input": {
+        "url": "https://slow.example/page"
+      },
+      "_query": {}
+    },
+    null
+  ]
+}

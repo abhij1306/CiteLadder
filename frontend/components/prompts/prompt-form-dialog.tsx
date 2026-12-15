@@ -3,8 +3,6 @@ import { useMemo } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 
 import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
-import { X } from '@/lib/icons';
 import type { MutationNotice as MutationNoticeData } from '@/lib/api/mutation-notice';
 import { Dialog } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
@@ -111,7 +109,6 @@ export function PromptFormDialog({
       footer={
         <>
           <Button variant="quiet" onClick={() => handleOpenChange(false)}>
-            <Icon icon={X} />
             Cancel
           </Button>
           <Button variant="primary" onClick={submit} disabled={isSaving}>

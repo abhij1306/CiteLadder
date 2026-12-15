@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { record } from '../src/db/json.ts';
 import { recomputeOpportunities } from '../src/opportunities/refresh.ts';
-import { currentSiteCrawl, resolveUsableCrawl } from '../src/site-health/reads/crawl.ts';
+import { currentSiteCrawl, loadCrawl, resolveUsableCrawl } from '../src/site-health/reads/crawl.ts';
 import { dashboard } from '../src/site-health/reads/dashboard.ts';
 import { issueHistory } from '../src/site-health/reads/issue-history.ts';
 import { issues, unfilteredIssues } from '../src/site-health/reads/issues.ts';
@@ -106,7 +106,9 @@ describe("Site Health reads show each tracked page's latest audit", () => {
     await land(full);
     await fixtures.snapshot(full);
     const all = unfilteredIssues();
-    expect(groups(await issues(db, seed.workspaceId, full.crawlId, all, paging))).toEqual([
+    expect(
+      groups(await issues(db, await loadCrawl(db, seed.workspaceId, full.crawlId), all, paging)),
+    ).toEqual([
       [CLIENT, 1],
       [SITEMAP, 1],
     ]);
@@ -120,11 +122,16 @@ describe("Site Health reads show each tracked page's latest audit", () => {
     const fixed = await audit(rerun, '/a', SITEMAP, 'satisfied', a.id);
     await land(rerun);
 
-    expect(groups(await issues(db, seed.workspaceId, full.crawlId, all, paging))).toEqual([
-      [CLIENT, 1],
-    ]);
+    expect(
+      groups(await issues(db, await loadCrawl(db, seed.workspaceId, full.crawlId), all, paging)),
+    ).toEqual([[CLIENT, 1]]);
     const bySitemap = { ...all, rule: SITEMAP };
-    const sitemap = await issues(db, seed.workspaceId, full.crawlId, bySitemap, paging);
+    const sitemap = await issues(
+      db,
+      await loadCrawl(db, seed.workspaceId, full.crawlId),
+      bySitemap,
+      paging,
+    );
     expect(sitemap.summary.issue_count).toBe(0);
     expect(await pageCounts(full)).toEqual([
       ['/a', 0],
@@ -177,10 +184,14 @@ describe("Site Health reads show each tracked page's latest audit", () => {
     await audit(cancelled, '/a', SITEMAP, 'satisfied', a.id);
     await land(cancelled);
     const all = unfilteredIssues();
-    expect(groups(await issues(db, seed.workspaceId, cancelled.crawlId, all, paging))).toEqual([
-      [CLIENT, 1],
-    ]);
-    expect(groups(await issues(db, seed.workspaceId, first.crawlId, all, paging))).toEqual([
+    expect(
+      groups(
+        await issues(db, await loadCrawl(db, seed.workspaceId, cancelled.crawlId), all, paging),
+      ),
+    ).toEqual([[CLIENT, 1]]);
+    expect(
+      groups(await issues(db, await loadCrawl(db, seed.workspaceId, first.crawlId), all, paging)),
+    ).toEqual([
       [CLIENT, 1],
       [SITEMAP, 1],
     ]);
@@ -188,9 +199,9 @@ describe("Site Health reads show each tracked page's latest audit", () => {
     const rerun = await crawlAt(seed, minutes(20), { rerun: true });
     await audit(rerun, '/b', CLIENT, 'missing', b.id);
     await land(rerun);
-    expect(groups(await issues(db, seed.workspaceId, rerun.crawlId, all, paging))).toEqual([
-      [CLIENT, 1],
-    ]);
+    expect(
+      groups(await issues(db, await loadCrawl(db, seed.workspaceId, rerun.crawlId), all, paging)),
+    ).toEqual([[CLIENT, 1]]);
   });
 
   it("lists the site crawl's site-level findings in Issues, never on the root page they are stored against", async () => {
@@ -204,7 +215,9 @@ describe("Site Health reads show each tracked page's latest audit", () => {
     await land(rerun);
 
     const all = unfilteredIssues();
-    expect(groups(await issues(db, seed.workspaceId, full.crawlId, all, paging))).toEqual([
+    expect(
+      groups(await issues(db, await loadCrawl(db, seed.workspaceId, full.crawlId), all, paging)),
+    ).toEqual([
       [SITEWIDE, 1],
       [CLIENT, 1],
     ]);
@@ -304,9 +317,9 @@ describe("Site Health reads show each tracked page's latest audit", () => {
     await land(earlier);
     const running = await crawlAt(seed, minutes(10), { status: 'running' });
     const all = unfilteredIssues();
-    expect(groups(await issues(db, seed.workspaceId, running.crawlId, all, paging))).toEqual([
-      [SITEMAP, PROBE_PAGES],
-    ]);
+    expect(
+      groups(await issues(db, await loadCrawl(db, seed.workspaceId, running.crawlId), all, paging)),
+    ).toEqual([[SITEMAP, PROBE_PAGES]]);
   });
 });
 

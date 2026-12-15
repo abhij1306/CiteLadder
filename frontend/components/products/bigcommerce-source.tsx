@@ -1,17 +1,20 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
+import { ConnectBigCommerce } from '@/components/settings/bigcommerce-rows';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Inline, Stack } from '@/components/ui/layout';
 import { Notice } from '@/components/ui/notice';
 import { Select } from '@/components/ui/select';
 import { StatusMark } from '@/components/ui/status-mark';
-import { TextLink } from '@/components/ui/text-link';
 import { Text } from '@/components/ui/typography';
 import { commerceMutations, commerceQueries } from '@/lib/api/commerce';
 import { integrationsQueries } from '@/lib/api/integrations';
 import type { ProjectScope } from '@/lib/api/query-keys/scope';
+import { RefreshCw } from '@/lib/icons';
+import { Icon } from '@/components/ui/icon';
+import { useWorkspaceCapability } from '@/lib/project/project-context';
 import type { CatalogStoreSync } from '@citeladder/contracts/commerce-suite';
 
 type SyncStatus = NonNullable<CatalogStoreSync['sync']>['status'];
@@ -84,6 +87,7 @@ function StoreSync({
           disabled={resync.isPending || (status !== null && ACTIVE.has(status))}
           onClick={() => resync.mutate(sync.connection_id, { onSuccess: onResync })}
         >
+          <Icon icon={RefreshCw} />
           Re-sync
         </Button>
       </Inline>
@@ -106,15 +110,20 @@ export function BigCommerceSource({
   onResync: () => void;
 }>) {
   const sync = useQuery(commerceQueries.storeSync(scope));
+  const canManage = useWorkspaceCapability('manage_credentials');
   if (stores.query.isError)
     return <Notice tone="negative">Couldn&rsquo;t load connected stores.</Notice>;
   if (!stores.query.isSuccess) return null;
   if (!stores.stores.length)
     return (
-      <Text as="p" variant="description">
-        No BigCommerce store is connected.{' '}
-        <TextLink href="/settings?tab=integrations">Connect one in Settings</TextLink>
-      </Text>
+      <Inline wrap>
+        <Text as="p" variant="description">
+          No BigCommerce store is connected.
+        </Text>
+        {canManage && scope.workspaceId ? (
+          <ConnectBigCommerce workspaceId={scope.workspaceId} />
+        ) : null}
+      </Inline>
     );
   return (
     <Stack gap="compact">

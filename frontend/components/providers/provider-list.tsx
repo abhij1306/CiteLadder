@@ -1,24 +1,11 @@
-import { useQuery } from '@tanstack/react-query';
-
 import { SectionBleed } from '@/components/ui/section';
-import { providerQueries } from '@/lib/api/providers';
-import { buildEngineCards, buildProviderGroups } from '@/lib/providers/catalog';
-import { useActiveWorkspaceId } from '@/lib/project/project-context';
+import { useProviderGroups } from '@/lib/providers/use-provider-groups';
 
 import { ProviderRow } from './provider-row';
 import { StateBlock } from '@/components/ui/state-block';
 
 export function ProviderList() {
-  const catalogQuery = useQuery(providerQueries.catalog());
-  const workspaceId = useActiveWorkspaceId();
-  const connectionsQuery = useQuery({
-    ...providerQueries.connections(workspaceId),
-    enabled: workspaceId !== null,
-  });
-  const statesQuery = useQuery({
-    ...providerQueries.states(workspaceId),
-    enabled: workspaceId !== null,
-  });
+  const { catalogQuery, connectionsQuery, groups } = useProviderGroups();
 
   if (catalogQuery.isError || connectionsQuery.isError) {
     return (
@@ -39,9 +26,6 @@ export function ProviderList() {
     return <StateBlock kind="loading" label="Loading providers…" shape={{ kind: 'list' }} />;
   }
 
-  const groups = buildProviderGroups(
-    buildEngineCards(catalogQuery.data, statesQuery.data?.providers),
-  );
   const connections = connectionsQuery.data ?? [];
   return (
     <SectionBleed as="ul" rows>

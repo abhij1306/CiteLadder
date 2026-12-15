@@ -7,7 +7,6 @@ export const coverageStateSchema = z.enum(['complete', 'partial', 'unknown']);
 export const architecturePageKindSchema = responseObject({
   page_kind: z.string(),
   page_count: z.number().int(),
-  median_depth: z.number().nullable(),
   indexable_count: z.number().int(),
   orphan_count: z.number().int().nullable(),
 });
@@ -19,7 +18,6 @@ export const architectureNodeSchema = responseObject({
   page_kind: z.string(),
   parent_site_url_id: uuid().nullable(),
   parent_source: z.enum(['breadcrumb', 'explicit_structure', 'url_parent', 'unknown']),
-  depth_from_home: z.number().int().nullable(),
 });
 
 const architectureOrphanPageSchema = responseObject({
@@ -38,18 +36,6 @@ const architectureInternalLinkingSchema = responseObject({
   orphan_pages: z.array(architectureOrphanPageSchema).default([]),
 });
 
-const architectureDepthBucketSchema = responseObject({
-  key: z.enum(['depth_0', 'depth_1', 'depth_2', 'depth_3_plus']),
-  page_count: z.number().int(),
-  percentage: z.number().nullable(),
-});
-
-const architectureStructureDepthSchema = responseObject({
-  measured_page_count: z.number().int(),
-  unmeasured_page_count: z.number().int(),
-  buckets: z.array(architectureDepthBucketSchema),
-});
-
 export const architectureSchema = responseObject({
   state: z.enum(['available', 'unavailable']),
   crawl_id: uuid().nullable(),
@@ -58,7 +44,6 @@ export const architectureSchema = responseObject({
   page_kinds: z.array(architecturePageKindSchema),
   nodes: z.array(architectureNodeSchema),
   internal_linking: architectureInternalLinkingSchema,
-  structure_depth: architectureStructureDepthSchema,
   architecture_formula_version: z.string(),
   limitations: z.array(z.string()),
   coverage_reasons: z.array(z.string()).default([]),

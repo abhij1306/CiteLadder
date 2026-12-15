@@ -2,39 +2,18 @@ import type { ReactNode } from 'react';
 import { useId } from 'react';
 
 import { Absence } from '@/components/ui/absence';
+import { ProportionFill, proportion } from '@/components/ui/proportion-fill';
 import { availabilityLabel, formatPercent } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
-/**
- * Meter — a labelled value against a maximum on a thin bar: prompts tracked,
- * pages crawled, a brand's share of answers. The label (14/20 `ink`) sits left and
- * the value (14/20 `ink-secondary`, tabular) right, over a 6px `chart-grid`
- * track; `hint` says the consequence under it.
- *
- * `tone` is `ink` by default; `accent` only for your own brand's share;
- * `warning` from about 90% of a limit and `negative` when a limit is hit.
- * A score out of 100 is a `ScoreRing` (its number alone in a table), and
- * work in progress a `ProgressBar`.
- *
- * `value: null` is an unmeasured value, never zero: an empty track, no
- * `aria-valuenow`, and "Not measured" as the spoken value.
- */
-export type MeterTone = 'ink' | 'accent' | 'warning' | 'negative';
+export type MeterTone = 'accent' | 'warning' | 'negative';
 
 const METER_FILL = {
-  ink: 'bg-accent',
   accent: 'bg-data-you',
   warning: 'bg-warning',
   negative: 'bg-negative',
 } as const satisfies Record<MeterTone, string>;
-
-const FILL_MOTION = 'block h-full fill-share transition-meter';
-const SLIDE_MOTION = 'block h-full rounded-full fill-slide transition-fill-slide';
-
-function percentOf(value: number | null, max: number) {
-  if (value === null || max <= 0) return null;
-  return (Math.min(max, Math.max(0, value)) / max) * 100;
-}
 
 const TRACK_SHAPE = {
   meter: 'rounded-mark app:h-2 h-1.5 w-full site:bg-rule',
@@ -63,16 +42,13 @@ export function MeterTrack({
   semantics: TrackSemantics;
   toneName?: string;
 }>) {
-  const percent = percentOf(value, max);
   const bar = (
-    <>
-      {percent === null ? null : (
-        <span
-          className={cn(shape === 'progress' ? SLIDE_MOTION : FILL_MOTION, fill)}
-          style={{ '--share': `${percent}%` }}
-        />
-      )}
-    </>
+    <ProportionFill
+      value={value}
+      of={max}
+      tone={fill}
+      shape={shape === 'progress' ? 'slide' : 'scale'}
+    />
   );
   const track = cn('bg-well block overflow-hidden', TRACK_SHAPE[shape]);
   if (semantics.kind === 'decorative')
@@ -113,7 +89,7 @@ export function Meter({
   label,
   value,
   valueLabel,
-  tone = 'ink',
+  tone = 'accent',
 }: Readonly<{
   label: string;
   value: number | null;
@@ -130,10 +106,10 @@ export function Meter({
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <MeterLabelRow>
-        <span id={labelId} className="text-body text-ink site:min-w-0 site:break-words">
+        <span id={labelId} className={cn(textRoleClass('plain'), 'site:min-w-0 site:break-words')}>
           {label}
         </span>
-        <span className="text-body text-ink-2 whitespace-nowrap tabular-nums">
+        <span className={cn(textRoleClass('description'), 'whitespace-nowrap tabular-nums')}>
           {valueLabel === undefined && value === null ? <Absence state="not_measured" /> : shown}
         </span>
       </MeterLabelRow>
@@ -186,7 +162,7 @@ export function MeterRow({
   tone: keyof typeof ROW_FILL;
   wide?: boolean;
 }>) {
-  const percent = percentOf(value, max);
+  const percent = proportion({ value, of: max });
   return (
     <div
       className={cn(
@@ -196,7 +172,9 @@ export function MeterRow({
           : 'grid-cols-[4.5rem_minmax(0,1fr)_auto]',
       )}
     >
-      <span className={wide ? 'text-body text-ink min-w-0 truncate' : 'text-caption text-ink-2'}>
+      <span
+        className={wide ? cn(textRoleClass('plain'), 'min-w-0 truncate') : textRoleClass('caption')}
+      >
         {name}
       </span>
       <MeterTrack
@@ -211,7 +189,7 @@ export function MeterRow({
             percent === null ? availabilityLabel('not_measured') : formatPercent(percent / 100),
         }}
       />
-      <span className="text-body text-ink text-right tabular-nums">{figure}</span>
+      <span className={cn(textRoleClass('plain'), 'text-right tabular-nums')}>{figure}</span>
     </div>
   );
 }

@@ -88,7 +88,6 @@ type PageListFinding = Extract<
   SiteLevelFinding,
   {
     rule_id:
-      | 'architecture.excessive_depth'
       | 'architecture.breadcrumb_hierarchy_conflict'
       | 'architecture.orphan_pages'
       | 'architecture.parentless_detail_pages'
@@ -99,7 +98,6 @@ type PageListFinding = Extract<
 
 function pageListPages(finding: PageListFinding): Page[] {
   switch (finding.rule_id) {
-    case 'architecture.excessive_depth':
     case 'architecture.breadcrumb_hierarchy_conflict':
     case 'architecture.orphan_pages':
     case 'architecture.parentless_detail_pages':

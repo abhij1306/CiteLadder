@@ -57,7 +57,6 @@ export function FigureStrip({
   testId,
   lead,
   subLine = false,
-  twoLineLabels = false,
   textValues = false,
   labelRole = 'caption',
 }: Readonly<{
@@ -66,12 +65,11 @@ export function FigureStrip({
   testId?: string;
   lead?: ReactNode;
   subLine?: boolean;
-  twoLineLabels?: boolean;
   textValues?: boolean;
   labelRole?: LabelRole;
 }>) {
   const { ref, width } = useStripWidth<HTMLDListElement>();
-  const narrow = twoLineLabels || width / segments.length < FIGURE_MIN_WIDTH;
+  const narrow = width / segments.length < FIGURE_MIN_WIDTH;
   const { ref: scrollRef, region, frame } = useScrollFrame({ label });
   const content = (
     <>
@@ -85,10 +83,11 @@ export function FigureStrip({
             data-testid={testId}
             className="flex min-w-0"
           >
-            {segments.map((segment) => (
+            {segments.map((segment, index) => (
               <FigureCell
                 key={segment.key}
                 segment={segment}
+                index={index}
                 subLine={subLine}
                 textValues={textValues}
                 narrow={narrow}
@@ -105,12 +104,14 @@ export function FigureStrip({
 
 function FigureCell({
   segment,
+  index,
   subLine,
   textValues,
   narrow,
   labelRole,
 }: Readonly<{
   segment: FigureSegment;
+  index: number;
   subLine: boolean;
   textValues: boolean;
   narrow: boolean;
@@ -124,6 +125,7 @@ function FigureCell({
       data-label-lines={narrow ? 2 : undefined}
       data-pressable={pressable || undefined}
       data-selected={segment.selected || undefined}
+      style={{ '--reveal-index': index }}
       className={cn(
         'relative min-w-0',
         pressable && !segment.selected && 'hover:overlay-hover active:overlay-pressed',
@@ -177,23 +179,17 @@ function FigureLabel({ segment, subLine, labelRole = 'caption' }: FigurePart) {
   const hint = segment.loading ? null : <FigureHint segment={segment} subLine={subLine} />;
   const Glyph = segment.icon;
   return (
-    <dt className={cn(textRoleClass(labelRole), 'phone:block flex min-w-0 items-center gap-2')}>
-      {Glyph ? (
-        <Glyph
-          aria-hidden
-          className="phone:inline phone:me-2 phone:align-middle size-3.5 shrink-0"
-        />
-      ) : null}
+    <dt className={cn(textRoleClass(labelRole), 'block min-w-0')}>
+      {Glyph ? <Glyph aria-hidden className="me-2 inline size-3.5 shrink-0 align-middle" /> : null}
       {text}
       {segment.marker || hint ? (
-        <span
-          className={cn(
-            'phone:inline-flex phone:ms-2 phone:align-top flex shrink-0 items-center gap-2',
-            pressableLayer(segment),
-          )}
-        >
-          {segment.marker}
-          {hint}
+        <span data-figure-hint-glue="">
+          <span
+            className={cn('ms-2 inline-flex items-center gap-2 align-top', pressableLayer(segment))}
+          >
+            {segment.marker}
+            {hint}
+          </span>
         </span>
       ) : null}
     </dt>
@@ -207,10 +203,14 @@ function pressableLayer(segment: FigureSegment) {
 function FigureValueLine({ segment, textValues }: FigurePart) {
   const delta = segment.loading || !reportsChange(segment.delta) ? null : segment.delta;
   return (
-    <dd data-figure-value="" className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
+    <dd
+      data-figure-value=""
+      data-reveal={segment.loading ? undefined : ''}
+      className="flex min-w-0 items-baseline gap-2 whitespace-nowrap"
+    >
       <FigureValue segment={segment} textValues={textValues} />
       {delta ? (
-        <span data-figure-delta="" className="text-caption-strong text-ink-2">
+        <span data-figure-delta="" className={textRoleClass('caption-strong')}>
           {delta}
         </span>
       ) : null}
@@ -220,7 +220,7 @@ function FigureValueLine({ segment, textValues }: FigurePart) {
 
 function FigureSub({ segment }: FigurePart) {
   return (
-    <dd className="text-caption text-ink-2 phone:whitespace-normal min-w-0 truncate">
+    <dd className={cn(textRoleClass('caption'), 'phone:whitespace-normal min-w-0 truncate')}>
       {segment.sub && !segment.loading ? segment.sub : ' '}
     </dd>
   );

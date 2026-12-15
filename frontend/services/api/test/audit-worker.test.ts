@@ -10,6 +10,7 @@ import { createAudits } from '../src/audits/creation.ts';
 import { auditInput } from '../src/audits/inputs.ts';
 import { AuditWorker } from '../src/audits/worker.ts';
 import { deriveExecution } from '../src/audits/derivation.ts';
+import { finalizeAudit } from '../src/audits/finalization.ts';
 import { record } from '../src/db/json.ts';
 import { drainLanes } from '../src/workers/runner.ts';
 import { SiteHealthWorker } from '../src/workers/site-health-worker.ts';
@@ -368,6 +369,62 @@ describe('leased audit worker phases', () => {
         .where('task_id', '=', t.task.id)
         .execute(),
     ).toHaveLength(0);
+  });
+  it('leaves a parked audit unfinalized and finalizes it when its last task ends', async () => {
+    const t = await seed();
+    const open = () =>
+      db
+        .updateTable('audit_tasks')
+        .set({ available_at: new Date(0) })
+        .where('audit_id', '=', t.auditId)
+        .execute();
+    await open();
+    let finalized = 0;
+    const run = (perTransport: number) =>
+      new AuditWorker(
+        db,
+        {
+          ...runtime,
+          audits: {
+            ...runtime.audits,
+            worker_concurrency: 10,
+            per_transport_concurrency: perTransport,
+          },
+        },
+        auditTestKey,
+        {
+          execution: deriveExecution,
+          finalize: (workspaceId, auditId) => {
+            finalized++;
+            return finalizeAudit(db, workspaceId, auditId, async () => {});
+          },
+        },
+        {
+          owner: 'worker',
+          taskScope: t,
+          env: {},
+          send: async () =>
+            Response.json({
+              status: 'completed',
+              output: [
+                { type: 'message', content: [{ type: 'output_text', text: 'Acme Running.' }] },
+              ],
+            }),
+        },
+      ).runOnce();
+    const audit = () =>
+      db
+        .selectFrom('audits')
+        .select(['status', 'completed_count'])
+        .where('id', '=', t.auditId)
+        .executeTakeFirstOrThrow();
+    expect(await run(0)).toBe(3);
+    expect(finalized).toBe(0);
+    expect(await audit()).toEqual({ status: 'running', completed_count: 0 });
+    await open();
+    expect(await run(10)).toBe(3);
+    expect(finalized).toBe(3);
+    expect(await audit()).toEqual({ status: 'completed', completed_count: 3 });
   });
   it('does not write off a paid submission at the run cap; the poll ceiling and recovery deadline bound it', async () => {
     const t = await seed(true);

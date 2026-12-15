@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
-import { TextLink } from '@/components/ui/text-link';
 
 import { SignalInsight } from '@/components/demand/demand-signal-insight';
-import { ActionButton } from '@/components/ui/actions';
+import { ActionButton, QuietLink } from '@/components/ui/actions';
 import { Drawer } from '@/components/ui/drawer';
 import { Absence } from '@/components/ui/absence';
 import type { DemandDetectorPolicy } from '@citeladder/contracts';
@@ -51,9 +50,7 @@ export function DemandEvidenceDrawer({
               aria-label={`Open the Action for ${details.target}`}
             />
           ) : null}
-          <TextLink text="link" underline="hover" box="go" href={demandSignalHandoffHref(signal)}>
-            Ask agent
-          </TextLink>
+          <QuietLink href={demandSignalHandoffHref(signal)}>Ask agent</QuietLink>
         </Inline>
       }
     >

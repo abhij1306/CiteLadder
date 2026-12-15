@@ -23,9 +23,11 @@ export function cloroTask(request: AnswerRequest, idempotencyKey: string) {
   return {
     taskType: endpoint.task_type,
     idempotencyKey,
+    deliverWithinMinutes: cloro.deliver_within_minutes,
     payload: {
       [endpoint.query_field]: prompt,
       country: (request.country_code.trim() || cloro.default_country).toUpperCase(),
+      ...endpoint.options,
       include: endpoint.include,
     },
   };

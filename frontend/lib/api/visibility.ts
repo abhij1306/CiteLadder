@@ -200,9 +200,11 @@ export const visibilityApi = {
     return strictValidate(accuracyClaimPageSchema, result, 'visibility.getAccuracyClaims');
   },
   overrideVerdict: async (
-    projectId: string,
-    verdictId: string,
-    input: VerdictOverrideRequest,
+    {
+      projectId,
+      verdictId,
+      input,
+    }: Readonly<{ projectId: string; verdictId: string; input: VerdictOverrideRequest }>,
     options?: ApiRequestOptions,
   ) => {
     const result = await apiClient.post(
@@ -441,17 +443,23 @@ export const visibilityApi = {
     );
   },
   getPromptMetrics: async (
-    projectId: string,
-    auditId?: string,
+    {
+      projectId,
+      auditId,
+      filters,
+    }: Readonly<{
+      projectId: string;
+      auditId?: string;
+      filters?: {
+        engine?: string;
+        cohort?: string;
+        baseline_id?: string;
+        audit_ids?: string[];
+        baseline_audit_ids?: string[];
+        latest?: 'run' | 'prompt';
+      };
+    }>,
     options?: ApiRequestOptions,
-    filters?: {
-      engine?: string;
-      cohort?: string;
-      baseline_id?: string;
-      audit_ids?: string[];
-      baseline_audit_ids?: string[];
-      latest?: 'run' | 'prompt';
-    },
   ): Promise<PromptMetricItem[]> => {
     const path = withQuery(
       `/projects/${projectId}/visibility/prompts`,
@@ -461,9 +469,15 @@ export const visibilityApi = {
     return strictValidate(promptMetricListSchema, res, 'visibility.getPromptMetrics');
   },
   getPromptHistory: async (
-    projectId: string,
-    promptId: string,
-    params: { market?: string; engine?: string },
+    {
+      projectId,
+      promptId,
+      params,
+    }: Readonly<{
+      projectId: string;
+      promptId: string;
+      params: { market?: string; engine?: string };
+    }>,
     options?: ApiRequestOptions,
   ): Promise<PromptHistory> => {
     const path = withQuery(

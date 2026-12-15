@@ -1,18 +1,18 @@
-import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 
-import { Input } from '@/components/ui/input';
 import { Absence } from '@/components/ui/absence';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { StatusMark } from '@/components/ui/status-mark';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { READ_FAILED_MESSAGE, readCsvFileText } from '@/lib/csv/read-file-text';
+import { textRoleClass } from '@/components/ui/text-role';
+import { cn } from '@/lib/utils';
 
 export function useCsvImportFile<T>(parse: (text: string) => T) {
   const [parsed, setParsed] = useState<T | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
   const selection = useRef(0);
 
   const reset = () => {
@@ -21,7 +21,6 @@ export function useCsvImportFile<T>(parse: (text: string) => T) {
     setFileName(null);
     setReadError(null);
     setReading(false);
-    if (inputRef.current) inputRef.current.value = '';
   };
 
   const selectFile = async (file: File | undefined): Promise<T | null> => {
@@ -47,36 +46,7 @@ export function useCsvImportFile<T>(parse: (text: string) => T) {
     return next;
   };
 
-  return { fileName, inputRef, parsed, readError, reading, reset, selectFile };
-}
-
-export function CsvImportFileInput({
-  inputRef,
-  onSelect,
-  label = 'CSV file',
-  accept = '.csv,text/csv',
-}: Readonly<{
-  inputRef?: RefObject<HTMLInputElement | null>;
-  onSelect: (file: File | undefined) => void;
-  label?: string;
-  accept?: string;
-}>) {
-  return (
-    <label className="grid gap-2">
-      <span className="text-body text-ink-2">{label}</span>
-      <Input
-        ref={inputRef}
-        type="file"
-        accept={accept}
-        aria-label={label}
-        onChange={(event) => {
-          const file = event.currentTarget.files?.[0];
-          onSelect(file);
-          event.currentTarget.value = '';
-        }}
-      />
-    </label>
-  );
+  return { fileName, parsed, readError, reading, reset, selectFile };
 }
 
 export function CsvImportPreview({
@@ -90,7 +60,7 @@ export function CsvImportPreview({
 }>) {
   return (
     <>
-      <output className="text-body text-ink-2 flex items-center gap-3 empty:sr-only">
+      <output className={cn(textRoleClass('description'), 'flex items-center gap-3 empty:sr-only')}>
         {counts ? (
           <>
             <span>

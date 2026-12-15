@@ -106,7 +106,9 @@ export function Text({
 
 export function CopyStack({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <div className="text-body text-ink-soft max-w-copy flex min-w-0 flex-col gap-2">{children}</div>
+    <div className={cn(textRoleClass('body'), 'max-w-copy flex min-w-0 flex-col gap-2')}>
+      {children}
+    </div>
   );
 }
 
@@ -114,7 +116,10 @@ export function CodeToken({ children }: Readonly<{ children: string }>) {
   return (
     <code
       data-code-token=""
-      className="text-code text-ink bg-well rounded-control min-w-0 px-2 py-1 font-mono wrap-anywhere"
+      className={cn(
+        textRoleClass('code'),
+        'bg-well rounded-control min-w-0 px-2 py-1 wrap-anywhere',
+      )}
     >
       {children}
     </code>

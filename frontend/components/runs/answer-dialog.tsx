@@ -1,23 +1,28 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { lazy, useEffect, type ReactNode } from 'react';
+import { lazy, useEffect, useState, type ReactNode } from 'react';
 
 import { ANSWER_FORMAT_LABELS } from '@/components/runs/answer-formats';
 import { choiceFilter } from '@/components/ui/all-filters';
+import { Button } from '@/components/ui/button';
 import { ClampText } from '@/components/ui/clamp-text';
 import { Dialog } from '@/components/ui/dialog';
 import { EngineBrandMark } from '@/components/ui/engine-mark';
 import { FilterControls } from '@/components/ui/filter-bar';
 import { Icon } from '@/components/ui/icon';
+import { Inline } from '@/components/ui/layout';
 import { IslandUnavailable, LazyIsland } from '@/components/ui/lazy-island';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
 import { StatusMark } from '@/components/ui/status-mark';
+import { Switch } from '@/components/ui/switch';
 import { Tag } from '@/components/ui/tag';
-import { TextLink } from '@/components/ui/text-link';
+import { ProjectLink } from '@/components/ui/project-link';
+import { Text } from '@/components/ui/typography';
 import type { ExecutionEvidence, ExecutionStatus } from '@citeladder/contracts';
 import { Globe, ICONS } from '@/lib/icons';
 import { runsQueries } from '@/lib/api/runs';
 import { formatCountry } from '@/lib/format';
+import { answerHighlights } from '@/lib/runs/answer-highlights';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { promptHistoryHref } from '@/lib/prompts/history';
 import { useEngineCatalog } from '@/lib/providers/engines';
@@ -123,12 +128,14 @@ function AnswerBody({
   promptId,
   unavailable,
   attributes,
+  highlighted,
 }: Readonly<{
   query: UseQueryResult<ExecutionEvidence>;
   promptText: string | null;
   promptId: string | undefined;
   unavailable?: string;
   attributes?: boolean;
+  highlighted: boolean;
 }>) {
   if (unavailable) return <StateBlock kind="empty" icon={ICONS.runs} heading={unavailable} />;
   if (query.isError)
@@ -153,33 +160,49 @@ function AnswerBody({
         promptText={promptText}
         promptId={promptId}
         attributes={attributes}
+        highlighted={highlighted}
       />
     </LazyIsland>
   );
 }
 
-function AnswerToolbar({
+function AnswerChips({
+  evidence,
+  engines,
+}: Readonly<{
+  evidence: ExecutionEvidence | undefined;
+  engines: ReturnType<typeof usePromptEngineAnswers>;
+}>) {
+  if (!evidence) return null;
+  const switcher = engines.filters.some((filter) => filter.id === 'engine');
+  return (
+    <>
+      {engines.shown ? (
+        <StatusChip status={engines.shown.status} engine={evidence.logical_engine} />
+      ) : null}
+      {switcher ? null : <EngineChip engine={evidence.logical_engine} />}
+      <MarketChip auditId={evidence.audit_id} />
+      <SentimentChip evidence={evidence} />
+      <FeatureFlags evidence={evidence} />
+    </>
+  );
+}
+
+function AnswerControls({
   evidence,
   engines,
   promptId,
+  highlighted,
+  onHighlightedChange,
 }: Readonly<{
   evidence: ExecutionEvidence | undefined;
   engines: ReturnType<typeof usePromptEngineAnswers>;
   promptId: string | null | undefined;
+  highlighted: boolean;
+  onHighlightedChange: (highlighted: boolean) => void;
 }>) {
   return (
     <>
-      {evidence ? (
-        <>
-          {engines.shown ? (
-            <StatusChip status={engines.shown.status} engine={evidence.logical_engine} />
-          ) : null}
-          <EngineChip engine={evidence.logical_engine} />
-          <MarketChip auditId={evidence.audit_id} />
-          <SentimentChip evidence={evidence} />
-          <FeatureFlags evidence={evidence} />
-        </>
-      ) : null}
       {engines.filters.map((filter) => (
         <FilterControls
           key={filter.id}
@@ -195,10 +218,18 @@ function AnswerToolbar({
           ]}
         />
       ))}
+      {evidence && answerHighlights(evidence).length ? (
+        <Inline as="span" box="fixed">
+          <Text variant="description" aria-hidden>
+            Highlights
+          </Text>
+          <Switch checked={highlighted} onCheckedChange={onHighlightedChange} label="Highlights" />
+        </Inline>
+      ) : null}
       {promptId ? (
-        <TextLink href={promptHistoryHref(promptId)} text="caption" box="end">
-          Prompt history
-        </TextLink>
+        <Button variant="quiet" asChild>
+          <ProjectLink href={promptHistoryHref(promptId)}>Prompt history</ProjectLink>
+        </Button>
       ) : null}
     </>
   );
@@ -230,9 +261,11 @@ export function AnswerDialog({
     ...runsQueries.execution(workspaceId, engines.activeId),
     enabled: open && engines.activeId !== null,
   });
+  const [highlighted, setHighlighted] = useState(true);
   useEffect(() => {
     if (open) void loadAnswerEvidence().catch(() => {});
   }, [open]);
+  const evidence = unavailable ? undefined : evidenceQuery.data;
 
   return (
     <Dialog
@@ -240,11 +273,14 @@ export function AnswerDialog({
       onOpenChange={onOpenChange}
       title={answerTitle(execution)}
       width="answer"
-      toolbar={
-        <AnswerToolbar
-          evidence={unavailable ? undefined : evidenceQuery.data}
+      toolbar={<AnswerChips evidence={evidence} engines={engines} />}
+      actions={
+        <AnswerControls
+          evidence={evidence}
           engines={engines}
           promptId={execution?.prompt_id}
+          highlighted={highlighted}
+          onHighlightedChange={setHighlighted}
         />
       }
     >
@@ -254,6 +290,7 @@ export function AnswerDialog({
         promptId={execution?.prompt_id ?? undefined}
         unavailable={unavailable}
         attributes={attributes}
+        highlighted={highlighted}
       />
     </Dialog>
   );

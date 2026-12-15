@@ -13,6 +13,8 @@ import { useGenerateBuyerPrompts } from '@/lib/products/use-generate-buyer-promp
 import { useActiveWorkspaceId, useWorkspaceCapability } from '@/lib/project/project-context';
 import type { BuyerPrompt } from '@citeladder/contracts/commerce-suite';
 import { Notice } from '@/components/ui/notice';
+import { Sparkles } from '@/lib/icons';
+import { Icon } from '@/components/ui/icon';
 import { PromptApproval } from './prompt-approval';
 
 function matrixCoverage(rows: readonly BuyerPrompt[]) {
@@ -103,6 +105,7 @@ export function CategoryMatrixSheet({
               disabled={busy}
               onClick={() => generateMatrix({ targets: [{ kind: 'category', id: categoryId }] })}
             >
+              <Icon icon={Sparkles} />
               Generate matrix
             </Button>
             {onLaunch ? (

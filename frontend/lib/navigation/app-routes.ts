@@ -1,5 +1,5 @@
 import type { LoadingShape } from '@/components/ui/skeleton-block';
-import type { IconName } from '@/lib/icons';
+import type { IconName } from '@/lib/icons-shell';
 import type {
   AppRouteRecord,
   HeldTabs,
@@ -132,17 +132,25 @@ const table = (columns: number, desktopOnly?: number): LoadingShape => ({
   columns,
   desktopOnly,
 });
+const toolbarTable = (columns: number): LoadingShape => ({ kind: 'table', columns, toolbar: true });
 const figures = (count?: number): LoadingShape => ({ kind: 'figures', count });
-const facts = (rows: number, tagRows?: readonly number[]): LoadingShape => ({
-  kind: 'facts',
-  rows,
-  tagRows,
-});
+const subFigures = (count: number): LoadingShape => ({ kind: 'figures', count, sub: true });
+const group = (
+  rows: number,
+  more: Omit<Extract<LoadingShape, { kind: 'group' }>, 'kind' | 'rows'> = {},
+): LoadingShape => ({ kind: 'group', rows, ...more });
+const line = (lines: number): LoadingShape => ({ kind: 'line', lines });
+const facts = (rows: number): LoadingShape => ({ kind: 'facts', rows });
 const cards = (
   shapes: readonly LoadingShape[],
   frame: Omit<Extract<RouteLoading, { kind: 'cards' }>, 'kind' | 'shapes'> = {},
 ): RouteLoading => ({ kind: 'cards', shapes, ...frame });
-const held = (param: string, items: HeldTabs['items']): HeldTabs => ({ param, items });
+const held = (param: string, items: HeldTabs['items'], fallback?: string): HeldTabs => ({
+  param,
+  items,
+  fallback,
+});
+const counted = (tabs: HeldTabs): HeldTabs => ({ ...tabs, counted: true });
 const tab = (value: string, label: string) => ({ value, label });
 const RECORD_LOADING = cards([facts(3)]);
 
@@ -154,15 +162,16 @@ export const APP_ROUTES = [
     path: '/projects',
     title: 'Overview',
     screen: screens.projects,
-    loading: { kind: 'overview' },
+    loading: { kind: 'overview', actions: 3 },
     nav: [listed('Overview', 'overview', 'home')],
   }),
   page({
     path: '/site',
     title: 'Site health',
     screen: screens.site,
-    loading: cards([figures(), table(6)], {
-      tabs: held('tab', SITE_HEALTH_TABS),
+    loading: cards([figures(5), table(6)], {
+      tabs: held('tab', SITE_HEALTH_TABS, 'pages'),
+      actions: 1,
     }),
     nav: [listed('Site health', 'site', 'website')],
   }),
@@ -178,14 +187,14 @@ export const APP_ROUTES = [
     width: 'narrow',
     title: 'Issues',
     screen: screens.issues,
-    loading: { kind: 'issues' },
+    loading: { kind: 'issues', actions: 1 },
     nav: [listed('Issues', 'issues', 'website')],
   }),
   page({
     path: '/performance',
     title: 'Performance',
     screen: screens.performance,
-    loading: cards([figures(4), chart], { filters: true }),
+    loading: { kind: 'performance', actions: 1 },
     nav: [listed('Performance', 'performance', 'search')],
   }),
   page({
@@ -207,16 +216,21 @@ export const APP_ROUTES = [
   }),
   page({
     path: '/products/overview',
-    title: 'Shopping',
+    title: 'Overview',
     screen: screens.shoppingOverview,
-    loading: cards([figures(2), table(5)], { filters: true }),
-    nav: [listed('Shopping', 'reports', 'commerce')],
+    loading: cards([figures(6), chart, table(5)], { filters: true, actions: 1 }),
+    nav: [listed('Overview', 'reports', 'commerce')],
   }),
   page({
     path: '/products',
     title: 'Products',
     screen: screens.products,
-    loading: cards([figures(4), table(8)], { filters: true }),
+    loading: cards([toolbarTable(8)], {
+      tabs: counted(
+        held('source', [tab('catalog', 'My catalog'), tab('archived', 'Archived')], 'catalog'),
+      ),
+      actions: 2,
+    }),
     nav: [listed('Products', 'products', 'commerce')],
   }),
   page({
@@ -224,14 +238,21 @@ export const APP_ROUTES = [
     title: 'Product',
     collection: '/products',
     screen: screens.product,
-    loading: cards([facts(1), figures(6)]),
+    loading: cards([line(2), figures(7), chart], {
+      tabs: held(
+        'tab',
+        [tab('overview', 'Overview'), tab('prompts', 'Prompts'), tab('catalog', 'Catalog')],
+        'overview',
+      ),
+      filters: true,
+    }),
   }),
   page({
     path: '/actions',
     width: 'narrow',
     title: 'Actions',
     screen: screens.actions,
-    loading: cards([figures(4), table(3)], { filters: true }),
+    loading: cards([subFigures(4), table(3)], { filters: 'toolbar' }),
     nav: [
       {
         label: 'Actions',
@@ -246,13 +267,15 @@ export const APP_ROUTES = [
     title: 'Action',
     collection: '/actions',
     screen: screens.action,
-    loading: cards([facts(5)]),
+    loading: cards([{ kind: 'brief' }, facts(5)]),
   }),
   page({
     path: '/insights',
     title: 'Insights',
     screen: screens.insights,
-    loading: cards([figures(3), chart], { filters: true }),
+    loading: cards([{ kind: 'figures', count: 5, sub: true, titled: true }, chart], {
+      filters: true,
+    }),
     nav: [listed('Insights', 'insights', 'brand')],
   }),
   page({
@@ -315,7 +338,7 @@ export const APP_ROUTES = [
     width: 'narrow',
     title: 'Skills',
     screen: screens.skills,
-    loading: cards([table(4)]),
+    loading: { kind: 'skills' },
     nav: [listed('Skills', 'skills', 'agent')],
   }),
   page({
@@ -323,7 +346,7 @@ export const APP_ROUTES = [
     width: 'narrow',
     title: 'Context',
     screen: screens.context,
-    loading: cards([facts(5)], {
+    loading: cards([group(3, { fields: [3, 4, 4], foot: true })], {
       rail: { ...held('tab', CONTEXT_TABS), fillTab: CONTEXT_FILL_TAB },
     }),
     nav: [listed('Context', 'context', 'agent')],
@@ -332,9 +355,9 @@ export const APP_ROUTES = [
     path: '/prompts',
     title: 'Prompts',
     screen: screens.prompts,
-    loading: cards([table(8)], {
-      tabs: held('status', [tab('active', 'Active'), tab('archived', 'Archived')]),
-      filters: true,
+    loading: cards([toolbarTable(8)], {
+      tabs: counted(held('status', [tab('active', 'Active'), tab('archived', 'Archived')])),
+      actions: 3,
     }),
     nav: [listed('Prompts', 'prompts', 'tracking')],
   }),
@@ -362,6 +385,7 @@ export const APP_ROUTES = [
         VISIBILITY_TABS.map(({ id, label }) => tab(id, label)),
       ),
       filters: true,
+      actions: 2,
     }),
     nav: [
       listed('Sources', 'visibility', 'tracking'),
@@ -379,12 +403,16 @@ export const APP_ROUTES = [
     title: 'Runs',
     screen: screens.runs,
     loading: cards([table(5)], {
-      tabs: held('status', [
-        tab('all', 'All'),
-        tab('completed', 'Completed'),
-        tab('running', 'Running'),
-        tab('failed', 'Failed'),
-      ]),
+      actions: 1,
+      tabs: counted(
+        held('status', [
+          tab('all', 'All'),
+          tab('completed', 'Completed'),
+          tab('partial', 'Partial'),
+          tab('running', 'Running'),
+          tab('failed', 'Failed or cancelled'),
+        ]),
+      ),
     }),
     nav: [listed('Runs', 'runs', 'tracking')],
   }),
@@ -393,7 +421,7 @@ export const APP_ROUTES = [
     title: 'Run',
     collection: '/runs',
     screen: screens.run,
-    loading: cards([figures(3), table(5)]),
+    loading: cards([line(1), table(5)], { actions: 1 }),
   }),
   page({
     path: '/web-analytics',
@@ -413,7 +441,7 @@ export const APP_ROUTES = [
     path: '/pages',
     title: 'Top pages',
     screen: screens.pageExplorer,
-    loading: cards([table(9)], { filters: true }),
+    loading: cards([table(9)], { filters: true, actions: 1 }),
     nav: [listed('Top pages', 'pageExplorer', 'analytics')],
   }),
   page({
@@ -447,7 +475,7 @@ export const APP_ROUTES = [
     title: 'Settings',
     scope: 'workspace',
     screen: screens.settings,
-    loading: cards([facts(3)], { rail: { ...held('tab', SETTINGS_TABS), fillTab: null } }),
+    loading: cards([group(1)], { rail: { ...held('tab', SETTINGS_TABS), fillTab: null } }),
     nav: [
       {
         label: 'Integrations',
@@ -515,6 +543,14 @@ export function resolveTitle(pathname: string): string {
 
 export function routeLoading(pathname: string): RouteLoading {
   return sectionRoute(pathname)?.loading ?? RECORD_LOADING;
+}
+
+export function heldTabLabel(tabs: HeldTabs, search: string): string | undefined {
+  const value = new URLSearchParams(search).get(tabs.param);
+  const item =
+    tabs.items.find((each) => each.value === value) ??
+    tabs.items.find((each) => each.value === tabs.fallback);
+  return item?.label;
 }
 
 export function routeWidth(pathname: string): NonNullable<AppRouteRecord['width']> | 'full' {

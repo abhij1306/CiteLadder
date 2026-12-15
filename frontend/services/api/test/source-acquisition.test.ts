@@ -345,6 +345,16 @@ it('hands a host slot past cancelled waiters so later callers still run', async 
   await expect(cancelledOnWake).rejects.toThrow('woken abort');
   expect(await last).toBe('last');
 });
+it('paces a host by request start, so a slow response does not delay the next request', async () => {
+  const clock = new HostPacer();
+  const tick = () => clock.slot('https://clock.test', 0.3, async () => performance.now());
+  await tick();
+  const pacer = new HostPacer();
+  const first = pacer.slot('https://example.test', 0.2, async () => tick());
+  const second = pacer.slot('https://example.test', 0.2, async () => performance.now());
+  const [firstEnded, secondStarted] = await Promise.all([first, second]);
+  expect(secondStarted - firstEnded).toBeLessThan(150);
+});
 it('enforces the decoded byte cap on compressed bodies', () => {
   expect(() => decodedBody(gzipSync(Buffer.alloc(10000)), 'gzip', 100)).toThrow(
     'response_too_large',

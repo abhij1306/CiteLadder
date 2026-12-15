@@ -1,22 +1,20 @@
-import { sql, type Selectable } from 'kysely';
+import type { Selectable } from 'kysely';
 
 import { policy } from '../config.ts';
 import { resolveSettingSpec, type SettingSource } from '../config/settings.ts';
 import type { Database } from '../db/database.ts';
-import { timeOrderedId } from '../db/ids.ts';
 import { record } from '../db/json.ts';
 import type { WorkspaceSiteHealthRuntime } from '../generated/db-schema.ts';
 import { classifyUrlAdmission, hardExcluded, type Admission, type Scope } from './url-admission.ts';
 import { canonicalIdentity, hostTwinHash } from './url-identity.ts';
 import type { Crawl } from './site-task.ts';
 import { taskOutcome } from './task-outcome.ts';
-import { orderedUnique, trackWalkedPage } from './tracked-set.ts';
+import { orderedUnique } from './tracked-set.ts';
 import {
   activateMemberships,
   candidateObservation,
   enqueueCrawlTasks,
   insertObservations,
-  markFrontierAdmitted,
   readAdmissionState,
   upsertSiteUrls,
   type AdmissionState,
@@ -31,10 +29,8 @@ function frontierSettings(env: SettingSource = process.env) {
   const number = (name: keyof typeof spec) => Number(resolveSettingSpec(spec[name], env));
   return {
     batch: Math.max(1, number('admission_batch_size')),
-    maxDepth: number('max_crawl_depth'),
     automaticPageLimit: number('automatic_page_limit'),
     sampleCap: number('sample_discovery_url_cap'),
-    maxFrontier: number('max_frontier_urls'),
   };
 }
 type Settings = ReturnType<typeof frontierSettings>;
@@ -42,32 +38,19 @@ type Settings = ReturnType<typeof frontierSettings>;
 export type Candidate = {
   url: string;
   hash: string;
-  depth: number;
-  sourceKind: 'root' | 'link' | 'sitemap';
+  sourceKind: 'root' | 'sitemap' | 'map';
   priority: number;
-  parentPosition: number;
-  linkOrdinal: number;
   valueKind: string;
   disposition: Admission['disposition'];
   dispositionReason: string;
   itemKind: string;
-  rewriteReason: string;
-  rewriteVersion: string;
-  referrerId: string | null;
 };
 
 export function candidate(
   admission: Admission,
-  fields: Pick<
-    Candidate,
-    'url' | 'hash' | 'depth' | 'sourceKind' | 'parentPosition' | 'linkOrdinal'
-  > &
-    Partial<Pick<Candidate, 'rewriteReason' | 'rewriteVersion' | 'referrerId'>>,
+  fields: Pick<Candidate, 'url' | 'hash' | 'sourceKind'>,
 ): Candidate {
   return {
-    rewriteReason: '',
-    rewriteVersion: '',
-    referrerId: null,
     ...fields,
     priority: admission.priority,
     valueKind: admission.valueKind,
@@ -91,17 +74,10 @@ export function crawlAdmit(crawl: Crawl): (hop: URL) => boolean {
   return (hop) => classifyUrlAdmission(hop.href, scope).accepted;
 }
 
-const allowed = (item: Candidate, crawl: Crawl, settings: Settings) =>
-  classifyUrlAdmission(item.url, crawlScope(crawl)).accepted && item.depth <= settings.maxDepth;
-
 const requestedTarget = (crawl: Crawl, settings: Settings) =>
   crawl.discovery_requested_count ||
   Number(record(crawl.configuration).requested_page_limit) ||
   settings.automaticPageLimit;
-function frontierLimit(crawl: Crawl, settings: Settings) {
-  if (crawl.sample_mode) return settings.sampleCap;
-  return Number(record(crawl.configuration).max_frontier_urls) || settings.maxFrontier;
-}
 
 export function lockRuntime(trx: Database, workspaceId: string) {
   return trx
@@ -120,10 +96,7 @@ export async function addAutomaticRoot(trx: Database, crawl: Crawl, runtime: Run
   const item = candidate(decision, {
     url: decision.url,
     hash: decision.hash,
-    depth: 0,
     sourceKind: 'root',
-    parentPosition: 0,
-    linkOrdinal: 0,
   });
   const siteUrlId = (await upsertSiteUrls(trx, crawl, [item])).get(item.hash)!;
   await activateMemberships(trx, crawl, [siteUrlId], 'bootstrap');
@@ -133,16 +106,14 @@ export async function addAutomaticRoot(trx: Database, crawl: Crawl, runtime: Run
 
 export function analyzeSeed(
   siteUrlId: string,
-  page: Pick<Candidate, 'url' | 'hash' | 'depth' | 'priority' | 'referrerId'>,
+  page: Pick<Candidate, 'url' | 'hash' | 'priority'>,
 ): CrawlTaskSeed {
   return {
     kind: 'analyze',
     siteUrlId,
     url: page.url,
     hash: page.hash,
-    depth: page.depth,
     priority: page.priority + crawlPolicy.analyze_priority_boost,
-    parentSiteUrlId: page.referrerId,
   };
 }
 
@@ -186,298 +157,65 @@ async function automaticRemaining(trx: Database, crawl: Crawl, runtime: Runtime 
   return Math.max(0, Math.min(requested - Number(used.count), limit - Number(active.count)));
 }
 
-async function storeFrontier(
-  trx: Database,
-  crawl: Crawl,
-  candidates: Candidate[],
-  settings: Settings,
-) {
-  const eligible = orderedUnique(candidates.filter((item) => allowed(item, crawl, settings)));
-  if (!eligible.length) return;
-  const existing = await trx
-    .selectFrom('site_discovery_frontier')
-    .select((eb) => eb.fn.countAll<string>().as('count'))
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('crawl_id', '=', crawl.id)
-    .executeTakeFirstOrThrow();
-  const capacity = Math.max(0, frontierLimit(crawl, settings) - Number(existing.count));
-  const known = new Set(
-    (
-      await trx
-        .selectFrom('site_discovery_frontier')
-        .select('url_hash')
-        .where('workspace_id', '=', crawl.workspace_id)
-        .where('crawl_id', '=', crawl.id)
-        .where('url_hash', '=', (eb) =>
-          eb.fn.any(eb.val(eligible.flatMap((item) => [item.hash, hostTwinHash(item.url) ?? '']))),
-        )
-        .execute()
-    ).map((row) => row.url_hash),
-  );
-  const twinKnown = (item: Candidate) => known.has(hostTwinHash(item.url) ?? '');
-  await addReferrers(
-    trx,
-    crawl,
-    eligible.filter((item) => known.has(item.hash) || twinKnown(item)),
-  );
-  if (!capacity) return;
-  const fresh = eligible
-    .filter((item) => !known.has(item.hash) && !twinKnown(item))
-    .slice(0, capacity);
-  const now = new Date();
-  for (let offset = 0; offset < fresh.length; offset += settings.batch)
-    await trx // NOSONAR
-      .insertInto('site_discovery_frontier')
-      .values(
-        fresh.slice(offset, offset + settings.batch).map((item) => ({
-          id: timeOrderedId(),
-          workspace_id: crawl.workspace_id,
-          crawl_id: crawl.id,
-          normalized_url: item.url,
-          url_hash: item.hash,
-          depth: item.depth,
-          source_kind: item.sourceKind,
-          value_kind: item.valueKind,
-          value_priority: item.priority,
-          parent_position: item.parentPosition,
-          link_ordinal: item.linkOrdinal,
-          referrer_site_url_ids: item.referrerId ? [item.referrerId] : [],
-          rewrite_reason: item.rewriteReason,
-          rewrite_version: item.rewriteVersion,
-          status: crawlPolicy.frontier_statuses.pending,
-          created_at: now,
-        })),
-      )
-      .onConflict((conflict) => conflict.columns(['crawl_id', 'url_hash']).doNothing())
-      .execute();
-}
-
-async function addReferrers(trx: Database, crawl: Crawl, seen: Candidate[]) {
-  const byReferrer = new Map<string, string[]>();
-  for (const item of seen) {
-    if (!item.referrerId) continue;
-    const hashes = byReferrer.get(item.referrerId) ?? [];
-    hashes.push(item.hash, hostTwinHash(item.url) ?? '');
-    byReferrer.set(item.referrerId, hashes);
-  }
-  for (const [referrer, hashes] of byReferrer)
-    await trx // NOSONAR
-      .updateTable('site_discovery_frontier')
-      .set({
-        referrer_site_url_ids: sql`array_append(referrer_site_url_ids, ${referrer}::uuid)`,
-      })
-      .where('workspace_id', '=', crawl.workspace_id)
-      .where('crawl_id', '=', crawl.id)
-      .where('url_hash', '=', (eb) => eb.fn.any(eb.val(hashes)))
-      .where(sql<boolean>`not (${referrer}::uuid = any(referrer_site_url_ids))`)
-      .where(
-        sql<boolean>`cardinality(referrer_site_url_ids) < ${crawlPolicy.max_referrers_per_url}`,
-      )
-      .execute();
-}
-
-async function pendingFrontier(trx: Database, crawl: Crawl, settings: Settings, target: number) {
-  const remaining = Math.max(0, target - crawl.admitted_url_count);
-  if (!remaining) return [];
-  const rows = await trx
-    .selectFrom('site_discovery_frontier')
-    .where('workspace_id', '=', crawl.workspace_id)
-    .selectAll()
-    .where('crawl_id', '=', crawl.id)
-    .where('status', '=', crawlPolicy.frontier_statuses.pending)
-    .orderBy('value_priority', 'desc')
-    .orderBy('url_hash')
-    .limit(Math.min(remaining, settings.batch))
-    .forUpdate()
-    .skipLocked()
-    .execute();
-  return rows.map((row) => ({
-    frontierId: row.id,
-    item: candidate(
-      {
-        ...classifyUrlAdmission(row.normalized_url),
-        priority: row.value_priority,
-        valueKind: row.value_kind,
-      },
-      {
-        url: row.normalized_url,
-        hash: row.url_hash,
-        depth: row.depth,
-        sourceKind: row.source_kind as Candidate['sourceKind'],
-        parentPosition: row.parent_position,
-        linkOrdinal: row.link_ordinal,
-        rewriteReason: row.rewrite_reason,
-        rewriteVersion: row.rewrite_version,
-        referrerId: row.referrer_site_url_ids[0] ?? null,
-      },
-    ),
-  }));
-}
-
-export type AdmissionResult = {
-  admitted: number;
-  observed: number;
-  sampleCapped: boolean;
-  siteUrlIds: Map<string, string>;
-};
-type AdmissionOptions = {
-  sourceArtifactId?: string;
-  settings?: Settings;
-};
-type Entry = { frontierId: string | null; item: Candidate };
-
-async function admissionBatch(
-  trx: Database,
-  crawl: Crawl,
-  candidates: Candidate[],
-  settings: Settings,
-  target: number,
-): Promise<Entry[]> {
-  if (crawl.sample_mode)
-    return orderedUnique(candidates.filter((item) => allowed(item, crawl, settings)))
-      .slice(0, settings.batch)
-      .map((item) => ({ frontierId: null, item }));
-  await storeFrontier(trx, crawl, candidates, settings);
-  return pendingFrontier(trx, crawl, settings, target);
-}
-
-type Planned = Entry & {
-  position: number;
-  selected: boolean;
-  observe: boolean;
-  analyze: boolean;
-  discover: boolean;
-  seen: boolean;
-};
-
-class AdmissionLedger {
-  readonly active: Set<string>;
-  readonly observed: Set<string>;
-  readonly discovering: Set<string>;
-  remaining: number | null;
-  admitted = 0;
-  constructor(known: AdmissionState, remaining: number | null) {
-    const hashOf = new Map([...known.siteUrlIds].map(([hash, id]) => [id, hash]));
-    const hashes = (ids: Set<string>) => new Set([...ids].map((id) => hashOf.get(id)!));
-    this.active = hashes(known.activeMembers);
-    this.observed = hashes(known.observed);
-    this.discovering = new Set(known.discovering);
-    this.remaining = remaining;
-  }
-  select(item: Candidate) {
-    const selected = item.disposition === 'analyze' && (this.remaining ?? 0) > 0;
-    if (!selected) return false;
-    if (!this.active.has(item.hash) && this.remaining !== null) this.remaining--;
-    this.active.add(item.hash);
-    return true;
-  }
-  count(hash: string, seen: boolean, sample: boolean, discover: boolean) {
-    const known = sample ? seen : discover && (seen || this.discovering.has(hash));
-    if (!known) this.admitted++;
-  }
-}
+type Planned = { item: Candidate; selected: boolean };
 
 function planAdmission(
   crawl: Crawl,
-  batch: Entry[],
+  batch: Candidate[],
   known: AdmissionState,
   options: { ceiling: number; remaining: number | null },
 ) {
-  const ledger = new AdmissionLedger(known, options.remaining);
-  const sample = crawl.sample_mode;
-  const discover = !sample;
+  const hashOf = new Map([...known.siteUrlIds].map(([hash, id]) => [id, hash]));
+  const hashes = (ids: Set<string>) => new Set([...ids].map((id) => hashOf.get(id)!));
+  const active = hashes(known.activeMembers);
+  const observed = hashes(known.observed);
+  let { remaining } = options;
+  let admitted = 0;
   const planned: Planned[] = [];
-  for (const [position, entry] of batch.entries()) {
-    if (crawl.admitted_url_count + ledger.admitted >= options.ceiling) break;
-    const { hash } = entry.item;
-    const twin = hostTwinHash(entry.item.url);
-    if (sample && twin && ledger.observed.has(twin)) continue;
-    const selected = ledger.select(entry.item);
-    const observe = sample || selected;
-    const seen = ledger.observed.has(hash);
-    ledger.count(hash, seen, sample, discover);
-    if (observe) ledger.observed.add(hash);
-    if (discover) ledger.discovering.add(hash);
-    planned.push({
-      ...entry,
-      position,
-      selected,
-      observe,
-      analyze: selected && sample,
-      discover,
-      seen,
-    });
+  for (const item of batch) {
+    if (crawl.admitted_url_count + admitted >= options.ceiling) break;
+    const twin = hostTwinHash(item.url);
+    if (twin && observed.has(twin)) continue;
+    const selected = item.disposition === 'analyze' && (remaining ?? 0) > 0;
+    if (selected && !active.has(item.hash) && remaining !== null) remaining--;
+    if (selected) active.add(item.hash);
+    if (!observed.has(item.hash)) admitted++;
+    observed.add(item.hash);
+    planned.push({ item, selected });
   }
-  return { planned, remaining: ledger.remaining };
+  return { planned, remaining };
 }
 
-async function writeAdmission(
-  trx: Database,
-  crawl: Crawl,
-  planned: Planned[],
-  options: { source: string; artifactId: string | null },
-) {
+async function writeAdmission(trx: Database, crawl: Crawl, planned: Planned[], source: string) {
   const ids = await upsertSiteUrls(
     trx,
     crawl,
     planned.map((entry) => entry.item),
   );
   const idOf = (entry: Planned) => ids.get(entry.item.hash)!;
-  await activateMemberships(
+  const selected = planned.filter((entry) => entry.selected);
+  await activateMemberships(trx, crawl, selected.map(idOf), source);
+  const admitted = await insertObservations(
     trx,
     crawl,
-    planned.filter((entry) => entry.selected).map(idOf),
-    options.source,
-  );
-  const observedNew = await insertObservations(
-    trx,
-    crawl,
-    planned
-      .filter((entry) => entry.observe)
-      .map((entry) => candidateObservation(idOf(entry), entry.item, options.artifactId)),
+    planned.map((entry) => candidateObservation(idOf(entry), entry.item, null)),
   );
   await enqueueCrawlTasks(
     trx,
     crawl,
-    planned.filter((entry) => entry.analyze).map((entry) => analyzeSeed(idOf(entry), entry.item)),
+    selected.map((entry) => analyzeSeed(idOf(entry), entry.item)),
     'admit',
   );
-  const discovering = await enqueueCrawlTasks(
-    trx,
-    crawl,
-    planned
-      .filter((entry) => entry.discover)
-      .map((entry) => ({
-        kind: 'discover',
-        siteUrlId: idOf(entry),
-        url: entry.item.url,
-        hash: entry.item.hash,
-        depth: entry.item.depth,
-        priority: entry.item.priority,
-        position: entry.position,
-        parentSiteUrlId: entry.item.referrerId,
-      })),
-    'admit',
-  );
-  const seen = new Set(planned.flatMap((entry) => (entry.seen ? [entry.item.hash] : [])));
-  const discoverNew = discovering.filter((row) => !seen.has(row.url_hash)).length;
-  await markFrontierAdmitted(
-    trx,
-    crawl,
-    planned.flatMap((entry) => (entry.frontierId ? [entry.frontierId] : [])),
-    crawlPolicy.frontier_statuses.admitted,
-  );
-  return { ids, admitted: crawl.sample_mode ? observedNew : discoverNew };
+  return { ids, admitted };
 }
 
-export async function admitCandidates(
+export async function admitSample(
   trx: Database,
   crawl: Crawl,
   candidates: Candidate[],
   runtime: Runtime | undefined,
-  options: AdmissionOptions = {},
-): Promise<AdmissionResult> {
-  const settings = options.settings ?? frontierSettings();
+  settings: Settings = frontierSettings(),
+) {
   const live = await trx
     .selectFrom('site_crawls')
     .select('admitted_url_count')
@@ -486,99 +224,32 @@ export async function admitCandidates(
     .executeTakeFirstOrThrow();
   const current = { ...crawl, admitted_url_count: live.admitted_url_count };
   const remaining = await automaticRemaining(trx, current, runtime);
-  const target = requestedTarget(current, settings);
-  const ceiling = Math.min(target, frontierLimit(current, settings));
-  const batch = await admissionBatch(trx, current, candidates, settings, target);
+  const ceiling = Math.min(requestedTarget(current, settings), settings.sampleCap);
+  const scope = crawlScope(current);
+  const batch = orderedUnique(
+    candidates.filter((item) => classifyUrlAdmission(item.url, scope).accepted),
+  ).slice(0, settings.batch);
   const known = await readAdmissionState(
     trx,
     current,
-    batch.flatMap((entry) => [entry.item.hash, hostTwinHash(entry.item.url) ?? '']).filter(Boolean),
+    batch.flatMap((item) => [item.hash, hostTwinHash(item.url) ?? '']).filter(Boolean),
   );
   const plan = planAdmission(current, batch, known, { ceiling, remaining });
   const automatic =
     Number(record(current.configuration)[crawlPolicy.automatic_monitor_limit_key]) || 0;
-  const { ids, admitted } = await writeAdmission(trx, current, plan.planned, {
-    source: current.sample_mode && automatic <= 0 ? 'free_sample' : 'bootstrap',
-    artifactId: options.sourceArtifactId ?? null,
-  });
+  const { ids, admitted } = await writeAdmission(
+    trx,
+    current,
+    plan.planned,
+    automatic <= 0 ? 'free_sample' : 'bootstrap',
+  );
   return {
     admitted,
-    observed: plan.planned.length,
-    sampleCapped: current.sample_mode && plan.remaining !== null && plan.remaining <= 0,
+    sampleCapped: plan.remaining !== null && plan.remaining <= 0,
     siteUrlIds: ids,
   };
 }
 
-export async function enqueueDiscoveredAnalysis(
-  trx: Database,
-  crawl: Crawl,
-  page: {
-    siteUrlId: string | null;
-    url: string;
-    hash: string;
-    depth: number;
-    priority: number;
-    parentSiteUrlId: string | null;
-  },
-) {
-  const siteUrlId =
-    page.siteUrlId ??
-    (
-      await trx
-        .selectFrom('site_urls')
-        .select('id')
-        .where('project_id', '=', crawl.project_id)
-        .where('workspace_id', '=', crawl.workspace_id)
-        .where('url_hash', '=', page.hash)
-        .executeTakeFirst()
-    )?.id;
-  if (!siteUrlId) return null;
-  if (!crawl.sample_mode) await trackWalkedPage(trx, crawl, siteUrlId);
-  const member = await trx
-    .selectFrom('monitored_site_urls')
-    .select('id')
-    .where('project_id', '=', crawl.project_id)
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('site_url_id', '=', siteUrlId)
-    .where('active', '=', true)
-    .executeTakeFirst();
-  if (!member) return null;
-  const [row] = await enqueueCrawlTasks(
-    trx,
-    crawl,
-    [analyzeSeed(siteUrlId, { ...page, referrerId: page.parentSiteUrlId })],
-    'admit',
-  );
-  return row?.id ?? null;
-}
-
-export async function markInventoryDocument(trx: Database, crawl: Crawl, hash: string) {
-  const url = await trx
-    .updateTable('site_urls')
-    .set({
-      corpus_disposition: 'inventory_only',
-      disposition_reason: 'document',
-      disposition_version: crawlPolicy.disposition_version,
-      item_kind: 'document',
-    })
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('project_id', '=', crawl.project_id)
-    .where('url_hash', '=', hash)
-    .returning('id')
-    .executeTakeFirst();
-  if (url) await deactivateSystemMemberships(trx, crawl, [url.id]);
-}
-
-/**
- * A final fetch that shows the URL is no page to analyze (excluded, gone, or
- * not HTML) frees a sample's selection, as a document does. A tracked page
- * stays tracked (SH-B8): only a lowered limit removes one. The root keeps its
- * slot: its failure is the crawl's own. Returns whether the URL was released.
- *
- * Discovery, holding the runtime lock and not yet the crawl's, also records
- * why the URL left the corpus. Analysis already holds the crawl lock, which
- * comes after URL writes in the Site Health lock order, so it only releases.
- */
 export async function releaseNonPage(
   trx: Database,
   crawl: Crawl,

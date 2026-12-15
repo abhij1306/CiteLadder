@@ -16,12 +16,12 @@ import { referringLists } from './search-intelligence-format';
 import { NoAnalysisYet, NotConnected, UnavailableNotice } from './search-intelligence-availability';
 import { Icon } from '@/components/ui/icon';
 import { Section, SectionStack } from '@/components/ui/section';
-import { Skeleton } from '@/components/ui/skeleton';
+import { ShapeSkeleton } from '@/components/ui/skeleton-block';
 import { RunNotice } from './search-intelligence-runs';
 import { Button } from '@/components/ui/button';
 import { MastheadPrimary } from '@/components/ui/masthead-actions';
 import { Drawer } from '@/components/ui/drawer';
-import { TextLink } from '@/components/ui/text-link';
+import { ProjectLink } from '@/components/ui/project-link';
 import type { FilterDefinition } from '@/components/ui/all-filters';
 import { savedViewFilters, scopeControls } from './search-intelligence-scope';
 import { TabPanel, TabRow, TabsRoot } from '@/components/ui/tabs';
@@ -32,7 +32,7 @@ import {
   type SearchIntelligenceReadiness,
 } from '@/lib/api/search-intelligence';
 import type { SearchReviewAction } from '@citeladder/contracts/search-intelligence-requests';
-import { Layers, Play, RefreshCw, Settings2 } from '@/lib/icons';
+import { RefreshCw, Settings2, Plus } from '@/lib/icons';
 import { searchMarketLabel } from '@/lib/config/search-intelligence';
 import { pollSearchRun } from '@/lib/search-intelligence/status';
 import { SEARCH_INTELLIGENCE_TABS } from '@/lib/search-intelligence/tabs';
@@ -278,15 +278,16 @@ function researchView({
           kind="empty"
           icon={Settings2}
           heading="Add your website address"
-          action={<TextLink href="/projects">Edit the project</TextLink>}
+          action={
+            <Button asChild>
+              <ProjectLink href="/projects">Edit the project</ProjectLink>
+            </Button>
+          }
         />
       )),
     };
   const firstRun = actions.analysis ? (
-    <Button onClick={actions.analysis}>
-      <Icon icon={Play} />
-      Review first analysis
-    </Button>
+    <Button onClick={actions.analysis}>Review first analysis</Button>
   ) : undefined;
   return {
     filters:
@@ -359,10 +360,11 @@ function useRoleActions({
 }
 
 function ResearchLoading({ tab }: Readonly<{ tab: Tab }>) {
-  if (tab === 'overview') return <Skeleton variant="stat" count={5} label="Loading keywords…" />;
+  if (tab === 'overview')
+    return <ShapeSkeleton label="Loading keywords…" shape={{ kind: 'figures', count: 5 }} />;
   return (
     <Section>
-      <Skeleton variant="table" columns={6} label="Loading keywords…" />
+      <ShapeSkeleton label="Loading keywords…" shape={{ kind: 'table', columns: 6 }} />
     </Section>
   );
 }
@@ -424,6 +426,7 @@ function PageActions({
           </Button>
           <MastheadPrimary>
             <Button variant="primary" onClick={() => onReview('analysis')}>
+              <Icon icon={Plus} />
               New analysis
             </Button>
           </MastheadPrimary>
@@ -491,7 +494,6 @@ function CollectionAction({
       ) : null}
       {expandable && onExpand ? (
         <Button variant="quiet" onClick={onExpand}>
-          <Icon icon={Layers} />
           Review depth
         </Button>
       ) : null}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type InputHTMLAttributes, type ReactNode } from 'react';
-import { Search, X } from '@/lib/icons';
+import { Search, X } from '@/lib/icons-shell';
 
 import { Icon } from './icon';
 import { FieldEndButton, Input } from './input';

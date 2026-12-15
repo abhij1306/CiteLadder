@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { ReportPage } from '@/components/templates/report-page';
-import { TextLink } from '@/components/ui/text-link';
 import { ActiveRunBanner } from '@/components/visibility/active-run-banner';
 import { CompetitorSuggestions } from '@/components/visibility/prompt-insights';
 import { RankingRowsPending, RankingRowsTable } from '@/components/visibility/ranking-rows';
@@ -19,6 +18,7 @@ import {
   useVisibilityFilters,
   useVisibilityQueries,
 } from '@/lib/visibility/use-visibility-dashboard';
+import { QuietLink } from '@/components/ui/actions';
 
 export function CompetitorsScreen() {
   const filters = useVisibilityFilters();
@@ -34,11 +34,7 @@ export function CompetitorsScreen() {
   );
   return (
     <ReportPage
-      actions={
-        <TextLink text="link" underline="hover" box="go" href="/agent/context?tab=competitors">
-          Edit competitors
-        </TextLink>
-      }
+      actions={<QuietLink href="/agent/context?tab=competitors">Edit competitors</QuietLink>}
       filters={selectionPageFilterBar(state, pageFilters)}
     >
       {queries.activeRun && state !== 'empty' ? <ActiveRunBanner run={queries.activeRun} /> : null}

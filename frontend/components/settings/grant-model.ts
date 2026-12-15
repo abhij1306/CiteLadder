@@ -4,10 +4,8 @@ import type { AnalyticsConnection, IntegrationProvider } from '@/lib/api/integra
 export type GrantFamily = 'google' | 'microsoft';
 
 export type GrantModel = {
-  grantId: string;
   family: GrantFamily;
   status: AnalyticsConnection['grant_status'];
-  scopes: string[];
   connections: [AnalyticsConnection, ...AnalyticsConnection[]];
 };
 

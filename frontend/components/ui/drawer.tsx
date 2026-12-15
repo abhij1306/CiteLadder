@@ -1,14 +1,16 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import type { ReactNode, RefObject } from 'react';
 
-import { ButtonEmphasis, IconButton } from '@/components/ui/button';
-import { OverlayFooter, SCRIM } from '@/components/ui/dialog';
+import {
+  OverlayClose,
+  OverlayFooter,
+  OverlayShell,
+  type OverlayWidth,
+} from '@/components/ui/overlay-shell';
 import { useReturnFocus } from '@/components/ui/return-focus';
-import { X } from '@/lib/icons';
 import { textRoleClass } from '@/components/ui/text-role';
 import { cn } from '@/lib/utils';
 import { SurfaceContext } from '@/components/ui/section';
-import { SHEET_FACE } from '@/components/ui/slip';
 
 const DRAWER_PANE =
   'grid min-h-0 flex-1 grid-cols-1 content-start gap-panel-inset overflow-x-hidden overflow-y-auto overscroll-contain p-panel-inset';
@@ -34,11 +36,11 @@ export function DrawerPane({
 }
 
 const DRAWER_WIDTH = {
-  narrow: 'max-w-narrow',
-  wide: 'max-w-form',
-  split: 'max-w-prose',
-  rail: 'max-w-220',
-} as const;
+  narrow: 'narrow',
+  wide: 'form',
+  split: 'prose',
+  rail: 'rail',
+} as const satisfies Record<string, OverlayWidth>;
 
 export function Drawer({
   open,
@@ -70,11 +72,7 @@ export function Drawer({
   width?: keyof typeof DRAWER_WIDTH;
 }>) {
   const returnFocus = useReturnFocus(open);
-  const closeButton = (
-    <DialogPrimitive.Close asChild>
-      <IconButton icon={X} label={closeLabel} tooltip={false} shape="close" box="fixed" />
-    </DialogPrimitive.Close>
-  );
+  const closeButton = <OverlayClose label={closeLabel} box="fixed" />;
   const close = hideHeader ? (
     <span className="z-base absolute top-4 right-4 flex">{closeButton}</span>
   ) : (
@@ -82,44 +80,33 @@ export function Drawer({
   );
 
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
-      <DialogPrimitive.Portal>
-        <ButtonEmphasis value={null}>
-          <DialogPrimitive.Overlay className={cn('drawer-overlay', SCRIM)} />
-          <DialogPrimitive.Content
-            {...(description ? {} : { 'aria-describedby': undefined })}
-            onCloseAutoFocus={returnFocus}
-            data-overlay=""
-            data-side={side}
-            className={cn(
-              SHEET_FACE,
-              'drawer-panel z-modal fixed inset-y-2 flex w-[calc(100vw_-_1rem)] flex-col overflow-hidden',
-              side === 'left' ? 'left-2 max-w-68' : 'right-2',
-              side === 'right' && DRAWER_WIDTH[width],
-            )}
-          >
-            <DrawerHeader
-              title={title}
-              eyebrow={eyebrow}
-              description={description}
-              actions={actions}
-              hidden={hideHeader}
-              close={close}
-            />
-            <div
-              className={cn(
-                'flex min-h-0 flex-1 flex-col panel-inset-modal',
-                body === 'dock' ? 'overflow-hidden' : DRAWER_PANE,
-                body === 'scroll' && footer && 'pb-0',
-              )}
-            >
-              <SurfaceContext value="surface">{children}</SurfaceContext>
-            </div>
-            {footer ? <OverlayFooter>{footer}</OverlayFooter> : null}
-          </DialogPrimitive.Content>
-        </ButtonEmphasis>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+    <OverlayShell
+      open={open}
+      onOpenChange={onOpenChange}
+      placement={side}
+      width={side === 'right' ? DRAWER_WIDTH[width] : null}
+      described={Boolean(description)}
+      onCloseAutoFocus={returnFocus}
+    >
+      <DrawerHeader
+        title={title}
+        eyebrow={eyebrow}
+        description={description}
+        actions={actions}
+        hidden={hideHeader}
+        close={close}
+      />
+      <div
+        className={cn(
+          'flex min-h-0 flex-1 flex-col panel-inset-modal',
+          body === 'dock' ? 'overflow-hidden' : DRAWER_PANE,
+          body === 'scroll' && footer && 'pb-0',
+        )}
+      >
+        <SurfaceContext value="surface">{children}</SurfaceContext>
+      </div>
+      {footer ? <OverlayFooter>{footer}</OverlayFooter> : null}
+    </OverlayShell>
   );
 }
 

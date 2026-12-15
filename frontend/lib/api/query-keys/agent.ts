@@ -15,19 +15,29 @@ export const agentKeys = {
   chatRevisions,
   chat: (workspaceId: string | null, chatId: string) =>
     [...chatDetail(chatId), workspaceId] as const,
-  revisions: (
-    workspaceId: string | null,
-    chatId: string,
-    outputId: string,
-    latestRevisionId: string,
-  ) => [...chatRevisions(chatId), workspaceId, outputId, latestRevisionId] as const,
+  revisions: ({
+    workspaceId,
+    chatId,
+    outputId,
+    latestRevisionId,
+  }: Readonly<{
+    workspaceId: string | null;
+    chatId: string;
+    outputId: string;
+    latestRevisionId: string;
+  }>) => [...chatRevisions(chatId), workspaceId, outputId, latestRevisionId] as const,
   chatSuggestions,
-  suggestions: (
-    workspaceId: string | null,
-    chatId: string,
-    outputId: string,
-    marker: Readonly<{ revisionId: string; messageId: string | null }>,
-  ) =>
+  suggestions: ({
+    workspaceId,
+    chatId,
+    outputId,
+    marker,
+  }: Readonly<{
+    workspaceId: string | null;
+    chatId: string;
+    outputId: string;
+    marker: Readonly<{ revisionId: string; messageId: string | null }>;
+  }>) =>
     [
       ...chatSuggestions(chatId),
       workspaceId,

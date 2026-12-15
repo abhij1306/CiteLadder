@@ -91,7 +91,11 @@ const webAnalyticsReads = routeReads(
 
 const ROUTE_READS: Readonly<Partial<Record<AppRoutePath, RouteReads>>> = {
   '/projects': routeReads(
-    () => Promise.all([import('@/lib/api/projects'), import('@/lib/overview/overview-queries')]),
+    () =>
+      Promise.all([
+        import('@/lib/api/project-knowledge'),
+        import('@/lib/overview/overview-queries'),
+      ]),
     warmOverview,
   ),
   '/site': routeReads(
@@ -180,10 +184,10 @@ const ROUTE_READS: Readonly<Partial<Record<AppRoutePath, RouteReads>>> = {
       warmQuery(client, agentQueries.skills(workspaceId)),
   ),
   '/agent/context': routeReads(
-    () => import('@/lib/api/projects'),
-    ({ projectQueries }, { client, scope }) => {
-      warmQuery(client, projectQueries.brandProfile(scope));
-      warmQuery(client, projectQueries.brandFacts(scope));
+    () => import('@/lib/api/project-knowledge'),
+    ({ projectKnowledgeQueries }, { client, scope }) => {
+      warmQuery(client, projectKnowledgeQueries.brandProfile(scope));
+      warmQuery(client, projectKnowledgeQueries.brandFacts(scope));
     },
   ),
   '/prompts': routeReads(
@@ -197,10 +201,10 @@ const ROUTE_READS: Readonly<Partial<Record<AppRoutePath, RouteReads>>> = {
     warmPrompts,
   ),
   '/prompts/build': routeReads(
-    () => Promise.all([import('@/lib/api/projects'), import('@/lib/api/prompts')]),
-    ([{ projectQueries }, { promptsQueries }], { client, scope }) => {
-      warmQuery(client, projectQueries.brandProfile(scope));
-      warmQuery(client, projectQueries.businessMap(scope));
+    () => Promise.all([import('@/lib/api/project-knowledge'), import('@/lib/api/prompts')]),
+    ([{ projectKnowledgeQueries }, { promptsQueries }], { client, scope }) => {
+      warmQuery(client, projectKnowledgeQueries.brandProfile(scope));
+      warmQuery(client, projectKnowledgeQueries.businessMap(scope));
       warmQuery(client, promptsQueries.sets(scope));
     },
   ),
@@ -208,12 +212,21 @@ const ROUTE_READS: Readonly<Partial<Record<AppRoutePath, RouteReads>>> = {
   '/insights': insightsReads,
   '/competitors': routeReads(visibilitySelection, warmVisibilitySelection),
   '/perception': routeReads(
-    () => Promise.all([visibilitySelection(), import('@/lib/visibility/trends')]),
+    () =>
+      Promise.all([
+        visibilitySelection(),
+        import('@/lib/visibility/trends'),
+        import('@/lib/api/project-knowledge'),
+      ]),
     (
-      [[{ warmBrandRuns }, , { visibilityQueries }, { projectQueries }], trends],
+      [
+        [{ warmBrandRuns }, , { visibilityQueries }, { projectQueries }],
+        trends,
+        { projectKnowledgeQueries },
+      ],
       { client, scope, search },
     ) => {
-      warmQuery(client, projectQueries.brandFacts(scope));
+      warmQuery(client, projectKnowledgeQueries.brandFacts(scope));
       warmBrandRuns(client, scope);
       warmQuery(client, projectQueries.markets(scope));
       const window = {
@@ -282,13 +295,13 @@ async function warmPrompts(
 }
 
 function warmOverview(
-  [{ projectQueries }, overview]: [
-    typeof import('@/lib/api/projects'),
+  [{ projectKnowledgeQueries }, overview]: [
+    typeof import('@/lib/api/project-knowledge'),
     typeof import('@/lib/overview/overview-queries'),
   ],
   { client, scope }: WarmContext,
 ) {
-  warmQuery(client, projectQueries.commandCenter(scope));
+  warmQuery(client, projectKnowledgeQueries.commandCenter(scope));
   overview.warmOverview(client, { id: scope.projectId, workspace_id: scope.workspaceId });
 }
 

@@ -2,10 +2,21 @@ import { randomUUID } from 'node:crypto';
 import type { InternalLinkPage, InternalLinkPlacement } from '@citeladder/contracts/site-health';
 
 import { policy } from '../config.ts';
-import { sourcePlacements } from './internal-link-placements.ts';
+import { pageLanguage, pathLocale, twinKey } from './internal-link-locale.ts';
+import { plainText, sourcePlacements, stopWordsFor } from './internal-link-placements.ts';
+import {
+  cosine,
+  pageName,
+  pageVectors,
+  passageVector,
+  urlPath as path,
+  type TermVector,
+} from './internal-link-terms.ts';
 
 const limits = policy.internal_links;
-const stopWords = new Set<string>(limits.stop_words);
+
+export type LinkContext = { twins?: string[]; language?: string; queries?: string[] };
+export type CandidateSearch = { candidates: LinkCandidate[]; unscored_sources: number };
 
 export type LinkCandidate = {
   id: string;
@@ -21,72 +32,6 @@ export type LinkRequest = {
   candidates: { id: string; key: string }[];
   request: { state: Record<string, unknown>; questions: Record<string, unknown> };
 };
-
-function path(url: string): string {
-  const pathname = new URL(url).pathname;
-  try {
-    return decodeURIComponent(pathname);
-  } catch {
-    return pathname;
-  }
-}
-
-function pageName(title: string): string {
-  return title.split(/\s[|\-–—]\s/u)[0]!.trim();
-}
-
-function terms(page: InternalLinkPage): string[] {
-  const slug = path(page.url).replaceAll(/[/_-]+/gu, ' ');
-  return (
-    `${page.title} ${page.h1} ${slug} ${page.description}`
-      .toLocaleLowerCase()
-      .match(/[\p{L}\p{N}]{3,}/gu) ?? []
-  ).filter((word) => !stopWords.has(word));
-}
-
-function passageVector(text: string): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const word of text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
-    if (!stopWords.has(word)) counts.set(word, (counts.get(word) ?? 0) + 1);
-  const norm = Math.hypot(...counts.values()) || 1;
-  return new Map([...counts].map(([word, count]) => [word, count / norm]));
-}
-
-function vectors(pages: InternalLinkPage[]) {
-  const tokens = new Map(pages.map((page) => [page.analysis_id, terms(page)]));
-  const frequency = new Map<string, number>();
-  for (const words of tokens.values())
-    for (const word of new Set(words)) frequency.set(word, (frequency.get(word) ?? 0) + 1);
-  const result = new Map<string, Map<string, number>>();
-  for (const page of pages) {
-    const counts = new Map<string, number>();
-    for (const word of tokens.get(page.analysis_id)!) {
-      const df = frequency.get(word)!;
-      if (
-        pages.length >= limits.common_term_min_pages &&
-        df > pages.length * limits.common_term_fraction
-      )
-        continue;
-      counts.set(word, (counts.get(word) ?? 0) + 1);
-    }
-    const weighted = new Map(
-      [...counts].map(([word, count]) => [
-        word,
-        count * Math.log(1 + pages.length / frequency.get(word)!),
-      ]),
-    );
-    const norm = Math.hypot(...weighted.values()) || 1;
-    result.set(page.analysis_id, new Map([...weighted].map(([word, x]) => [word, x / norm])));
-  }
-  return result;
-}
-
-function cosine(a: Map<string, number>, b: Map<string, number>): number {
-  const [small, large] = a.size < b.size ? [a, b] : [b, a];
-  let sum = 0;
-  for (const [word, x] of small) sum += x * (large.get(word) ?? 0);
-  return sum;
-}
 
 const titleWords = (page: InternalLinkPage) =>
   new Set(
@@ -111,7 +56,7 @@ function pageState(page: InternalLinkPage) {
     url: path(page.url),
     page_type: page.page_kind,
     description: page.description,
-    content: page.excerpt,
+    content: plainText(page.excerpt),
   };
 }
 
@@ -167,49 +112,104 @@ export function linkRequests(
   }));
 }
 
-export function linkCandidates(pages: InternalLinkPage[]): LinkCandidate[] {
-  const vector = vectors(pages.map((page) => ({ ...page, description: '' })));
+function describe(page: InternalLinkPage, context: LinkContext = {}) {
+  const locale = pathLocale(page.url);
+  return {
+    page,
+    locale,
+    stopWords: stopWordsFor(pageLanguage(locale, context.language)),
+    twins: new Set([twinKey(page.url), ...(context.twins ?? []).map(twinKey)]),
+    queries: context.queries ?? [],
+  };
+}
+
+type LinkNode = ReturnType<typeof pageVectors<ReturnType<typeof describe>>>['nodes'][number];
+type Search = { index: Map<string, LinkNode[]>; generic: ReadonlySet<string> };
+
+const overlaps = (a: Set<string>, b: Set<string>) => [...a].some((key) => b.has(key));
+
+function sharedTargets(source: LinkNode, passages: TermVector[], index: Search['index']) {
+  const linked = new Set(source.page.contextual_targets);
+  const blocked = new Set([...source.twins, ...source.page.contextual_targets.map(twinKey)]);
+  const shared = new Set<LinkNode>();
+  for (const passage of passages)
+    for (const term of passage.keys())
+      for (const target of index.get(term) ?? []) shared.add(target);
+  return [...shared].filter(
+    (target) =>
+      target.page.url !== source.page.url &&
+      !linked.has(target.page.url) &&
+      target.locale === source.locale &&
+      !overlaps(target.twins, blocked) &&
+      !isVariant(source.page, target.page),
+  );
+}
+
+function sourceCandidates(source: LinkNode, search: Search): LinkCandidate[] {
+  const captured = source.page.source_passages ?? [];
+  const passages = captured.map((passage) => passageVector(passage.text, source.stopWords));
+  const ranked = sharedTargets(source, passages, search.index)
+    .map((target) => ({
+      target: target.page,
+      similarity: Math.max(...passages.map((passage) => cosine(passage, target.vector))),
+      placements: sourcePlacements(
+        captured,
+        {
+          terms: new Set(target.vector.keys()),
+          names: [target.page.h1, pageName(target.page.title)],
+          queries: target.queries,
+        },
+        { stopWords: source.stopWords, generic: search.generic },
+      ),
+    }))
+    .filter((item) => item.placements.length > 0)
+    .toSorted((a, b) => b.similarity - a.similarity || a.target.url.localeCompare(b.target.url));
+  const chosen: InternalLinkPage[] = [];
   const candidates: LinkCandidate[] = [];
-  for (const source of pages) {
-    const capturedPassages = source.source_passages;
-    if (!source.links_complete || !capturedPassages?.length) continue;
-    const linked = new Set(source.contextual_targets);
-    const passages = capturedPassages.map((passage) => passageVector(passage.text));
-    const ranked = pages
-      .filter(
-        (target) =>
-          target.eligible_target &&
-          target.url !== source.url &&
-          !linked.has(target.url) &&
-          !isVariant(source, target),
-      )
-      .map((target) => ({
-        target,
-        similarity: Math.max(
-          ...passages.map((passage) => cosine(passage, vector.get(target.analysis_id)!)),
-        ),
-        placements: sourcePlacements(
-          capturedPassages,
-          new Set(vector.get(target.analysis_id)!.keys()),
-          [target.h1, pageName(target.title)],
-        ),
-      }))
-      .filter((item) => item.placements.length > 0)
-      .toSorted((a, b) => b.similarity - a.similarity || a.target.url.localeCompare(b.target.url));
-    const chosen: InternalLinkPage[] = [];
-    for (const { target, similarity, placements } of ranked) {
-      if (chosen.length >= limits.targets_per_page) break;
-      if (chosen.some((page) => isVariant(page, target))) continue;
-      candidates.push({
-        id: randomUUID(),
-        source: source.analysis_id,
-        target: target.analysis_id,
-        key: `t${chosen.length}`,
-        similarity,
-        placements,
-      });
-      chosen.push(target);
-    }
+  for (const { target, similarity, placements } of ranked) {
+    if (chosen.length >= limits.targets_per_page) break;
+    if (chosen.some((page) => isVariant(page, target))) continue;
+    candidates.push({
+      id: randomUUID(),
+      source: source.page.analysis_id,
+      target: target.analysis_id,
+      key: `t${chosen.length}`,
+      similarity,
+      placements,
+    });
+    chosen.push(target);
   }
   return candidates;
+}
+
+export function linkCandidates(
+  pages: InternalLinkPage[],
+  options: { context?: Record<string, LinkContext>; deadline?: number } = {},
+): CandidateSearch {
+  const { nodes, generic } = pageVectors(
+    pages.map((page) => describe(page, options.context?.[page.analysis_id])),
+  );
+  const index = new Map<string, LinkNode[]>();
+  for (const target of nodes.filter((node) => node.page.eligible_target))
+    for (const term of target.vector.keys()) index.set(term, [...(index.get(term) ?? []), target]);
+  const deadline = options.deadline ?? Infinity;
+  const candidates: LinkCandidate[] = [];
+  let unscored = 0;
+  for (const source of nodes) {
+    if (!source.page.links_complete || !source.page.source_passages?.length) continue;
+    if (performance.now() > deadline) unscored += 1;
+    else candidates.push(...sourceCandidates(source, { index, generic }));
+  }
+  return { candidates, unscored_sources: unscored };
+}
+
+export type LinkPlanInput = {
+  pages: InternalLinkPage[];
+  context: Record<string, LinkContext>;
+  budgetMs: number;
+};
+
+export function planLinks({ pages, context, budgetMs }: LinkPlanInput) {
+  const search = linkCandidates(pages, { context, deadline: performance.now() + budgetMs });
+  return { ...search, requests: linkRequests(pages, search.candidates) };
 }

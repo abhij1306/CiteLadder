@@ -33,6 +33,7 @@ import { strictValidate } from '@citeladder/contracts/validation';
 import { definedQuery, withQuery } from './shared';
 import { ACTIONS_GROUPING_PAGE_SIZE, AGENT_MENTION_SEARCH_LIMIT } from '@/lib/config/agent';
 import { TABLE_DEFAULT_PAGE_SIZE } from '@/lib/config/tables';
+import { afterMutation, afterSettled } from './mutation-callbacks';
 
 export type Action = z.infer<typeof actionItemSchema>;
 export type ActionsPage = z.infer<typeof actionsPageSchema>;
@@ -146,9 +147,11 @@ export const actionsApi = {
       'actions.updateStatus',
     ),
   declare: async (
-    actionId: string,
-    input: ActionDeclarationRequest,
-    idempotencyKey: string,
+    {
+      actionId,
+      input,
+      idempotencyKey,
+    }: { actionId: string; input: ActionDeclarationRequest; idempotencyKey: string },
     options?: ApiRequestOptions,
   ) =>
     strictValidate(
@@ -173,9 +176,11 @@ export const actionsApi = {
       'actions.analyzablePages',
     ),
   analyze: async (
-    projectId: string,
-    input: ActionAnalyzeRequest,
-    idempotencyKey: string,
+    {
+      projectId,
+      input,
+      idempotencyKey,
+    }: { projectId: string; input: ActionAnalyzeRequest; idempotencyKey: string },
     options?: ApiRequestOptions,
   ) =>
     strictValidate(
@@ -278,13 +283,13 @@ export const actionsMutations = {
     mutationOptions({
       mutationFn: (vars: { actionId: string; status: ActionUserStatus }) =>
         actionsApi.updateStatus(vars.actionId, vars.status, { workspaceId }),
-      onSuccess: (_action, _vars, _result, { client }) => void refreshActions(client),
+      onSuccess: afterMutation(({ client }) => void refreshActions(client)),
     }),
   bulkStatus: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (body: ActionBulkStatusRequest) =>
         actionsApi.bulkStatus(scope.projectId, body, { workspaceId: scope.workspaceId }),
-      onSettled: (_result, _error, _body, _context, { client }) => void refreshActions(client),
+      onSettled: afterSettled(({ client }) => void refreshActions(client)),
     }),
   declare: (workspaceId: string | null) =>
     mutationOptions({
@@ -293,25 +298,30 @@ export const actionsMutations = {
         projectId: string;
         input: ActionDeclarationRequest;
         idempotencyKey: string;
-      }) => actionsApi.declare(vars.actionId, vars.input, vars.idempotencyKey, { workspaceId }),
-      onSuccess: (_declaration, vars, _result, { client }) =>
-        void Promise.all([
-          refreshActions(client),
-          vars.input.recommendation_ids
-            ? refreshInternalLinkReview(client, vars.projectId)
-            : undefined,
-        ]),
+      }) => actionsApi.declare(vars, { workspaceId }),
+      onSuccess: afterMutation(
+        ({ client, variables: vars }) =>
+          void Promise.all([
+            refreshActions(client),
+            vars.input.recommendation_ids
+              ? refreshInternalLinkReview(client, vars.projectId)
+              : undefined,
+          ]),
+      ),
     }),
   analyze: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (vars: { input: ActionAnalyzeRequest; idempotencyKey: string }) =>
-        actionsApi.analyze(scope.projectId, vars.input, vars.idempotencyKey, {
-          workspaceId: scope.workspaceId,
-        }),
-      onSuccess: (_started, _vars, _result, { client }) =>
-        void Promise.all([
-          refreshActions(client),
-          client.invalidateQueries({ queryKey: queryKeys.agent.chatLists(scope.projectId) }),
-        ]),
+        actionsApi.analyze(
+          { projectId: scope.projectId, input: vars.input, idempotencyKey: vars.idempotencyKey },
+          { workspaceId: scope.workspaceId },
+        ),
+      onSuccess: afterMutation(
+        ({ client }) =>
+          void Promise.all([
+            refreshActions(client),
+            client.invalidateQueries({ queryKey: queryKeys.agent.chatLists(scope.projectId) }),
+          ]),
+      ),
     }),
 };

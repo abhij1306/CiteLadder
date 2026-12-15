@@ -1,43 +1,27 @@
-import { Fragment, lazy, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { ActionChip } from '@/components/agent/action-chip';
-import { ActivityChain } from '@/components/agent/activity-chain';
-import { EvidenceChips } from '@/components/agent/evidence-chips';
 import { LiveActivity } from '@/components/agent/live-activity';
-import { ProposalCards } from '@/components/agent/proposal-cards';
 import { skillLabel } from '@/components/agent/skill-picker';
 import { threadItems } from '@/components/agent/thread-items';
-import { TurnFailure } from '@/components/agent/turn-failure';
-import { turnParts } from '@/components/agent/turn-parts';
+import { FailureRow, MessageRow, PlacedDocuments } from '@/components/agent/thread-row';
 import { useAgentCatalog } from '@/components/agent/use-agent-catalog';
-import { WebSources } from '@/components/agent/web-sources';
 import { Button } from '@/components/ui/button';
-import { AgentThread, AgentTurn, PastedTextChip, UserTurn } from '@/components/ui/chat-dock';
-import { CopyButton } from '@/components/ui/copy-button';
+import { AgentThread, UserTurn } from '@/components/ui/chat-dock';
 import { Disclosure } from '@/components/ui/disclosure';
-import { DisplayTime } from '@/components/ui/display-time';
 import { Icon } from '@/components/ui/icon';
 import { Inline, Stack } from '@/components/ui/layout';
 import { ProjectLink } from '@/components/ui/project-link';
 import { Text } from '@/components/ui/typography';
 import { JumpList } from '@/components/ui/tree-branch';
-import { LazyIsland } from '@/components/ui/lazy-island';
-import { ArrowRight, Pencil, RotateCcw, Sparkles } from '@/lib/icons';
+import { Sparkles } from '@/lib/icons';
 import { scrollBehavior } from '@/lib/accessibility/use-reduced-motion';
 import { documentAnchor, latestOutput, outputPlacements } from '@/lib/agent/documents';
-import { citedActions } from '@/lib/agent/evidence';
 import { agentHandoffHref } from '@/lib/agent/handoff';
-import { activityRows } from '@/lib/agent/activity';
 import { isPageReading, isRunActive, runOutcome } from '@/lib/agent/run-state';
 import type { AgentChatDetail, AgentMessage, AgentOutput } from '@/lib/api/agent';
-import { useAgentLinkHosts } from '@/lib/agent/link-hosts';
-import { ContentMarkdown, MarkdownText } from '@/lib/markdown/markdown';
+import { MarkdownText } from '@/lib/markdown/markdown';
 
 import './conversation.css';
-
-const ThreadViews = lazy(() =>
-  import('@/components/agent/thread-views').then(({ ThreadViews }) => ({ default: ThreadViews })),
-);
 
 export function Conversation({
   workspaceId,
@@ -61,20 +45,20 @@ export function Conversation({
   pendingMessage?: string | null;
 }>) {
   const { skills } = useAgentCatalog();
-  const output = latestOutput(detail);
-  const { byMessage, unplaced } = outputPlacements(detail);
-  const items = threadItems(detail, new Set(byMessage.keys()));
+  const { messages, outputs, latest_run: latestRun } = detail;
+  const { output, byMessage, unplaced, items } = useMemo(() => {
+    const placements = outputPlacements({ messages, outputs });
+    return {
+      output: latestOutput({ outputs }),
+      ...placements,
+      items: threadItems({ messages, latest_run: latestRun }, new Set(placements.byMessage.keys())),
+    };
+  }, [messages, outputs, latestRun]);
   const deferred = useDeferredAtOpen(detail.chat.id, items.map(itemKey));
-  const older = (key: string, holdsDocument = false) =>
-    deferred.has(key) && !holdsDocument ? '' : undefined;
-  const documents = (outputs: readonly AgentOutput[] | undefined) =>
-    renderOutput
-      ? outputs?.map((placed) => (
-          <div key={placed.id} id={documentAnchor(placed.id)} className="min-w-0">
-            {renderOutput(placed)}
-          </div>
-        ))
-      : null;
+  const chat = useMemo(
+    () => ({ workspaceId, chatId: detail.chat.id, projectId: detail.chat.project_id }),
+    [workspaceId, detail.chat.id, detail.chat.project_id],
+  );
   return (
     <AgentThread>
       <ReplyAnnouncement key={detail.chat.id} detail={detail} />
@@ -83,61 +67,30 @@ export function Conversation({
       <Stack as="ol" gap="workspace" aria-label="Messages" shrinkTrack>
         {items.map((item) =>
           item.kind === 'message' ? (
-            <Stack
-              as="li"
-              gap="workspace"
+            <MessageRow
               key={item.message.id}
-              box="shrink"
-              shrinkTrack
-              data-render-when-visible={older(
-                item.message.id,
-                Boolean(renderOutput) && byMessage.has(item.message.id),
-              )}
-            >
-              <MessageBubble
-                message={item.message}
-                skill={skillLabel(skills, item.message.skill_id)}
-                actions={detail.actions}
-                after={
-                  <>
-                    <ProposalCards
-                      workspaceId={workspaceId}
-                      chatId={detail.chat.id}
-                      messageId={item.message.id}
-                      proposals={item.message.proposals}
-                      actions={detail.actions}
-                    />
-                    {item.message.views.length > 0 ? (
-                      <LazyIsland failed={null} label="thread-views" defects="surface">
-                        <ThreadViews
-                          scope={{ workspaceId, projectId: detail.chat.project_id }}
-                          views={item.message.views}
-                        />
-                      </LazyIsland>
-                    ) : null}
-                    {documents(byMessage.get(item.message.id))}
-                  </>
-                }
-              />
-            </Stack>
+              message={item.message}
+              skill={skillLabel(skills, item.message.skill_id)}
+              actions={detail.actions}
+              chat={chat}
+              deferred={
+                deferred.has(item.message.id) &&
+                !(Boolean(renderOutput) && byMessage.has(item.message.id))
+              }
+              outputs={byMessage.get(item.message.id)}
+              renderOutput={renderOutput}
+            />
           ) : (
-            <Stack
-              as="li"
-              gap="workspace"
-              key={item.request?.id ?? item.failures[0].id}
-              box="shrink"
-              shrinkTrack
-              data-render-when-visible={older(itemKey(item))}
-            >
-              {item.request ? (
-                <MessageBubble message={item.request} skill={null} actions={detail.actions} />
-              ) : null}
-              <TurnFailure failures={item.failures} outcome={item.outcome} />
-            </Stack>
+            <FailureRow
+              key={itemKey(item)}
+              item={item}
+              actions={detail.actions}
+              deferred={deferred.has(itemKey(item))}
+            />
           ),
         )}
       </Stack>
-      {documents(unplaced)}
+      <PlacedDocuments outputs={unplaced} renderOutput={renderOutput} />
       {pendingMessage ? <PendingMessage text={pendingMessage} /> : null}
       <LiveActivity detail={detail} />
       <Inline data-turn-footer="" wrap gap="tight" hideEmpty>
@@ -247,11 +200,9 @@ function TurnActions({
   return (
     <>
       <Button variant="quiet" onClick={() => onRetry(request)}>
-        <Icon icon={RotateCcw} />
         {ended ? 'Try again' : 'Regenerate'}
       </Button>
       <Button variant="quiet" onClick={() => onEdit(request)}>
-        <Icon icon={Pencil} />
         {hasDraft ? 'Replace draft with last request' : 'Edit last request'}
       </Button>
     </>
@@ -268,103 +219,6 @@ function PendingMessage({ text }: Readonly<{ text: string }>) {
         </Text>
       }
     />
-  );
-}
-
-function MessageBubble({
-  message,
-  skill,
-  actions,
-  after,
-}: Readonly<{
-  message: AgentMessage;
-  skill: string | null;
-  actions: AgentChatDetail['actions'];
-  after?: ReactNode;
-}>) {
-  const knownHosts = useAgentLinkHosts(message.web_sources);
-  if (message.role === 'user')
-    return (
-      <UserTurn
-        text={message.content}
-        footer={
-          <>
-            {message.attachments.length > 0 ? (
-              <Inline as="ul" aria-label="Attachments" wrap>
-                {message.attachments.map((attachment, index) => (
-                  <PastedTextChip
-                    key={index} // NOSONAR
-                    text={attachment.text}
-                    name={attachment.kind === 'file' ? attachment.name : undefined}
-                  />
-                ))}
-              </Inline>
-            ) : null}
-            {message.mentions.length > 0 ? (
-              <Inline as="ul" aria-label="Mentioned Actions" wrap>
-                {message.mentions.map((mention) => {
-                  const action = actions.find((item) => item.id === mention.id);
-                  return (
-                    <li key={mention.id} className="min-w-0">
-                      {action ? (
-                        <ActionChip action={action} prefix="@" />
-                      ) : (
-                        <Text variant="caption" box="block" wrap="truncate">
-                          @{mention.label}
-                        </Text>
-                      )}
-                    </li>
-                  );
-                })}
-              </Inline>
-            ) : null}
-          </>
-        }
-      />
-    );
-  const chips = citedActions(message.evidence_refs, actions).map((action) => ({
-    text: action.target_label,
-    render: () => <ActionChip action={action} />,
-  }));
-  return (
-    <AgentTurn
-      time={<DisplayTime value={message.created_at} />}
-      meta={skill ? `Skill: ${skill}` : undefined}
-    >
-      {turnParts(message).map((part) => {
-        switch (part.kind) {
-          case 'steps':
-            return <ActivityChain key="steps" rows={activityRows(part.steps)} />;
-          case 'text':
-            return (
-              <ContentMarkdown
-                key="text"
-                markdown={part.markdown}
-                density="compact"
-                knownHosts={knownHosts}
-                chips={chips}
-              />
-            );
-          case 'evidence':
-            return (
-              <Inline key="evidence" wrap>
-                <EvidenceChips refs={part.refs} />
-                <CopyButton value={message.content} variant="quiet">
-                  Copy reply
-                </CopyButton>
-              </Inline>
-            );
-          case 'sources':
-            return <WebSources key="sources" sources={part.sources} />;
-          case 'outputs':
-            return after ? <Fragment key="outputs">{after}</Fragment> : null;
-          default: {
-            const unknown: never = part;
-            return unknown;
-          }
-        }
-      })}
-    </AgentTurn>
   );
 }
 
@@ -461,7 +315,6 @@ function FollowUps({
                 })}
               >
                 {workflow.label}
-                <Icon icon={ArrowRight} />
               </ProjectLink>
             </Button>
           ))}

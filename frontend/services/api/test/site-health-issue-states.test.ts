@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { policy } from '../src/config.ts';
 import { issues, unfilteredIssues } from '../src/site-health/reads/issues.ts';
+import { loadCrawl } from '../src/site-health/reads/crawl.ts';
 import { testDatabase } from './support.ts';
 import { landFinalRevisions } from './site-health-finalize-fixtures.ts';
 import { SiteFixtures, type SiteSeed } from './site-health-fixtures.ts';
@@ -184,10 +185,15 @@ describe('issue state and trend', () => {
   it('counts pages new since the previous site crawl and fixed since it, unknown without one', async () => {
     const seed = await fixtures.crawl('completed');
     const changes = async (crawl: SiteSeed) => {
-      const page = await issues(db, crawl.workspaceId, crawl.crawlId, unfilteredIssues(), {
-        limit: 50,
-        cursor: null,
-      });
+      const page = await issues(
+        db,
+        await loadCrawl(db, crawl.workspaceId, crawl.crawlId),
+        unfilteredIssues(),
+        {
+          limit: 50,
+          cursor: null,
+        },
+      );
       return Object.fromEntries(
         page.items.map((item) => [item.rule_id, [item.new_url_count, item.resolved_url_count]]),
       );

@@ -7,6 +7,7 @@ import {
   type TextRole,
 } from '@/components/ui/text-role';
 import { cn } from '@/lib/utils';
+import { TOUCH_HIT } from '@/components/ui/link-look';
 
 export type PressableProps = Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
@@ -31,16 +32,17 @@ const BOX = {
   block: 'block min-w-0',
   row: 'flex w-auto max-w-full min-w-0',
   inline: 'inline-flex w-auto',
-  target: 'inline-flex min-h-target w-auto items-center',
-  'target-shrink': 'min-h-target w-auto min-w-0',
-  'target-square': 'min-h-target w-auto min-w-target text-center',
+  hit: cn('inline-flex w-auto', TOUCH_HIT),
+  target: cn('inline-flex min-h-target w-auto items-center', TOUCH_HIT),
+  'target-shrink': cn('min-h-target w-auto min-w-0', TOUCH_HIT),
+  'target-square': cn('min-h-target w-auto min-w-target text-center', TOUCH_HIT),
 } as const;
 
 const pressableRowClasses =
   'focus-ring -mx-3 flex min-h-control-md w-[calc(100%_+_24px)] min-w-0 items-center gap-3 px-3 py-2 text-start';
 
 const SQUARE = 'inline-flex size-control-md items-center justify-center';
-const SQUARE_FILL = 'enabled:hover:bg-state-fill enabled:active:bg-state-fill-hover';
+const SQUARE_FILL = 'enabled:hover:overlay-hover enabled:active:overlay-pressed';
 
 export const ROW_FACE = {
   base: 'relative rounded-control transition-tint duration-fast ease-standard',
@@ -107,7 +109,7 @@ function SlotMergedPressable({
       ref={ref}
       type={type}
       className={cn(
-        'focus-ring w-full rounded-control text-left transition-[background-color] duration-fast ease-standard disabled:pointer-events-none disabled:bg-well disabled:text-ink-2 disabled:border-rule',
+        'focus-ring w-full rounded-control text-left transition-[background-color] duration-fast ease-standard disabled:pointer-events-none disabled:opacity-disabled',
         text && textRoleClass(text),
         numeric && 'tabular-nums',
         lookClasses(look, selected),

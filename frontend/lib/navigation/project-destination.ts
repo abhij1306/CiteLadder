@@ -40,12 +40,17 @@ export function newProjectDestination(workspaceId: string | null): string {
     : `/onboarding?${params.toString()}`;
 }
 
-export function scopedNavigationDestination(
-  href: string,
-  scope: 'project' | 'workspace',
-  projectId: string | null,
-  workspaceId: string | null,
-): string {
+export function scopedNavigationDestination({
+  href,
+  scope,
+  projectId,
+  workspaceId,
+}: Readonly<{
+  href: string;
+  scope: 'project' | 'workspace';
+  projectId: string | null;
+  workspaceId: string | null;
+}>): string {
   if (!isAppRoute(href)) throw new Error('Expected an internal app route');
   const hashIndex = href.indexOf('#');
   const hash = hashIndex === -1 ? '' : href.slice(hashIndex);
@@ -64,7 +69,7 @@ export function useProjectHref() {
   const activeProjectId = useOptionalProjectContext()?.activeProjectId ?? null;
   return useCallback(
     (href: string, projectId: string | null = activeProjectId) =>
-      scopedNavigationDestination(href, 'project', projectId, null),
+      scopedNavigationDestination({ href, scope: 'project', projectId, workspaceId: null }),
     [activeProjectId],
   );
 }

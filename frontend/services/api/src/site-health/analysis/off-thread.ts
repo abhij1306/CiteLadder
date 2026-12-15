@@ -10,10 +10,8 @@ import {
   type SitemapLimits,
 } from '../../web-evidence/sitemaps.ts';
 import type { analyzePage, PageContext } from './analyze-page.ts';
-import type { Delivery, factSettings, PageFacts } from './facts.ts';
+import type { Delivery, factSettings } from './facts.ts';
 import type { Facts } from './read-facts.ts';
-import type { discoveryLinks } from '../discovery-links.ts';
-import type { Scope } from '../url-admission.ts';
 
 export type Interpretation =
   | {
@@ -23,13 +21,6 @@ export type Interpretation =
       settings: ReturnType<typeof factSettings>;
     }
   | { kind: 'analyze'; facts: Facts; context: PageContext }
-  | {
-      kind: 'discover';
-      body: Uint8Array;
-      delivery: Delivery;
-      settings: ReturnType<typeof factSettings>;
-      scope: Scope;
-    }
   | { kind: 'sitemap'; body: Uint8Array; contentType: string; limits: SitemapLimits }
   | { kind: 'page_icons'; body: Uint8Array; url: string };
 
@@ -152,20 +143,6 @@ export const extractFactsAsync = (
 
 export const analyzePageAsync = (facts: Facts, context: PageContext) =>
   interpret<ReturnType<typeof analyzePage>>({ kind: 'analyze', facts, context });
-
-export const discoverAsync = (
-  body: Uint8Array,
-  delivery: Delivery,
-  settings: ReturnType<typeof factSettings>,
-  scope: Scope,
-) =>
-  interpret<{ discovery: ReturnType<typeof discoveryLinks>; facts: PageFacts }>({
-    kind: 'discover',
-    body,
-    delivery,
-    settings,
-    scope,
-  });
 
 export async function parseSitemapAsync(body: Buffer, contentType: string, limits: SitemapLimits) {
   const reply = await interpret<SitemapParse>({ kind: 'sitemap', body, contentType, limits }).catch(

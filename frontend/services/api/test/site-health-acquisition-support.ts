@@ -7,6 +7,7 @@ import { siteWorkerSettings } from '../src/site-health/runtime.ts';
 import { runSiteSetup, type setupSettings } from '../src/site-health/site-setup-task.ts';
 import { runSiteTask } from '../src/site-health/site-task.ts';
 import { canonicalIdentity } from '../src/site-health/url-identity.ts';
+import type { MapSite } from '../src/web-evidence/url-map.ts';
 import { SiteHealthWorker } from '../src/workers/site-health-worker.ts';
 import {
   recordedSite,
@@ -15,27 +16,35 @@ import {
   type SiteSeed,
 } from './site-health-fixtures.ts';
 
-export const fetchSettings = siteFetchSettings({
+const fetchSettings = siteFetchSettings({
   SITE_HEALTH_PER_HOST_DELAY_SECONDS: '0',
   SITE_HEALTH_DEFAULT_CRAWL_DELAY_SECONDS: '0',
   SITE_HEALTH_ROBOTS_TRANSIENT_BACKOFF_SECONDS: '0.001',
 });
-export const workerSettings = {
+const workerSettings = {
   ...siteWorkerSettings({}),
   concurrency: 1,
   retryBase: 0,
   retryMax: 0,
   retryJitter: 0,
 };
-export const html = (body: string, head = '') =>
-  `<html><head><title>Page</title>${head}</head><body><main>${body}</main></body></html>`;
-export const links = (...paths: string[]) =>
-  html(paths.map((path) => `<a href="${path}">x</a>`).join(''));
 export const url = (path: string) => `https://example.test${path}`;
 export const urlset = (...paths: string[]) => ({
   contentType: 'application/xml',
   body: ['<urlset>', ...paths.map((path) => `<url><loc>${path}</loc></url>`), '</urlset>'].join(''),
 });
+
+export type MapCall = { origin: string; sitemap: string; limit: number };
+export const mapOf =
+  (urls: string[], calls: MapCall[] = [], partial = false) =>
+  (): MapSite =>
+  async (origin, { sitemap, limit }) => {
+    calls.push({ origin, sitemap, limit });
+    return { urls, provider: 'nimble', provider_version: 'nimble-map-v2', partial };
+  };
+const unavailableMap = (): MapSite => async () => {
+  throw new Error('web_map_unavailable');
+};
 
 type CrawlOptions = {
   sample?: boolean;
@@ -80,21 +89,26 @@ export function acquisitionHarness(db: Database, fixtures: SiteFixtures) {
       .execute();
     return seed;
   }
-  async function queued(seed: SiteSeed, kind: 'discover' | 'site_setup', path = '/', depth = 0) {
+  async function queued(seed: SiteSeed, kind: 'analyze' | 'site_setup', path = '/') {
     const identity = canonicalIdentity(path, seed.root);
     const id = await fixtures.task(seed, kind);
     await db
       .updateTable('site_crawl_tasks')
-      .set({ url_hash: identity.hash, requested_url: identity.url, depth, site_url_id: null })
+      .set({ url_hash: identity.hash, requested_url: identity.url, site_url_id: null })
       .where('id', '=', id)
       .execute();
     return id;
   }
-  function worker(pages: Record<string, Served>, requests: string[] = []) {
+  function worker(
+    pages: Record<string, Served>,
+    requests: string[] = [],
+    mapSite: (workspaceId: string) => MapSite = unavailableMap,
+  ) {
     return new SiteHealthWorker(db, {
       owner: 'acquisition-test',
       settings: workerSettings,
       fetcher: new SitePageFetcher(db, recordedSite(pages, requests), fetchSettings),
+      mapSite,
     });
   }
   function lease(taskId: string, owner: string) {
@@ -123,6 +137,7 @@ export function acquisitionHarness(db: Database, fixtures: SiteFixtures) {
       owner: site.owner,
       queue: site.queue,
       fetcher: site.fetcher,
+      mapSite: site.mapSite,
       settings: site.settings,
       cadence: crawlCadences(site.settings.scoreRefresh),
     };
@@ -165,7 +180,7 @@ export function acquisitionHarness(db: Database, fixtures: SiteFixtures) {
   const observations = (seed: SiteSeed) =>
     db
       .selectFrom('site_url_observations')
-      .select(['observed_url', 'source_kind', 'depth'])
+      .select(['observed_url', 'source_kind'])
       .where('crawl_id', '=', seed.crawlId)
       .orderBy('observed_url')
       .execute();
@@ -211,10 +226,7 @@ export async function sitemapListing(
       site_url_id: page.siteUrlId,
       observed_url: page.url,
       final_url: page.url,
-      depth: 1,
       source_kind: 'sitemap',
-      rewrite_reason: '',
-      rewrite_version: '',
       title: '',
       content_type: '',
       value_kind: 'page',

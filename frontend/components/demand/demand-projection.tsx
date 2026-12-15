@@ -24,7 +24,7 @@ import { DataSourceSetup } from '@/components/integrations/data-source-setup';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
 import { Section } from '@/components/ui/section';
-import { Skeleton } from '@/components/ui/skeleton';
+import { ShapeSkeleton } from '@/components/ui/skeleton-block';
 
 const DEMAND_TAB_CODEC = stringUrlCodec<FilterTab>(
   FILTER_TABS.map(({ tab }) => tab),
@@ -163,7 +163,10 @@ function demandFallback(latest: UseQueryResult<DemandSnapshot | null, Error>) {
   if (latest.isLoading)
     return (
       <Section>
-        <Skeleton variant="table" columns={SIGNAL_COLUMN_COUNT} label="Loading search demand…" />
+        <ShapeSkeleton
+          label="Loading search demand…"
+          shape={{ kind: 'table', columns: SIGNAL_COLUMN_COUNT }}
+        />
       </Section>
     );
   if (latest.data === null) return <SearchConsoleSetup />;

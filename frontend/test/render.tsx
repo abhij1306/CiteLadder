@@ -1,7 +1,7 @@
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { render, type RenderOptions } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
-import { MemoryRouter, type MemoryRouterProps } from 'react-router-dom';
+import { MemoryRouter, useLocation, type MemoryRouterProps } from 'react-router-dom';
 import { vi } from 'vite-plus/test';
 
 import { UserMenuController } from '@/components/layout/user-menu';
@@ -18,6 +18,11 @@ import {
   useProjectContext,
   type ProjectContextValue,
 } from '@/lib/project/project-scope';
+
+export function LocationProbe() {
+  const location = useLocation();
+  return <div data-testid="location">{location.pathname + location.search}</div>;
+}
 
 const TEST_WORKSPACE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 

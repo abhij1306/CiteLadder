@@ -6,7 +6,6 @@ import { StatusMark } from '@/components/ui/status-mark';
 import { Tag } from '@/components/ui/tag';
 import { Inline, Stack } from '@/components/ui/layout';
 import { Text } from '@/components/ui/typography';
-import type { Highlight } from '@/lib/markdown/highlight';
 import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
 
 const SENTIMENT_LABELS = {
@@ -15,14 +14,6 @@ const SENTIMENT_LABELS = {
   negative: 'Negative',
   mixed: 'Mixed',
 } as const;
-
-export function perceptionHighlights(perception: readonly ExecutionPerception[]): Highlight[] {
-  return perception.flatMap((entity) =>
-    entity.state === 'classified'
-      ? entity.aspects.map((aspect) => ({ text: aspect.quote, tone: aspect.polarity }))
-      : [],
-  );
-}
 
 const STATE_WORDS: Record<
   Exclude<ExecutionPerception['state'], 'classified' | 'unavailable'>,

@@ -11,11 +11,7 @@ import type { Audits } from '../generated/db-schema.ts';
 import { listOpportunities, readOpportunityOrder } from '../opportunities/reads.ts';
 import { currentSiteCrawl } from '../site-health/reads/crawl.ts';
 import { persistedBaseline, type VisibilityComparison } from '../visibility/comparison.ts';
-import {
-  getRunComparison,
-  getRunVisibility,
-  type VisibilityResponse,
-} from '../visibility/dashboard.ts';
+import { getRunViews, type VisibilityResponse } from '../visibility/dashboard.ts';
 import type { RankingRow } from '../visibility/metrics.ts';
 import { latestBrandRunId } from '../visibility/selection.ts';
 import { compareText } from '../text-order.ts';
@@ -95,25 +91,26 @@ async function comparableAudits(db: Database, scope: ProjectScope, auditId: stri
 async function visibility(
   db: Database,
   scope: ProjectScope,
-  audit: Audit | null,
-): Promise<VisibilityResponse | null> {
-  if (!audit) return null;
-  return getRunVisibility(db, scope, audit.id, policy.visibility.core_cohort);
+  audits: Awaited<ReturnType<typeof comparableAudits>>,
+): Promise<{
+  current: VisibilityResponse | null;
+  previous: VisibilityResponse | null;
+  shared: VisibilityComparison | null;
+}> {
+  if (!audits) return { current: null, previous: null, shared: null };
+  const {
+    views: [current = null, previous = null],
+    comparison,
+  } = await getRunViews(db, scope, {
+    auditIds: [audits.selected.id, ...(audits.previous ? [audits.previous.id] : [])],
+    cohort: policy.visibility.core_cohort,
+    compare: audits.comparisonStatus === 'matched_subset',
+  });
+  const shared = comparison?.status === 'matched_subset' ? comparison : null;
+  return { current, previous, shared };
 }
 type ChangeSide = { visibility_rate?: number | null; rankings: RankingRow[] };
 type Change = { after: ChangeSide; before: ChangeSide } | null;
-async function sharedChange(
-  db: Database,
-  scope: ProjectScope,
-  audits: Awaited<ReturnType<typeof comparableAudits>>,
-): Promise<VisibilityComparison | null> {
-  if (audits?.comparisonStatus !== 'matched_subset') return null;
-  const comparison = await getRunComparison(db, scope, {
-    auditId: audits.selected.id,
-    cohort: policy.visibility.core_cohort,
-  });
-  return comparison.status === 'matched_subset' ? comparison : null;
-}
 function changeOf(
   current: VisibilityResponse | null,
   previous: VisibilityResponse | null,
@@ -337,8 +334,7 @@ export async function commandCenter(
   const audits = await comparableAudits(db, scope, auditId);
   const order = readOpportunityOrder(db, scope);
   const [
-    current,
-    previous,
+    { current, previous, shared },
     opportunities,
     persistedOrder,
     profile,
@@ -346,10 +342,8 @@ export async function commandCenter(
     counted,
     inFlight,
     measured,
-    shared,
   ] = await Promise.all([
-    visibility(db, scope, audits?.selected ?? null),
-    visibility(db, scope, audits?.previous ?? null),
+    visibility(db, scope, audits),
     order.then((persisted) =>
       listOpportunities(
         db,
@@ -390,7 +384,6 @@ export async function commandCenter(
           .limit(1)
           .executeTakeFirst(),
     measurement(db, scope, audits),
-    sharedChange(db, scope, audits),
   ]);
   const change = changeOf(current, previous, shared);
   const answers = answersOf(shared);

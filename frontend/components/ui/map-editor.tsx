@@ -3,6 +3,8 @@ import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { Icon } from '@/components/ui/icon';
 import { Plus } from '@/lib/icons';
 import { cn } from '@/lib/utils';
+import { FIELD_TYPE } from '@/components/ui/input';
+import { textRoleClass } from '@/components/ui/text-role';
 
 const MAP_GRID =
   'column-split:grid-cols-[minmax(144px,22%)_repeat(3,minmax(0,1fr))_36px] column-split:gap-0';
@@ -13,7 +15,9 @@ export function MapGridHead({ lead, heads }: Readonly<{ lead: string; heads: rea
       aria-hidden
       className={cn(
         MAP_GRID,
-        'border-rule column-split:grid h-table-head text-caption-strong text-ink-2 bg-table-head-ground grid hidden items-center gap-1 border-b',
+        textRoleClass('table-head'),
+        'text-ink',
+        'border-rule column-split:grid h-table-head bg-table-head-ground grid hidden items-center gap-1 border-b',
       )}
     >
       <span className="px-panel-inset">{lead}</span>
@@ -41,7 +45,7 @@ export function MapGridRow({
 export function MapGridLead({ label, children }: Readonly<{ label: string; children: ReactNode }>) {
   return (
     <div className="column-split:px-panel-inset column-split:py-3 flex min-w-0 items-start justify-between gap-2 px-2 pt-1">
-      <span className="text-label text-ink min-w-0 break-words">{label}</span>
+      <span className={cn(textRoleClass('label'), 'min-w-0 break-words')}>{label}</span>
       {children}
     </div>
   );
@@ -50,7 +54,7 @@ export function MapGridLead({ label, children }: Readonly<{ label: string; child
 export function MapGridCell({ label, children }: Readonly<{ label: string; children: ReactNode }>) {
   return (
     <div className="column-split:border-s column-split:border-rule column-split:p-row-inset min-w-0">
-      <p aria-hidden className="text-caption text-ink-2 column-split:hidden px-2 pt-1">
+      <p aria-hidden className={cn(textRoleClass('caption'), 'column-split:hidden px-2 pt-1')}>
         {label}
       </p>
       {children}
@@ -81,7 +85,10 @@ export function BareInput(
   return (
     <input
       {...props}
-      className="text-body text-ink placeholder:text-ink-placeholder min-h-control-md flex-1 bg-transparent"
+      className={cn(
+        FIELD_TYPE,
+        'placeholder:text-ink-placeholder min-h-control-md flex-1 bg-transparent',
+      )}
     />
   );
 }
@@ -94,8 +101,8 @@ export function FactRow({
   return (
     <div className="column-split:grid-cols-label-value grid min-w-0 items-center gap-x-3 gap-y-1">
       <div>
-        <p className="text-label text-ink">{label}</p>
-        {count ? <p className="text-caption text-ink-2 tabular-nums">{count}</p> : null}
+        <p className={textRoleClass('label')}>{label}</p>
+        {count ? <p className={cn(textRoleClass('caption'), 'tabular-nums')}>{count}</p> : null}
       </div>
       <div className="min-w-0">{children}</div>
     </div>

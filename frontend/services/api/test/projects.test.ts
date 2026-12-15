@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import { sql } from 'kysely';
 
@@ -18,6 +18,8 @@ import { appendCostProjection } from '../src/audits/costs.ts';
 import { commandCenter } from '../src/projects/command-center.ts';
 import { prompt, promptSet } from './prompt-fixtures.ts';
 import { COMPETITORS_WRITE } from '../src/commands/competitors.ts';
+import { flagCommonWords } from '../src/analysis/common-words.ts';
+import { createJevClient, jevSettings } from '../src/models/jev.ts';
 import {
   TEST_SESSION_COOKIE,
   Fixtures,
@@ -144,7 +146,6 @@ describe('project owner', () => {
           display_url: url,
           url_hash: createHash('sha256').update(url).digest('hex'),
           host: 'acme.com',
-          depth: 0,
           corpus_disposition: 'analyze',
           disposition_reason: 'html_content',
           disposition_version: '1',
@@ -316,7 +317,7 @@ describe('project owner', () => {
       expect((await save(tooLong)).status).toBe(422);
     await db.deleteFrom('brand_logo_assets').where('id', '=', logoId).execute();
   });
-  it('defaults common-word names to needing context and saves only touched, tracked rules', async () => {
+  it('treats a name Jev has not judged as a common word, stores Jev flags, and saves only touched, tracked rules', async () => {
     const t = await tenant();
     const created = await createProject(
       db,
@@ -329,12 +330,45 @@ describe('project owner', () => {
         competitors: [{ name: 'Globex', domains: ['globex.com'] }],
       }),
     );
-    expect(created.brand.matching).toMatchObject({
+    expect(created.brand.matching).toEqual({
       mode: 'context_required',
       common_word: true,
-      context_terms: ['Home goods', 'Globex'],
+      context_terms: [],
+      exclusion_phrases: [],
     });
-    expect(created.competitors[0]!.matching).toMatchObject({ mode: 'always', common_word: false });
+    expect(created.competitors[0]!.matching).toMatchObject({ common_word: true });
+    const scope = { workspaceId: t.workspaceId, projectId: created.id };
+    const jev = (answer: (name: string) => Response) =>
+      createJevClient(
+        { ...jevSettings({}), apiKey: 'test-only' },
+        {
+          fetch: vi.fn<typeof fetch>(async (_url, init) =>
+            answer(JSON.parse(String(init?.body)).state.name),
+          ),
+          sleep: vi.fn(async () => {}),
+        },
+      );
+    await flagCommonWords(
+      db,
+      scope,
+      jev(() => new Response(null, { status: 500 })),
+    );
+    expect((await readProject(db, scope)).competitors[0]!.matching).toMatchObject({
+      common_word: true,
+    });
+    const odds: Record<string, number> = { Target: 0.9, Globex: 0.29 };
+    await flagCommonWords(
+      db,
+      scope,
+      jev((name) =>
+        Response.json({
+          answers: { common_word: { choice: 'x', probabilities: { common_word: odds[name] } } },
+        }),
+      ),
+    );
+    const flagged = await readProject(db, scope);
+    expect(flagged.brand.matching).toMatchObject({ mode: 'context_required', common_word: true });
+    expect(flagged.competitors[0]!.matching).toMatchObject({ mode: 'always', common_word: false });
     const changed = await updateProject(
       db,
       ownerActor(t.workspaceId, t.userId, COMPETITORS_WRITE),
@@ -349,6 +383,7 @@ describe('project owner', () => {
     expect(changed.competitors[0]!.matching).toMatchObject({
       mode: 'context_required',
       context_terms: ['retail'],
+      common_word: false,
     });
     const profile = await db
       .selectFrom('brand_profiles')

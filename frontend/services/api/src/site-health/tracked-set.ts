@@ -134,23 +134,3 @@ export async function joinInFillOrder(trx: Database, crawl: Crawl, ordered: Cand
 export async function trackedRoom(trx: Database, crawl: Crawl) {
   return trackedTarget(crawl) - (await trackedPages(trx, crawl, [])).active;
 }
-
-export async function trackWalkedPage(trx: Database, crawl: Crawl, siteUrlId: string) {
-  const row = await trx
-    .selectFrom('monitored_site_urls')
-    .select('fill_order')
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('project_id', '=', crawl.project_id)
-    .where('site_url_id', '=', siteUrlId)
-    .executeTakeFirst();
-  if (row?.fill_order != null) return;
-  const active = await trx
-    .selectFrom('monitored_site_urls')
-    .select((eb) => eb.fn.countAll<string>().as('count'))
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('project_id', '=', crawl.project_id)
-    .where('fill_order', 'is not', null)
-    .where('active', '=', true)
-    .executeTakeFirstOrThrow();
-  if (Number(active.count) < trackedTarget(crawl)) await joinTrackedSet(trx, crawl, [siteUrlId]);
-}

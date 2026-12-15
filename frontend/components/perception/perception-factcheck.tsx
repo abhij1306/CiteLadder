@@ -6,7 +6,6 @@ import { FactPromptsDialog } from '@/components/perception/fact-prompts-dialog';
 import { FactsImportDialog } from '@/components/perception/facts-import-dialog';
 import { FactsTable } from '@/components/perception/facts-table';
 import { Button } from '@/components/ui/button';
-import { TextLink } from '@/components/ui/text-link';
 import { Icon } from '@/components/ui/icon';
 import { useToast } from '@/components/ui/toast';
 import { Download, Upload } from '@/lib/icons';
@@ -17,6 +16,7 @@ import { Text } from '@/components/ui/typography';
 import { AnalysisRead } from '@/components/visibility/selection-gate';
 import { AccuracyView } from '@/components/visibility/visibility-accuracy';
 import type { useAccuracy, useFactViews } from '@/lib/visibility/use-accuracy';
+import { QuietLink } from '@/components/ui/actions';
 
 type FactViews = ReturnType<typeof useFactViews>;
 
@@ -74,9 +74,7 @@ function FactActions({
   const [choosing, setChoosing] = useState(false);
   return (
     <Inline gap="item">
-      <TextLink text="link" underline="hover" box="go" href="/agent/context?tab=brand-facts">
-        Edit facts
-      </TextLink>
+      <QuietLink href="/agent/context?tab=brand-facts">Edit facts</QuietLink>
       <Button variant="secondary" onClick={() => setChoosing(true)}>
         Prompts
       </Button>

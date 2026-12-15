@@ -45,12 +45,13 @@ export const manifestSchema = z.object({
   approved: approvedRefSchema.optional(),
 });
 export type Manifest = z.infer<typeof manifestSchema>;
+export type ContextPackage = Manifest['package'];
 export type ContextReader = (
   db: Database,
   scope: Scope,
   refs: Record<string, Json>,
   request: string,
-) => Promise<Manifest['package']>;
+) => Promise<ContextPackage>;
 
 export async function buildManifest(
   db: Database,
@@ -61,7 +62,7 @@ export async function buildManifest(
     actionId: string | null;
     mentionIds: string[];
   },
-  read: ContextReader,
+  context: ContextReader | ContextPackage,
 ): Promise<Manifest> {
   await authorize(db, scope);
   if (input.mentionIds.length > agentPolicy.mentions_max)
@@ -104,7 +105,8 @@ export async function buildManifest(
   const scoped = await actionScopes(db, scope, input.refs, input.actionId);
   const found = input.actionId ? actions.get(input.actionId) : undefined;
   const action = found ? { ...found, ...scoped.action } : null;
-  const pack = await read(db, scope, input.refs, input.request);
+  const pack =
+    typeof context === 'function' ? await context(db, scope, input.refs, input.request) : context;
   return manifestSchema.parse({
     version: agentPolicy.context_manifest_version,
     refs: input.refs,
@@ -206,11 +208,7 @@ const MANIFEST_ONLY_SUMMARY_KEYS = [
   'omissions',
 ] as const;
 
-const CONTEXT_PAGE_OMISSIONS = new Set([
-  'page_limit',
-  'character_budget',
-  'background_candidate_limit',
-]);
+const CONTEXT_PAGE_OMISSIONS = new Set(['page_limit', 'character_budget', 'candidate_limit']);
 
 const omissionSchema = z.object({ reason: z.string(), count: z.number().optional() });
 

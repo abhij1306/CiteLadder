@@ -9,7 +9,7 @@ import { useEngineCatalog } from '@/lib/providers/engines';
 
 export type { EngineKey } from '@/components/ui/engine-svg';
 
-export function engineMarkKey(engine: string): EngineKey | null {
+function engineMarkKey(engine: string): EngineKey | null {
   if (engine.startsWith('chatgpt')) return 'chatgpt';
   if (engine.startsWith('gemini')) return 'gemini';
   if (engine === 'claude') return 'claude';

@@ -167,10 +167,11 @@ describe('DataSourceSetup', () => {
     expect(screen.queryByRole('button', { name: 'Connect Bing' })).toBeNull();
   });
 
-  it('after consent, lists the properties and offers the matching one as one click', async () => {
+  it('after consent, opens the property picker once, for the first source, in place', async () => {
     const ue = userEvent.setup();
     let mapped: unknown = null;
-    serve([connection(GSC, 'gsc'), connection(GA4, 'ga4')]);
+    const mappings: Record<string, unknown[]> = {};
+    serve([connection(GSC, 'gsc'), connection(GA4, 'ga4')], mappings);
     mswServer.use(
       http.post(`/api/v1/integrations/${GSC}/properties`, () =>
         HttpResponse.json([
@@ -180,6 +181,7 @@ describe('DataSourceSetup', () => {
       ),
       http.post(`/api/v1/integrations/${GSC}/mappings`, async ({ request }) => {
         mapped = await request.json();
+        mappings[GSC] = [mapping(GSC, PROJECT)];
         return HttpResponse.json(mapping(GSC, PROJECT), { status: 201 });
       }),
       http.post(`/api/v1/integrations/${GSC}/run`, () => new HttpResponse(null, { status: 200 })),
@@ -187,12 +189,14 @@ describe('DataSourceSetup', () => {
         HttpResponse.json([{ property_ref: '123', label: 'Main GA4', matches_project: null }]),
       ),
     );
-    renderSetup({ path: `/performance?project=${PROJECT}&connected=gsc` });
+    renderWithProviders(<DataSourceSetup required={['gsc', 'ga4']} title="Connect Google" />, {
+      initialEntries: [`/performance?project=${PROJECT}&connected=gsc`],
+      projectSelection: projectScope(activeProject),
+    });
 
     expect(await screen.findByText('Google connected.')).toBeInTheDocument();
-    await ue.click(
-      await screen.findByRole('button', { name: 'Use example.com for Google Search Console' }),
-    );
+    const picker = await screen.findByRole('dialog', { name: 'Choose a Search Console property' });
+    await ue.click(await within(picker).findByRole('radio', { name: /example\.com/ }));
     await waitFor(() =>
       expect(mapped).toEqual({
         provider: 'gsc',
@@ -200,9 +204,11 @@ describe('DataSourceSetup', () => {
         project_id: PROJECT,
       }),
     );
+    expect(await screen.findByText('sc-domain:example.com')).toBeVisible();
+    expect(screen.queryAllByRole('dialog')).toEqual([]);
     expect(
-      screen.getByRole('button', { name: 'Use Main GA4 for Google Analytics 4' }),
-    ).toBeInTheDocument();
+      screen.getByRole('button', { name: 'Choose property for Google Analytics' }),
+    ).toHaveTextContent('Choose property');
   });
 
   it("treats another project's property as unchosen and a refused grant as reconnect", async () => {
@@ -212,12 +218,12 @@ describe('DataSourceSetup', () => {
     renderSetup();
 
     expect(
-      await screen.findByRole('button', { name: 'Choose Search Console property' }),
+      await screen.findByRole('button', { name: 'Choose property for Search Console' }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { name: 'Choose the Search Console property' }),
     ).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Reconnect Google' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reconnect Google' })).toHaveTextContent('Reconnect');
   });
 
   it('names a failed mapping read instead of guessing a step from it', async () => {
@@ -230,7 +236,7 @@ describe('DataSourceSetup', () => {
     renderSetup();
 
     expect(await screen.findByText("Couldn't load your data sources")).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Choose Search Console property' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Choose property for Search Console' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Connect Search Console' })).toBeNull();
   });
 

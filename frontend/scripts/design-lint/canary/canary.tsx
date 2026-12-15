@@ -45,3 +45,5 @@ function Box(props: Readonly<{ className: string; children: string }>) {
 function Frame(props: Readonly<{ children: string }>) {
   return <div {...props} />;
 }
+
+export const PAIR = 'text-caption text-ink-2';

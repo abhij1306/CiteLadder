@@ -55,6 +55,21 @@ export const internalLinkAnalysisStateSchema = z.enum([
   'failed',
 ]);
 
+export const internalLinkFailureSchema = z.enum([
+  'too_few_pages',
+  'preparation_failed',
+  'publication_failed',
+]);
+
+const internalLinkSelectionSchema = z.object({
+  eligible: z.number().int().nonnegative(),
+  selected: z.number().int().nonnegative(),
+  excluded: z.record(z.string(), z.number().int().nonnegative()),
+  search_console: z.enum(['not_connected', 'no_query_data', 'available']),
+  pages_with_search: z.number().int().nonnegative(),
+  unscored_sources: z.number().int().nonnegative(),
+});
+
 export const internalLinkAnalysisSchema = z.object({
   id: z.uuid(),
   crawl_id: z.uuid(),
@@ -64,6 +79,8 @@ export const internalLinkAnalysisSchema = z.object({
   omitted_pages: z.number().int(),
   stale: z.boolean(),
   recommendations: z.array(internalLinkSchema),
+  failure_reason: internalLinkFailureSchema.nullable().default(null),
+  selection: internalLinkSelectionSchema.nullable().default(null),
   diagnostics: z
     .object({
       candidates: z.number().int(),
@@ -100,3 +117,4 @@ export type InternalLinkPage = z.infer<typeof internalLinkPageSchema>;
 export type InternalLinkPlacement = z.infer<typeof internalLinkPlacementSchema>;
 export type InternalLink = z.infer<typeof internalLinkSchema>;
 export type InternalLinkAnalysis = z.infer<typeof internalLinkAnalysisSchema>;
+export type InternalLinkFailure = z.infer<typeof internalLinkFailureSchema>;

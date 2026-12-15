@@ -3,6 +3,7 @@ import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { LogoMark } from '@/components/ui/logo-mark';
 import { ThemeSwitch } from '@/components/ui/theme-switch';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export function FlowBar({
   center,
@@ -62,7 +63,11 @@ export function HomeLink({
 }
 
 export function FlowFooter({ children }: Readonly<{ children: ReactNode }>) {
-  return <footer className="text-caption text-ink-2 px-gutter py-4 text-center">{children}</footer>;
+  return (
+    <footer className={cn(textRoleClass('caption'), 'px-gutter py-4 text-center')}>
+      {children}
+    </footer>
+  );
 }
 
 export function SetupMain({
@@ -77,7 +82,7 @@ export function SetupMain({
 }
 
 const STEP_COLUMN = {
-  wide: 'max-w-thread mx-auto w-full px-gutter',
+  wide: 'max-w-page mx-auto w-full px-gutter',
   narrow: 'max-w-prose mx-auto w-full px-gutter',
 } as const;
 
@@ -89,7 +94,10 @@ export function StepBody({ width, children }: Readonly<{ width: StepWidth; child
   );
 }
 
-const FOOT_SURFACE = { ground: 'bg-ground', panel: 'bg-panel' } as const;
+const FOOT_SURFACE = {
+  ground: 'bg-ground',
+  panel: 'bg-panel px-panel-inset panel-inset-card',
+} as const;
 
 const FOOT_ALIGN = { between: 'justify-between gap-3', end: 'justify-end gap-2' } as const;
 

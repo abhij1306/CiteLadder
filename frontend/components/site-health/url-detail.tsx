@@ -47,12 +47,12 @@ export function UrlDetail({
   const detailQuery = useQuery({
     ...siteHealthQueries.page(workspaceId, crawlId, siteUrlId),
     refetchInterval: (query) =>
-      rerunPollInterval(
+      rerunPollInterval({
         polling,
-        query.state.data?.analysis_status,
-        hasObservedActiveRerunRef,
-        preActivePollCountRef,
-      ),
+        status: query.state.data?.analysis_status,
+        observedActive: hasObservedActiveRerunRef,
+        preActivePollCount: preActivePollCountRef,
+      }),
   });
   const actionCount = useUrlActionCount(siteUrlId);
   const rerun = useMutation(siteHealthMutations.rerunPage(workspaceId));
@@ -136,12 +136,17 @@ export function UrlDetail({
   );
 }
 
-function rerunPollInterval(
-  polling: boolean,
-  status: PageDetail['analysis_status'] | undefined,
-  observedActive: MutableRefObject<boolean>,
-  preActivePollCount: MutableRefObject<number>,
-): number | false {
+function rerunPollInterval({
+  polling,
+  status,
+  observedActive,
+  preActivePollCount,
+}: Readonly<{
+  polling: boolean;
+  status: PageDetail['analysis_status'] | undefined;
+  observedActive: MutableRefObject<boolean>;
+  preActivePollCount: MutableRefObject<number>;
+}>): number | false {
   if (!polling) return false;
   if (status === 'pending' || status === 'running') {
     observedActive.current = true;
@@ -168,7 +173,7 @@ function IssueHistory({ workspaceId, crawlId, siteUrlId }: HistoryTarget) {
     scopeId: crawlId,
     scope: siteUrlId,
     query: (request) => ({
-      ...siteHealthQueries.issueHistory(workspaceId, crawlId, siteUrlId, request),
+      ...siteHealthQueries.issueHistory({ workspaceId, crawlId, siteUrlId, params: request }),
       staleTime: 0,
     }),
     noun: 'resolved issues',

@@ -5,13 +5,19 @@
 @media (hover: hover) {
   :root:not([data-public-surface]) [data-tab-face='line']:not(:disabled, .tab-line):hover {
     color: var(--text-color-ink);
-    background-color: var(--color-nav-hover);
+    background-color: var(--color-state-hover);
   }
 }
 :root:not([data-public-surface]) [data-tab-face='line']:not(:disabled, .tab-line):active {
-  background-color: var(--color-nav-pressed);
+  background-color: var(--color-state-pressed);
 }
 :root:not([data-public-surface]) [data-tab-face='line'].tab-line {
   color: var(--text-color-ink);
   box-shadow: var(--shadow-nav-bar-under);
+}
+:root:not([data-public-surface]) :where([data-tab-glide]) > [data-tab-face='line'].tab-line {
+  box-shadow: none;
+}
+:root:not([data-public-surface]) [data-tab-glide] > [data-tab-glider] {
+  opacity: 1;
 }

@@ -16,15 +16,17 @@ import {
   writeScoreSummary,
   type LiveSummary,
 } from './snapshot.ts';
-import { CRAWL_COLUMNS, type Crawl } from './site-task.ts';
+import { CRAWL_COLUMNS, loadActiveCrawl, type Crawl } from './site-task.ts';
 import { persistLiveCounters, persistTerminalCounters } from './terminal-counters.ts';
+import { botBlockCounts, botBlockShareReached } from './task-outcome.ts';
 import { drainedFinalizeTask, enqueueFinalize, failFinalization } from './terminal-publication.ts';
 
 const logger = getLogger('app.workers.site_health.lifecycle');
 const TERMINAL_TASK = policy.task_queue.terminal;
-const DISCOVERY_KINDS = ['discover', 'site_setup'];
 const TERMINAL_STATUSES = sql.join(TERMINAL_TASK.map((status) => sql.lit(status)));
-const OVERDUE = policy.site_health.page_analysis.acquisition.error_codes.crawl_overdue;
+const CODES = policy.site_health.page_analysis.acquisition.error_codes;
+const OVERDUE = CODES.crawl_overdue;
+const BOT_BLOCK_STOP = policy.site_health.crawl.bot_block_stop;
 
 type ReconcileOptions = {
   refreshScore?: boolean;
@@ -150,11 +152,6 @@ function settledRow(db: Database, task: SettledTask) {
         where o.crawl_id = t.crawl_id and o.workspace_id = t.workspace_id
           and o.task_kind = any(${LIFECYCLE_KINDS}::text[])
           and o.status not in (${TERMINAL_STATUSES}))`.as('outstanding'),
-      sql<boolean>`exists (
-        select 1 from site_crawl_tasks o
-        where o.crawl_id = t.crawl_id and o.workspace_id = t.workspace_id
-          and o.task_kind = any(${DISCOVERY_KINDS}::text[])
-          and o.status not in (${TERMINAL_STATUSES}))`.as('discovering'),
     ])
     .where('t.id', '=', task.id)
     .where('t.crawl_id', '=', task.crawl_id)
@@ -164,7 +161,6 @@ function settledRow(db: Database, task: SettledTask) {
 
 function settlement(row: NonNullable<Awaited<ReturnType<typeof settledRow>>>) {
   const running = row.crawl_status === 'running';
-  if (row.task_kind === 'discover' && running && row.discovering) return 'discovery_progress';
   const analyzed =
     row.task_kind === 'analyze' && (row.status !== 'succeeded' || row.result_artifact_id !== null);
   return analyzed && running && row.analysis_status === 'running' && row.outstanding
@@ -172,40 +168,61 @@ function settlement(row: NonNullable<Awaited<ReturnType<typeof settledRow>>>) {
     : 'boundary';
 }
 
-async function publishAnalysisProgress(
-  db: Database,
-  { task, cadence, pages }: { task: SettledTask; cadence: CrawlCadences; pages: number },
-) {
-  if (cadence.score.admits(task.crawl_id, { pages })) await refreshRunningScoreSummary(db, task);
-  if (cadence.issues.admits(task.crawl_id)) await publishRunningIssues(db, task);
+type Due = ReturnType<typeof progressDue>;
+type AfterTask = { cadence: CrawlCadences; pagesInFlight?: boolean };
+
+function progressDue(cadence: CrawlCadences, crawlId: string, pages: number) {
+  return {
+    score: cadence.score.admits(crawlId, { pages }),
+    issues: cadence.issues.admits(crawlId, { pages }),
+    counters: cadence.counters.admits(crawlId),
+  };
 }
 
-export async function reconcileAfterTask(db: Database, task: SettledTask, cadence: CrawlCadences) {
+const idle = (due: Due) => !due.score && !due.issues && !due.counters;
+
+function earlyProgress({ cadence, pagesInFlight }: AfterTask, crawlId: string) {
+  const pages = pagesInFlight ? cadence.admitted.get(crawlId) : undefined;
+  return pages === undefined ? null : progressDue(cadence, crawlId, pages);
+}
+
+async function publishProgress(db: Database, task: SettledTask, due: Due) {
+  if (idle(due)) return;
+  const crawl = await loadActiveCrawl(db, task);
+  if (!crawl) return;
+  if (due.score) await refreshRunningScoreSummary(db, crawl);
+  if (due.issues) await publishRunningIssues(db, crawl);
+  if (due.counters) await persistLiveCounters(db, crawl);
+}
+
+export async function reconcileAfterTask(db: Database, task: SettledTask, after: AfterTask) {
+  const { cadence } = after;
+  const early = earlyProgress(after, task.crawl_id);
+  if (early && idle(early)) return;
   const row = await settledRow(db, task);
   if (!row || !TERMINAL_TASK.includes(row.status)) return;
   const kind = settlement(row);
   switch (kind) {
     case 'boundary':
+      cadence.admitted.delete(task.crawl_id);
       await reconcileCrawl(db, task.workspace_id, task.crawl_id, {
         refreshScore: row.task_kind === 'analyze' && row.status === 'succeeded',
       });
-      break;
-    case 'discovery_progress':
-      if (cadence.discovery.admits(task.crawl_id))
-        await reconcileCrawl(db, task.workspace_id, task.crawl_id, {
-          refreshScore: false,
-        });
-      break;
+      await publishProgress(db, task, { score: false, issues: false, counters: true });
+      return;
     case 'analysis_progress':
-      await publishAnalysisProgress(db, { task, cadence, pages: row.admitted_url_count });
-      break;
+      cadence.admitted.set(task.crawl_id, row.admitted_url_count);
+      await publishProgress(
+        db,
+        task,
+        early ?? progressDue(cadence, task.crawl_id, row.admitted_url_count),
+      );
+      return;
     default: {
       const unhandled: never = kind;
       return unhandled;
     }
   }
-  if (kind === 'boundary' || cadence.counters.admits(task.crawl_id))
-    await persistLiveCounters(db, task);
 }
 
 async function eachCrawl<T extends { id: string }>(
@@ -256,9 +273,10 @@ export async function reconcileStalled(db: Database, settings: SiteWorkerSetting
 function overdueCrawls(db: Database, settings: SiteWorkerSettings['lifecycle'], crawlId?: string) {
   const at = (seconds: number) => new Date(Date.now() - seconds * 1000);
   const started = sql<Date>`coalesce(c.started_at, c.created_at)`;
-  const progressed = sql<Date>`greatest(${started}, (select max(greatest(t.completed_at,
-      case when t.task_kind = 'finalize' then t.heartbeat_at end))
-    from site_crawl_tasks t where t.workspace_id = c.workspace_id and t.crawl_id = c.id))`;
+  const tasks = sql`site_crawl_tasks t where t.workspace_id = c.workspace_id and t.crawl_id = c.id`;
+  const progressed = sql<Date>`greatest(${started},
+    (select max(t.completed_at) from ${tasks}),
+    (select max(t.heartbeat_at) from ${tasks} and t.task_kind = 'finalize'))`;
   return db
     .selectFrom('site_crawls as c')
     .select(['c.id', 'c.workspace_id'])
@@ -313,11 +331,78 @@ export async function reconcileOverdue(db: Database, settings: SiteWorkerSetting
   });
 }
 
-export async function publishCancelledCrawls(db: Database, batch: number) {
+async function liveCountersAllowStop(db: Database, crawl: Pick<Crawl, 'workspace_id' | 'id'>) {
+  const share = sql`${BOT_BLOCK_STOP.blocked_share}::numeric`;
+  const row = await db
+    .selectFrom('site_crawls')
+    .select(
+      sql<boolean>`live_counters is null or coalesce((live_counters->>'analyzed')::int, 0) * ${share}
+        <= (1 - ${share}) * (coalesce((live_counters->>'blocked')::int, 0)
+          + coalesce((live_counters->>'errors')::int, 0))`.as('reachable'),
+    )
+    .where('workspace_id', '=', crawl.workspace_id)
+    .where('id', '=', crawl.id)
+    .executeTakeFirst();
+  return row?.reachable === true;
+}
+
+async function botBlocked(db: Database, crawl: Pick<Crawl, 'workspace_id' | 'id'>) {
+  const row = await db
+    .selectFrom('site_crawl_tasks')
+    .select(botBlockCounts('site_crawl_tasks'))
+    .where('workspace_id', '=', crawl.workspace_id)
+    .where('crawl_id', '=', crawl.id)
+    .where('task_kind', '=', 'analyze')
+    .executeTakeFirstOrThrow();
+  return botBlockShareReached(row);
+}
+
+export async function stopBotBlockedCrawl(
+  db: Database,
+  target: { workspace_id: string; crawl_id: string },
+) {
+  const scope = { workspace_id: target.workspace_id, id: target.crawl_id };
+  if (!(await liveCountersAllowStop(db, scope)) || !(await botBlocked(db, scope))) return false;
+  const stopped = await db.transaction().execute(async (trx) => {
+    const crawl = await lockCrawl(trx, scope.workspace_id, scope.id);
+    if (!crawl || !isActiveCrawl(crawl.status) || !(await botBlocked(trx, crawl))) return 0;
+    const now = new Date();
+    const cancelled = await trx
+      .updateTable('site_crawl_tasks')
+      .set({
+        status: 'cancelled',
+        lease_owner: null,
+        lease_expires_at: null,
+        heartbeat_at: null,
+        completed_at: now,
+        updated_at: now,
+        error_code: CODES.crawl_bot_blocked,
+        error_detail: 'not fetched: the site bot-blocked this crawl',
+      })
+      .where('workspace_id', '=', crawl.workspace_id)
+      .where('crawl_id', '=', crawl.id)
+      .where('task_kind', 'in', LIFECYCLE_KINDS)
+      .where('status', 'not in', TERMINAL_TASK)
+      .returning('id')
+      .execute();
+    if (cancelled.length) await reconcileLockedCrawl(trx, crawl);
+    return cancelled.length;
+  });
+  if (stopped)
+    logger.warning('stopped bot-blocked crawl', { crawl_id: scope.id, stopped_tasks: stopped });
+  return stopped > 0;
+}
+
+export async function publishCancelledCrawls(
+  db: Database,
+  settings: Pick<SiteWorkerSettings['lifecycle'], 'batch' | 'cancelledWindowSeconds'>,
+) {
+  const since = new Date(Date.now() - settings.cancelledWindowSeconds * 1000);
   const pending = await db
     .selectFrom('site_crawls as c')
     .select(['c.id', 'c.workspace_id'])
     .where('c.status', '=', 'cancelled')
+    .where('c.completed_at', '>', since)
     .where(
       sql<boolean>`not exists (
       select 1 from site_health_snapshots s
@@ -353,7 +438,7 @@ export async function publishCancelledCrawls(db: Database, batch: number) {
         where latest.classification_expected))`,
     )
     .orderBy('c.completed_at', 'desc')
-    .limit(batch)
+    .limit(settings.batch)
     .execute();
   return eachCrawl(pending, 'cancelled crawl publication failed', (target) =>
     db.transaction().execute(async (trx) => {

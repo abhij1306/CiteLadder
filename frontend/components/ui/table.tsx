@@ -12,10 +12,12 @@ import { Absence } from '@/components/ui/absence';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ClampText, UrlCutParts, useCut } from '@/components/ui/clamp-text';
 import { Joined, shownPart } from '@/components/ui/joined';
+import { Stack } from '@/components/ui/layout';
 import type { ScrollRegionProps } from '@/components/ui/scroll-edges';
 import { Tag } from '@/components/ui/tag';
 import { isTextCut, Tooltip } from '@/components/ui/tooltip';
 import { TEXT_TONE_CLASS, textRoleClass, type StatusTextTone } from '@/components/ui/text-role';
+import { Text } from '@/components/ui/typography';
 import { useDisplayTimeZone } from '@/lib/display-timezone';
 import {
   type Absent,
@@ -131,7 +133,7 @@ export function TableRow({
         pressable && !highlight && 'site:not-aria-selected:hover:overlay-hover',
         'site:aria-selected:overlay-selected',
         highlight && 'site:bg-accent-wash',
-        well && 'bg-well hover:bg-well',
+        well && 'bg-well',
         dimmed && 'opacity-disabled',
         className,
       )}
@@ -314,10 +316,26 @@ export function TableCellLines({
       </ClampText>
       {parts.length ? (
         <ClampText tooltip={secondaryTooltip} text="caption">
-          <Joined parts={parts} />
+          {parts.length === 1 && typeof parts[0] === 'string' ? parts[0] : <Joined parts={parts} />}
         </ClampText>
       ) : null}
     </span>
+  );
+}
+
+export function TableCellStack({
+  primary,
+  secondary,
+}: Readonly<{ primary: ReactNode; secondary?: ReactNode }>) {
+  return (
+    <Stack as="span" gap="tight" box="shrink">
+      {primary}
+      {secondary ? (
+        <Text variant="caption" box="clip">
+          {secondary}
+        </Text>
+      ) : null}
+    </Stack>
   );
 }
 

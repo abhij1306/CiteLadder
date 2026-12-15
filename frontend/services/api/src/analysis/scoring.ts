@@ -1,8 +1,7 @@
 import { compareText, scalarText } from '../text-order.ts';
 import { domainMatches, isGroundingRedirect, normalizeDomain } from './domains.ts';
-import { entityOffset, namesAlias, normalizeText, type EntityPolicy } from './aliases.ts';
-import { entityKey, storedEntityMatching } from './entity-matching.ts';
-import { answerMatching } from './structured-mentions.ts';
+import { entityOffset, namesAlias, type EntityPolicy } from './aliases.ts';
+import { entityKey, frozenEntityPolicies } from './entity-matching.ts';
 import { brandPosition } from './position.ts';
 import { policy } from '../config.ts';
 import type { RouteIdentity } from '../audits/costs.ts';
@@ -60,7 +59,7 @@ function competitorConfigs(
 
 export function scoringConfig(configuration: unknown): ScoringConfig {
   const config = isObject(configuration) ? configuration : {};
-  const matching = storedEntityMatching(config);
+  const matching = frozenEntityPolicies(config);
   return {
     brandMatching: matching[entityKey(scalarText(config.brand_name))],
     brandName: scalarText(config.brand_name),
@@ -150,23 +149,16 @@ export function scoreExecution(input: {
   config: ScoringConfig;
 }) {
   const { config, answerText, promptText, queryTextAvailable } = input;
-  const answer = normalizeText(answerText),
-    prompt = normalizeText(promptText),
-    query = normalizeText(input.searchEvents.map((event) => scalarText(event.query)).join(' '));
-  const brandAt = (normalized: string) =>
-    entityOffset(normalized, config.brandAliases, config.brandMatching);
-  const competitorIn = (c: CompetitorConfig, normalized: string) =>
-    entityOffset(normalized, c.aliases, c.matching) !== null;
-  const promptBrand = brandAt(prompt) !== null;
+  const query = input.searchEvents.map((event) => scalarText(event.query)).join('\n');
+  const brandAt = (text: string) => entityOffset(text, config.brandAliases, config.brandMatching);
+  const competitorIn = (c: CompetitorConfig, text: string) =>
+    entityOffset(text, c.aliases, c.matching) !== null;
+  const promptBrand = brandAt(promptText) !== null;
   const promptCompetitors = config.competitors
-    .filter((c) => competitorIn(c, prompt))
+    .filter((c) => competitorIn(c, promptText))
     .map((c) => c.name);
   const found = config.competitors.flatMap((c) => {
-    const offset = entityOffset(
-      answer,
-      c.aliases,
-      answerMatching(answerText, c.aliases, c.matching),
-    );
+    const offset = entityOffset(answerText, c.aliases, c.matching);
     return offset === null ? [] : [{ c, offset }];
   });
   const mentioned = found.map(({ c }) => c);
@@ -175,16 +167,9 @@ export function scoreExecution(input: {
   const owned = citations.filter((c) => c.is_owned);
   const qualified = owned.filter((c) => {
     const text = `${scalarText(c.title)} ${scalarText(c.cited_text)}`;
-    return (
-      brandAt(normalizeText(text)) !== null ||
-      config.productsServices.some((term) => namesAlias(text, term))
-    );
+    return brandAt(text) !== null || config.productsServices.some((term) => namesAlias(text, term));
   });
-  const brandOffset = entityOffset(
-    answer,
-    config.brandAliases,
-    answerMatching(answerText, config.brandAliases, config.brandMatching),
-  );
+  const brandOffset = entityOffset(answerText, config.brandAliases, config.brandMatching);
   return {
     search_used: input.searchUsed,
     search_query_count: input.searchEvents.length,

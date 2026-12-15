@@ -13,7 +13,6 @@
       "product",
       "service"
     ],
-    "excessive_depth_min": 5,
     "dead_end_page_kinds": [
       "alternative",
       "article",

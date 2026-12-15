@@ -31,7 +31,7 @@ const TEXT_ROLE = {
   value: role('text-label font-sans tabular-nums', 'ink'),
   'caption-value': role('text-caption-strong font-sans tabular-nums', 'ink'),
   chip: role('text-caption-strong font-sans', 'ink'),
-  link: role('text-body font-sans', 'ink'),
+  plain: role('text-body font-sans', 'ink'),
   code: role('text-code font-mono', 'ink'),
   body: role('text-body font-sans', 'ink-soft'),
   'body-lg': role('text-body-lg font-sans', 'ink-soft'),
@@ -47,7 +47,7 @@ export type TextRole = keyof typeof TEXT_ROLE;
 const roleTone = (name: TextRole): TextTone => TEXT_ROLE[name].tone;
 
 export const textRoleClass = (name: TextRole, tone: TextTone = roleTone(name)) =>
-  cn(TEXT_ROLE[name].type, TEXT_TONE_CLASS[tone]);
+  `${TEXT_ROLE[name].type} ${TEXT_TONE_CLASS[tone]}`;
 
 export const ABSENCE_CLASS = cn('font-plain', TEXT_TONE_CLASS.faint);
 

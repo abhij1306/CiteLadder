@@ -103,10 +103,12 @@ function RankActions({
             <Icon icon={Upload} />
             Import CSV
           </Button>
-          <Button variant="secondary" onClick={() => onAdd('add')}>
-            <Icon icon={Plus} />
-            Add keywords
-          </Button>
+          {data.keywords.length ? (
+            <Button variant="secondary" onClick={() => onAdd('add')}>
+              <Icon icon={Plus} />
+              Add keywords
+            </Button>
+          ) : null}
         </>
       ) : null}
       {mayRun ? (
@@ -152,7 +154,14 @@ function RankBody({
       <StateBlock
         kind="empty"
         heading="No tracked keywords"
-        action={mayWrite ? <Button onClick={() => onAdd('add')}>Add keywords</Button> : undefined}
+        action={
+          mayWrite ? (
+            <Button onClick={() => onAdd('add')}>
+              <Icon icon={Plus} />
+              Add keywords
+            </Button>
+          ) : undefined
+        }
       />
     );
   return (

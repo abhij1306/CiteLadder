@@ -10,6 +10,7 @@ import {
   isSurfaceVariant,
   isSurvivor,
   isValueClass,
+  rolePairIn,
   splitTokens,
 } from './classes.mjs';
 
@@ -272,6 +273,14 @@ const plugin = {
       (token) =>
         `${token} picks a raw breakpoint. Use a named breakpoint or container size (or add one). ${GUIDE}`,
     ),
+    'role-pair': stringRule((text) => {
+      const pair = rolePairIn(text);
+      return pair
+        ? [
+            `${pair} pairs a text size with an ink by hand. Use textRoleClass(role) or textRoleClass(role, tone) from components/ui/text-role, which owns each role's ink. ${GUIDE}`,
+          ]
+        : [];
+    }),
     'static-class': staticClass,
     'astro-class': astroClass,
     'raw-media': rawMedia,

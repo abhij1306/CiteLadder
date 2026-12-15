@@ -1,6 +1,6 @@
 import { StatusMark } from '@/components/ui/status-mark';
 import { Tag } from '@/components/ui/tag';
-import { CircleStop, RotateCcw } from '@/lib/icons';
+import { CircleStop, Rocket } from '@/lib/icons';
 import { useEngineCatalog } from '@/lib/providers/engines';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -66,7 +66,7 @@ export function RunActions({
             onClick={onRerunFailures}
             disabled={rerunPending}
           >
-            <Icon icon={RotateCcw} />
+            <Icon icon={Rocket} />
             Rerun failed
           </Button>
         </MastheadPrimary>
@@ -76,7 +76,7 @@ export function RunActions({
 }
 
 export function ProgressSkeleton() {
-  return <Skeleton variant="text" lines={1} label="Loading run" />;
+  return <Skeleton lines={1} label="Loading run" />;
 }
 
 const RUN_COUNTS = [

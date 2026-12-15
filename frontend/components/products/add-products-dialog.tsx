@@ -8,7 +8,7 @@ import { Tag } from '@/components/ui/tag';
 
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
-import { CsvImportFileInput } from '@/components/ui/csv-import';
+import { FilePicker } from '@/components/ui/file-picker';
 import { Dialog } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -17,16 +17,16 @@ import { TreeCheckOption, TreeList } from '@/components/ui/list-row';
 import { TabPanel, Tabs } from '@/components/ui/tabs';
 import { Text } from '@/components/ui/typography';
 import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
-import { X } from '@/lib/icons';
+import { Download } from '@/lib/icons';
 import { commerceMutations } from '@/lib/api/commerce';
-import { downloadCsv } from '@/lib/csv/download';
 import { READ_FAILED_MESSAGE, readCsvFileText } from '@/lib/csv/read-file-text';
 import { pluralCount } from '@/lib/format';
 import {
   CATALOG_SAMPLE,
   MERCHANT_FEED_SAMPLE,
   leftOutCategories,
-  type SampleCsv,
+  downloadSample,
+  type CatalogSample,
 } from '@/lib/products/catalog-import';
 import type { CatalogImportRequest } from '@citeladder/contracts/commerce-requests';
 import type { CatalogImport, CatalogImportStage } from '@citeladder/contracts/commerce-suite';
@@ -58,25 +58,21 @@ function FilePick({
   accept: string;
   file: File | null;
   onFile: (file: File | null) => void;
-  sample: SampleCsv;
+  sample: CatalogSample;
 }>) {
   return (
-    <Stack gap="compact">
-      <CsvImportFileInput label={label} accept={accept} onSelect={(next) => onFile(next ?? null)} />
-      {file ? (
-        <Text as="p" variant="description">
-          Chosen: {file.name}
-        </Text>
-      ) : null}
-      <div>
-        <Button
-          variant="secondary"
-          onClick={() => downloadCsv(sample.filename, sample.columns, sample.rows)}
-        >
-          Download sample CSV
+    <FilePicker
+      label={label}
+      accept={accept}
+      fileName={file?.name ?? null}
+      onSelect={(next) => onFile(next ?? null)}
+      action={
+        <Button variant="quiet" onClick={() => downloadSample(sample)}>
+          <Icon icon={Download} />
+          {sample.label}
         </Button>
-      </div>
-    </Stack>
+      }
+    />
   );
 }
 
@@ -197,7 +193,7 @@ function SourceStep({
         <TabPanel value="bigcommerce">{bigcommerce}</TabPanel>
         <TabPanel value="merchant_center">
           <FilePick
-            label="Feed file (CSV, TSV, XML or JSON)"
+            label="Feed file (TSV, CSV, XML or JSON)"
             accept=".csv,.tsv,.txt,.xml,.json"
             file={file}
             onFile={onFile}
@@ -220,7 +216,7 @@ function SourceStep({
         </TabPanel>
       </Tabs>
       {readError ? <Notice tone="negative">{readError}</Notice> : null}
-      {stageError ? <Notice kind="mutation" error={stageError} act="read the products" /> : null}
+      <Notice kind="mutation" error={stageError} act="read the products" />
     </>
   );
 }
@@ -391,7 +387,6 @@ export function AddProductsDialog({
     footer = (
       <>
         <Button variant="quiet" onClick={() => close(false)}>
-          <Icon icon={X} />
           Cancel
         </Button>
         <Button

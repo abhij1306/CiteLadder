@@ -3,7 +3,7 @@ import { useId, useState } from 'react';
 
 import { Calendar } from '@/components/ui/calendar';
 import { fieldLabelId } from '@/components/ui/field';
-import { FIELD_BOX } from '@/components/ui/input';
+import { FIELD_BOX, FIELD_TYPE } from '@/components/ui/input';
 import { MENU_PANEL } from '@/components/ui/menu';
 import { CalendarDays } from '@/lib/icons';
 import { cn } from '@/lib/utils';
@@ -36,10 +36,11 @@ export function DateField({
   const isInvalid = invalid || ariaInvalid === true;
   return (
     <div
+      data-disabled={disabled || undefined}
       className={cn(
         'focus-frame flex items-center gap-2 pe-1',
         FIELD_BOX,
-        disabled && 'cursor-not-allowed opacity-disabled',
+        disabled && 'cursor-not-allowed site:opacity-disabled',
       )}
     >
       <input
@@ -52,7 +53,10 @@ export function DateField({
         disabled={disabled}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="text-body text-ink placeholder:text-ink-placeholder min-w-0 flex-1 self-stretch bg-transparent tabular-nums disabled:cursor-not-allowed"
+        className={cn(
+          FIELD_TYPE,
+          'placeholder:text-ink-placeholder min-w-0 flex-1 self-stretch bg-transparent tabular-nums disabled:cursor-not-allowed',
+        )}
       />
       <DropdownPrimitive.Root open={open} onOpenChange={setOpen}>
         <DropdownPrimitive.Trigger asChild>

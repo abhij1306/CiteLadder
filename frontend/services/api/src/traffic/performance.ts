@@ -59,8 +59,13 @@ function choice(
 function snapshots(db: Database, scope: Scope) {
   return new WorkspaceScope(scope.workspaceId)
     .selectFrom(db, 'traffic_snapshots')
-    .selectAll()
     .select([
+      'id',
+      'metrics',
+      'coverage',
+      'dimension_counts',
+      'formula_version',
+      'normalization_version',
       isoDateText(sql.ref('window_start')).as('start'),
       isoDateText(sql.ref('window_end')).as('end'),
     ])

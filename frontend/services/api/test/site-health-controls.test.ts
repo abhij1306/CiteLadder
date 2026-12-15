@@ -246,7 +246,7 @@ describe('crawl-control HTTP contracts', () => {
       ['/site-crawls', 'POST', { project_id: foreign.projectId }],
       [`/site-crawls?project_id=${foreign.projectId}`, 'GET'],
       [`/site-crawls/${foreign.crawlId}/cancel`, 'POST'],
-      [`/projects/${foreign.projectId}/monitored-urls`, 'GET'],
+      [`/projects/${foreign.projectId}/crawl-budgets`, 'GET'],
       [`/site-crawls/${foreign.crawlId}/pages/${page.id}/rerun`, 'POST'],
     ];
     for (const [path, method, body] of calls)
@@ -258,7 +258,7 @@ describe('crawl-control HTTP contracts', () => {
     const viewer = await fixtures.user();
     await fixtures.member(seed.workspaceId, viewer, 'viewer');
     const reader = { ...seed, userId: viewer };
-    expect((await request(reader, `/projects/${seed.projectId}/monitored-urls`)).status).toBe(200);
+    expect((await request(reader, `/projects/${seed.projectId}/crawl-budgets`)).status).toBe(200);
     expect(
       (await request(reader, '/site-crawls', 'POST', { project_id: seed.projectId })).status,
     ).toBe(403);
@@ -389,7 +389,7 @@ describe('crawl-control HTTP contracts', () => {
         .where('crawl_id', '=', seed.crawlId)
         .execute();
     expect(await snapshots()).toHaveLength(0);
-    await publishCancelledCrawls(db, 100);
+    await publishCancelledCrawls(db, { batch: 100, cancelledWindowSeconds: 3600 });
     expect(await fixtures.terminalize(seed)).toBe(true);
     expect(await snapshots()).toHaveLength(1);
     expect(

@@ -19,7 +19,7 @@ type TrafficControlsProps = ControlProps & Readonly<{ crawlAvailable: boolean }>
 export function TrafficExport({ model }: ControlProps) {
   return (
     <ExportAction
-      scope="page"
+      scope="table"
       formats={['csv']}
       onExport={async () => {
         await model.exporting.mutateAsync();

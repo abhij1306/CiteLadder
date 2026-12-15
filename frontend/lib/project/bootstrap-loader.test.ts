@@ -98,7 +98,10 @@ async function run(pathname: string): Promise<string | null> {
 
 beforeAll(async () => {
   mswServer.listen({ onUnhandledFrame: 'bypass' });
-  await Promise.all([import('@/lib/api/projects'), import('@/lib/overview/overview-queries')]);
+  await Promise.all([
+    import('@/lib/api/project-knowledge'),
+    import('@/lib/overview/overview-queries'),
+  ]);
 });
 afterAll(() => mswServer.close());
 let client: ReturnType<typeof createAppQueryClient>;
@@ -415,6 +418,71 @@ describe('bootstrapPrivateRoutes', () => {
           ),
         ).toEqual(empty),
       );
+    });
+
+    const STALE = '22222222-2222-4222-8222-222222222222';
+    function staleStoredProject() {
+      window.localStorage.setItem(ACTIVE_WORKSPACE_STORAGE_KEY, WORKSPACE);
+      window.localStorage.setItem(ACTIVE_PROJECT_STORAGE_KEY, STALE);
+      stub({ projects: [PROJECT_SUMMARY] });
+      const stalePages = deferred();
+      mswServer.use(
+        http.get(`/api/v1/projects/${STALE}/site-health/pages`, () => stalePages.response),
+        http.get(`/api/v1/projects/${PROJECT}`, () => HttpResponse.json(PROJECT_ROW)),
+        http.get('/api/v1/projects/*', () =>
+          HttpResponse.json({ error: { message: 'not here' } }, { status: 404 }),
+        ),
+      );
+      return stalePages;
+    }
+
+    it('opens the resolved project without waiting on a stale stored project’s screen read', async () => {
+      const stalePages = staleStoredProject();
+      const requests = recordRequests();
+      const staleReads = () =>
+        client
+          .getQueryCache()
+          .findAll()
+          .filter(
+            (query) =>
+              query.queryKey.includes(STALE) && !queryKeys.projects.isDetail(query.queryKey),
+          );
+
+      expect(await run('/site')).toBe(`/site?project=${PROJECT}`);
+      await waitFor(() =>
+        expect(
+          requests.paths.some((path) =>
+            path.startsWith(`/api/v1/projects/${STALE}/site-health/pages`),
+          ),
+        ).toBe(true),
+      );
+      expect(staleReads()).not.toEqual([]);
+
+      stalePages.answer(HttpResponse.json({ error: { message: 'not here' } }, { status: 404 }));
+      await waitFor(() => expect(staleReads()).toEqual([]));
+      requests.stop();
+    });
+
+    it('keeps a stale project’s read that a later screen subscribed to before the warm-up settled', async () => {
+      const stalePages = staleStoredProject();
+      const pagesRead = () =>
+        client
+          .getQueryCache()
+          .findAll()
+          .find(
+            (query) =>
+              query.queryKey.includes(STALE) && JSON.stringify(query.queryKey).includes('pages'),
+          );
+
+      expect(await run('/site')).toBe(`/site?project=${PROJECT}`);
+      await waitFor(() => expect(pagesRead()?.state.fetchStatus).toBe('fetching'));
+      const screen = new QueryObserver(client, { queryKey: pagesRead()!.queryKey, retry: false });
+      const unsubscribe = screen.subscribe(() => {});
+
+      stalePages.answer(HttpResponse.json({ error: { message: 'not here' } }, { status: 404 }));
+      await waitFor(() => expect(pagesRead()?.state.fetchStatus).toBe('idle'));
+      expect(pagesRead()?.getObserversCount()).toBe(1);
+      unsubscribe();
     });
   });
 

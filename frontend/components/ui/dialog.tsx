@@ -1,17 +1,20 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import type { ReactNode } from 'react';
 
-import { X } from '@/lib/icons';
 import { textRoleClass } from '@/components/ui/text-role';
 import { cn } from '@/lib/utils';
-import { Button, ButtonEmphasis, IconButton } from './button';
+import { Button } from './button';
 import { SurfaceContext } from '@/components/ui/section';
-import { SHEET_FACE } from '@/components/ui/slip';
+import { HeldPanelsContext } from '@/components/ui/tabs';
 import { CONTROL, useReturnFocus } from '@/components/ui/return-focus';
+import {
+  OverlayClose,
+  OverlayFooter,
+  OverlayShell,
+  type OverlayWidth,
+} from '@/components/ui/overlay-shell';
 
 import './dialog.css';
-
-export const SCRIM = 'bg-scrim z-overlay fixed inset-0';
 
 const FIELD =
   'input:not([type=hidden], [type=checkbox], [type=radio], [type=button], [type=submit], [type=reset]), textarea, select';
@@ -52,6 +55,33 @@ function DialogHeader({
   );
 }
 
+function AnswerBar({
+  title,
+  toolbar,
+  actions,
+}: Readonly<{ title: ReactNode; toolbar?: ReactNode; actions?: ReactNode }>) {
+  return (
+    <header className="border-rule px-modal flex min-w-0 flex-wrap items-center gap-2 border-b py-3">
+      <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
+      <div className="phone:basis-full flex min-w-0 flex-1 flex-wrap items-center gap-2">
+        {toolbar}
+      </div>
+      {actions ? (
+        <div className="phone:ms-auto flex flex-wrap items-center gap-2">{actions}</div>
+      ) : null}
+      <OverlayClose label="Close dialog" box="fixed" shape="icon" />
+    </header>
+  );
+}
+
+const DIALOG_WIDTH = {
+  narrow: 'flow',
+  wide: 'form',
+  prose: 'prose',
+  detail: 'detail',
+  answer: 'answer',
+} as const satisfies Record<string, OverlayWidth>;
+
 export function Dialog({
   open,
   onOpenChange,
@@ -60,6 +90,7 @@ export function Dialog({
   children,
   footer,
   toolbar,
+  actions,
   tone = 'default',
   width = 'narrow',
 }: Readonly<{
@@ -70,67 +101,59 @@ export function Dialog({
   children?: ReactNode;
   footer?: ReactNode;
   toolbar?: ReactNode;
+  actions?: ReactNode;
   tone?: 'default' | 'danger';
-  width?: 'narrow' | 'wide' | 'prose' | 'detail' | 'answer';
+  width?: keyof typeof DIALOG_WIDTH;
 }>) {
   const returnFocus = useReturnFocus(open);
   const danger = tone === 'danger';
   const answer = !danger && width === 'answer';
 
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
-      <DialogPrimitive.Portal>
-        <ButtonEmphasis value={null}>
-          <DialogPrimitive.Overlay className={cn('dialog-overlay', SCRIM)} />
-          <DialogPrimitive.Content
-            role={danger ? 'alertdialog' : 'dialog'}
-            data-overlay=""
-            data-dialog-place={answer ? 'answer' : 'center'}
-            {...(description ? {} : { 'aria-describedby': undefined })}
-            onOpenAutoFocus={(event) => {
-              const target = leadingField(event.target);
-              if (!target) return;
-              event.preventDefault();
-              target.focus();
-            }}
-            onCloseAutoFocus={returnFocus}
-            className={cn(
-              SHEET_FACE,
-              'dialog-panel z-modal fixed left-1/2 flex w-dialog-fit -translate-x-1/2 flex-col overflow-hidden',
-              answer
-                ? 'max-w-270 top-16 h-full max-h-dialog-max'
-                : 'top-1/2 max-h-[80dvh] -translate-y-1/2',
-              !answer && overlayWidth(danger || width === 'answer' ? 'narrow' : width),
-            )}
-          >
-            <div className="contents">
-              <DialogHeader
-                title={title}
-                description={description}
-                toolbar={toolbar}
-                danger={danger}
-              />
-              {danger ? null : (
-                <DialogPrimitive.Close asChild>
-                  <IconButton
-                    icon={X}
-                    label="Close dialog"
-                    tooltip={false}
-                    shape="close"
-                    box="corner"
-                  />
-                </DialogPrimitive.Close>
-              )}
-              <DialogBody footer={footer}>{children}</DialogBody>
-            </div>
-          </DialogPrimitive.Content>
-        </ButtonEmphasis>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+    <OverlayShell
+      open={open}
+      onOpenChange={onOpenChange}
+      placement={answer ? 'top' : 'center'}
+      width={DIALOG_WIDTH[danger ? 'narrow' : width]}
+      described={Boolean(description)}
+      role={danger ? 'alertdialog' : 'dialog'}
+      place={answer ? 'answer' : 'center'}
+      className={answer ? 'h-full' : undefined}
+      onOpenAutoFocus={(event) => {
+        const target = leadingField(event.target);
+        if (!target) return;
+        event.preventDefault();
+        target.focus();
+      }}
+      onCloseAutoFocus={returnFocus}
+    >
+      <div className="contents">
+        {answer ? (
+          <AnswerBar title={title} toolbar={toolbar} actions={actions} />
+        ) : (
+          <>
+            <DialogHeader
+              title={title}
+              description={description}
+              toolbar={toolbar}
+              danger={danger}
+            />
+            {danger ? null : <OverlayClose label="Close dialog" box="corner" />}
+          </>
+        )}
+        <DialogBody footer={footer} inset={answer}>
+          {children}
+        </DialogBody>
+      </div>
+    </OverlayShell>
   );
 }
 
-function DialogBody({ children, footer }: Readonly<{ children?: ReactNode; footer?: ReactNode }>) {
+function DialogBody({
+  children,
+  footer,
+  inset = false,
+}: Readonly<{ children?: ReactNode; footer?: ReactNode; inset?: boolean }>) {
   const hasBody = children != null;
   return (
     <>
@@ -140,35 +163,17 @@ function DialogBody({ children, footer }: Readonly<{ children?: ReactNode; foote
           className={cn(
             'text-ink gap-panel-inset px-panel-inset panel-inset-modal flex min-h-0 flex-1 flex-col overflow-auto overscroll-contain',
             !footer && 'pb-panel-inset',
+            inset && 'pt-panel-inset',
           )}
         >
-          <SurfaceContext value="surface">{children}</SurfaceContext>
+          <SurfaceContext value="surface">
+            <HeldPanelsContext value>{children}</HeldPanelsContext>
+          </SurfaceContext>
         </div>
       ) : null}
       {footer ? <OverlayFooter>{footer}</OverlayFooter> : null}
     </>
   );
-}
-
-export function OverlayFooter({ children }: Readonly<{ children: ReactNode }>) {
-  return <footer className="p-modal flex items-center justify-end gap-2">{children}</footer>;
-}
-
-function overlayWidth(width: 'narrow' | 'wide' | 'prose' | 'detail'): string {
-  switch (width) {
-    case 'narrow':
-      return 'max-w-flow';
-    case 'wide':
-      return 'max-w-form';
-    case 'prose':
-      return 'max-w-prose';
-    case 'detail':
-      return 'max-w-detail';
-    default: {
-      const unhandled: never = width;
-      return unhandled;
-    }
-  }
 }
 
 export type ConfirmRequest = {

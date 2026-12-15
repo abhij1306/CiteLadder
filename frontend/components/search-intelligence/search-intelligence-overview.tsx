@@ -29,16 +29,19 @@ type SearchMetric = Readonly<{
 }>;
 
 const datasetMetric = (
-  label: string,
   dataset: SearchIntelligenceDataset | undefined,
-  field: string,
-  options: Readonly<{ asOf?: boolean; sub?: FigureSegment['sub'] }> = {},
+  {
+    label,
+    field,
+    asOf,
+    sub,
+  }: Readonly<{ label: string; field: string; asOf?: boolean; sub?: FigureSegment['sub'] }>,
 ): SearchMetric => ({
   label,
   value: dataset?.summary[field],
   fetched: Boolean(dataset),
-  asOf: options.asOf ? dataset?.collection_ended_at : null,
-  sub: options.sub,
+  asOf: asOf ? dataset?.collection_ended_at : null,
+  sub,
 });
 
 export const figureMetric = (
@@ -121,9 +124,18 @@ export function SearchIntelligenceOverview({
       <SearchMetrics
         label="Your search footprint"
         metrics={[
-          datasetMetric('Organic keywords', footprint, 'organic_keywords', { asOf: true }),
-          datasetMetric('Estimated monthly traffic', footprint, 'estimated_monthly_traffic'),
-          datasetMetric('Top-10 keywords', footprint, 'top_10_keywords', {
+          datasetMetric(footprint, {
+            label: 'Organic keywords',
+            field: 'organic_keywords',
+            asOf: true,
+          }),
+          datasetMetric(footprint, {
+            label: 'Estimated monthly traffic',
+            field: 'estimated_monthly_traffic',
+          }),
+          datasetMetric(footprint, {
+            label: 'Top-10 keywords',
+            field: 'top_10_keywords',
             sub:
               footprint && share != null ? (
                 <>

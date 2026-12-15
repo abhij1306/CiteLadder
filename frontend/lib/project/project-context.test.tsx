@@ -2,7 +2,7 @@ import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vite-plus/test';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useEffect } from 'react';
+import { Profiler, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import {
@@ -14,7 +14,8 @@ import { makeProject } from '@/test/fixtures/project';
 import { renderWithProviders } from '@/test/render';
 
 let search = new URLSearchParams();
-import { ProjectProvider, useProjectContext } from './project-context';
+import { queryKeys } from '@/lib/api/query-keys';
+import { ProjectProvider, useProjectContext, useProjectSelection } from './project-context';
 
 const WORKSPACE_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const WORKSPACE_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -237,6 +238,37 @@ describe('ProjectProvider', () => {
 
     await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('Globex'));
     expect(window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY)).toBe(PROJECT_2);
+  });
+
+  it('keeps id-only consumers still when the project list refetches', async () => {
+    let listed = [project(PROJECT_1, 'Acme')];
+    mswServer.use(
+      http.get('/api/v1/projects', () => HttpResponse.json(listed.map(summary))),
+      ...served(project(PROJECT_1, 'Acme')),
+    );
+    let idRenders = 0;
+    function IdsOnly() {
+      const { activeProjectId } = useProjectSelection();
+      return <div data-testid="ids-only">{activeProjectId ?? 'none'}</div>;
+    }
+    const { queryClient } = renderWithProviders(
+      <ProjectProvider>
+        <Harness />
+        <Profiler id="ids-only" onRender={() => (idRenders += 1)}>
+          <IdsOnly />
+        </Profiler>
+      </ProjectProvider>,
+      { initialEntries: ['/projects'] },
+    );
+    await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('Acme'));
+    expect(screen.getByTestId('ids-only')).toHaveTextContent(PROJECT_1);
+    const settledRenders = idRenders;
+
+    listed = [project(PROJECT_1, 'Acme'), project(PROJECT_2, 'Globex')];
+    await queryClient.invalidateQueries({ queryKey: queryKeys.projects.summaries(WORKSPACE_A) });
+
+    await waitFor(() => expect(screen.getByTestId('count')).toHaveTextContent('2'));
+    expect(idRenders).toBe(settledRenders);
   });
 
   it('restores a persisted selection when it still exists', async () => {

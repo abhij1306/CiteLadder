@@ -28,6 +28,7 @@ type Seed = {
   workspaceId: string;
   projectId: string;
   userId: string;
+  crawlId: string;
   analyses: string[];
   tasks: string[];
 };
@@ -40,7 +41,7 @@ async function seed() {
   return seeded;
 }
 async function projectionTasks(scope: Omit<Seed, 'tasks'>) {
-  for (const analysisId of scope.analyses) await enqueueCatalogProjection(db, scope, analysisId);
+  await enqueueCatalogProjection(db, scope, scope.crawlId);
   return db
     .selectFrom('analytics_tasks')
     .selectAll()
@@ -93,7 +94,7 @@ async function execute(taskId: string) {
 }
 
 describe('catalog projection PostgreSQL boundary', () => {
-  it('queues one projection per analysis only for a catalog-selling business model', async () => {
+  it('queues one projection per crawl only for a catalog-selling business model', async () => {
     const scope = await commerceFixture<Omit<Seed, 'tasks'>>('seed');
     seeds.push({ ...scope, tasks: [] });
     await businessContext(scope, { business_model: 'b2b_saas' });
@@ -104,64 +105,45 @@ describe('catalog projection PostgreSQL boundary', () => {
     });
     await projectionTasks(scope);
     const tasks = await projectionTasks(scope);
-    expect(tasks.map((task) => record(task.payload).source_analysis_id).sort()).toEqual(
-      [...scope.analyses].sort(),
-    );
+    expect(tasks.map((task) => task.payload)).toEqual([{ crawl_id: scope.crawlId }]);
   }, 20_000);
-  it.each([false, true])(
-    'links category and product in either order (product first: %s), preserving evidence on retry',
-    async (productFirst) => {
-      const s = await seed();
-      const tasks = await db
-        .selectFrom('analytics_tasks')
-        .selectAll()
-        .where('workspace_id', '=', s.workspaceId)
-        .execute();
-      const byAnalysis = new Map(
-        tasks.map((task) => [
-          (task.payload as { source_analysis_id: string }).source_analysis_id,
-          task.id,
-        ]),
-      );
-      const categoryTask = byAnalysis.get(s.analyses[0]!)!;
-      const productTask = byAnalysis.get(s.analyses[1]!)!;
-      const order = productFirst ? [productTask, categoryTask] : [categoryTask, productTask];
-      for (const task of order) await execute(task);
-      await Promise.all([execute(productTask), execute(productTask)]);
-      const result = await catalog(db, s);
-      expect(result.products).toHaveLength(1);
-      expect(result.products[0]).toMatchObject({
-        name: 'Widget',
-        canonical_url: 'https://example.com/products/widget',
-      });
-      const [stored] = await storedProducts(s);
-      expect(stored).toMatchObject({ name: 'Widget', price: '12.50' });
-      const tools = result.categories.find((row) => row.name === 'Tools')!;
-      expect(tools.product_count).toBe(1);
-      expect(result.products[0]!.category_ids).toEqual([tools.id]);
-      const evidence = await db
-        .selectFrom('commerce_product_observations')
-        .selectAll()
-        .where('workspace_id', '=', s.workspaceId)
-        .execute();
-      expect(evidence).toHaveLength(1);
-      expect(evidence[0]).toMatchObject({
-        source_analysis_id: s.analyses[1],
-        projector_version: policy.commerce.projector_version,
-      });
-      expect(record(stored!.field_sources).price).toMatchObject({
-        source_id: s.analyses[1],
-        artifact_id: evidence[0]!.source_artifact_id,
-        evidence_path: 'structured_data.product.price',
-      });
-      await db
-        .updateTable('analytics_tasks')
-        .set({ status: 'succeeded' })
-        .where('workspace_id', '=', s.workspaceId)
-        .execute();
-    },
-    20_000,
-  );
+  it('links the crawl shelf to its product in one pass, preserving evidence on retry', async () => {
+    const s = await seed();
+    const [task] = s.tasks;
+    await execute(task!);
+    await Promise.all([execute(task!), execute(task!)]);
+    const result = await catalog(db, s);
+    expect(result.products).toHaveLength(1);
+    expect(result.products[0]).toMatchObject({
+      name: 'Widget',
+      canonical_url: 'https://example.com/products/widget',
+    });
+    const [stored] = await storedProducts(s);
+    expect(stored).toMatchObject({ name: 'Widget', price: '12.50' });
+    const tools = result.categories.find((row) => row.name === 'Tools')!;
+    expect(tools.product_count).toBe(1);
+    expect(result.products[0]!.category_ids).toEqual([tools.id]);
+    const evidence = await db
+      .selectFrom('commerce_product_observations')
+      .selectAll()
+      .where('workspace_id', '=', s.workspaceId)
+      .execute();
+    expect(evidence).toHaveLength(1);
+    expect(evidence[0]).toMatchObject({
+      source_analysis_id: s.analyses[1],
+      projector_version: policy.commerce.projector_version,
+    });
+    expect(record(stored!.field_sources).price).toMatchObject({
+      source_id: s.analyses[1],
+      artifact_id: evidence[0]!.source_artifact_id,
+      evidence_path: 'structured_data.product.price',
+    });
+    await db
+      .updateTable('analytics_tasks')
+      .set({ status: 'succeeded' })
+      .where('workspace_id', '=', s.workspaceId)
+      .execute();
+  }, 20_000);
   it('claims queued projections, honors CSV priority in a race, and leaves non-analytics work to its owner', async () => {
     const s = await seed();
     const otherTask = await enqueue(db, {
@@ -188,7 +170,7 @@ describe('catalog projection PostgreSQL boundary', () => {
       tasks
         .filter((row) => row.task_kind === 'commerce_catalog_projection')
         .map((row) => row.status),
-    ).toEqual(['succeeded', 'succeeded']);
+    ).toEqual(['succeeded']);
     expect(tasks.find((row) => row.id === otherTask)!.status).toBe('queued');
     const id = result.categories.find((row) => row.name === 'Tools')!.id;
     const seeded = await commerceFixture<{ promptId: string }>(
@@ -311,7 +293,7 @@ describe('catalog projection PostgreSQL boundary', () => {
       .where('id', '=', own.tasks[0]!)
       .executeTakeFirstOrThrow();
     await expect(
-      projectCatalog({ ...task, payload: { source_analysis_id: foreign.analyses[1]! } }, context),
+      projectCatalog({ ...task, payload: { crawl_id: foreign.crawlId } }, context),
     ).rejects.toMatchObject({ code: 'commerce_source_missing' });
     expect((await catalog(db, own)).products).toEqual([]);
     for (const s of [own, foreign])
@@ -324,7 +306,7 @@ describe('catalog projection PostgreSQL boundary', () => {
 });
 
 describe('catalog grain', () => {
-  it('merges the colour and size pages of one product by base name, with every page, a price range and the project brand', async () => {
+  it('merges the colour and size pages of one product by base name, with every page, a price range and the project brand, and no hidden page', async () => {
     const product = (path: string, title: string, price: string, currency = 'USD') => ({
       url: `https://example.com/products/${path}`,
       kind: 'product',
@@ -333,6 +315,10 @@ describe('catalog grain', () => {
         headings: { h1_texts: [title] },
         structured_data: { product: { name: [title], price: [price], price_currency: [currency] } },
       },
+    });
+    const noindex = (page: ReturnType<typeof product>) => ({
+      ...page,
+      facts: { ...page.facts, robots: { noindex: true } },
     });
     const pages = [
       product('mens-tree-runner', "Men's Tree Runner - Navy Night (White Sole) - Size 8", '98'),
@@ -343,6 +329,9 @@ describe('catalog grain', () => {
       ),
       product('mens-wool-runner', "Men's Wool Runner - Grey", '120'),
       product('mens-tree-runner-red', "Men's Tree Runner - Red - Size 9", '90', 'EUR'),
+      product('mens-wool-runner-old', "Men's Wool Runner (old DO NOT use) - Grey", '60'),
+      product('mens-tree-runner-pdp-test', "Men's Tree Runner [HIDE] - Size 8", '5'),
+      noindex(product('mens-tree-runner-gift', "Men's Tree Runner - Gift - Size 8", '1')),
       {
         url: 'https://example.com/collections/mens',
         kind: 'category',
@@ -364,16 +353,7 @@ describe('catalog grain', () => {
       .where('workspace_id', '=', s.workspaceId)
       .where('id', '=', s.projectId)
       .execute();
-    const byAnalysis = new Map(
-      (
-        await db
-          .selectFrom('analytics_tasks')
-          .select(['id', 'payload'])
-          .where('workspace_id', '=', s.workspaceId)
-          .execute()
-      ).map((task) => [record(task.payload).source_analysis_id, task.id]),
-    );
-    for (const analysis of s.analyses) await execute(byAnalysis.get(analysis)!);
+    for (const task of s.tasks) await execute(task);
     const rows = await db
       .selectFrom('commerce_products')
       .select(['name', 'brand', 'price', 'price_max', 'currency', 'canonical_url', 'variants'])
@@ -424,6 +404,10 @@ describe('catalog grain', () => {
         gtin: '',
         price: 98,
         url: 'https://example.com/products/mens-tree-runner',
+        price_max: null,
+        list_price: null,
+        group_id: '',
+        image_url: '',
       },
       {
         title: "Men's Tree Runner - Natural Black - Size 10",
@@ -431,6 +415,10 @@ describe('catalog grain', () => {
         gtin: '',
         price: 110,
         url: 'https://example.com/products/mens-tree-runner-natural-black',
+        price_max: null,
+        list_price: null,
+        group_id: '',
+        image_url: '',
       },
     ]);
     const shelf = (await catalog(db, s)).categories.find((row) => row.name === "Men's shoes")!;
@@ -457,20 +445,19 @@ describe('catalog projection outcomes', () => {
         .where('id', '=', artifact.artifact_id)
         .execute(),
     );
-    for (const task of [...sold.tasks].reverse()) await execute(task);
+    for (const task of sold.tasks) await execute(task);
     const soldCatalog = await catalog(db, sold);
     expect(soldCatalog.products).toEqual([]);
     expect(soldCatalog.categories.map((row) => row.name)).toEqual(['Tools']);
 
     const lone = await seed();
-    for (const task of lone.tasks) {
-      const row = await db
-        .selectFrom('analytics_tasks')
-        .select('payload')
-        .where('id', '=', task)
-        .executeTakeFirstOrThrow();
-      if (record(row.payload).source_analysis_id === lone.analyses[1]) await execute(task);
-    }
+    await db
+      .updateTable('site_page_analyses')
+      .set({ is_current: false })
+      .where('workspace_id', '=', lone.workspaceId)
+      .where('id', '=', lone.analyses[0]!)
+      .execute();
+    for (const task of lone.tasks) await execute(task);
     const loneCatalog = await catalog(db, lone);
     expect(loneCatalog.products.map((row) => [row.name, row.category_ids])).toEqual([
       ['Widget', []],
@@ -493,7 +480,7 @@ describe('catalog projection outcomes', () => {
     const s = await seed();
     expect((await catalog(db, s)).projection).toEqual({
       applicability: 'applicable',
-      in_flight: 2,
+      in_flight: 1,
       failed: 0,
     });
     await db
@@ -501,15 +488,16 @@ describe('catalog projection outcomes', () => {
       .set({ status: 'failed' })
       .where('id', '=', s.tasks[0]!)
       .execute();
-    await db
-      .updateTable('analytics_tasks')
-      .set({ status: 'succeeded' })
-      .where('id', '=', s.tasks[1]!)
-      .execute();
     expect((await catalog(db, s)).projection).toEqual({
       applicability: 'applicable',
       in_flight: 0,
       failed: 1,
+    });
+    await enqueueCatalogProjection(db, s, randomUUID());
+    expect((await catalog(db, s)).projection).toEqual({
+      applicability: 'applicable',
+      in_flight: 1,
+      failed: 0,
     });
     await businessContext(s, { business_model: 'b2b_saas' });
     expect((await catalog(db, s)).projection.applicability).toBe('not_applicable');
@@ -634,6 +622,47 @@ describe('projection decisions over stored facts', () => {
     ).toBe(false);
     expect(() => readFacts({ commerce: [] })).toThrow();
   });
+  it('stores a structured description as plain text, not its HTML', () => {
+    const described = (description: string, meta_description = 'Meta text') =>
+      productFacts(
+        stored({
+          title: 'Ride 19',
+          meta_description,
+          structured_data: { product: { name: ['Ride 19'], description: [description] } },
+        }),
+        'https://shop.example.com/p',
+      ).values.description;
+    expect(described('&lt;p&gt;Meet the 586i&lt;/p&gt;')).toBe('Meet the 586i');
+    expect(described('', '<p>Meet the 586i</p>')).toBe('Meet the 586i');
+    expect(described('', '&lt;p&gt;Meet the 586i&lt;/p&gt;')).toBe('Meet the 586i');
+    expect(described('<p>The new Ride 19 is <b>softer</b> &amp; lighter.</p>')).toBe(
+      'The new Ride 19 is softer & lighter.',
+    );
+    expect(described('<p> </p>')).toBe('Meta text');
+  });
+  it("names a product after its page heading, never after the brand alone, and gives it the project's brand", () => {
+    const named = (name: string, h1: string, brand = '') =>
+      productFacts(
+        stored({
+          title: `${name} | Store`,
+          headings: { h1_texts: h1 ? [h1] : [] },
+          structured_data: { product: { name: [name], brand: brand ? [brand] : [], sku: ['S1'] } },
+        }),
+        'https://ridge.example/products/p',
+        'ridge',
+      ).values;
+    expect(
+      named('Ridge - Tracker Card (3-Pack)', 'Ridge Tracker Card', 'The Ridge Wallet'),
+    ).toMatchObject({ name: 'Ridge Tracker Card', brand: 'ridge' });
+    expect(named('Ridge - Tracker Card (3-Pack)', '')).toMatchObject({
+      name: 'Ridge Tracker Card (3-Pack)',
+    });
+    expect(named('Ridge Wallet - Slate - Cash Strap', 'Ridge Wallet').name).toBe('Ridge Wallet');
+    expect(named('Money Clip - Black', 'Free shipping on every order').name).toBe('Money Clip');
+    expect(named('Ridge Wallet - Slate', 'Ridge Wallet - Slate').name).toBe('Ridge Wallet');
+    expect(named('&lt;b&gt;586i Leather&lt;/b&gt;', '').name).toBe('586i Leather');
+    expect(named('Ridge Wallet - Slate', 'Ridge').name).toBe('Ridge Wallet');
+  });
   it('projects the distinct images a crawled Product lists, and unknown when it lists none', () => {
     expect(
       crawledImages(
@@ -717,5 +746,38 @@ describe('projection decisions over stored facts', () => {
         '',
       ),
     ).toBe('Tools');
+  });
+});
+
+describe('crawl shelves', () => {
+  it('links the products of every page that projects onto one category', async () => {
+    const page = (path: string, kind: 'product' | 'category', facts: Record<string, unknown>) => ({
+      url: `https://example.com/${path}`,
+      kind,
+      facts: { canonical_url: `https://example.com/${path}`, ...facts },
+    });
+    const product = (path: string, title: string) =>
+      page(`products/${path}`, 'product', {
+        headings: { h1_texts: [title] },
+        structured_data: { product: { sku: [path], price: ['10'], price_currency: ['USD'] } },
+      });
+    const shelf = (path: string, listed: string) =>
+      page(`collections/${path}`, 'category', {
+        headings: { h1_texts: ['Tools'] },
+        links: { anchors: [{ region: 'main', url: `/products/${listed}` }] },
+      });
+    const pages = [
+      product('hammer', 'Hammer'),
+      product('saw', 'Saw'),
+      shelf('tools', 'hammer'),
+      shelf('tools-sale', 'saw'),
+    ];
+    const value = await commerceFixture<Omit<Seed, 'tasks'>>('pages', JSON.stringify(pages));
+    const s = { ...value, tasks: (await projectionTasks(value)).map((task) => task.id) };
+    seeds.push(s);
+    for (const task of s.tasks) await execute(task);
+    const result = await catalog(db, s);
+    const tools = result.categories.find((row) => row.name === 'Tools')!;
+    expect(tools.product_count).toBe(2);
   });
 });

@@ -125,7 +125,7 @@ function HierarchyList({
     <TreeBranch>
       {visible.map((node) => {
         const children = grouped.get(node.site_url_id) ?? [];
-        const home = node.depth_from_home === 0;
+        const home = node.page_kind === 'homepage';
         const source = home ? null : PARENT_SOURCE_LABELS[node.parent_source];
         const childShown = children.some((child) => !shown || shown.has(child.site_url_id));
         return (

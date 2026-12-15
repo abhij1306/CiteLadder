@@ -3,10 +3,24 @@ import type { InternalLinkPage, InternalLinkPlacement } from '@citeladder/contra
 import { policy } from '../config.ts';
 
 const limits = policy.internal_links;
-const stopWords = new Set<string>(limits.stop_words);
+const stopSets = new Map<string, ReadonlySet<string>>(
+  Object.entries(limits.stop_words).map(([language, list]) => [language, new Set<string>(list)]),
+);
+const englishStopWords = new Set<string>(limits.stop_words.en);
+export const stopWordsFor = (language: string) => stopSets.get(language) ?? englishStopWords;
+
+export type AnchorRules = { stopWords: ReadonlySet<string>; generic: ReadonlySet<string> };
+const englishRules: AnchorRules = { stopWords: stopWordsFor('en'), generic: new Set() };
+
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' });
 const words = (text: string) => [...text.matchAll(/[\p{L}\p{N}]+/gu)];
 type SourcePassages = NonNullable<InternalLinkPage['source_passages']>;
+
+const markup = /<\/?[a-z][^<>]{0,300}>/giu;
+const maskMarkup = (text: string) => text.replaceAll(markup, (tag) => ' '.repeat(tag.length));
+
+export const plainText = (text: string) =>
+  text.replaceAll(markup, ' ').replaceAll(/\s+/gu, ' ').trim();
 
 function proseRanges(text: string, headings: string[]) {
   const ranges: { start: number; end: number }[] = [];
@@ -35,10 +49,8 @@ function usablePassage(value: string) {
   );
 }
 
-const contentWords = (anchor: string) =>
-  words(anchor).filter((token) => !stopWords.has(token[0].toLowerCase())).length;
-
-export function sourcePassages(text: string, headings: string[] = []): SourcePassages {
+export function sourcePassages(stored: string, headings: string[] = []): SourcePassages {
+  const text = maskMarkup(stored);
   const passages: SourcePassages = [];
   for (const range of proseRanges(text, headings)) {
     for (const { segment, index: offset } of segmenter.segment(
@@ -56,60 +68,108 @@ export function sourcePassages(text: string, headings: string[] = []): SourcePas
   return passages;
 }
 
-function anchorEnd(
-  passage: string,
-  tokens: ReturnType<typeof words>,
-  start: number,
-  targetTerms: Set<string>,
-) {
-  let end = start;
-  for (let next = start + 1; next < tokens.length; next += 1) {
-    const token = tokens[next]!;
-    const previous = tokens[next - 1]!;
+type Token = ReturnType<typeof words>[number];
+type AnchorContext = { passage: string; terms: Set<string>; stopWords: ReadonlySet<string> };
+
+function anchorRun(first: Token, rest: Token[], context: AnchorContext) {
+  let previous = first;
+  let last = first;
+  let taken = 1;
+  let count = 1;
+  for (const token of rest) {
+    const word = token[0].toLowerCase();
     if (
-      next - start >= limits.max_anchor_words ||
-      !/^[\s-]+$/u.test(passage.slice(previous.index + previous[0].length, token.index)) ||
-      (!targetTerms.has(token[0].toLowerCase()) && !stopWords.has(token[0].toLowerCase()))
+      count >= limits.max_anchor_words ||
+      !/^[\s-]+$/u.test(context.passage.slice(previous.index + previous[0].length, token.index)) ||
+      (!context.terms.has(word) && !context.stopWords.has(word))
     )
       break;
-    if (targetTerms.has(token[0].toLowerCase())) end = next;
+    count += 1;
+    previous = token;
+    if (context.terms.has(word)) {
+      last = token;
+      taken = count;
+    }
   }
-  return end;
+  return { last, taken };
 }
+
+export function acceptsAnchor(anchor: string, names: ReadonlySet<string>, rules: AnchorRules) {
+  const tokens = words(anchor).map((token) => token[0].toLowerCase());
+  const content = tokens.filter((token) => !rules.stopWords.has(token)).length;
+  if (anchor.length < limits.min_anchor_chars || anchor.length > limits.max_anchor_chars)
+    return false;
+  if (!content || tokens.length > limits.max_anchor_words) return false;
+  const [only, ...more] = tokens;
+  if (only !== undefined && !more.length) return names.has(only) && !rules.generic.has(only);
+  return content >= limits.min_anchor_content_words || names.has(anchor.toLowerCase());
+}
+
+const escaped = (value: string) => value.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
+const queryPattern = (query: string) =>
+  new RegExp(
+    `(?<![\\p{L}\\p{N}])${query
+      .trim()
+      .split(/\s+/u)
+      .map(escaped)
+      .join(String.raw`\s+`)}(?![\\p{L}\\p{N}])`,
+    'iu',
+  );
+
+function queryPlacements(
+  passages: SourcePassages,
+  queries: readonly string[],
+  accepts: (anchor: string) => boolean,
+) {
+  const found: InternalLinkPlacement[] = [];
+  for (const query of queries) {
+    const pattern = queryPattern(query);
+    for (const passage of passages) {
+      const match = pattern.exec(passage.text);
+      if (match && accepts(match[0]))
+        found.push({ ...passage, anchor: match[0], anchor_start: match.index });
+    }
+  }
+  return found;
+}
+
+export type PlacementTarget = { terms: Set<string>; names: string[]; queries?: readonly string[] };
 
 export function sourcePlacements(
   passages: SourcePassages,
-  targetTerms: Set<string>,
-  targetNames: string[],
+  target: PlacementTarget,
+  rules: AnchorRules = englishRules,
 ): InternalLinkPlacement[] {
   const found: InternalLinkPlacement[] = [];
   const names = new Set(
-    targetNames.map((name) => name.trim().toLowerCase()).filter((name) => words(name).length === 1),
+    target.names
+      .map((name) => name.trim().toLowerCase())
+      .filter((name) => words(name).length === 1),
   );
-  const namesTarget = (anchor: string) =>
-    contentWords(anchor) >= limits.min_anchor_content_words || names.has(anchor.toLowerCase());
+  const accepts = (anchor: string) => acceptsAnchor(anchor, names, rules);
   for (const passage of passages) {
     const tokens = words(passage.text);
-    let start = 0;
-    while (start < tokens.length) {
-      const first = tokens[start]!;
-      if (!targetTerms.has(first[0].toLowerCase())) {
-        start += 1;
-        continue;
-      }
-      const end = anchorEnd(passage.text, tokens, start, targetTerms);
-      const last = tokens[end]!;
+    const context = { passage: passage.text, terms: target.terms, stopWords: rules.stopWords };
+    let resume = 0;
+    for (const [index, first] of tokens.entries()) {
+      if (index < resume || !target.terms.has(first[0].toLowerCase())) continue;
+      const { last, taken } = anchorRun(first, tokens.slice(index + 1), context);
       const anchor = passage.text.slice(first.index, last.index + last[0].length);
-      if (
-        anchor.length >= limits.min_anchor_chars &&
-        anchor.length <= limits.max_anchor_chars &&
-        namesTarget(anchor)
-      )
-        found.push({ ...passage, anchor, anchor_start: first.index });
-      start = end + 1;
+      if (accepts(anchor)) found.push({ ...passage, anchor, anchor_start: first.index });
+      resume = index + taken;
     }
   }
-  return found
-    .toSorted((a, b) => words(b.anchor).length - words(a.anchor).length)
+  const preferred = queryPlacements(passages, target.queries ?? [], accepts);
+  const seen = new Set<string>();
+  return [
+    ...preferred,
+    ...found.toSorted((a, b) => words(b.anchor).length - words(a.anchor).length),
+  ]
+    .filter((placement) => {
+      const key = `${placement.start}:${placement.anchor_start}:${placement.anchor.length}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
     .slice(0, limits.max_placements);
 }

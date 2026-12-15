@@ -8,7 +8,7 @@ import { TableCell, TableRow } from '@/components/ui/table';
 import { NumericCell, SourceName } from '@/components/visibility/source-cells';
 import { OpenSource } from '@/components/visibility/source-rows';
 import { Link2Off } from '@/lib/icons';
-import { retainPreviousDataForScope } from '@/lib/api/query-client';
+import { keepScope } from '@/lib/api/query-client';
 import { visibilityQueries } from '@/lib/api/visibility-queries';
 import { useEngineCatalog } from '@/lib/providers/engines';
 import { count, hostOf, pathOf, sinceLabel } from '@/lib/visibility/sources';
@@ -29,9 +29,7 @@ export function useSourceNearMisses(
       params,
     ),
     enabled,
-    placeholderData: enabled
-      ? (data, previous) => retainPreviousDataForScope(queries.projectId, data, previous)
-      : undefined,
+    placeholderData: enabled ? keepScope(queries.projectId) : undefined,
   });
 }
 

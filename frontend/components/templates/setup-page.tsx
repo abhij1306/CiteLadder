@@ -10,14 +10,12 @@ import {
   type StepWidth,
 } from '@/components/ui/flow-chrome';
 import { PageGround } from '@/components/ui/flow-frame';
-import { Icon } from '@/components/ui/icon';
 import { Columns, Inline, Stack } from '@/components/ui/layout';
 import { RungTrail } from '@/components/ui/rung-trail';
 import { StepMark, stepState } from '@/components/ui/step-mark';
 import { Section } from '@/components/ui/section';
 import { Tag } from '@/components/ui/tag';
 import { Text } from '@/components/ui/typography';
-import { ChevronLeft } from '@/lib/icons';
 
 import { FlowHead } from './flow-page';
 
@@ -56,7 +54,10 @@ function SetupStepper({
 }: Readonly<{ steps: readonly [string, ...string[]]; current: number }>) {
   const count = `Step ${current + 1} of ${steps.length}`;
   return (
-    <section aria-label="Setup progress" className="flex min-w-0 justify-center">
+    <section
+      aria-label="Setup progress"
+      className="phone:[&>[aria-hidden]]:overflow-visible flex min-w-0 justify-center"
+    >
       <progress
         className="sr-only"
         aria-label={steps[current]}
@@ -162,7 +163,6 @@ export function StepBack({
 }: Readonly<Omit<ButtonProps, 'variant' | 'className' | 'asChild'>>) {
   return (
     <Button {...props} variant="quiet">
-      <Icon icon={ChevronLeft} />
       {children}
     </Button>
   );

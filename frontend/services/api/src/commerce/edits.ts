@@ -15,6 +15,7 @@ import {
   addMembership,
   appendObservation,
   categoryByName,
+  importedSource,
   lockCatalog,
   productCategories,
 } from './catalog-store.ts';
@@ -87,7 +88,7 @@ function editSource(prior: unknown, field: string, current: unknown, observation
   const previous = provenance(prior, field);
   let imported: unknown;
   if (previous.kind === 'edit') imported = previous.imported;
-  else if (previous.kind === 'csv') imported = current;
+  else if (importedSource(previous)) imported = current;
   return {
     kind: 'edit',
     source_id: observationId,
@@ -221,7 +222,7 @@ export function editProduct(db: Database, scope: CommerceScope, id: string, edit
       sources.categories = editSource(
         sources.categories,
         'categories',
-        prior.kind === 'csv' ? prior.keys : undefined,
+        importedSource(prior) ? prior.keys : undefined,
         observationId,
       );
       await replaceCategories(trx, scope, product.id, edit.categories, observationId);

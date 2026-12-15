@@ -1,16 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
-import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { subjectXactLock } from '../db/advisory-lock.ts';
 import { enqueueDerivedOpportunityRefresh } from '../opportunities/enqueue.ts';
-import { enqueueCoalesced, enqueueTask } from '../queue/enqueue.ts';
 import type { CommerceScope } from './reads.ts';
-import { competitorSchema, productSchema, type ShelfCatalog } from './shelf-parsing.ts';
+import { competitorSchema, productSchema } from './shelf-parsing.ts';
 import { pageUrls } from './projection-facts.ts';
-
-const ANSWER_MATCHING_KIND = 'commerce_answer_matching';
 
 const targetKindSchema = z.enum(['product', 'category']);
 export type ShelfTargetRef = { target_kind: z.infer<typeof targetKindSchema>; target_id: string };
@@ -18,14 +14,17 @@ export type ShelfTargetRef = { target_kind: z.infer<typeof targetKindSchema>; ta
 const revisionIdentitySchema = z.object({
   products: z.array(productSchema.extend({ category_ids: z.array(z.uuid()) })),
   approved_competitors: z.array(
-    competitorSchema.extend({ target_kind: targetKindSchema, target_id: z.uuid() }),
+    competitorSchema.extend({
+      target_kind: targetKindSchema.nullable(),
+      target_id: z.uuid().nullable(),
+    }),
   ),
 });
-export type RevisionIdentity = z.infer<typeof revisionIdentitySchema>;
+type RevisionIdentity = z.infer<typeof revisionIdentitySchema>;
 
 export type RevisionSource =
   | { kind: 'import'; id: string }
-  | { kind: 'projection'; id: string | null }
+  | { kind: 'projection'; id: string }
   | { kind: 'competitor_decision'; id: string }
   | { kind: 'edit'; id: string }
   | { kind: 'audit'; id: null };
@@ -131,30 +130,7 @@ export async function recordCatalogRevision(
       created_at: new Date(),
     })
     .execute();
-  await enqueueTask(db, {
-    workspaceId: scope.workspaceId,
-    projectId: scope.projectId,
-    kind: ANSWER_MATCHING_KIND,
-    payload: { catalog_revision_id: revision.id },
-    keyParts: [revision.id],
-  });
   return revision;
-}
-
-export async function requestProjectionRevision(
-  db: Database,
-  scope: CommerceScope,
-  crawlId: string,
-) {
-  await enqueueCoalesced(db, {
-    workspaceId: scope.workspaceId,
-    projectId: scope.projectId,
-    kind: ANSWER_MATCHING_KIND,
-    payload: { source_kind: 'projection', crawl_id: crawlId },
-    coalesceOn: ['source_kind'],
-    merge: (queued) => ({ ...queued, crawl_id: crawlId }),
-    delaySeconds: policy.commerce.answer_matching.projection_delay_seconds,
-  });
 }
 
 export async function loadRevision(db: Database, scope: CommerceScope, id: string) {
@@ -172,21 +148,4 @@ export async function loadRevision(db: Database, scope: CommerceScope, id: strin
         identity: revisionIdentitySchema.parse(row.identity_snapshot),
       }
     : null;
-}
-
-export function revisionShelf(
-  identity: RevisionIdentity,
-  target: ShelfTargetRef | null,
-): ShelfCatalog {
-  if (!target) return identity;
-  const holds = (product: RevisionIdentity['products'][number]) =>
-    target.target_kind === 'product'
-      ? product.id === target.target_id
-      : product.category_ids.includes(target.target_id);
-  return {
-    products: identity.products.filter(holds),
-    approved_competitors: identity.approved_competitors.filter(
-      (row) => row.target_kind === target.target_kind && row.target_id === target.target_id,
-    ),
-  };
 }

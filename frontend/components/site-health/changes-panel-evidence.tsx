@@ -102,11 +102,7 @@ function ChangeRecord({ value, depth }: Readonly<{ value: object; depth: number 
             {boundedText(changeFieldLabel(key))}:{' '}
           </Text>
           <Text as="dd" variant="description" box="inline" wrap="anywhere">
-            {key === 'shingles' && Array.isArray(item) ? (
-              `${item.length} text fingerprints`
-            ) : (
-              <ChangeValue value={changeFieldValue(key, item)} depth={depth + 1} />
-            )}
+            <ChangeValue value={changeFieldValue(key, item)} depth={depth + 1} />
           </Text>
         </div>
       ))}

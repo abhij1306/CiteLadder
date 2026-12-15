@@ -1,4 +1,4 @@
-import { lazy, useEffect } from 'react';
+import { lazy, useCallback, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 
 import { ChatConversation, ReplyComposer, useChatThread } from '@/components/agent/chat-thread';
@@ -13,7 +13,7 @@ import { ActionButton } from '@/components/ui/actions';
 import { ComposerDock } from '@/components/ui/chat-dock';
 import { Text } from '@/components/ui/typography';
 import { isPageReading } from '@/lib/agent/run-state';
-import type { AgentChatDetail } from '@/lib/api/agent';
+import type { AgentChatDetail, AgentOutput } from '@/lib/api/agent';
 import { isNotFound } from '@/lib/api/errors';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
@@ -97,6 +97,22 @@ function ChatView({
   const canEdit = useWorkspaceCapability('run');
   const thread = useChatThread(workspaceId, detail);
   const { scrollRef, showJump, jumpToLatest } = useFollowLatest();
+  const { runActive, revise } = thread;
+  const canSend = thread.access.canSend && !thread.turn.pending;
+  const renderOutput = useCallback(
+    (output: AgentOutput) => (
+      <OutputPane
+        workspaceId={workspaceId}
+        chatId={chatId}
+        output={output}
+        runActive={runActive}
+        canEdit={canEdit}
+        canSend={canSend}
+        onRevise={revise}
+      />
+    ),
+    [workspaceId, chatId, runActive, canEdit, canSend, revise],
+  );
 
   return (
     <ThreadPage
@@ -122,21 +138,7 @@ function ChatView({
       <Text as="p" variant="heading" aria-hidden hideOnDesktop>
         {detail.chat.title}
       </Text>
-      <ChatConversation
-        thread={thread}
-        detail={detail}
-        renderOutput={(output) => (
-          <OutputPane
-            workspaceId={workspaceId}
-            chatId={chatId}
-            output={output}
-            runActive={thread.runActive}
-            canEdit={canEdit}
-            canSend={thread.access.canSend && !thread.turn.pending}
-            onRevise={(message) => thread.turn.send(message)}
-          />
-        )}
-      />
+      <ChatConversation thread={thread} detail={detail} renderOutput={renderOutput} />
     </ThreadPage>
   );
 }

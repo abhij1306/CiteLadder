@@ -4,6 +4,7 @@ import { resolveSettingSpec, type SettingSource } from '../config/settings.ts';
 import { auditRuntime } from '../audits/config.ts';
 import { ProviderError } from '../providers/errors.ts';
 import { acquireCapacity, releaseCapacity, type CapacityRequest } from '../providers/capacity.ts';
+import { wakeCapacityWaiters } from '../queue/audit-queue.ts';
 import type { Executor } from '../queue/executor.ts';
 import { record } from '../db/json.ts';
 import { AcquisitionState, type PreparedResearch, type ResearchPlan } from './acquisition-state.ts';
@@ -60,10 +61,11 @@ async function sendPaid(
     if (!sent || !(cause instanceof ProviderError)) throw cause;
     error = cause;
   } finally {
-    await releaseCapacity(c.context.db, capacity, c.runtime, {
+    const waiters = await releaseCapacity(c.context.db, capacity, c.runtime, {
       rateLimited: error?.code === 'rate_limit',
       retryAfterSeconds: error?.retryAfterSeconds,
     });
+    await wakeCapacityWaiters(c.context.db, waiters, new Date());
   }
   return error;
 }

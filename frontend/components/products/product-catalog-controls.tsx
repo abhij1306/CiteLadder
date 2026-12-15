@@ -2,7 +2,6 @@ import { useMutation } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
 import { ChipInput } from '@/components/ui/chip-input';
 import { Drawer } from '@/components/ui/drawer';
 import { Field } from '@/components/ui/field';
@@ -10,7 +9,6 @@ import { Input } from '@/components/ui/input';
 import { Stack } from '@/components/ui/layout';
 import { Textarea } from '@/components/ui/textarea';
 import type { CommerceProductDetail } from '@citeladder/contracts/commerce-suite';
-import { X } from '@/lib/icons';
 import { commerceMutations } from '@/lib/api/commerce';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
 import type { ProjectScope } from '@/lib/api/query-keys/scope';
@@ -57,23 +55,24 @@ function ProductEditDrawer({
     setValues((current) => ({ ...current, ...patch }));
   const setText = (key: (typeof TEXT_FIELDS)[number]['key'], value: string) =>
     setValues((current) => ({ ...current, [key]: value }));
-  const close = (next: boolean) => onOpenChange(next);
   const submit = () => {
     const result = productEditChanges(initial, values);
     if (result.kind === 'invalid') return setInvalid(result.message);
     setInvalid(null);
-    if (result.kind === 'unchanged') return close(false);
-    save.mutate({ id: product.holder_id, ...result.edit }, { onSuccess: () => close(false) });
+    if (result.kind === 'unchanged') return onOpenChange(false);
+    save.mutate(
+      { id: product.holder_id, ...result.edit },
+      { onSuccess: () => onOpenChange(false) },
+    );
   };
   return (
     <Drawer
       open={open}
-      onOpenChange={close}
+      onOpenChange={onOpenChange}
       title="Edit product"
       footer={
         <>
-          <Button variant="quiet" onClick={() => close(false)}>
-            <Icon icon={X} />
+          <Button variant="quiet" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button

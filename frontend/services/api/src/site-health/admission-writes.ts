@@ -14,7 +14,6 @@ export type AdmissionState = {
   siteUrlIds: Map<string, string>;
   activeMembers: Set<string>;
   observed: Set<string>;
-  discovering: Set<string>;
 };
 
 export async function readAdmissionState(
@@ -26,7 +25,6 @@ export async function readAdmissionState(
     siteUrlIds: new Map(),
     activeMembers: new Set(),
     observed: new Set(),
-    discovering: new Set(),
   };
   if (!hashes.length) return state;
   const urls = await trx
@@ -60,16 +58,6 @@ export async function readAdmissionState(
     for (const row of members) state.activeMembers.add(row.site_url_id);
     for (const row of observations) state.observed.add(row.site_url_id);
   }
-  const discovering = await trx
-    .selectFrom('site_crawl_tasks')
-    .select('url_hash')
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('crawl_id', '=', crawl.id)
-    .where('task_kind', '=', 'discover')
-    .where('generation', '=', 0)
-    .where('url_hash', '=', (eb) => eb.fn.any(eb.val(hashes)))
-    .execute();
-  for (const row of discovering) state.discovering.add(row.url_hash);
   return state;
 }
 
@@ -98,7 +86,6 @@ function upsertSiteUrlChunk(trx: Database, crawl: Crawl, items: Candidate[]) {
         url_hash: item.hash,
         display_url: item.url,
         host: new URL(item.url).hostname.slice(0, 255),
-        depth: item.depth,
         corpus_disposition: item.disposition,
         disposition_reason: item.dispositionReason,
         disposition_version: policy.site_health.crawl.disposition_version,
@@ -118,7 +105,6 @@ function upsertSiteUrlChunk(trx: Database, crawl: Crawl, items: Candidate[]) {
         .doUpdateSet((eb) => ({
           display_url: eb.ref('excluded.display_url'),
           host: eb.ref('excluded.host'),
-          depth: eb.ref('excluded.depth'),
           corpus_disposition: eb.ref('excluded.corpus_disposition'),
           disposition_reason: eb.ref('excluded.disposition_reason'),
           disposition_version: eb.ref('excluded.disposition_version'),
@@ -241,13 +227,9 @@ export type Observation = {
   sourceKind: string;
   valueKind: string;
   valuePriority: number;
-  rewriteReason: string;
-  rewriteVersion: string;
-  depth: number;
   observedUrl: string;
   finalUrl: string;
   artifactId: string | null;
-  parentSiteUrlId: string | null;
   statusCode: number | null;
   contentType: string;
   title: string;
@@ -263,13 +245,9 @@ export function candidateObservation(
     sourceKind: item.sourceKind,
     valueKind: item.valueKind,
     valuePriority: item.priority,
-    rewriteReason: item.rewriteReason,
-    rewriteVersion: item.rewriteVersion,
-    depth: item.depth,
     observedUrl: item.url,
     finalUrl: item.url,
     artifactId,
-    parentSiteUrlId: item.referrerId,
     statusCode: null,
     contentType: '',
     title: '',
@@ -286,13 +264,9 @@ function observationValues(crawl: Crawl, row: Observation, now: Date) {
     source_kind: row.sourceKind,
     value_kind: row.valueKind,
     value_priority: row.valuePriority,
-    rewrite_reason: row.rewriteReason,
-    rewrite_version: row.rewriteVersion,
-    depth: row.depth,
     observed_url: row.observedUrl,
     final_url: row.finalUrl,
     source_artifact_id: row.artifactId,
-    parent_site_url_id: row.parentSiteUrlId,
     status_code: row.statusCode,
     content_type: row.contentType.slice(0, 128),
     title: row.title,
@@ -350,19 +324,10 @@ export async function insertSitemapEntries(trx: Database, crawl: Crawl, entries:
 }
 
 export type CrawlTaskSeed = {
-  kind:
-    | 'discover'
-    | 'analyze'
-    | 'site_setup'
-    | 'architecture'
-    | 'finalize'
-    | 'change_intel'
-    | 'link_metrics';
+  kind: 'analyze' | 'site_setup' | 'architecture' | 'finalize' | 'change_intel' | 'link_metrics';
   url: string;
   hash: string;
   siteUrlId?: string | null;
-  parentSiteUrlId?: string | null;
-  depth?: number;
   generation?: number;
   priority?: number;
   position?: number;
@@ -394,48 +359,31 @@ export async function enqueueCrawlTasks(
       : sql`ON CONFLICT DO NOTHING`;
   const { rows } = await sql<{ id: string; url_hash: string; inserted: boolean }>`
     INSERT INTO site_crawl_tasks (
-      id, crawl_id, workspace_id, site_url_id, parent_site_url_id, task_kind, requested_url,
-      url_hash, depth, generation, idempotency_key, status, priority, randomized_position,
+      id, crawl_id, workspace_id, site_url_id, task_kind, requested_url,
+      url_hash, generation, idempotency_key, status, priority, randomized_position,
       max_attempts, attempt_count, conflict_count, available_at, created_at,
       updated_at, error_code, error_detail, classification_expected
     )
-    SELECT v.id, c.id, c.workspace_id, v.site_url_id, v.parent_site_url_id, v.kind, v.url,
-      v.hash, v.depth, v.generation, ${crawl.id}::text || ':' || v.kind || ':' || v.hash || ':'
+    SELECT v.id, c.id, c.workspace_id, v.site_url_id, v.kind, v.url,
+      v.hash, v.generation, ${crawl.id}::text || ':' || v.kind || ':' || v.hash || ':'
         || v.generation::text, 'queued', v.priority, v.position, v.max_attempts,
       0, 0, now() + make_interval(secs => v.delay), now(), now(), '', '', false
     FROM unnest(
       ${column(() => timeOrderedId())}::uuid[],
       ${column((seed) => seed.siteUrlId ?? null)}::uuid[],
-      ${column((seed) => seed.parentSiteUrlId ?? null)}::uuid[],
       ${column((seed) => seed.kind)}::text[],
       ${column((seed) => seed.url)}::text[],
       ${column((seed) => seed.hash)}::text[],
-      ${column((seed) => seed.depth ?? 0)}::int[],
       ${column((seed) => seed.generation ?? 0)}::int[],
       ${column((seed) => seed.priority ?? 0)}::int[],
       ${column((seed) => seed.position ?? 0)}::int[],
       ${column((seed) => seed.delaySeconds ?? 0)}::float8[],
       ${column((seed) => seed.maxAttempts ?? maxAttempts)}::int[]
-    ) AS v(id, site_url_id, parent_site_url_id, kind, url, hash, depth, generation, priority,
+    ) AS v(id, site_url_id, kind, url, hash, generation, priority,
       position, delay, max_attempts)
     CROSS JOIN site_crawls c
     WHERE c.id = ${crawl.id}::uuid AND c.workspace_id = ${crawl.workspace_id}::uuid ${active}
     ${conflict}
     RETURNING id, url_hash, (xmax = 0) AS inserted`.execute(trx);
   return rows.flatMap((row) => (row.inserted ? [{ id: row.id, url_hash: row.url_hash }] : []));
-}
-
-export async function markFrontierAdmitted(
-  trx: Database,
-  crawl: Crawl,
-  frontierIds: string[],
-  status: string,
-) {
-  if (!frontierIds.length) return;
-  await trx
-    .updateTable('site_discovery_frontier')
-    .set({ status, admitted_at: new Date() })
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('id', '=', (eb) => eb.fn.any(eb.val(frontierIds)))
-    .execute();
 }

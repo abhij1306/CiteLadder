@@ -3,9 +3,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
 import { Dialog } from '@/components/ui/dialog';
-import { Icon } from '@/components/ui/icon';
 import { Textarea } from '@/components/ui/textarea';
-import { ClipboardList } from '@/lib/icons';
 import { actionEvidence } from '@/lib/agent/evidence';
 import { developerTicket } from '@/lib/agent/developer-ticket';
 import type { ActionDetail } from '@/lib/api/actions';
@@ -21,7 +19,6 @@ export function DeveloperTicketButton({ action }: Readonly<{ action: ActionDetai
   return (
     <>
       <Button variant="secondary" onClick={() => setOpen(true)}>
-        <Icon icon={ClipboardList} />
         Prepare developer ticket
       </Button>
       <Dialog

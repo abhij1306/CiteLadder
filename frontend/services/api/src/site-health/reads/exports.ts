@@ -21,6 +21,7 @@ import {
 import type { PageRowFilters } from './page-filters.ts';
 import type { PageSort } from './page-rows.ts';
 import { pages } from './pages.ts';
+import { loadCrawl } from './crawl.ts';
 
 export const VIEW_NAMES = ['pages', 'issues'] as const;
 const PAGE_COLUMNS = [
@@ -31,7 +32,6 @@ const PAGE_COLUMNS = [
   'analysis_status',
   'error_code',
   'page_kind',
-  'depth_from_home',
   'inbound_count',
   'issue_count',
   'web_fundamentals_score',
@@ -54,6 +54,7 @@ const ISSUE_COLUMNS = [
 ];
 
 const EXPORT_PAGE = policy.site_health.reads.export_page_size;
+const PAGES_EXPORT_PAGE = policy.site_health.reads.pages_export_page_size;
 
 type ExportScope = { workspaceId: string; crawlId: string };
 export type TableExportRequest = ExportScope &
@@ -64,12 +65,13 @@ export type TableExportRequest = ExportScope &
 
 async function drain<T>(
   read: (paging: Paging) => Promise<{ items: T[]; next_cursor: string | null }>,
+  pageSize = EXPORT_PAGE,
 ) {
   const max = siteReadSettings().maxExportItems;
   const rows: T[] = [];
   let cursor: string | null = null;
   for (;;) {
-    const page = await read({ limit: EXPORT_PAGE, cursor }); // NOSONAR
+    const page = await read({ limit: pageSize, cursor }); // NOSONAR
     rows.push(...page.items);
     cursor = page.next_cursor;
     if (rows.length >= max || cursor === null)
@@ -80,13 +82,15 @@ async function drain<T>(
 export async function tableExport(db: Database, request: TableExportRequest) {
   const { workspaceId, crawlId } = request;
   if (request.view === 'pages') {
-    const { rows, truncated } = await drain((paging) =>
-      pages(db, workspaceId, crawlId, request.filters, request.sort, paging),
+    const { rows, truncated } = await drain(
+      (paging) => pages(db, workspaceId, crawlId, request.filters, request.sort, paging),
+      PAGES_EXPORT_PAGE,
     );
     return { body: tableCsv(PAGE_COLUMNS, rows), truncated };
   }
+  const crawl = await loadCrawl(db, workspaceId, crawlId);
   const { rows, truncated } = await drain((paging) =>
-    issues(db, workspaceId, crawlId, request.filters, paging, request.issueView),
+    issues(db, crawl, request.filters, paging, request.issueView),
   );
   const cells = rows.map((row) => ({ ...row, page_kind: row.page_kinds.join(', ') }));
   return {
@@ -98,7 +102,7 @@ export async function tableExport(db: Database, request: TableExportRequest) {
   };
 }
 
-const INTERNAL_EVIDENCE = /(?:^|_)(?:ids?|version)$|^context_sources$/u;
+const INTERNAL_EVIDENCE = /(?:^|_)(?:ids?|version)$/u;
 const ISSUE_PAGE_COLUMNS = ['normalized_url', 'page_kind', 'value', 'value_length'];
 const VALUE_EVIDENCE: Record<AffectedPage['value']['kind'], readonly string[]> = {
   title: ['title', 'length'],

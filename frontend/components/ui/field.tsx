@@ -3,6 +3,7 @@ import { useId, type ReactNode } from 'react';
 import { Icon } from '@/components/ui/icon';
 import { CircleAlert } from '@/lib/icons';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export type ControlProps = {
   id: string;
@@ -63,7 +64,7 @@ export function Field({
       <label
         id={fieldLabelId(id)}
         htmlFor={id}
-        className="text-label app:text-subheading text-ink site:font-plain"
+        className={cn(textRoleClass('label'), 'app:text-subheading site:font-plain')}
       >
         {name}
       </label>
@@ -126,7 +127,10 @@ function FieldRow({
       <Label
         htmlFor={labelFor}
         id={labelId}
-        className="text-label app:text-subheading text-ink phone:min-h-0 flex min-h-8 items-center"
+        className={cn(
+          textRoleClass('label'),
+          'app:text-subheading phone:min-h-0 flex min-h-8 items-center',
+        )}
       >
         <FieldName label={label} required={required} />
       </Label>
@@ -150,14 +154,18 @@ export function FieldFoot({
   let note: ReactNode = <span />;
   if (error) {
     note = (
-      <p id={id} role="alert" className="text-caption text-negative flex items-start gap-1">
+      <p
+        id={id}
+        role="alert"
+        className={cn(textRoleClass('caption', 'negative'), 'flex items-start gap-1')}
+      >
         <Icon icon={CircleAlert} size="flush" appOnly />
         <span>{error}</span>
       </p>
     );
   } else if (hint) {
     note = (
-      <p id={id} className="text-caption text-ink-2">
+      <p id={id} className={textRoleClass('caption')}>
         {hint}
       </p>
     );

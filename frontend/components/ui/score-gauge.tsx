@@ -4,6 +4,8 @@ import { Absence } from '@/components/ui/absence';
 import { MeterTrack } from '@/components/ui/meter';
 import { StatusMark } from '@/components/ui/status-mark';
 import { scoreBand, type ScoreBand } from '@/lib/score-band';
+import { textRoleClass } from '@/components/ui/text-role';
+import { cn } from '@/lib/utils';
 
 const ARC_RADIUS = 76;
 const ARC_SWEEP_DEGREES = 220;
@@ -132,8 +134,10 @@ export function BarRows({ label, rows }: Readonly<{ label: string; rows: readonl
           key={row.key}
           className="border-rule grid min-h-9 grid-cols-[minmax(0,1fr)_auto_minmax(0,1.1fr)] items-center gap-3 border-t"
         >
-          <span className="text-body text-ink min-w-0 text-pretty">{row.label}</span>
-          <span className="text-body text-ink min-w-10 text-right tabular-nums">{row.figure}</span>
+          <span className={cn(textRoleClass('plain'), 'min-w-0 text-pretty')}>{row.label}</span>
+          <span className={cn(textRoleClass('plain'), 'min-w-10 text-right tabular-nums')}>
+            {row.figure}
+          </span>
           <MeterTrack
             value={row.share}
             max={1}

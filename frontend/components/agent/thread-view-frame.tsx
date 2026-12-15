@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 
+import type { AgentView } from '@citeladder/contracts/agent-views';
 import { Inline, Stack } from '@/components/ui/layout';
 import { Notice, readErrorProps, type RetryableRead } from '@/components/ui/notice';
 import type { LoadingShape } from '@/components/ui/skeleton-block';
+import { SectionStack } from '@/components/ui/section';
 import { StateBlock } from '@/components/ui/state-block';
 import { TextLink } from '@/components/ui/text-link';
 import { Text } from '@/components/ui/typography';
@@ -40,17 +42,45 @@ export function ViewUnavailable() {
   );
 }
 
+const VISIBILITY_LOADING = {
+  subject: 'the selected measurement',
+  shape: { kind: 'figures' },
+} as const;
+
+const VIEW_LOADING = {
+  visibility_trend: VISIBILITY_LOADING,
+  visibility_ranking: VISIBILITY_LOADING,
+  visibility_sources: VISIBILITY_LOADING,
+  site_health_summary: { subject: 'Site health', shape: { kind: 'figures' } },
+  ai_traffic_overview: { subject: 'AI traffic', shape: { kind: 'figures' } },
+  keyword_research_rows: { subject: 'the saved rows', shape: { kind: 'table' } },
+} as const satisfies Record<AgentView['kind'], { subject: string; shape: LoadingShape }>;
+
+function ViewLoading({ view }: Readonly<{ view: AgentView['kind'] }>) {
+  const { subject, shape } = VIEW_LOADING[view];
+  return <StateBlock kind="loading" label={`Loading ${subject}…`} shape={shape} />;
+}
+
+export function ThreadViewsLoading({ views }: Readonly<{ views: readonly AgentView[] }>) {
+  return (
+    <SectionStack>
+      {views.map((view) => (
+        <ViewLoading key={JSON.stringify(view)} view={view.kind} />
+      ))}
+    </SectionStack>
+  );
+}
+
 export function ViewRead<T>({
   query,
-  subject,
-  shape,
+  view,
   children,
 }: Readonly<{
   query: RetryableRead & { data: T | undefined; isPending: boolean };
-  subject: string;
-  shape: LoadingShape;
+  view: AgentView['kind'];
   children: (data: T) => ReactNode;
 }>) {
+  const { subject } = VIEW_LOADING[view];
   if (isGone(query.error)) return <ViewUnavailable />;
   if (query.error)
     return (
@@ -61,7 +91,6 @@ export function ViewRead<T>({
         fallback="The request failed or timed out."
       />
     );
-  if (query.isPending || query.data === undefined)
-    return <StateBlock kind="loading" label={`Loading ${subject}…`} shape={shape} />;
+  if (query.isPending || query.data === undefined) return <ViewLoading view={view} />;
   return children(query.data);
 }

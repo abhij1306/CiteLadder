@@ -31,4 +31,15 @@ export const CHART_RULE_DASH = {
   event: '2 3',
 } as const;
 
+export const CHART_PLOT_TOP = { bare: 8, captioned: 28 } as const;
+
+export const CHART_AXIS = {
+  tickGap: 4,
+  labelDrop: 12,
+  captionRise: 14,
+  charWidth: 7,
+  padding: 14,
+  tickSpacing: 110,
+} as const;
+
 export const CHART_KEY_GLYPH = { width: 16, height: 10 } as const;

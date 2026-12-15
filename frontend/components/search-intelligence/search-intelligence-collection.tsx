@@ -1,10 +1,5 @@
-import {
-  Section,
-  SectionDescription,
-  SectionHeader,
-  SectionStack,
-  SectionTitle,
-} from '@/components/ui/section';
+import { Section, SectionHeader, SectionStack, SectionTitle } from '@/components/ui/section';
+import { Text } from '@/components/ui/typography';
 import { Database } from '@/lib/icons';
 import type {
   SearchIntelligenceDataset,
@@ -68,15 +63,18 @@ function BacklinkMetrics({
   return (
     <>
       <Section aria-labelledby="backlink-summary">
-        <SectionHeader>
+        <SectionHeader
+          actions={
+            summary ? (
+              <Text variant="caption">
+                Referring pages: <SearchValue value={summary.summary.referring_pages} /> · Broken
+                backlinks: <SearchValue value={summary.summary.broken_backlinks} /> · Target spam:{' '}
+                <SearchValue value={summary.summary.target_spam_score} />
+              </Text>
+            ) : undefined
+          }
+        >
           <SectionTitle id="backlink-summary">Backlink summary</SectionTitle>
-          {summary ? (
-            <SectionDescription>
-              Referring pages: <SearchValue value={summary.summary.referring_pages} /> · Broken
-              backlinks: <SearchValue value={summary.summary.broken_backlinks} /> · Target spam:{' '}
-              <SearchValue value={summary.summary.target_spam_score} />
-            </SectionDescription>
-          ) : null}
         </SectionHeader>
         <SearchMetrics
           metrics={[

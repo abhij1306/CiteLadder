@@ -2,9 +2,10 @@ import { useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react
 
 import { FieldCount } from '@/components/ui/field';
 import { IconButton } from '@/components/ui/button';
-import { FIELD_EDGE } from '@/components/ui/input';
+import { FIELD_EDGE, FIELD_TYPE } from '@/components/ui/input';
 import { Check, X } from '@/lib/icons';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export type ChipItem = Readonly<{ value: string; suggested?: boolean }>;
 
@@ -107,7 +108,11 @@ export function ValuesInput({
   const accepting = onAccept !== undefined && items.some((item) => item.suggested);
 
   return (
-    <div ref={box} className={boxClasses({ variant, accepting, disabled })}>
+    <div
+      ref={box}
+      data-disabled={disabled || undefined}
+      className={boxClasses({ variant, accepting, disabled })}
+    >
       {items.length ? (
         <ul aria-label={label} className="contents">
           {items.map((item, index) => (
@@ -131,7 +136,10 @@ export function ValuesInput({
         onBlur={add}
         onKeyDown={onFieldKey}
         onPaste={onPaste}
-        className="text-ink placeholder:text-ink-placeholder text-body min-h-6 w-8 min-w-8 flex-1 bg-transparent px-1 disabled:cursor-not-allowed"
+        className={cn(
+          FIELD_TYPE,
+          'placeholder:text-ink-placeholder min-h-6 w-8 min-w-8 flex-1 bg-transparent px-1 disabled:cursor-not-allowed',
+        )}
       />
       {accepting ? <AcceptTick label={label} disabled={disabled} onAccept={onAccept} /> : null}
     </div>
@@ -148,8 +156,8 @@ function boxClasses({
     accepting && 'pe-8',
     variant === 'field'
       ? cn('min-h-control-md', FIELD_EDGE)
-      : 'min-h-control-md border border-transparent hover:bg-state-hover',
-    disabled && 'cursor-not-allowed opacity-disabled',
+      : 'min-h-control-md border border-transparent hover:overlay-hover',
+    disabled && 'cursor-not-allowed site:opacity-disabled',
   );
 }
 
@@ -167,7 +175,8 @@ function Token({
   return (
     <li
       className={cn(
-        'group/token text-body text-ink rounded-mark inline-flex h-6 max-w-full items-center gap-1 ps-1.5 pe-1 whitespace-nowrap',
+        textRoleClass('plain'),
+        'group/token rounded-mark inline-flex h-6 max-w-full items-center gap-1 ps-1.5 pe-1 whitespace-nowrap',
         item.suggested ? 'border-control-line border border-dashed' : 'bg-state-selected',
       )}
     >
@@ -216,7 +225,7 @@ export function ChipInput({
 }: Readonly<Omit<Parameters<typeof ValuesInput>[0], 'variant' | 'separates'>>) {
   return (
     <fieldset className="flex min-w-0 flex-col gap-2">
-      <legend className="text-body text-ink mb-2">{label}</legend>
+      <legend className={cn(textRoleClass('plain'), 'mb-2')}>{label}</legend>
       <ValuesInput label={label} max={max} {...input} />
       {max !== undefined ? <FieldCount used={input.items.length} max={max} /> : null}
     </fieldset>

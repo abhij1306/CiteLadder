@@ -1,8 +1,15 @@
+import { interactiveExecution } from '../config/execution.ts';
 import type { SettingSource } from '../config/settings.ts';
 import { inTransaction, type Database } from '../db/database.ts';
+import { interactiveSlots } from '../http/interactive-slots.ts';
+import { getLogger } from '../logging.ts';
+import { releaseOwnedLeases } from '../queue/recovery.ts';
+import { SITE_HEALTH_LANE } from '../queue/task-queue.ts';
+import { SiteHealthWorker } from '../workers/site-health-worker.ts';
 import { withCrawlStart } from './crawl-budgets.ts';
 import { crawlRequest } from './crawl-request.ts';
 import { createCrawl } from './planner.ts';
+import { siteWorkerSettings } from './runtime.ts';
 
 export type CrawlStart = Readonly<{
   workspaceId: string;
@@ -41,4 +48,44 @@ export async function startCrawl(db: Database, settings: SettingSource, start: C
       ),
     ),
   );
+}
+
+type WorkerOptions = NonNullable<ConstructorParameters<typeof SiteHealthWorker>[1]>;
+
+export async function setUpCrawlNow(
+  db: Database,
+  crawl: Readonly<{ workspace_id: string; id: string }>,
+  options: Readonly<{
+    settings: SettingSource;
+    signal: AbortSignal;
+    budgetMs?: number;
+    worker?: Pick<WorkerOptions, 'fetcher' | 'mapSite' | 'settings'>;
+  }>,
+) {
+  const slot = interactiveSlots.tryAcquire();
+  if (slot === null) return 0;
+  const budgetMs = options.budgetMs ?? interactiveExecution.crawlSetupSeconds * 1000;
+  const signal = AbortSignal.any([slot.signal, options.signal, AbortSignal.timeout(budgetMs)]);
+  const worker = new SiteHealthWorker(db, {
+    settings: siteWorkerSettings(options.settings),
+    ...options.worker,
+    taskScope: { workspaceId: crawl.workspace_id, crawlId: crawl.id },
+    signal,
+  });
+  try {
+    return await worker.runOnce(1, () => !signal.aborted);
+  } catch (error) {
+    getLogger('app.site_health.crawl_start').exception('crawl_setup_inline_failed', error, {
+      crawl_id: crawl.id,
+    });
+    return 0;
+  } finally {
+    await releaseOwnedLeases(db, SITE_HEALTH_LANE, { owner: worker.owner }).catch(
+      (error: unknown) =>
+        getLogger('app.site_health.crawl_start').exception('crawl_setup_release_failed', error, {
+          crawl_id: crawl.id,
+        }),
+    );
+    slot.release();
+  }
 }

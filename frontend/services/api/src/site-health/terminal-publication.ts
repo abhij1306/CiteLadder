@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { enqueueCatalogProjection } from '../commerce/projection.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { enqueueCrawlTasks, type CrawlTaskSeed } from './admission-writes.ts';
@@ -72,6 +73,11 @@ async function enqueueSuccessors(db: Database, crawl: Crawl) {
       hash: hashOf(key),
     })),
     'once',
+  );
+  await enqueueCatalogProjection(
+    db,
+    { workspaceId: crawl.workspace_id, projectId: crawl.project_id },
+    crawl.id,
   );
 }
 

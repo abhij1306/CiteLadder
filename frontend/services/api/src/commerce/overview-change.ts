@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { frozenComparisonKey } from '../analysis/comparison.ts';
 import { DAY_MS } from '../calendar-days.ts';
 import type { Database } from '../db/database.ts';
+import { brandHits } from './brand-hits.ts';
 import { holderRows, scopedSlots } from './products.ts';
 import type { CommerceScope } from './reads.ts';
 
@@ -79,10 +80,7 @@ export async function previousShelf(
   const result = await sql<unknown>`
     WITH ${slots},
     holders AS (${holders}),
-    held AS (
-      SELECT s.task_id, s.holder_id, lower(btrim(h.brand)) AS brand_key
-      FROM slots s JOIN holders h ON h.holder_id = s.holder_id
-    )
+    ${brandHits(scope, input.category)}
     SELECT e.n AS executions,
       (SELECT coalesce(json_agg(json_build_object('holder_id', x.holder_id,
                 'appearances', x.n)), '[]'::json)
@@ -90,7 +88,7 @@ export async function previousShelf(
         AS holders,
       (SELECT coalesce(json_agg(json_build_object('brand_key', x.brand_key,
                 'appearances', x.n)), '[]'::json)
-        FROM (SELECT brand_key, count(DISTINCT task_id)::int AS n FROM held
+        FROM (SELECT brand_key, count(DISTINCT task_id)::int AS n FROM brand_hits
               WHERE brand_key <> '' GROUP BY 1) x)
         AS brands
     FROM executions e

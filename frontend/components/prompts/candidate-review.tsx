@@ -5,10 +5,8 @@ import { Joined } from '@/components/ui/joined';
 import { Button } from '@/components/ui/button';
 import { TextLink } from '@/components/ui/text-link';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
-import { Icon } from '@/components/ui/icon';
 import { TableCell, TableCellLines, TableRow, TableSelectCell } from '@/components/ui/table';
 import type { PromptCandidate, PromptSet, Topic } from '@citeladder/contracts';
-import { X } from '@/lib/icons';
 import { promptsQueries } from '@/lib/api/prompts';
 import type { ProjectScope } from '@/lib/api/query-keys/scope';
 import { qualityFlagLabel, qualityStatusLabel } from '@/lib/prompts/candidate-quality';
@@ -93,7 +91,6 @@ export function CandidateReview({
               onClick={() => onReject(selected)}
               disabled={isReviewing || selected.length === 0}
             >
-              <Icon icon={X} />
               Reject selected
             </Button>
           ),
@@ -214,7 +211,7 @@ export function PendingReviewNotice({ count, shown }: Readonly<{ count: number; 
     <Notice
       tone="info"
       action={
-        <TextLink text="link" underline="hover" box="go" href={PROMPT_BUILDER_REVIEW_HREF}>
+        <TextLink box="go" href={PROMPT_BUILDER_REVIEW_HREF}>
           Review suggestions
         </TextLink>
       }

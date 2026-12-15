@@ -121,7 +121,6 @@ export function pageRow(overrides: Partial<PageSummary> = {}): PageSummary {
     monitored: true,
     analysis_status: 'completed',
     error_code: '',
-    linked_from: [],
     issue_count: 1,
     web_fundamentals_score: 80,
     web_fundamentals_coverage: 1,
@@ -138,7 +137,6 @@ export function pageRow(overrides: Partial<PageSummary> = {}): PageSummary {
     page_kind: 'article',
     inbound_count: 3,
     main_content_inbound_count: 2,
-    depth_from_home: 1,
     ...overrides,
   };
 }

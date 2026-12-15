@@ -1,0 +1,37 @@
+{
+  "batch_id": "4b0a90bf-c951-42e4-95b3-a95a65ba69fc",
+  "batch_size": 3,
+  "tasks": [
+    {
+      "id": "a1b2c3d4-0000-4000-8000-000000000001",
+      "state": "pending",
+      "created_at": "2026-12-08T10:30:00Z",
+      "account_name": "test",
+      "input": {
+        "url": "https://publisher.example/review"
+      },
+      "batch_id": "4b0a90bf-c951-42e4-95b3-a95a65ba69fc",
+      "api_type": "extract"
+    },
+    {
+      "id": "a1b2c3d4-0000-4000-8000-000000000002",
+      "state": "pending",
+      "created_at": "2026-12-08T10:30:00Z",
+      "account_name": "test",
+      "input": null,
+      "batch_id": "4b0a90bf-c951-42e4-95b3-a95a65ba69fc",
+      "api_type": "extract"
+    },
+    {
+      "id": "a1b2c3d4-0000-4000-8000-000000000003",
+      "state": "pending",
+      "created_at": "2026-12-08T10:30:00Z",
+      "account_name": "test",
+      "input": {
+        "url": "https://slow.example/page"
+      },
+      "batch_id": "4b0a90bf-c951-42e4-95b3-a95a65ba69fc",
+      "api_type": "extract"
+    }
+  ]
+}

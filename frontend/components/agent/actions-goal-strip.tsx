@@ -1,8 +1,6 @@
 import { FigureStrip } from '@/components/ui/figure-strip';
 import { InfoHint } from '@/components/ui/info-hint';
-import { Inline } from '@/components/ui/layout';
 import { StatusMark } from '@/components/ui/status-mark';
-import { Text } from '@/components/ui/typography';
 import { formatCount } from '@/lib/format';
 import {
   ACTION_GOAL_HINT,
@@ -25,8 +23,8 @@ export function GoalStrip({
   return (
     <FigureStrip
       label="Goals"
-      twoLineLabels
       labelRole="body"
+      subLine
       segments={actionGoalSchema.options.map((goal) => {
         const entry = failed ? undefined : goals?.find((candidate) => candidate.goal === goal);
         const label = ACTION_GOAL_LABEL[goal];
@@ -35,14 +33,8 @@ export function GoalStrip({
           key: goal,
           label,
           loading: !failed && !goals,
-          value: entry ? (
-            <Inline as="span" align="baseline" title={phrase ?? undefined}>
-              <span className="shrink-0">{formatCount(entry.count)}</span>
-              <Text variant="caption" box="shrink" wrap="truncate">
-                {goalCountWords(goal, entry.count)}
-              </Text>
-            </Inline>
-          ) : null,
+          value: entry ? <span title={phrase ?? undefined}>{formatCount(entry.count)}</span> : null,
+          sub: entry ? goalCountWords(goal, entry.count) : undefined,
           missingState: 'unavailable',
           marker: (
             <>

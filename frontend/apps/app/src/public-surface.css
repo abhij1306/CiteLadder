@@ -47,6 +47,8 @@
   --ramp-amber-88-a35: oklch(88% 0.07 48 / 35%);
   --ramp-amber-91: oklch(91% 0.06 50);
   --ramp-amber-94_4: oklch(94.4% 0.04 58);
+  --color-face-from: var(--color-ground);
+  --color-face-to: color-mix(in oklch, var(--color-ground), var(--ramp-black) 3%);
 }
 
 :root[data-theme='dark'] {
@@ -97,6 +99,14 @@
 }
 
 :root[data-public-surface] {
+  --spacing-control-lg: 48px;
+  --spacing-control-coarse: var(--spacing-control-md);
+  --spacing-check: 16px;
+  --spacing-page-tabs: var(--spacing-control-md);
+  --spacing-sidebar: 248px;
+  --spacing-table-head: var(--spacing-control-md);
+  --spacing-gutter: 32px;
+  --spacing-popup-inset: 4px;
   --color-secondary-edge: var(--color-control-line);
   --marketing-nav-offset: calc(var(--nav-height) + env(safe-area-inset-top, 0px));
 }

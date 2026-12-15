@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 
 import { Button } from '@/components/ui/button';
+import { Icon } from '@/components/ui/icon';
 import { Inline } from '@/components/ui/layout';
 import { Tooltip } from '@/components/ui/tooltip';
 import { serverMessage } from '@/lib/api/mutation-notice';
 import { useCrawlBudget } from '@/lib/site-health/crawl-budget';
 import { siteHealthMutations, siteHealthQueries } from '@/lib/api/site-health-queries';
 import { pluralCount } from '@/lib/format';
+import { Rocket } from '@/lib/icons';
 import { useWorkspaceCapability } from '@/lib/project/project-scope';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 
@@ -133,6 +135,7 @@ function RerunAllButton({
           });
         }}
       >
+        <Icon icon={Rocket} />
         Re-run all
       </Button>
     </Tooltip>

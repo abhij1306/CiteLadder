@@ -36,6 +36,7 @@ const TARGETS: { readonly [K in ActionTargetKind]: ActionTargetModule<K> } = {
   prompt: plainTarget('prompt'),
   planned_page: plannedPageTarget,
   issue_family: issueFamilyTarget,
+  catalog: plainTarget('catalog'),
 };
 
 export type AgentTargetKind = (typeof p.AGENT_TARGET_KINDS)[number];
@@ -110,6 +111,8 @@ export function actionTargetOf(
       return target(member, key, 'product');
     case 'category':
       return target(member, key, 'category');
+    case 'catalog':
+      return target(member, key, 'catalog');
     case 'prompt':
       return target(member, key, 'prompt', { prompt: ref.prompt_id });
     case 'prompt_index':

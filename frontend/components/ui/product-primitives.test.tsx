@@ -389,7 +389,7 @@ describe('StateBlock', () => {
     rerender(
       <StateBlock
         kind="error"
-        error={new ApiError('Temporarily unavailable', 503, '')}
+        error={new ApiError({ message: 'Temporarily unavailable', status: 503, body: '' })}
         title="Couldn't load the issues"
         fallback="The request failed or timed out."
         onRetry={onRetry}

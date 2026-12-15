@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useState, type KeyboardEvent } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 
 import { RailFlyout } from '@/components/layout/sidebar-rail';
 import { Button } from '@/components/ui/button';
@@ -23,6 +23,7 @@ import { CHAT_ORIGIN_LABELS } from '@/lib/agent/handoff';
 import { isChatLiveTurnConnected, onLiveTurnClosed } from '@/lib/agent/live-turns';
 import { agentQueries, type AgentChatSummary } from '@/lib/api/agent';
 import { AGENT_CHAT_LIST_POLL_MS, AGENT_CHAT_SEARCH_DEBOUNCE_MS } from '@/lib/config/agent';
+import { useShownLocation } from '@/lib/navigation/pending-location';
 import { useProjectHref } from '@/lib/navigation/project-destination';
 import { useProjectContext } from '@/lib/project/project-context';
 import { useDebounced } from '@/lib/use-debounced';
@@ -78,7 +79,6 @@ function ChatListError({ onRetry }: Readonly<{ onRetry: () => void }>) {
       message={LOAD_FAILED}
       retry={
         <Button variant="quiet" onClick={onRetry}>
-          <Icon icon={RefreshCw} />
           Retry
         </Button>
       }
@@ -116,7 +116,7 @@ function ChatMeta({ chat }: Readonly<{ chat: AgentChatSummary }>) {
 export function ChatSection() {
   const list = useChatList();
   const projectHref = useProjectHref();
-  const pathname = useLocation().pathname ?? '';
+  const pathname = useShownLocation().pathname ?? '';
   const notice = chatListNotice(list);
   return (
     <HistoryList
@@ -162,7 +162,7 @@ function keepTyping(event: KeyboardEvent<HTMLInputElement>) {
 export function ChatsFlyout() {
   const list = useChatList();
   const projectHref = useProjectHref();
-  const pathname = useLocation().pathname ?? '';
+  const pathname = useShownLocation().pathname ?? '';
   const notice = chatListNotice(list);
   const current = pathname.startsWith('/agent/chats/');
   return (

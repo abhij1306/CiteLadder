@@ -35,6 +35,7 @@ import {
   loadCrawl,
   loadProjectedCrawl,
   rootFailure,
+  type Crawl,
 } from '../site-health/reads/crawl.ts';
 import { crawlProjection } from '../site-health/reads/crawl-projection.ts';
 import { dashboard } from '../site-health/reads/dashboard.ts';
@@ -74,7 +75,6 @@ const paging = {
   cursor: text,
 } as const;
 const flag = { scalar: { kind: 'bool' } } as const;
-const depth = { scalar: { kind: 'int', ge: 0 } } as const;
 const pageFilters = {
   status_filter: { ...text, alias: 'status' },
   monitored: flag,
@@ -83,8 +83,6 @@ const pageFilters = {
   rule: text,
   with_issues: flag,
   indexable: flag,
-  min_depth: depth,
-  max_depth: depth,
   score_role: { scalar: { kind: 'literal', values: PAGE_SCORE_ROLES } },
   max_score: { scalar: { kind: 'int', ge: 0, le: 100 } },
   sort: { scalar: { kind: 'literal', values: PAGE_SORTS }, default: 'status' },
@@ -120,8 +118,6 @@ function pageRowFilters(query: Omit<PageFilterQuery, 'sort'>): PageRowFilters {
     rule: query.rule || null,
     withIssues: query.with_issues,
     indexable: query.indexable,
-    minDepth: query.min_depth,
-    maxDepth: query.max_depth,
     score:
       query.score_role === null || query.max_score === null
         ? null
@@ -147,9 +143,9 @@ const issueFilters = (query: IssueFilterQuery): IssueFilters => ({
   pageKind: query.page_kind || null,
 });
 
-const readIssues = (db: Database, workspaceId: string, crawlId: string, query: IssuesQuery) =>
+const readIssues = (db: Database, crawl: Crawl, query: IssuesQuery) =>
   withCursor(
-    issues(db, workspaceId, crawlId, issueFilters(query), query, {
+    issues(db, crawl, issueFilters(query), query, {
       section: query.section ?? null,
       sort: query.sort,
     }),
@@ -370,9 +366,9 @@ export const siteHealthRoutes = [
     response: siteIssuesPageSchema,
     async handle({ c, db }, { path, query }) {
       const workspaceId = c.get('workspace').workspaceId;
-      const settled = isTerminal(await loadCrawl(db, workspaceId, path.crawl_id));
-      const page = await readIssues(db, workspaceId, path.crawl_id, query);
-      return settled ? revalidatable(c, page) : page;
+      const crawl = await loadCrawl(db, workspaceId, path.crawl_id);
+      const page = await readIssues(db, crawl, query);
+      return isTerminal(crawl) ? revalidatable(c, page) : page;
     },
   }),
   defineGetRoute({
@@ -462,7 +458,7 @@ export const siteHealthRoutes = [
     async handle({ c, db }, { path, query }) {
       const workspaceId = c.get('workspace').workspaceId;
       const crawl = await requireCurrentCrawl(db, workspaceId, path.project_id);
-      const page = { ...(await readIssues(db, workspaceId, crawl.id, query)), crawl_id: crawl.id };
+      const page = { ...(await readIssues(db, crawl, query)), crawl_id: crawl.id };
       return revalidatable(c, page);
     },
   }),

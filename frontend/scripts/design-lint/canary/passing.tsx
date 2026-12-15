@@ -26,3 +26,5 @@ function Glyph(_: Readonly<{ className: string }>) {
 function useFrame() {
   return { role: 'group' } as const;
 }
+
+export const HOVER_INK = 'text-caption hover:text-ink';

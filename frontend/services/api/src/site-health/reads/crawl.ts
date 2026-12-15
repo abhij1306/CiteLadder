@@ -13,8 +13,10 @@ import { WorkspaceScope } from '../../db/workspace-scope.ts';
 import { notFound } from '../../errors.ts';
 import { parseUuid } from '../../http/uuid.ts';
 import { isPageRerun, pageRerunSql } from '../page-rerun.ts';
+import { canonicalIdentity } from '../url-identity.ts';
 import { CRAWL_COLUMNS, type Crawl, type ProjectedCrawl } from '../site-task.ts';
 import { siteLevelRuleOf } from './rules.ts';
+import { botBlockCounts, botBlockShareReached } from '../task-outcome.ts';
 
 const reads = policy.site_health.reads;
 
@@ -31,6 +33,11 @@ export const isTerminal = (crawl: Crawl) => isTerminalCrawl(crawl.status);
 
 const crawlRow = (db: Database, workspaceId: string, crawlId: string) =>
   new WorkspaceScope(workspaceId).selectFrom(db, 'site_crawls').where('id', '=', crawlId);
+
+export async function crawlStatus(db: Database, workspaceId: string, crawlId: string) {
+  const row = await crawlRow(db, workspaceId, crawlId).select('status').executeTakeFirst();
+  return row?.status ?? null;
+}
 
 export async function loadCrawl(db: Database, workspaceId: string, crawlId: string) {
   const crawl = await crawlRow(db, workspaceId, crawlId).select(CRAWL_COLUMNS).executeTakeFirst();
@@ -116,7 +123,7 @@ function trackedPage(crawl: ViewCrawl, siteUrlId: RawBuilder<unknown>) {
 export function pageAuditsSql(crawl: ViewCrawl, page?: RawBuilder<unknown>) {
   const onePage = (column: string) => (page ? sql`and ${sql.ref(column)} = ${page}` : sql``);
   if (isPageRerun(crawl))
-    return sql`select distinct on (a.site_url_id) a.site_url_id, a.crawl_id, a.id as analysis_id
+    return sql`select distinct on (a.site_url_id) a.site_url_id, a.crawl_id, a.id as analysis_id, a.status
       from site_page_analyses a
       where a.workspace_id = ${crawl.workspace_id} and a.crawl_id = ${crawl.id} and a.is_current
         ${onePage('a.site_url_id')}
@@ -124,34 +131,74 @@ export function pageAuditsSql(crawl: ViewCrawl, page?: RawBuilder<unknown>) {
   const before = sql`coalesce(${nextSiteAudit(crawl)}, 'infinity'::timestamptz)`;
   const began = sql`(select ${auditAt('x')} from site_crawls x
     where x.workspace_id = ${crawl.workspace_id} and x.id = ${crawl.id})`;
-  return sql`select distinct on (v.site_url_id) v.site_url_id, v.crawl_id, v.analysis_id
+  return sql`select distinct on (v.site_url_id) v.site_url_id, v.crawl_id, v.analysis_id, v.status
     from (
       -- The crawl's own analyses.
-      select a.site_url_id, a.crawl_id, a.id as analysis_id, a.created_at, ${began} as audit_at
+      select a.site_url_id, a.crawl_id, a.id as analysis_id, a.status, a.created_at,
+        ${began} as audit_at
       from site_page_analyses a
       where a.workspace_id = ${crawl.workspace_id} and a.crawl_id = ${crawl.id} and a.is_current
         ${onePage('a.site_url_id')}
       union all
-      -- Other audits of tracked pages: those since the crawl began, and earlier
-      -- ones for a page the crawl never analyzed. Led by the project's other
-      -- crawls, so a project with one crawl reads nothing here.
-      select a.site_url_id, a.crawl_id, a.id as analysis_id, a.created_at, ${auditAt('c')} as audit_at
+      -- Audits of tracked pages since the crawl began. Led by the crawls that
+      -- began since, so the newest crawl reads nothing here.
+      select a.site_url_id, a.crawl_id, a.id as analysis_id, a.status, a.created_at,
+        ${auditAt('c')} as audit_at
       from site_crawls c
       join site_page_analyses a on a.workspace_id = c.workspace_id and a.crawl_id = c.id
         and a.is_current and a.finalized_at is not null
       where c.workspace_id = ${crawl.workspace_id} and c.project_id = ${crawl.project_id}
-        and c.id <> ${crawl.id} and ${auditAt('c')} < ${before} ${onePage('a.site_url_id')}
-        and ${trackedPage(crawl, sql.ref('a.site_url_id'))}
-        -- Uncorrelated, so the crawl's own pages are hashed once.
-        and (${auditAt('c')} >= ${began} or a.site_url_id not in (
-          select own.site_url_id from site_page_analyses own
-          where own.workspace_id = ${crawl.workspace_id} and own.crawl_id = ${crawl.id}
-            and own.is_current))
+        and c.id <> ${crawl.id} and ${auditAt('c')} >= ${began} and ${auditAt('c')} < ${before}
+        ${onePage('a.site_url_id')} and ${trackedPage(crawl, sql.ref('a.site_url_id'))}
+      union all
+      -- The latest earlier audit of each tracked page the crawl never analyzed,
+      -- looked up per page so the read never scans the project's history. The set
+      -- difference stays linear whatever a new crawl's row estimates are.
+      select e.site_url_id, e.crawl_id, e.analysis_id, e.status, e.created_at, e.audit_at
+      from (
+        select m.site_url_id from monitored_site_urls m
+        where m.workspace_id = ${crawl.workspace_id} and m.project_id = ${crawl.project_id}
+          and m.active and m.fill_order is not null ${onePage('m.site_url_id')}
+        except
+        select own.site_url_id from site_page_analyses own
+        where own.workspace_id = ${crawl.workspace_id} and own.crawl_id = ${crawl.id}
+          and own.is_current ${onePage('own.site_url_id')}
+      ) m
+      cross join lateral (
+        select a.site_url_id, a.crawl_id, a.id as analysis_id, a.status, a.created_at,
+          ${auditAt('c')} as audit_at
+        from site_page_analyses a
+        join site_crawls c on c.workspace_id = a.workspace_id and c.id = a.crawl_id
+        where a.workspace_id = ${crawl.workspace_id} and a.site_url_id = m.site_url_id
+          and a.is_current and a.finalized_at is not null
+          and c.project_id = ${crawl.project_id} and c.id <> ${crawl.id} and ${auditAt('c')} < ${began}
+        order by ${auditAt('c')} desc, a.created_at desc, a.id desc
+        limit 1
+      ) e
     ) v
     order by v.site_url_id, v.audit_at desc, v.created_at desc, v.analysis_id desc`;
 }
 
+export async function auditedPagesView(db: Database, crawl: ViewCrawl) {
+  if (isPageRerun(crawl)) return undefined;
+  const { rows } = await sql<{ crawl_id: string; site_url_id: string }>`
+    select v.crawl_id, v.site_url_id from (${pageAuditsSql(crawl)}) v`.execute(db);
+  const crawlIds = rows.map((row) => row.crawl_id);
+  const siteUrlIds = rows.map((row) => row.site_url_id);
+  return sql`(select * from unnest(${crawlIds}::uuid[], ${siteUrlIds}::uuid[])
+    as audited(crawl_id, site_url_id))`;
+}
+
 export function latestPagesQuery(db: Database, crawl: ViewCrawl) {
+  return analysedPagesQuery(db, crawl).where(
+    sql<boolean>`a.id = any(array(select v.analysis_id from (${pageAuditsSql(crawl)}) v))`,
+  );
+}
+
+export function analysedPagesQuery(
+  db: Database,
+  crawl: Pick<ViewCrawl, 'workspace_id' | 'project_id'>,
+) {
   return db
     .selectFrom('site_page_analyses as a')
     .innerJoin('site_fetch_artifacts as f', (join) =>
@@ -167,8 +214,7 @@ export function latestPagesQuery(db: Database, crawl: ViewCrawl) {
         .onRef('u.project_id', '=', 'a.project_id'),
     )
     .where('a.workspace_id', '=', crawl.workspace_id)
-    .where('a.project_id', '=', crawl.project_id)
-    .where('a.id', 'in', sql<string>`(select v.analysis_id from (${pageAuditsSql(crawl)}) v)`);
+    .where('a.project_id', '=', crawl.project_id);
 }
 
 export function viewIssuesSql(crawl: ViewCrawl, alias = 'i', view?: RawBuilder<unknown>) {
@@ -219,6 +265,7 @@ export async function foldingSiteCrawl(db: Database, rerun: Crawl): Promise<Craw
     .selectAll()
     .where(siteViewSql('site_crawls'))
     .where(sql<boolean>`(created_at, id) < (${rerun.created_at}::timestamptz, ${rerun.id}::uuid)`)
+    .limit(1)
     .executeTakeFirst();
   return crawl ?? null;
 }
@@ -258,11 +305,14 @@ export async function dashboardCrawl(
 ): Promise<ProjectedCrawl | null> {
   if (crawlId !== null) return loadProjectCrawl(db, workspaceId, projectId, crawlId);
   const crawls = siteCrawls(db, workspaceId, projectId).selectAll();
-  const active = await crawls.where('status', 'in', ACTIVE_CRAWL_STATUSES).executeTakeFirst();
+  const active = await crawls
+    .where('status', 'in', ACTIVE_CRAWL_STATUSES)
+    .limit(1)
+    .executeTakeFirst();
   if (active !== undefined) return active;
   return (
     (await currentSiteCrawl(db, workspaceId, projectId)) ??
-    (await crawls.executeTakeFirst()) ??
+    (await crawls.limit(1).executeTakeFirst()) ??
     null
   );
 }
@@ -337,6 +387,9 @@ const FAILURE_MESSAGES: Record<string, string> = {
   tls_cert_invalid: "The site's TLS certificate is invalid",
 };
 
+const BOT_BLOCK_STOP_MESSAGE =
+  "The site answered most of the crawler's page requests with a bot-protection challenge, so the crawl stopped early";
+
 export function failureMessage(code: string, statusCode: number | null, attempts: number | null) {
   const tries = Math.max(attempts ?? 0, 1);
   if ((code === 'http_4xx' || code === 'http_5xx') && statusCode !== null) {
@@ -349,15 +402,35 @@ export function failureMessage(code: string, statusCode: number | null, attempts
   return tries > 1 ? `${base} after ${tries} attempts` : base;
 }
 
+async function botBlockStop(workspace: WorkspaceScope, db: Database, crawl: Crawl) {
+  const counts = await workspace
+    .selectFrom(db, 'site_crawl_tasks')
+    .select(botBlockCounts('site_crawl_tasks'))
+    .where('crawl_id', '=', crawl.id)
+    .where('task_kind', '=', 'analyze')
+    .executeTakeFirstOrThrow();
+  if (!botBlockShareReached(counts)) return null;
+  const summary: FailureSummary = {
+    code: 'bot_blocked',
+    message: BOT_BLOCK_STOP_MESSAGE,
+    attempts: null,
+    status_code: null,
+    target_url: crawl.root_url,
+  };
+  return { summary, errors: [] };
+}
+
 export async function rootFailure(db: Database, crawl: Crawl) {
   if (crawl.status !== 'failed') return { summary: null, errors: [] };
   const workspace = new WorkspaceScope(crawl.workspace_id);
+  const stop = await botBlockStop(workspace, db, crawl);
+  if (stop) return stop;
   const task = await workspace
     .selectFrom(db, 'site_crawl_tasks')
     .select(['id', 'status', 'error_code', 'attempt_count', 'requested_url'])
     .where('crawl_id', '=', crawl.id)
-    .where('task_kind', '=', 'discover')
-    .where('depth', '=', 0)
+    .where('task_kind', '=', 'analyze')
+    .where('url_hash', '=', canonicalIdentity(crawl.root_url).hash)
     .orderBy('generation', 'desc')
     .orderBy('created_at', 'desc')
     .executeTakeFirst();

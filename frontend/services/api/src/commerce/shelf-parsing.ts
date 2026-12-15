@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { auditPolicy } from '../audits/config.ts';
-import { casefold } from '../casefold.ts';
 import { canonicalPage } from '../page-identity.ts';
 import { AMOUNT_CHARACTERS, localizedPrice } from './projection-facts.ts';
 import { onlyOf } from '../lists.ts';
@@ -8,6 +7,8 @@ import { domainMatches } from '../analysis/domains.ts';
 import { stripTrailing } from '../text-order.ts';
 import { failureFacts, getLogger } from '../logging.ts';
 import { fitsIndexKey } from '../db/index-key.ts';
+import { sourcePatterns } from '../config/source-patterns.ts';
+import { policy } from '../config.ts';
 
 export const shelfPolicy = auditPolicy.commerce_shelf;
 export const boundedText = (text: string, limit: number) => [...text].slice(0, limit).join('');
@@ -17,19 +18,32 @@ type RecommendationSpan = {
   orderObservable: boolean;
   listed: boolean;
 };
+function listItem(line: string): RecommendationSpan | null {
+  const [, rank, ordered] = /^(\d{1,2})[.)]\s+(\S.*)$/u.exec(line) ?? [];
+  if (ordered !== undefined)
+    return { text: ordered.trim(), rank: Number(rank), orderObservable: true, listed: true };
+  const [, bullet] = /^[-*•]\s+(\S.*)$/u.exec(line) ?? [];
+  return bullet === undefined
+    ? null
+    : { text: bullet.trim(), rank: null, orderObservable: false, listed: true };
+}
 function recommendationSpans(answer: string): RecommendationSpan[] {
   const spans: RecommendationSpan[] = [];
+  let open = false;
+  let gap = false;
   for (const line of answer.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/u)) {
     const cleaned = line.trim();
-    if (!cleaned) continue;
-    const [, rank, ordered] = /^(\d{1,2})[.)]\s+(\S.*)$/u.exec(cleaned) ?? [];
-    const [, bullet] = /^[-*•]\s+(\S.*)$/u.exec(cleaned) ?? [];
+    if (!cleaned) {
+      gap = true;
+      continue;
+    }
+    const item = listItem(cleaned);
+    const continues: boolean = open && !(gap && cleaned === line.trimEnd());
+    gap = false;
     const last = spans.at(-1);
-    if (ordered !== undefined)
-      spans.push({ text: ordered.trim(), rank: Number(rank), orderObservable: true, listed: true });
-    else if (bullet !== undefined)
-      spans.push({ text: bullet.trim(), rank: null, orderObservable: false, listed: true });
-    else if (last) last.text += ` ${cleaned}`;
+    if (item) spans.push(item);
+    else if (last && continues) last.text += ` ${cleaned}`;
+    open = item !== null || continues;
   }
   if (spans.length) return spans.slice(0, shelfPolicy.span_limit);
   const prose = answer
@@ -45,12 +59,6 @@ function recommendationSpans(answer: string): RecommendationSpan[] {
   }));
 }
 
-function normalize(value: string) {
-  return casefold(value)
-    .replaceAll(/[^\p{L}\p{N}_]+/gu, ' ')
-    .trim()
-    .replaceAll(/\s+/gu, ' ');
-}
 export const productSchema = z.object({
   id: z.uuid(),
   canonical_url: z.string(),
@@ -86,9 +94,14 @@ export const frozenTargetSchema = z.object({
 });
 export type FrozenShelfTarget = z.output<typeof frozenTargetSchema>;
 export type ShelfCatalog = Pick<FrozenShelfTarget, 'products' | 'approved_competitors'>;
-type FrozenProduct = FrozenShelfTarget['products'][number];
+export type FrozenProduct = FrozenShelfTarget['products'][number];
 export type ShelfMatch =
-  | { product: FrozenProduct; competitor: null; confidence: number }
+  | {
+      product: FrozenProduct;
+      competitor: null;
+      confidence: number;
+      twins: readonly FrozenProduct[];
+    }
   | { product: null; competitor: FrozenShelfTarget['approved_competitors'][number]; confidence: 1 }
   | { product: null; competitor: null; confidence: 0 };
 export const NO_MATCH: ShelfMatch = { product: null, competitor: null, confidence: 0 };
@@ -99,108 +112,20 @@ export function matchPageUrl(url: string, target: ShelfCatalog): ShelfMatch {
   const product = target.products.find((row) =>
     [row.canonical_url, ...row.page_urls].some((url) => canonicalPage(url) === page),
   );
-  if (product) return { product, competitor: null, confidence: 1 };
+  if (product) return { product, competitor: null, confidence: 1, twins: [] };
   const competitor = target.approved_competitors.find(
     (row) => canonicalPage(row.canonical_url) === page,
   );
   return competitor ? { product: null, competitor, confidence: 1 } : NO_MATCH;
 }
 
-export function matchRecommendation(text: string, target: ShelfCatalog): ShelfMatch {
-  const haystack = ` ${normalize(text)} `;
-  const at = (value: string | null | undefined) => {
-    const needle = normalize(value ?? '');
-    if (needle.length < shelfPolicy.match_min_chars) return Infinity;
-    const index = haystack.indexOf(` ${needle} `);
-    return index < 0 ? Infinity : index;
-  };
-  const first = (values: Array<string | null | undefined>) => Math.min(...values.map(at));
-  let best = { index: Infinity, match: NO_MATCH };
-  const consider = (index: number, match: ShelfMatch) => {
-    if (index < best.index) best = { index, match };
-  };
-  for (const product of target.products) {
-    const ids = [
-      product.canonical_url,
-      ...product.page_urls,
-      product.gtin,
-      product.sku,
-      product.mpn,
-    ];
-    consider(first([...ids, product.name]), { product, competitor: null, confidence: 1 });
-    consider(modelIndex(haystack, product), {
-      product,
-      competitor: null,
-      confidence: shelfPolicy.model_name_match_confidence,
-    });
-    const brand = at(product.brand);
-    if (
-      brand < Infinity &&
-      distinctiveAttributes(product, target).some((value) => at(value) < Infinity)
-    )
-      consider(brand, {
-        product,
-        competitor: null,
-        confidence: shelfPolicy.brand_attribute_match_confidence,
-      });
-  }
-  for (const competitor of target.approved_competitors)
-    consider(first([competitor.canonical_url, competitor.product_name, competitor.brand_name]), {
-      product: null,
-      competitor,
-      confidence: 1,
-    });
-  return best.match;
-}
-
-const qualifiers = new Set<string>(shelfPolicy.name_qualifiers);
-function modelIndex(haystack: string, product: FrozenProduct) {
-  const name = modelName(product);
-  const hits = name
-    ? [name, `${name}s`].map((value) => haystack.indexOf(` ${value} `)).filter((at) => at >= 0)
-    : [];
-  if (!hits.length) return Infinity;
-  const index = Math.min(...hits);
-  const before = haystack
-    .slice(0, index)
-    .split(' ')
-    .filter((word) => word && word !== 's');
-  const qualifier = before.at(-1) ?? '';
-  const own = new Set(normalize(product.name).split(' '));
-  return qualifiers.has(qualifier) && !own.has(qualifier) ? Infinity : index;
-}
-function modelName(product: FrozenProduct) {
-  const words = normalize(product.name.replaceAll(/['’]s\b/giu, '')).split(' ');
-  const brand = normalize(product.brand).split(' ').filter(Boolean);
-  const branded = brand.length && brand.every((word, index) => words[index] === word);
-  const model = words.slice(branded ? brand.length : 0).filter((word) => !qualifiers.has(word));
-  return model.length >= 2 ? model.join(' ') : '';
-}
-
-function distinctiveAttributes(product: FrozenProduct, target: ShelfCatalog) {
-  const textual = (row: FrozenProduct) =>
-    Object.values(row.attributes).flatMap((value) => {
-      const normalized = typeof value === 'string' ? normalize(value) : '';
-      return /\p{L}/u.test(normalized) && normalized.length >= shelfPolicy.attribute_min_chars
-        ? [normalized]
-        : [];
-    });
-  const brand = normalize(product.brand);
-  const shared = new Set(
-    target.products
-      .filter((row) => row.id !== product.id && normalize(row.brand) === brand)
-      .flatMap(textual),
-  );
-  return textual(product).filter((value) => !shared.has(value));
-}
-
 const resolvedRecommendationSchema = z.object({
   span: z.number().int().nonnegative(),
+  kind: z.enum(['product', 'brand']).default('product'),
   title: z.string().min(1).max(512),
   brand: z.string().max(255).default(''),
   product_url: z.string().max(2048).default(''),
   merchant_url: z.string().max(2048).default(''),
-  surface_kind: z.enum(['recommendation', 'shopping_result']).default('recommendation'),
 });
 export const resolvedBatchSchema = z.object({
   recommendations: z.array(resolvedRecommendationSchema),
@@ -213,75 +138,139 @@ export type PreparedRecommendation = {
   resolved: ResolvedRecommendation | null;
   model: string;
   outcome: ResolverOutcome;
+  shared: boolean;
 };
+type AnswerExtraction = { model: string; spans: string[]; items: ResolvedRecommendation[] };
+export type PreparedAnswer = {
+  recommendations: PreparedRecommendation[];
+  extraction: AnswerExtraction | null;
+};
+type ExtractionSource = { resolver?: ShelfResolver };
 
 const hasProductSignal = (span: RecommendationSpan) =>
   span.listed ||
   /https?:\/\/|[$£€₹]\s*\d|\b(?:AUD|USD|CAD|NZD|GBP|EUR|INR)\s*\d/iu.test(span.text) ||
   /\s\p{Lu}\p{L}/u.test(span.text);
 
+async function extract(
+  texts: string[],
+  { resolver }: ExtractionSource,
+): Promise<{ extraction: AnswerExtraction | null; failed: boolean; shared: Set<number> }> {
+  if (!resolver || !texts.length) return { extraction: null, failed: false, shared: new Set() };
+  const startedAt = performance.now();
+  try {
+    const batch = resolvedBatchSchema.parse(await resolver.resolve(texts));
+    const valid = batch.recommendations.filter((item) => item.span < texts.length);
+    const spanOf = valid.map((item) => item.span);
+    const shared = new Set(spanOf.filter((span, index) => spanOf.indexOf(span) !== index));
+    return {
+      extraction: {
+        model: resolver.model,
+        spans: texts,
+        items: valid.slice(0, shelfPolicy.result_limit),
+      },
+      failed: false,
+      shared,
+    };
+  } catch (error) {
+    getLogger('commerce.shelf').warning('commerce_shelf_resolution_failed', {
+      model: resolver.model,
+      spans: texts.length,
+      ...failureFacts(error),
+      elapsed_ms: Math.round(performance.now() - startedAt),
+    });
+    return { extraction: null, failed: true, shared: new Set() };
+  }
+}
+
 export async function prepareRecommendations(
   answer: string,
-  target: ShelfCatalog,
-  resolver?: ShelfResolver,
-): Promise<PreparedRecommendation[]> {
+  source: ExtractionSource = {},
+): Promise<PreparedAnswer> {
   const spans = recommendationSpans(answer);
-  const pending = spans.filter((span) => {
-    const match = matchRecommendation(span.text, target);
-    return !match.product && !match.competitor && hasProductSignal(span);
-  });
-  const resolved = new Map<RecommendationSpan, ResolvedRecommendation[]>();
-  let failed = false;
-  if (resolver && pending.length) {
-    const startedAt = performance.now();
-    try {
-      const batch = resolvedBatchSchema.parse(
-        await resolver.resolve(
-          pending.map((span) => boundedText(span.text, shelfPolicy.span_chars)),
-        ),
-      );
-      for (const item of batch.recommendations.slice(0, shelfPolicy.result_limit)) {
-        const span = pending[item.span];
-        if (span) resolved.set(span, [...(resolved.get(span) ?? []), item]);
-      }
-    } catch (error) {
-      getLogger('commerce.shelf').warning('commerce_shelf_resolution_failed', {
-        model: resolver.model,
-        spans: pending.length,
-        ...failureFacts(error),
-        elapsed_ms: Math.round(performance.now() - startedAt),
-      });
-      failed = true;
-    }
-  }
+  const signalled = spans.filter(hasProductSignal);
+  const texts = signalled.map((span) => boundedText(span.text, shelfPolicy.span_chars));
+  const { extraction, failed, shared } = await extract(texts, source);
+  const model = extraction?.model ?? source.resolver?.model ?? '';
   const unresolved = (span: RecommendationSpan): PreparedRecommendation => {
-    if (!pending.includes(span)) return { span, resolved: null, model: '', outcome: 'not_needed' };
-    if (!resolver) return { span, resolved: null, model: '', outcome: 'unavailable' };
-    return { span, resolved: null, model: resolver.model, outcome: failed ? 'failed' : 'omitted' };
+    if (!signalled.includes(span))
+      return { span, resolved: null, model: '', outcome: 'not_needed', shared: false };
+    if (extraction) return { span, resolved: null, model, outcome: 'omitted', shared: false };
+    const outcome = failed ? 'failed' : 'unavailable';
+    return { span, resolved: null, model, outcome, shared: false };
   };
-  return spans.flatMap((span): PreparedRecommendation[] => {
-    const items = resolved.get(span);
-    if (!resolver || !items?.length) return [unresolved(span)];
+  const recommendations = spans.flatMap((span): PreparedRecommendation[] => {
+    const index = signalled.indexOf(span);
+    const items = extraction?.items.filter((item) => index >= 0 && item.span === index) ?? [];
+    if (!items.length) return [unresolved(span)];
     const shown = items.length > 1 ? { ...span, rank: null, orderObservable: false } : span;
     return items.map((item): PreparedRecommendation => ({
       span: shown,
       resolved: item,
-      model: resolver.model,
+      model,
       outcome: 'resolved',
+      shared: shared.has(index),
     }));
   });
+  return { recommendations, extraction };
 }
 
+export const NO_PRICE = { price: null, currency: '' };
 const OBSERVED_PRICE = new RegExp(
   String.raw`([$£€₹]|AUD|USD|CAD|NZD|GBP|EUR|INR)\s*(\d[${AMOUNT_CHARACTERS}]*)`,
-  'iu',
+  'giu',
 );
+const LINKED_TEXT = /\[([^\]]{0,512})\]\([^)]{0,2048}\)|\[([^\]]{0,512})$|https?:\/\/\S+/giu;
+const QUOTED_TEXT = /["“][^"”\n]{0,512}(?:["”]|$)/gu;
+const nameQualifiers = new Set<string>(shelfPolicy.name_qualifiers);
+function nameAt(lower: string, name: string) {
+  const words = name
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter((word) => word && !nameQualifiers.has(word.replaceAll(/['’]/gu, '')));
+  for (let end = words.length; end > 0; end--) {
+    const lead = words.slice(0, end).join(' ');
+    if (lead.length < shelfPolicy.match_min_chars) break;
+    const at = lower.indexOf(lead);
+    if (at >= 0) return at;
+  }
+  return -1;
+}
+const blank = (text: string) => ' '.repeat(text.length);
+function priceClause(span: string, name: string) {
+  const labelled = span.replace(LINKED_TEXT, (link, label?: string, open?: string) =>
+    ` ${label ?? open ?? ''}`.padEnd(link.length),
+  );
+  const text = span.replace(LINKED_TEXT, blank).replace(QUOTED_TEXT, blank);
+  const lower = text.toLowerCase();
+  const from = name.trim() ? nameAt(labelled.toLowerCase(), name) : 0;
+  if (from < 0) return '';
+  const ends = shelfPolicy.price_clause_breaks
+    .map((token) => lower.indexOf(token, from))
+    .filter((end) => end >= 0);
+  return text.slice(from, Math.min(text.length, ...ends));
+}
+const RANGE_END = /^\s*(?:[-–—]|to\s)\s*(?:[$£€₹]\s*)?\d/iu;
+const QUALIFIER_WINDOW = 12;
+const qualifiedAmount = (text: string, match: RegExpExecArray) => {
+  const end = match.index + match[0].length;
+  const around =
+    ` ${text.slice(Math.max(0, match.index - QUALIFIER_WINDOW), match.index)} | ${text.slice(end, end + QUALIFIER_WINDOW)} `.toLowerCase();
+  return (
+    RANGE_END.test(text.slice(end)) ||
+    policy.commerce.ambiguous_price_tokens.some((token) => around.includes(token))
+  );
+};
 export function observedPrice(
   span: string,
   locale: string,
+  name = '',
 ): { price: number | null; currency: string } {
-  const [, symbol, amount] = OBSERVED_PRICE.exec(span) ?? [];
-  if (symbol === undefined || amount === undefined) return { price: null, currency: '' };
+  const text = priceClause(span, name);
+  const [only, ...more] = text.matchAll(OBSERVED_PRICE);
+  const [, symbol, amount] = only ?? [];
+  if (!only || symbol === undefined || amount === undefined) return NO_PRICE;
+  if (more.length || qualifiedAmount(text, only)) return NO_PRICE;
   const marker = symbol.toUpperCase();
   const currencies = new Set(
     locale
@@ -299,13 +288,38 @@ export function observedPrice(
       : ({ '£': 'GBP', '€': 'EUR', '₹': 'INR' }[marker] ?? marker);
   return { price: localizedPrice(amount), currency };
 }
-export function observedMerchant(span: string, resolved?: string) {
-  const url = resolved?.trim() || /https?:\/\/[^\s)\]}>,]+/iu.exec(span)?.[0] || '';
-  try {
-    return { url, domain: new URL(url).hostname.toLowerCase() };
-  } catch {
-    return { url, domain: '' };
-  }
+const answerCarries = (answer: string, canonical: string) =>
+  (answer.match(/https?:\/\/[^\s)\]}>,"']+/giu) ?? []).some(
+    (value) => canonicalPage(stripTrailing(value, '.;:!?')) === canonical,
+  );
+const NO_MERCHANT = { url: '', domain: '' };
+const nonSellerHosts = [
+  ...shelfPolicy.non_pdp_hosts,
+  ...sourcePatterns.SOURCE_CLASS_DOMAIN_TABLES.flatMap(([, domains]) => domains),
+];
+export const nonSellerHost = (hostname: string) =>
+  nonSellerHosts.some((domain) => domainMatches(hostname, domain));
+const retailerHost = (hostname: string) =>
+  policy.commerce.marketplaces.retailer_domains.some((domain) => domainMatches(hostname, domain));
+const sellerPath = (pathname: string) =>
+  shelfPolicy.seller_paths.some((token) => pathname.toLowerCase().includes(token));
+export function sellerMerchant(
+  url: string,
+  evidence: { answer: string; citations: string[]; sellerHosts: string[] },
+): { url: string; domain: string } {
+  const trimmed = url.trim();
+  const canonical = canonicalPage(trimmed);
+  if (!canonical || !answerCarries(evidence.answer, canonical)) return NO_MERCHANT;
+  if (evidence.citations.some((value) => canonicalPage(value) === canonical)) return NO_MERCHANT;
+  const parsed = new URL(canonical);
+  if (nonSellerHost(parsed.hostname)) return NO_MERCHANT;
+  if (shelfPolicy.excluded_paths.some((token) => parsed.pathname.toLowerCase().includes(token)))
+    return NO_MERCHANT;
+  const seller =
+    retailerHost(parsed.hostname) ||
+    sellerPath(parsed.pathname) ||
+    evidence.sellerHosts.some((domain) => domainMatches(parsed.hostname, domain));
+  return seller ? { url: trimmed, domain: parsed.hostname.toLowerCase() } : NO_MERCHANT;
 }
 export function resolvedCompetitorUrl(
   url: string,
@@ -314,10 +328,9 @@ export function resolvedCompetitorUrl(
   const canonical = canonicalPage(url);
   if (!canonical || evidence.citations.some((value) => canonicalPage(value) === canonical))
     return null;
-  const inAnswer = (evidence.answer.match(/https?:\/\/[^\s)\]}>,"']+/giu) ?? []).some(
-    (value) => canonicalPage(stripTrailing(value, '.;:!?')) === canonical,
-  );
-  return inAnswer ? competitorPageUrl(canonical, evidence.ownedHosts) : null;
+  return answerCarries(evidence.answer, canonical)
+    ? competitorPageUrl(canonical, evidence.ownedHosts)
+    : null;
 }
 export function competitorPageUrl(url: string, ownedHosts: string[]): string | null {
   const canonical = canonicalPage(url);

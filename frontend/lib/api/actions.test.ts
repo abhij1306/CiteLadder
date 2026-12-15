@@ -60,9 +60,11 @@ describe('Action declaration', () => {
       }),
     );
     const stored = await actionsApi.declare(
-      ACTION,
-      { output_revision_id: REVISION, declared_implemented_at: NOW },
-      'declare-once',
+      {
+        actionId: ACTION,
+        input: { output_revision_id: REVISION, declared_implemented_at: NOW },
+        idempotencyKey: 'declare-once',
+      },
       { workspaceId: WORKSPACE },
     );
 

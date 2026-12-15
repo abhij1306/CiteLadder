@@ -27,7 +27,8 @@ import {
 import { compareText } from '../src/text-order.ts';
 import { resolveDuplicateAliases } from '../src/site-health/canonical-alias.ts';
 import { assessCoverage, type CoverageSignals } from '../src/site-health/coverage.ts';
-import { RefreshCadence } from '../src/site-health/refresh-cadence.ts';
+import { crawlCadences, RefreshCadence } from '../src/site-health/refresh-cadence.ts';
+import { siteWorkerSettings } from '../src/site-health/runtime.ts';
 import { eligibilityState } from '../src/site-health/snapshot-eligibility.ts';
 
 const canonical = (declarations: string[], changes = {}) =>
@@ -549,16 +550,11 @@ describe('crawl-wide canonical alias resolution', () => {
 });
 
 const signals = (changes: Partial<CoverageSignals> = {}): CoverageSignals => ({
-  sampleMode: false,
   cancelled: false,
   discoveryStatus: 'completed',
   requestedPageLimit: 50,
-  frontierLimit: 0,
   admittedUrlCount: 10,
   observationCount: 10,
-  pendingFrontierCount: 0,
-  discoveryTaskCount: 3,
-  failedDiscoveryTaskCount: 0,
   analyzedUrlCount: 10,
   failedUrlCount: 0,
   automaticLimit: 0,
@@ -566,25 +562,10 @@ const signals = (changes: Partial<CoverageSignals> = {}): CoverageSignals => ({
 });
 
 describe('crawl coverage', () => {
-  it('is complete only for an exhausted frontier below every limit', () => {
-    expect(assessCoverage(signals())).toMatchObject({
-      state: 'complete',
-      evidence: { reasons: ['frontier_exhausted'] },
-    });
-  });
-
-  it('is complete when a site with exactly the requested page limit exhausted its frontier', () => {
-    expect(assessCoverage(signals({ admittedUrlCount: 50 }))).toMatchObject({
-      state: 'complete',
-      evidence: { reasons: ['frontier_exhausted'] },
-    });
-  });
-
   it('covers a sitemap crawl only when it read the whole sitemap and audits every URL it lists', () => {
     const sitemap = (discovered: number, tracked: number, short = {}) =>
       assessCoverage(
         signals({
-          discoveryTaskCount: 0,
           sitemap: { discovered, tracked, limitReached: false, unreadDocuments: 0, ...short },
         }),
       );
@@ -601,21 +582,37 @@ describe('crawl coverage', () => {
     ]);
   });
 
-  it('is partial when a limit, pending frontier or explicit bound cut discovery short', () => {
-    expect(
-      assessCoverage(signals({ admittedUrlCount: 50, pendingFrontierCount: 4 })).evidence.reasons,
-    ).toEqual(['requested_page_limit_reached', 'frontier_not_exhausted']);
-    expect(assessCoverage(signals({ pendingFrontierCount: 1 })).state).toBe('partial');
-    expect(assessCoverage(signals({ cancelled: true })).evidence.reasons).toEqual([
+  it('covers a mapped crawl only when the map listed the whole site and every URL is audited', () => {
+    const map = (discovered: number, tracked: number, short = {}) =>
+      assessCoverage(
+        signals({ map: { discovered, tracked, failed: false, partial: false, ...short } }),
+      );
+    expect(map(3, 3)).toMatchObject({
+      state: 'complete',
+      evidence: { reasons: ['url_map_exhausted'] },
+    });
+    expect(map(10, 3).evidence.reasons).toEqual(['tracked_pages_below_site']);
+    expect(map(3, 3, { partial: true }).evidence.reasons).toEqual(['url_map_partial']);
+    expect(map(0, 0, { failed: true })).toMatchObject({
+      state: 'partial',
+      evidence: { reasons: ['url_map_failed'] },
+    });
+  });
+
+  it('is partial when nothing listed the site or the crawl was stopped', () => {
+    expect(assessCoverage(signals()).evidence.reasons).toEqual(['discovery_bounded_or_stopped']);
+    const listed = { discovered: 3, tracked: 3, failed: false, partial: false };
+    expect(assessCoverage(signals({ cancelled: true, map: listed })).evidence.reasons).toEqual([
       'discovery_bounded_or_stopped',
     ]);
   });
 
-  it('is unknown, not complete, when discovery failed or observed nothing', () => {
-    expect(assessCoverage(signals({ failedDiscoveryTaskCount: 1 })).state).toBe('unknown');
-    expect(assessCoverage(signals({ observationCount: 0 })).evidence.reasons).toEqual([
-      'no_observed_urls',
-    ]);
+  it('is unknown, not complete, when a listed crawl observed nothing', () => {
+    const listed = { discovered: 0, tracked: 0, failed: false, partial: false };
+    expect(assessCoverage(signals({ observationCount: 0, map: listed }))).toMatchObject({
+      state: 'unknown',
+      evidence: { reasons: ['no_observed_urls'] },
+    });
   });
 });
 
@@ -706,6 +703,34 @@ describe('live score refresh cadence', () => {
     expect(gate.admits('small', { now: 31_000, pages: 1999 })).toBe(true);
     expect(gate.admits('large', { now: 31_000, pages: 2000 })).toBe(false);
     expect(gate.admits('large', { now: 121_000, pages: 2000 })).toBe(true);
+  });
+
+  it('spaces page-count refreshes and issue publications by time once the crawl is large', () => {
+    const cadences = crawlCadences({
+      ...siteWorkerSettings({}).scoreRefresh,
+      pageInterval: 10,
+      pageFraction: 0,
+      minIntervalSeconds: 30,
+      largePages: 2000,
+      largeIntervalSeconds: 120,
+      issuePages: 50,
+    });
+    const run = (pages: number, now: number) =>
+      Array.from({ length: 60 }, () => [
+        cadences.score.admits(String(pages), { now, pages }),
+        cadences.issues.admits(String(pages), { now, pages }),
+      ]).filter(([score, issues]) => score || issues).length;
+    expect([run(1999, 0), run(1999, 1000)]).toEqual([6, 6]);
+    expect([run(2000, 0), run(2000, 1000), run(2000, 121_000)]).toEqual([1, 0, 1]);
+    const timed = crawlCadences(siteWorkerSettings({}).scoreRefresh).score;
+    const due = [0, 1000, 29_000, 31_000, 45_000, 62_000].map((now) =>
+      timed.admits('default', { now, pages: 500 }),
+    );
+    expect(due).toEqual([true, false, false, true, false, true]);
+    const spacedOnly = cadence({ largePages: 2000, largeIntervalSeconds: 120, pageInterval: 0 });
+    spacedOnly.admits('crawl', { now: 0, pages: 2000 });
+    expect(spacedOnly.admits('crawl', { now: 1000, pages: 2000 })).toBe(false);
+    expect(spacedOnly.admits('crawl', { now: 121_000, pages: 2000 })).toBe(true);
   });
 });
 

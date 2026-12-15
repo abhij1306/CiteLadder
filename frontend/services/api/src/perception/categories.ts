@@ -1,4 +1,4 @@
-import { countedMatches } from '../analysis/entity-assessment.ts';
+import { countedMatches } from '../analysis/aliases.ts';
 import type { PerceptionPolicy } from '../config/perception.ts';
 import type { Database } from '../db/database.ts';
 import { cleanName, lockThemes, nameKey, saveModelThemes } from '../projects/themes.ts';

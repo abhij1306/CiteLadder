@@ -27,15 +27,19 @@ describe('measurement history', () => {
       ...point(0.5, 'panel-a', '2026-11-01T02:00:00Z'),
       audit_id: '11111111-1111-4111-8111-111111111111',
     };
-    const [day, instant] = toChartPoints([bucket, run], 'sov', 'America/New_York');
+    const [day, instant] = toChartPoints({
+      points: [bucket, run],
+      metric: 'sov',
+      timeZone: 'America/New_York',
+    });
     expect(day).toMatchObject({ label: 'Nov 1', dateLabel: 'Nov 1, 2026' });
     expect(instant).toMatchObject({ label: 'Oct 31', dateLabel: 'Oct 31, 2026' });
   });
   it('preserves precision and elapsed time', () => {
-    const points = toChartPoints(
-      [point(0.201), point(0.204, 'panel-a', '2026-07-04T00:00:00Z')],
-      'brand_mention_rate',
-    );
+    const points = toChartPoints({
+      points: [point(0.201), point(0.204, 'panel-a', '2026-07-04T00:00:00Z')],
+      metric: 'brand_mention_rate',
+    });
     const [first, second] = points;
     expect(second!.value! - first!.value!).toBeCloseTo(0.3);
     expect(second!.timestamp! - first!.timestamp!).toBe(3 * 24 * 60 * 60 * 1000);
@@ -43,21 +47,26 @@ describe('measurement history', () => {
   });
 
   it('preserves unavailable observations separately from measured zero', () => {
-    const points = toChartPoints([point(0), point(null), point(0.7)], 'brand_mention_rate');
+    const points = toChartPoints({
+      points: [point(0), point(null), point(0.7)],
+      metric: 'brand_mention_rate',
+    });
     expect(points.map((item) => item.value)).toEqual([0, null, 70]);
   });
 
   it('breaks at changed and unknown identities', () => {
-    const points = toChartPoints(
-      [point(0.5), point(0.6, 'panel-b'), point(0.7, null), point(0.8, null)],
-      'brand_mention_rate',
-    );
+    const points = toChartPoints({
+      points: [point(0.5), point(0.6, 'panel-b'), point(0.7, null), point(0.8, null)],
+      metric: 'brand_mention_rate',
+    });
     expect(points.slice(1).every((item) => item.breakBefore)).toBe(true);
   });
 
   it('breaks at scoring changes even when the panel is unchanged', () => {
     const changed = { ...point(0.6), scoring_rule_versions: ['v2'] };
-    expect(toChartPoints([point(0.5), changed], 'sov')[1]?.breakBefore).toBe(true);
+    expect(toChartPoints({ points: [point(0.5), changed], metric: 'sov' })[1]?.breakBefore).toBe(
+      true,
+    );
   });
 
   it("plots win rate and sentiment from the brand's own row, gapping sentiment under the classified minimum", () => {
@@ -79,8 +88,8 @@ describe('measurement history', () => {
       { ...point(0.5), rankings: [] },
     ] as VisibilityTrendPoint[];
     expect([
-      toChartPoints(points, 'win_rate').map((item) => item.value),
-      toChartPoints(points, 'sentiment').map((item) => item.value),
+      toChartPoints({ points, metric: 'win_rate' }).map((item) => item.value),
+      toChartPoints({ points, metric: 'sentiment' }).map((item) => item.value),
     ]).toEqual([
       [25, null, null],
       [50, null, null],
@@ -88,7 +97,7 @@ describe('measurement history', () => {
   });
 
   it('returns no fabricated points for empty history', () => {
-    expect(toChartPoints([], 'sov')).toEqual([]);
+    expect(toChartPoints({ points: [], metric: 'sov' })).toEqual([]);
   });
 });
 

@@ -103,17 +103,15 @@ async function apiErrorFrom(response: Response, requestId: string): Promise<ApiE
     if (isTimeoutError(error)) throw timeoutApiError(requestId);
     throw error;
   });
-  return new ApiError(
-    parsed.message,
-    response.status,
-    parsed.raw,
-    response.headers.get('x-request-id') ?? parsed.requestId ?? requestId,
-    {
-      code: parsed.code,
-      retryable: parsed.retryable,
-      retryAfterSeconds: retryAfterWholeSeconds(response.headers.get('retry-after')),
-    },
-  );
+  return new ApiError({
+    message: parsed.message,
+    status: response.status,
+    body: parsed.raw,
+    requestId: response.headers.get('x-request-id') ?? parsed.requestId ?? requestId,
+    code: parsed.code,
+    retryable: parsed.retryable,
+    retryAfterSeconds: retryAfterWholeSeconds(response.headers.get('retry-after')),
+  });
 }
 
 function finalRequestError(error: unknown, requestId: string): Error {
@@ -121,12 +119,17 @@ function finalRequestError(error: unknown, requestId: string): Error {
   return error instanceof Error ? error : new Error('Failed to reach API.');
 }
 
-function shouldRetryRequest(
-  error: unknown,
-  attempt: number,
-  maxAttempts: number,
-  options: InternalRequestOptions,
-): boolean {
+function shouldRetryRequest({
+  error,
+  attempt,
+  maxAttempts,
+  options,
+}: Readonly<{
+  error: unknown;
+  attempt: number;
+  maxAttempts: number;
+  options: InternalRequestOptions;
+}>): boolean {
   return !(
     error instanceof ApiError ||
     isAbortError(error) ||
@@ -147,7 +150,7 @@ async function requestResponse(path: string, options: InternalRequestOptions) {
       throw await apiErrorFrom(response, requestId);
     } catch (error) {
       lastError = error;
-      if (!shouldRetryRequest(error, attempt, maxAttempts, options)) {
+      if (!shouldRetryRequest({ error, attempt, maxAttempts, options })) {
         throw finalRequestError(error, requestId);
       }
       await delay(API_RETRY_BACKOFF_MS * attempt, options.signal);
@@ -158,13 +161,14 @@ async function requestResponse(path: string, options: InternalRequestOptions) {
 }
 
 function timeoutApiError(requestId: string) {
-  return new ApiError(
-    'The request timed out before the API responded. Try again.',
-    0,
-    '',
+  return new ApiError({
+    message: 'The request timed out before the API responded. Try again.',
+    status: 0,
+    body: '',
     requestId,
-    { code: 'request_timeout', retryable: true },
-  );
+    code: 'request_timeout',
+    retryable: true,
+  });
 }
 
 function retryAfterWholeSeconds(header: string | null): number | undefined {
@@ -181,7 +185,11 @@ async function parseResponse<T>(response: Response, kind: ResponseKind): Promise
   if (!isJsonContentType(contentType)) {
     const text = await response.text();
     if (!text.trim()) return undefined as T;
-    throw new ApiError('Expected JSON response from API.', response.status, text);
+    throw new ApiError({
+      message: 'Expected JSON response from API.',
+      status: response.status,
+      body: text,
+    });
   }
   return response.json() as Promise<T>;
 }
@@ -192,10 +200,12 @@ function encodeBody(body: unknown): BodyInit | undefined {
 }
 
 async function request<T>(
-  method: RequestMethod,
-  path: string,
-  kind: ResponseKind,
-  body: unknown,
+  {
+    method,
+    path,
+    kind,
+    body,
+  }: Readonly<{ method: RequestMethod; path: string; kind: ResponseKind; body?: unknown }>,
   options: ApiRequestOptions = {},
 ) {
   const encodedBody = encodeBody(body);
@@ -212,17 +222,17 @@ async function request<T>(
 
 export const apiClient = {
   get: <T>(path: string, options?: ApiRequestOptions) =>
-    request<T>('GET', path, 'json', undefined, options),
+    request<T>({ method: 'GET', path, kind: 'json' }, options),
   getBlob: (path: string, options?: ApiRequestOptions) =>
-    request<Blob>('GET', path, 'blob', undefined, options),
+    request<Blob>({ method: 'GET', path, kind: 'blob' }, options),
   post: <T>(path: string, body: unknown, options?: ApiRequestOptions) =>
-    request<T>('POST', path, 'json', body, options),
+    request<T>({ method: 'POST', path, kind: 'json', body }, options),
   put: <T>(path: string, body: unknown, options?: ApiRequestOptions) =>
-    request<T>('PUT', path, 'json', body, options),
+    request<T>({ method: 'PUT', path, kind: 'json', body }, options),
   patch: <T>(path: string, body: unknown, options?: ApiRequestOptions) =>
-    request<T>('PATCH', path, 'json', body, options),
+    request<T>({ method: 'PATCH', path, kind: 'json', body }, options),
   delete: <T>(path: string, options?: ApiRequestOptions) =>
-    request<T>('DELETE', path, 'json', undefined, options),
+    request<T>({ method: 'DELETE', path, kind: 'json' }, options),
 };
 
 const MAX_PLAIN_TEXT_MESSAGE_CHARS = 200;

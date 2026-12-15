@@ -2,9 +2,9 @@ import { useState } from 'react';
 
 import { Section, SectionTitle } from '@/components/ui/section';
 import { TabPanel, Tabs } from '@/components/ui/tabs';
-import { TextLink } from '@/components/ui/text-link';
 import type { ReadyWebAnalyticsReport, WebAnalyticsBreakdownKind } from '@/lib/api/web-analytics';
 import { BreakdownTable } from './breakdown-table';
+import { QuietLink } from '@/components/ui/actions';
 
 const CARD_ROWS = 6;
 
@@ -32,11 +32,7 @@ export function BreakdownCard<T extends WebAnalyticsBreakdownKind>({
         onValueChange={setTab}
         items={tabs}
         ariaLabel={`${title} breakdowns`}
-        actions={
-          <TextLink text="link" href={href} underline="hover" box="go">
-            View all
-          </TextLink>
-        }
+        actions={<QuietLink href={href}>View all</QuietLink>}
       >
         {tabs.map((item) => (
           <TabPanel key={item.value} value={item.value}>

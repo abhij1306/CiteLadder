@@ -3,9 +3,7 @@ import { useState } from 'react';
 
 import { VerdictDialog } from '@/components/perception/verdict-dialog';
 import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
 import { Tooltip } from '@/components/ui/tooltip';
-import { PenLine } from '@/lib/icons';
 
 import { Absence } from '@/components/ui/absence';
 import { StatusMark } from '@/components/ui/status-mark';
@@ -13,16 +11,7 @@ import { Tag } from '@/components/ui/tag';
 import { Inline, Stack } from '@/components/ui/layout';
 import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { Text } from '@/components/ui/typography';
-import type { Highlight } from '@/lib/markdown/highlight';
 import { TOPIC_LABELS, VERDICT_LABELS, VERDICT_TONE } from '@/lib/visibility/accuracy';
-
-export function claimHighlights(claims: readonly ExecutionClaim[]): Highlight[] {
-  return claims.flatMap((claim): Highlight[] => {
-    if (claim.verdict === 'supported') return [{ text: claim.quote, tone: 'positive' }];
-    if (claim.verdict === 'contradicted') return [{ text: claim.quote, tone: 'negative' }];
-    return [];
-  });
-}
 
 const STATE_WORDS: Record<Exclude<ExecutionClaim['status'], 'verdict' | 'unavailable'>, string> = {
   low_confidence: 'Low confidence',
@@ -70,7 +59,6 @@ export function EvidenceClaims({ claims }: Readonly<{ claims: readonly Execution
               <EditedMark edited={claim.edited} />
               {claim.verdict_id ? (
                 <Button variant="quiet" onClick={() => setEditing(claim)}>
-                  <Icon icon={PenLine} />
                   Change verdict
                 </Button>
               ) : null}

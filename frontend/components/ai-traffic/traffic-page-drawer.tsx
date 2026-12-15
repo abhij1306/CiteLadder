@@ -14,9 +14,11 @@ import { aiTrafficQueries, type TrafficFilters } from '@/lib/api/ai-traffic';
 import { PanelRightOpen } from '@/lib/icons';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 
+const NO_FILTERS: Readonly<TrafficFilters> = {};
+
 export function TrafficPageDrawer({
   urlHash,
-  filters = {},
+  filters = NO_FILTERS,
   onClose,
 }: Readonly<{ urlHash: string | null; filters?: TrafficFilters; onClose: () => void }>) {
   const { workspaceId, projectId } = useProjectScope();
@@ -57,7 +59,7 @@ export function TrafficPageDrawer({
 
 export function TrafficUrlButton({
   urlHash,
-  filters = {},
+  filters = NO_FILTERS,
   label,
   children = 'View AI traffic',
 }: Readonly<{

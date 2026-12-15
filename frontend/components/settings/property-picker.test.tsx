@@ -34,7 +34,7 @@ function Picker({ connection }: Readonly<{ connection: AnalyticsConnection }>) {
           disabled={picker.pending}
           aria-label={picker.label}
         >
-          {picker.verb}
+          Choose property
         </button>
       ) : null}
       {picker.dialog}
@@ -114,7 +114,7 @@ describe('PropertyPicker', () => {
     mockMappings([mapping('sc-domain:example.com')]);
     renderPicker(connection(), projectScope(activeProject, 'member'));
     expect(await screen.findByText('sc-domain:example.com')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Change Search Console property' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Choose property for Search Console' })).toBeNull();
   });
   it('says the selection is unknown, not missing, when the mappings read fails', async () => {
     mswServer.use(
@@ -139,7 +139,7 @@ describe('PropertyPicker', () => {
 
     expect(calls).toBe(0);
 
-    await ue.click(screen.getByRole('button', { name: 'Select Search Console property' }));
+    await ue.click(screen.getByRole('button', { name: 'Choose property for Search Console' }));
     await waitFor(() => expect(calls).toBe(1));
   });
 
@@ -168,7 +168,7 @@ describe('PropertyPicker', () => {
     );
     renderPicker(connection());
 
-    await ue.click(screen.getByRole('button', { name: 'Select Search Console property' }));
+    await ue.click(screen.getByRole('button', { name: 'Choose property for Search Console' }));
     await ue.click(await screen.findByText('Example (domain property)'));
 
     await waitFor(() => expect(body).not.toBeNull());
@@ -191,7 +191,7 @@ describe('PropertyPicker', () => {
     );
     renderPicker(connection());
 
-    await ue.click(screen.getByRole('button', { name: 'Select Search Console property' }));
+    await ue.click(screen.getByRole('button', { name: 'Choose property for Search Console' }));
     const group = await screen.findByRole('radiogroup', { name: 'Search Console property' });
     const first = screen.getByRole('radio', { name: /Example \(domain property\)/ });
     const second = screen.getByRole('radio', { name: /Example \(URL prefix\)/ });
@@ -227,10 +227,10 @@ describe('PropertyPicker', () => {
     );
     renderPicker(connection());
     try {
-      await ue.click(screen.getByRole('button', { name: 'Select Search Console property' }));
+      await ue.click(screen.getByRole('button', { name: 'Choose property for Search Console' }));
       await waitFor(() => expect(calls).toBe(1));
       await ue.click(screen.getByRole('button', { name: 'Close dialog' }));
-      const select = screen.getByRole('button', { name: 'Select Search Console property' });
+      const select = screen.getByRole('button', { name: 'Choose property for Search Console' });
       expect(select).toBeDisabled();
       await ue.click(select);
       expect(calls).toBe(1);
@@ -259,7 +259,7 @@ describe('PropertyPicker', () => {
     );
     renderPicker(connection());
 
-    await ue.click(screen.getByRole('button', { name: 'Select Search Console property' }));
+    await ue.click(screen.getByRole('button', { name: 'Choose property for Search Console' }));
 
     expect(await screen.findByText('grant rejected')).toBeInTheDocument();
     expect(screen.getByText('Support: code grant_auth_failed')).toBeInTheDocument();
@@ -272,7 +272,7 @@ describe('PropertyPicker', () => {
     mockProperties();
     renderPicker(connection(), {});
 
-    await ue.click(screen.getByRole('button', { name: 'Select Search Console property' }));
+    await ue.click(screen.getByRole('button', { name: 'Choose property for Search Console' }));
 
     expect(await screen.findByText(/No active project/)).toBeInTheDocument();
     const option = await screen.findByText('Example (domain property)');
@@ -285,7 +285,7 @@ describe('PropertyPicker', () => {
 
     expect(await screen.findByText('No property selected')).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Select Search Console property' }),
+      screen.getByRole('button', { name: 'Choose property for Search Console' }),
     ).toBeInTheDocument();
   });
 
@@ -298,7 +298,7 @@ describe('PropertyPicker', () => {
     renderPicker(connection());
 
     expect(await screen.findByText('No property selected')).toBeInTheDocument();
-    await ue.click(screen.getByRole('button', { name: 'Select Search Console property' }));
+    await ue.click(screen.getByRole('button', { name: 'Choose property for Search Console' }));
     const foreign = await screen.findByText('Another site');
     expect(foreign.closest('button')).toBeDisabled();
     expect(screen.getByText('Example (domain property)').closest('button')).toBeEnabled();

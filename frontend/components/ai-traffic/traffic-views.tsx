@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { z } from 'zod';
 import type {
@@ -86,7 +86,6 @@ export function TrafficOverview({
       <SectionStack>
         <OverviewFigures
           data={data}
-          projectId={projectId}
           crawlAvailable={crawlAvailable}
           ga4={ga4}
           onConnectCrawl={() => setConnectOpen(true)}
@@ -109,7 +108,8 @@ export function TrafficOverview({
     </TabPanel>
   );
 }
-type CrawlTableScope = TrafficTableScope & Readonly<{ onClearFilters: () => void }>;
+type CrawlTableScope = TrafficTableScope &
+  Readonly<{ onClearFilters: () => void; exportAction?: ReactNode }>;
 
 function noMatches(
   { filters, onClearFilters }: CrawlTableScope,
@@ -139,7 +139,12 @@ export function TrafficCrawlers(scope: CrawlTableScope) {
   return (
     <TabPanel value="crawlers">
       <SectionStack>
-        <DataTable label="Recognized crawlers" columns={CRAWLER_COLUMNS} {...table}>
+        <DataTable
+          label="Recognized crawlers"
+          columns={CRAWLER_COLUMNS}
+          {...table}
+          actions={scope.exportAction}
+        >
           {page?.items.map((b) => (
             <TableRow key={b.bot_id}>
               <TableCell>{b.label}</TableCell>
@@ -215,6 +220,7 @@ export function TrafficActivity(scope: CrawlTableScope) {
           label="Retained automated request activity"
           columns={ACTIVITY_COLUMNS}
           {...table}
+          actions={scope.exportAction}
           state={catalogTable.state ?? table.state}
           refreshError={catalogTable.refreshError ?? table.refreshError}
         >

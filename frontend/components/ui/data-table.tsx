@@ -42,6 +42,8 @@ import { StateBlock, type RefreshError } from '@/components/ui/state-block';
 import { StateHeadingLevelContext, type HeadingLevel } from '@/components/ui/state-heading-level';
 
 import './data-table.css';
+import { textRoleClass } from '@/components/ui/text-role';
+import { cn } from '@/lib/utils';
 
 export type { DataTableColumn, DataTableSelection, DataTableState };
 
@@ -290,7 +292,9 @@ function DataTableFoot({
       className="border-rule px-panel-inset flex min-h-10 min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t py-1"
     >
       {footer ? (
-        <div className="text-caption text-ink-2 grid min-w-0 content-center gap-1">{footer}</div>
+        <div className={cn(textRoleClass('caption'), 'grid min-w-0 content-center gap-1')}>
+          {footer}
+        </div>
       ) : null}
       {pager ? (
         <div className="ms-auto flex min-w-0 flex-wrap items-center gap-4">

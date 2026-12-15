@@ -56,10 +56,15 @@ function useIssuesCatalogQueries({
   );
   const issuesQuery = useQuery(siteHealthQueries.issues(workspaceId, crawlId, params));
   const detailQuery = useQuery({
-    ...siteHealthQueries.issue(workspaceId, crawlId, selectedGroupId ?? '', {
-      cursor: occurrences.cursor,
-      limit: occurrences.pageSize,
-      page_kind: filters.page_kind || undefined,
+    ...siteHealthQueries.issue({
+      workspaceId,
+      crawlId,
+      groupId: selectedGroupId ?? '',
+      params: {
+        cursor: occurrences.cursor,
+        limit: occurrences.pageSize,
+        page_kind: filters.page_kind || undefined,
+      },
     }),
     enabled: selectedGroupId !== null,
   });
@@ -120,15 +125,7 @@ export function IssuesCatalog({
   }
 
   return (
-    <ReportPage
-      actions={
-        <IssuesExport
-          workspaceId={workspaceId}
-          crawlId={crawlId}
-          filters={{ ...toIssueParams(filters), section: undefined }}
-        />
-      }
-    >
+    <ReportPage>
       {notice}
       <DataTable
         label="Issues"
@@ -144,6 +141,13 @@ export function IssuesCatalog({
             />
           ),
           filters: catalogFilters(filters, rows, updateFilters),
+          actions: (
+            <IssuesExport
+              workspaceId={workspaceId}
+              crawlId={crawlId}
+              filters={{ ...toIssueParams(filters), section: undefined }}
+            />
+          ),
         }}
         {...tableState(issuesQuery)}
         pageSize={pageSize}

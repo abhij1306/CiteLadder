@@ -11,7 +11,6 @@ type LinkTargetFinding = Extract<SiteLevelFinding, { evidence: { targets: unknow
 type EvidenceTarget = LinkTargetFinding['evidence']['targets'][number];
 
 export const pageListRules: readonly SiteLevelRule[] = siteLevelRuleSchema.extract([
-  'architecture.excessive_depth',
   'architecture.breadcrumb_hierarchy_conflict',
   'architecture.orphan_pages',
   'architecture.parentless_detail_pages',
@@ -27,7 +26,6 @@ type EvidencePage = Readonly<{
   url: string;
   title: string | null;
   pageKind: string | null;
-  clicksFromHome: number | null;
 }>;
 
 type EvidenceSection = Readonly<{ pathPrefix: string; pageCount: number }>;
@@ -73,22 +71,19 @@ type SampledPage = Readonly<{
   url: string;
   title: string;
   page_kind: string;
-  depth_from_home?: number | null;
 }>;
 
-function evidencePage(page: SampledPage, depthIsTheFinding: boolean): EvidencePage {
+function evidencePage(page: SampledPage): EvidencePage {
   return {
     siteUrlId: page.site_url_id,
     url: page.url,
     title: page.title || null,
     pageKind: page.page_kind || null,
-    clicksFromHome: depthIsTheFinding ? (page.depth_from_home ?? null) : null,
   };
 }
 
 function evidencePages(finding: PageListFinding): EvidencePage[] {
-  const depthIsTheFinding = finding.rule_id === 'architecture.excessive_depth';
-  return finding.evidence.pages.map((page) => evidencePage(page, depthIsTheFinding));
+  return finding.evidence.pages.map(evidencePage);
 }
 
 function evidenceSections(finding: PageListFinding): EvidenceSection[] {
@@ -111,7 +106,7 @@ function linkTargets(finding: LinkTargetFinding): LinkTarget[] {
     url: target.url,
     outcome: linkOutcome(target),
     pageCount: target.linking_page_count,
-    pages: target.pages.map((page) => evidencePage(page, false)),
+    pages: target.pages.map(evidencePage),
   }));
 }
 
@@ -130,16 +125,14 @@ export function siteLevelEvidence(ruleId: string, evidence: unknown): SiteLevelE
         sets: finding.evidence.duplicate_sets.map((set) => ({
           text: set.text,
           pageCount: set.page_count,
-          pages: set.pages.map((page) => evidencePage(page, false)),
+          pages: set.pages.map(evidencePage),
         })),
       };
     case 'architecture.unhubbed_page_kind':
       return {
         kind: 'pages',
         total: countedPages(finding.evidence.page_kind_counts),
-        pages: finding.evidence.page_kinds.flatMap((row) =>
-          row.pages.map((page) => evidencePage(page, false)),
-        ),
+        pages: finding.evidence.page_kinds.flatMap((row) => row.pages.map(evidencePage)),
         sections: [],
       };
     case 'technical.sitewide_broken_link':
@@ -193,12 +186,7 @@ export function siteLevelFacts(ruleId: string, evidence: unknown): string[] {
         return listed.sections.map(
           (section) => `${section.pathPrefix} (${pageCountLabel(section.pageCount)})`,
         );
-      return listed.pages.map((page) => {
-        const path = sitePath(page.url, null);
-        return page.clicksFromHome === null
-          ? path
-          : `${path} (${String(page.clicksFromHome)} clicks)`;
-      });
+      return listed.pages.map((page) => sitePath(page.url, null));
     default: {
       const _exhaustive: never = listed;
       return _exhaustive;

@@ -10,9 +10,7 @@ import { retryAfterSeconds } from '@citeladder/contracts/retry-after';
 import { isActiveCrawl } from '@citeladder/contracts/site-health';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
-import { record } from '../db/json.ts';
 import { asyncCommit, type SiteTask } from '../queue/task-queue.ts';
-import { enqueueCatalogProjection } from '../commerce/projection.ts';
 import { factSettings } from './analysis/facts.ts';
 import { analyzePageAsync, extractFactsAsync } from './analysis/off-thread.ts';
 import type { Facts } from './analysis/read-facts.ts';
@@ -20,24 +18,22 @@ import {
   writeArtifact,
   writeAttempts,
   writePageAnalysis,
-  pageAnalysisContext,
+  pageAnalysisInput,
+  pageContextMoved,
   type AttemptOutcome,
 } from './analysis-rows.ts';
 import { crawlAdmit, releaseNonPage } from './frontier.ts';
+import { stopBotBlockedCrawl } from './lifecycle.ts';
 import { crawlRobotsHandling, isBotBlock } from './page-fetch.ts';
 import type { SiteWorkerSettings } from './runtime.ts';
 import {
   cancelTask,
   commitTask,
   finalFailure,
-  heldBySlot,
   httpError,
-  loadScope,
   lockSiteTask,
-  owned,
-  recordCrawlEvent,
+  prepareTask,
   settleTask,
-  startCrawl,
   statuses,
   type Crawl,
   type SiteTaskContext,
@@ -52,7 +48,6 @@ const ACTIVE_TASK = [statuses.queued, statuses.leased, statuses.running, statuse
 type Outcome = AttemptOutcome & {
   facts: Facts | null;
   page: Parameters<typeof writeArtifact>[3] | null;
-  reusedArtifactId: string | null;
   robotsExcluded: boolean;
   retryable: boolean;
   errorDetail: string;
@@ -71,26 +66,21 @@ type GuardRows = {
   monitored: { active: boolean } | undefined;
   runtime: { id: string } | undefined;
 };
-async function guardRows(
-  db: Database,
-  crawl: Crawl,
-  task: SiteTask,
-  lock: boolean,
-): Promise<GuardRows> {
-  const runtimeQuery = db
+async function lockGuardRows(trx: Database, crawl: Crawl, task: SiteTask): Promise<GuardRows> {
+  const runtime = await trx
     .selectFrom('workspace_site_health_runtime')
     .select('id')
-    .where('workspace_id', '=', crawl.workspace_id);
-  const runtime = await (lock ? runtimeQuery.forShare() : runtimeQuery).executeTakeFirst();
-  const monitoredQuery = db
+    .where('workspace_id', '=', crawl.workspace_id)
+    .forShare()
+    .executeTakeFirst();
+  const monitored = await trx
     .selectFrom('monitored_site_urls')
     .select('active')
     .where('workspace_id', '=', crawl.workspace_id)
     .where('project_id', '=', crawl.project_id)
-    .where('site_url_id', '=', task.site_url_id ?? '00000000-0000-0000-0000-000000000000');
-  const monitored = await (
-    lock ? monitoredQuery.forNoKeyUpdate() : monitoredQuery
-  ).executeTakeFirst();
+    .where('site_url_id', '=', task.site_url_id ?? '00000000-0000-0000-0000-000000000000')
+    .forNoKeyUpdate()
+    .executeTakeFirst();
   return { runtime, monitored };
 }
 /**
@@ -102,48 +92,6 @@ function guardAllows(crawl: Crawl, rows: GuardRows) {
   return isActiveCrawl(crawl.status) && Boolean(rows.monitored?.active) && Boolean(rows.runtime);
 }
 
-async function reusableArtifact(db: Database, crawl: Crawl, task: SiteTask) {
-  const artifact = await db
-    .selectFrom('site_fetch_artifacts as f')
-    .innerJoin('site_crawl_tasks as t', (join) =>
-      join.onRef('t.id', '=', 'f.task_id').onRef('t.workspace_id', '=', 'f.workspace_id'),
-    )
-    .select(['f.id', 'f.normalized_facts'])
-    .where('f.workspace_id', '=', crawl.workspace_id)
-    .where('f.crawl_id', '=', crawl.id)
-    .where('t.crawl_id', '=', crawl.id)
-    .where('t.task_kind', '=', 'discover')
-    .where('f.fetch_purpose', '=', 'discover')
-    .where(
-      'f.extractor_version',
-      '=',
-      crawl.extractor_version || policy.site_health.versions.extractor,
-    )
-    .where('f.normalized_facts', 'is not', null)
-    .where('t.url_hash', '=', task.url_hash)
-    .orderBy('f.fetched_at', 'desc')
-    .limit(1)
-    .executeTakeFirst();
-  if (artifact)
-    return {
-      artifact: { id: artifact.id, facts: record(artifact.normalized_facts) },
-      pending: false,
-    };
-  return { artifact: null, pending: await activeTask(db, crawl, task.url_hash, 'discover') };
-}
-async function activeTask(db: Database, crawl: Crawl, urlHash: string, kind: string) {
-  const row = await db
-    .selectFrom('site_crawl_tasks')
-    .select('id')
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('crawl_id', '=', crawl.id)
-    .where('task_kind', '=', kind)
-    .where('url_hash', '=', urlHash)
-    .where('status', 'in', ACTIVE_TASK)
-    .limit(1)
-    .executeTakeFirst();
-  return Boolean(row);
-}
 async function setupPending(db: Database, crawl: Crawl, task: SiteTask) {
   if (crawl.site_facts !== null) return false;
   let rootHash = '';
@@ -165,16 +113,13 @@ async function setupPending(db: Database, crawl: Crawl, task: SiteTask) {
   return Boolean(row);
 }
 
-const expectClassification = (db: Database, task: SiteTask, owner: string) =>
-  owned(db, task, owner).set({ classification_expected: true, updated_at: new Date() }).execute();
-
 async function acquire(ctx: SiteTaskContext, crawl: Crawl, task: SiteTask): Promise<Outcome> {
   const fetched = await ctx.fetcher.fetch(task.requested_url, {
     signal: ctx.signal,
     admit: crawlAdmit(crawl),
     robots: crawlRobotsHandling(crawl.configuration),
   });
-  const base = { facts: null, page: null, reusedArtifactId: null, robotsExcluded: false };
+  const base = { facts: null, page: null, robotsExcluded: false };
   if (!fetched.ok)
     return {
       ...base,
@@ -205,7 +150,7 @@ async function acquire(ctx: SiteTaskContext, crawl: Crawl, task: SiteTask): Prom
       retryable: failure[1],
       retryAfterSeconds: retryAfterSeconds(page.headers?.['retry-after']),
     };
-  if (!BODYLESS.has(page.status)) await expectClassification(ctx.db, task, ctx.owner);
+  if (!BODYLESS.has(page.status)) ctx.classification.expected = true;
   const facts = await extractFactsAsync(
     page.body,
     {
@@ -233,21 +178,6 @@ async function acquire(ctx: SiteTaskContext, crawl: Crawl, task: SiteTask): Prom
   };
 }
 
-async function recordProgress(ctx: SiteTaskContext, trx: Database, crawl: Crawl) {
-  if (ctx.cadence.analysisEvent.admits(crawl.id))
-    await recordCrawlEvent(trx, crawl, 'analysis.progress', 'analysis progress', {});
-}
-
-async function contextMoved(
-  trx: Database,
-  crawl: Crawl,
-  page: Parameters<typeof pageAnalysisContext>[2],
-  context: unknown,
-) {
-  const current = await pageAnalysisContext(trx, crawl, page);
-  return JSON.stringify(current) !== JSON.stringify(context);
-}
-
 async function persist(
   ctx: SiteTaskContext,
   claimed: SiteTask,
@@ -255,33 +185,33 @@ async function persist(
   outcome: Outcome,
 ) {
   ctx.signal.throwIfAborted();
-  const context =
+  const input =
     outcome.facts && scope.task.site_url_id
-      ? await pageAnalysisContext(ctx.db, scope.crawl, {
+      ? await pageAnalysisInput(ctx.db, scope.crawl, {
           ...scope.task,
           site_url_id: scope.task.site_url_id,
         })
       : null;
-  const result = context && outcome.facts ? await analyzePageAsync(outcome.facts, context) : null;
+  const result =
+    input && outcome.facts ? await analyzePageAsync(outcome.facts, input.context) : null;
   await commitTask(ctx, claimed, async (trx, lock) => {
-    const rows = await guardRows(trx, scope.crawl, scope.task, true);
-    const { crawl, task } = await lock('share');
+    const rows = await lockGuardRows(trx, scope.crawl, scope.task);
+    const { crawl, task } = await lock('share', scope.crawl);
     if (!guardAllows(crawl, rows)) {
       await cancelTask(trx, task, ctx.owner);
       return;
     }
-    let artifactId = outcome.reusedArtifactId;
-    if (outcome.facts && task.site_url_id && result) {
-      const page = { ...task, site_url_id: task.site_url_id };
-      if (await contextMoved(trx, crawl, page, context))
+    let artifactId: string | null = null;
+    if (outcome.facts && task.site_url_id && input && result) {
+      if (await pageContextMoved(trx, crawl, input))
         return settleTask(trx, ctx, task, { kind: 'deferred', delaySeconds: 0 });
-      artifactId ??= await writeArtifact(trx, crawl, task, outcome.page!, outcome.facts, {
+      artifactId = await writeArtifact(trx, crawl, task, outcome.page!, outcome.facts, {
         policyVersion: ctx.fetcher.settings.policyVersion,
         latencyMs: outcome.latencyMs ?? 0,
         purpose: 'analyze',
         robotsExcluded: outcome.robotsExcluded,
       });
-      const analysis = await writePageAnalysis(
+      await writePageAnalysis(
         trx,
         crawl,
         { ...task, site_url_id: task.site_url_id },
@@ -289,24 +219,9 @@ async function persist(
         outcome.facts,
         result,
       );
-      if (analysis.pageKind === 'category' || analysis.pageKind === 'product')
-        await enqueueCatalogProjection(
-          trx,
-          { workspaceId: crawl.workspace_id, projectId: crawl.project_id },
-          analysis.id,
-        );
-    } else artifactId = null;
-    if (!outcome.reusedArtifactId)
-      await writeAttempts(
-        trx,
-        crawl,
-        task,
-        outcome,
-        artifactId,
-        ctx.fetcher.settings.policyVersion,
-      );
+    }
+    await writeAttempts(trx, crawl, task, outcome, artifactId, ctx.fetcher.settings.policyVersion);
     if (artifactId) {
-      await recordProgress(ctx, trx, crawl);
       await settleTask(trx, ctx, task, { kind: 'succeeded', artifactId });
       return;
     }
@@ -326,27 +241,11 @@ async function prepare(
   ctx: SiteTaskContext,
   claimed: SiteTask,
 ): Promise<{ scope: TaskScope; outcome: Outcome } | 'deferred' | null> {
-  ctx.signal.throwIfAborted();
-  const loaded = await loadScope(ctx.db, claimed);
-  if (!loaded || !isActiveCrawl(loaded.crawl.status)) {
-    await cancelTask(ctx.db, claimed, ctx.owner);
-    return null;
-  }
-  const { task } = loaded;
-  if (!heldBySlot(task, claimed, ctx.owner)) return null;
-  if (!guardAllows(loaded.crawl, await guardRows(ctx.db, loaded.crawl, task, false))) {
-    await cancelTask(ctx.db, task, ctx.owner);
-    return null;
-  }
-  const scope = await startCrawl(ctx, loaded);
+  const scope = await prepareTask(ctx, claimed);
   if (!scope) return null;
-  const { crawl } = scope;
-  const { artifact, pending } = await reusableArtifact(ctx.db, crawl, task);
+  const { crawl, task } = scope;
   const waited = Math.max(0, (Date.now() - new Date(task.created_at).getTime()) / 1000);
-  if (
-    (pending || (await setupPending(ctx.db, crawl, task))) &&
-    waited < ctx.settings.dependencyMaxWait
-  ) {
+  if ((await setupPending(ctx.db, crawl, task)) && waited < ctx.settings.dependencyMaxWait) {
     const deferred = await asyncCommit(ctx.db, async (trx) => {
       const held = await lockSiteTask(trx, ctx, claimed);
       if (!held) return false;
@@ -358,26 +257,12 @@ async function prepare(
     });
     return deferred ? 'deferred' : null;
   }
-  if (!artifact) return { scope, outcome: await acquire(ctx, crawl, task) };
-  if (artifact.facts.has_html) await expectClassification(ctx.db, task, ctx.owner);
-  const outcome: Outcome = {
-    facts: artifact.facts,
-    page: null,
-    reusedArtifactId: artifact.id,
-    robotsExcluded: false,
-    succeeded: true,
-    errorCode: '',
-    errorDetail: '',
-    retryable: false,
-    statusCode: null,
-    latencyMs: null,
-    calls: [],
-  };
-  return { scope, outcome };
+  return { scope, outcome: await acquire(ctx, crawl, task) };
 }
 
 export async function runAnalyze(ctx: SiteTaskContext, claimed: SiteTask) {
   const prepared = await prepare(ctx, claimed);
-  if (prepared && prepared !== 'deferred')
-    await persist(ctx, claimed, prepared.scope, prepared.outcome);
+  if (!prepared || prepared === 'deferred') return;
+  await persist(ctx, claimed, prepared.scope, prepared.outcome);
+  if (prepared.outcome.errorCode === codes.bot_blocked) await stopBotBlockedCrawl(ctx.db, claimed);
 }

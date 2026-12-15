@@ -8,18 +8,19 @@ import {
   type ReactNode,
 } from 'react';
 
-import { Button, ButtonEmphasis, PROMOTE } from '@/components/ui/button';
+import { Button, ButtonEmphasis, ButtonLead, PROMOTE } from '@/components/ui/button';
 import { usePageEmptyOfferRegister } from '@/components/ui/masthead-actions';
 import { Notice, readErrorProps, type RetryableRead } from '@/components/ui/notice';
 import { Section, useOnPage } from '@/components/ui/section';
-import { ShapeBlocks, SkeletonFrame, type LoadingShape } from '@/components/ui/skeleton-block';
+import { ShapeSkeleton, type LoadingShape } from '@/components/ui/skeleton-block';
 import { StateHeadingLevelContext, type HeadingLevel } from '@/components/ui/state-heading-level';
 
-import { CircleDashed, Inbox, type IconGlyph } from '@/lib/icons';
+import { CircleDashed, Inbox, type IconGlyph } from '@/lib/icons-shell';
 import { cn } from '@/lib/utils';
 import { Icon } from '@/components/ui/icon';
 
 import './state-block.css';
+import { textRoleClass } from '@/components/ui/text-role';
 
 const HEADING_TAG = { 1: 'h1', 2: 'h2', 3: 'h3' } as const satisfies Record<HeadingLevel, string>;
 
@@ -230,7 +231,7 @@ function InlineEmptyView({ message, icon: Glyph, action }: InlineEmpty) {
     <div
       data-state-block="empty"
       data-state-block-inline=""
-      className={cn('text-body text-ink-2 flex min-w-0 items-center gap-2')}
+      className={cn(textRoleClass('description'), 'flex min-w-0 items-center gap-2')}
     >
       {Glyph ? <Icon icon={Glyph} size="flush" /> : null}
       <p className="min-w-0 flex-1">{message}</p>
@@ -260,14 +261,10 @@ function BlockBody({
 }: Exclude<StateBlockProps, InlineEmpty> & Readonly<{ offers: boolean }>) {
   const containerLevel = useContext(StateHeadingLevelContext);
   switch (props.kind) {
-    case 'loading': {
-      const shape = props.shape ?? { kind: 'list' };
+    case 'loading':
       return (
-        <SkeletonFrame label={props.label ?? 'Loading…'} variant={shape.kind}>
-          <ShapeBlocks shape={shape} />
-        </SkeletonFrame>
+        <ShapeSkeleton label={props.label ?? 'Loading…'} shape={props.shape ?? { kind: 'list' }} />
       );
-    }
     case 'error':
       return (
         <Notice
@@ -338,16 +335,18 @@ function EmptyBody({
         {heading}
       </Heading>
       {description ? (
-        <p className="text-body text-ink mt-3 max-w-125 text-balance">{description}</p>
+        <p className={cn(textRoleClass('plain'), 'mt-3 max-w-state text-balance')}>{description}</p>
       ) : null}
       {action ? (
         <div className="mt-[var(--state-action-gap,var(--spacing-loose))] flex flex-wrap items-center justify-center gap-2">
-          <ButtonEmphasis value={offers ? PROMOTE : null}>{lead}</ButtonEmphasis>
+          <ButtonLead value>
+            <ButtonEmphasis value={offers ? PROMOTE : null}>{lead}</ButtonEmphasis>
+          </ButtonLead>
           {rest}
         </div>
       ) : null}
       {actionNote ? (
-        <p id={actionNote.id} className="text-caption text-ink-2 mt-2">
+        <p id={actionNote.id} className={cn(textRoleClass('caption'), 'mt-2')}>
           {actionNote.text}
         </p>
       ) : null}

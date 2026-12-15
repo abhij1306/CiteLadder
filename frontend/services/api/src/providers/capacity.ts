@@ -4,7 +4,7 @@ import type { Database } from '../db/database.ts';
 import type { ProviderCapacityBuckets } from '../generated/db-schema.ts';
 import { policy } from '../config.ts';
 import { auditPolicy, type AuditRuntime } from '../audits/config.ts';
-import { getLogger } from '../logging.ts';
+import { failureFacts, getLogger } from '../logging.ts';
 import { firstOf } from '../lists.ts';
 
 const logger = getLogger('providers.capacity');
@@ -31,7 +31,9 @@ export type CapacityDecision =
       availableAt: Date;
       code: string;
       poolKind: Pool['kind'];
+      bucketId: string;
     };
+const WAITER = 'waiter';
 function routeCapacity(request: CapacityRequest): RoutePolicy {
   const row = policy.providers.capacity.find(
     (row) => row.logical_engine === request.engine && row.transport_provider === request.transport,
@@ -117,8 +119,22 @@ async function lockBuckets(
   }
   return rows;
 }
-function parked(pool: Pool, code: string, availableAt: Date): CapacityDecision {
-  return { acquired: false, code, poolKind: pool.kind, availableAt };
+function parked(
+  { pool, bucket }: { pool: Pool; bucket: Bucket },
+  code: string,
+  availableAt: Date,
+): CapacityDecision {
+  return { acquired: false, code, poolKind: pool.kind, bucketId: bucket.id, availableAt };
+}
+async function poolFull(db: Database, bucket: Pick<Bucket, 'id' | 'capacity'>, at: Date) {
+  const active = await db
+    .selectFrom('provider_capacity_leases')
+    .select(sql<boolean>`coalesce(sum(units),0) + 1 > ${bucket.capacity}::numeric`.as('full'))
+    .where('bucket_id', '=', bucket.id)
+    .where('released_at', 'is', null)
+    .where('expires_at', '>', at)
+    .executeTakeFirstOrThrow();
+  return active.full;
 }
 async function refusal(
   db: Database,
@@ -128,19 +144,13 @@ async function refusal(
   runtime: AuditRuntime,
   at: Date,
 ): Promise<CapacityDecision | null> {
-  for (const { pool, bucket } of rows) {
+  for (const row of rows) {
+    const { pool, bucket } = row;
     if (bucket.blocked_until && bucket.blocked_until > at)
-      return parked(pool, auditPolicy.constants.capacity_code_rate_limited, bucket.blocked_until);
-    const active = await db
-      .selectFrom('provider_capacity_leases')
-      .select(sql<boolean>`coalesce(sum(units),0) + 1 > ${bucket.capacity}::numeric`.as('full'))
-      .where('bucket_id', '=', bucket.id)
-      .where('released_at', 'is', null)
-      .where('expires_at', '>', at)
-      .executeTakeFirstOrThrow();
-    if (active.full)
+      return parked(row, auditPolicy.constants.capacity_code_rate_limited, bucket.blocked_until);
+    if (await poolFull(db, bucket, at))
       return parked(
-        pool,
+        row,
         auditPolicy.constants.capacity_code_concurrency,
         new Date(at.getTime() + runtime.audits.capacity_concurrency_retry_seconds * 1000),
       );
@@ -163,7 +173,7 @@ async function refusal(
       .executeTakeFirstOrThrow();
     if (!balance.ready)
       return parked(
-        pool,
+        row,
         auditPolicy.constants.capacity_code_rate_limited,
         new Date(at.getTime() + balance.wait * 1000),
       );
@@ -250,7 +260,7 @@ export async function acquireCapacity(
     );
   return decision;
 }
-export function releaseCapacity(
+export async function releaseCapacity(
   db: Database,
   request: CapacityRequest,
   runtime: AuditRuntime,
@@ -258,10 +268,10 @@ export function releaseCapacity(
   at = new Date(),
 ) {
   const route = routeCapacity(request);
-  return db.transaction().execute(async (trx) => {
+  const freed = await db.transaction().execute(async (trx) => {
     const rows = await lockBuckets(trx, request, route, runtime, at, false);
-    if (!rows.length) return;
-    await trx
+    if (!rows.length) return [];
+    const released = await trx
       .updateTable('provider_capacity_leases')
       .set({ released_at: at, updated_at: at })
       .where(
@@ -278,6 +288,7 @@ export function releaseCapacity(
       .where('attempt_number', '=', request.attempt)
       .where('lease_kind', '=', 'concurrency')
       .where('released_at', 'is', null)
+      .returning('bucket_id')
       .execute();
     if (outcome.rateLimited) {
       const hint = outcome.retryAfterSeconds;
@@ -301,5 +312,74 @@ export function releaseCapacity(
         retry_after_seconds: seconds,
       });
     }
+    return released.map((lease) => lease.bucket_id);
   });
+  return freed.length ? claimWaiters(db, freed, at) : [];
+}
+export async function awaitSlot(
+  db: Database,
+  waiter: { bucketId: string; taskId: string; attempt: number; until: Date },
+  at: Date,
+) {
+  const bucket = await db
+    .selectFrom('provider_capacity_buckets')
+    .select(['id', 'capacity'])
+    .where('id', '=', waiter.bucketId)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!bucket || !(await poolFull(db, bucket, at))) return false;
+  await db
+    .insertInto('provider_capacity_leases')
+    .values({
+      id: randomUUID(),
+      bucket_id: bucket.id,
+      task_id: waiter.taskId,
+      analytics_task_id: null,
+      attempt_number: waiter.attempt,
+      lease_kind: WAITER,
+      units: '0',
+      expires_at: waiter.until,
+      released_at: null,
+      created_at: at,
+      updated_at: at,
+    })
+    .onConflict((conflict) =>
+      conflict
+        .columns(['bucket_id', 'task_id', 'attempt_number', 'lease_kind'])
+        .where('task_id', 'is not', null)
+        .doUpdateSet({ expires_at: waiter.until, released_at: null, updated_at: at }),
+    )
+    .execute();
+  return true;
+}
+async function claimWaiters(db: Database, bucketIds: string[], at: Date) {
+  try {
+    const { rows } = await sql<{ task_id: string }>`
+      with picked as (
+        select w.id
+        from unnest(${bucketIds}::uuid[]) as freed(bucket_id)
+        cross join lateral (
+          select l.id
+          from provider_capacity_leases l
+          join audit_tasks t on t.id = l.task_id
+          where l.bucket_id = freed.bucket_id and l.lease_kind = ${WAITER}
+            and l.released_at is null and l.expires_at > ${at}
+            and t.status = ${policy.task_queue.statuses.capacity_wait} and t.available_at > ${at}
+          order by l.created_at, l.task_id
+          limit 1
+          for update of l skip locked
+        ) w
+      )
+      update provider_capacity_leases set released_at = ${at}, updated_at = ${at}
+      where id in (select id from picked)
+      returning task_id
+    `.execute(db);
+    return rows.map((row) => row.task_id);
+  } catch (error) {
+    logger.warning('audit_capacity_wake_failed', {
+      buckets: bucketIds.length,
+      ...failureFacts(error),
+    });
+    return [];
+  }
 }

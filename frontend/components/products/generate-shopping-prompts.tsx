@@ -2,8 +2,10 @@ import { useState } from 'react';
 
 import { LaunchDialog } from '@/components/runs/launch-dialog';
 import { Button } from '@/components/ui/button';
+import { Icon } from '@/components/ui/icon';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { pluralCount } from '@/lib/format';
+import { Plus } from '@/lib/icons';
 import { stringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
 import { sameTarget } from '@/lib/products/targets';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
@@ -38,7 +40,8 @@ export function GenerateShoppingPrompts({
         disabled={!buyerPrompts.data}
         onClick={() => setGenerate('shopping')}
       >
-        Generate shopping prompts
+        <Icon icon={Plus} />
+        Add prompts
       </Button>
       <CategoryMatrixSheet
         projectId={projectId}

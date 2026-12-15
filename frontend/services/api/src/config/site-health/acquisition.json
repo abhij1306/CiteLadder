@@ -118,16 +118,6 @@
       ".xls",
       ".xlsx"
     ],
-    "document_media_types": [
-      "application/msword",
-      "application/pdf",
-      "application/vnd.ms-excel",
-      "application/vnd.ms-powerpoint",
-      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      "text/markdown"
-    ],
     "disposition_version": "sh-disposition-1",
     "automatic_monitor_limit_key": "automatic_monitor_limit",
     "admission_policy_version": "sh-url-admission-1",
@@ -141,12 +131,12 @@
       "error_code": "finalize_failed",
       "error_message": "Publishing this crawl's results failed after every retry"
     },
+    "bot_block_stop": {
+      "min_attempts": 40,
+      "blocked_share": 0.9
+    },
     "cancel_db_conflict_retries": 3,
     "analyze_priority_boost": 1000,
-    "link_rewrite": {
-      "reason": "encoded_tracking_query_delimiter",
-      "version": "sh-link-rewrite-1"
-    },
     "robots_path": "/robots.txt",
     "robots_statuses": {
       "fetched": "fetched",
@@ -156,11 +146,6 @@
     },
     "max_declared_sitemaps": 16,
     "max_url_chars": 2048,
-    "max_referrers_per_url": 10,
-    "frontier_statuses": {
-      "admitted": "admitted",
-      "pending": "pending"
-    },
     "llms_path": "/llms.txt",
     "sitemap_default_paths": ["/sitemap.xml"],
     "sitemap_content_types": [
@@ -280,7 +265,6 @@
     "analyze",
     "architecture",
     "change_intel",
-    "discover",
     "finalize",
     "link_metrics",
     "site_setup"

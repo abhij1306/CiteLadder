@@ -13,6 +13,7 @@ import {
 
 import { formatCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export type Part = Readonly<{
   label: string;
@@ -107,8 +108,8 @@ export function PartDonut({
         />
         {totalLabel ? (
           <span className="absolute inset-0 flex flex-col items-center justify-center text-center">
-            <span className="text-figure font-figure text-ink tabular-nums">{format(whole)}</span>
-            <span className="text-caption text-ink-2">{totalLabel}</span>
+            <span className={textRoleClass('figure')}>{format(whole)}</span>
+            <span className={textRoleClass('caption')}>{totalLabel}</span>
           </span>
         ) : null}
       </div>
@@ -117,7 +118,10 @@ export function PartDonut({
       ) : (
         <ul aria-hidden className="flex min-w-fit flex-1 flex-col gap-2">
           {rows.map((row) => (
-            <li key={row.label} className="text-body text-ink flex min-w-0 items-center gap-2">
+            <li
+              key={row.label}
+              className={cn(textRoleClass('plain'), 'flex min-w-0 items-center gap-2')}
+            >
               <span
                 data-part={row.ink?.part ?? 'remainder'}
                 className={cn('rounded-full size-2 shrink-0', row.ink?.fill ?? 'bg-well')}
@@ -144,7 +148,7 @@ function StackedKey({
   return (
     <ul aria-hidden className="flex flex-wrap justify-center gap-x-4 gap-y-1">
       {rows.map((row) => (
-        <li key={row.label} className="text-body text-ink-2 flex items-center gap-2">
+        <li key={row.label} className={cn(textRoleClass('description'), 'flex items-center gap-2')}>
           <span
             data-part={row.ink?.part ?? 'remainder'}
             className={cn('rounded-full size-2 shrink-0', row.ink?.fill ?? 'bg-well')}

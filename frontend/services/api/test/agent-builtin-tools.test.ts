@@ -81,6 +81,27 @@ describe('Agent built-in tools', () => {
     );
   });
 
+  it('drops a leading heading that repeats the title, except in page copy', () => {
+    const save = (skillId: string, draft: Record<string, string>) => {
+      const turn = state();
+      loadSkill(catalog, turn, { skill_id: skillId }, bounds);
+      const outcome = saveDocument(catalog, turn, draft, bounds);
+      return outcome.ok ? turn.staged.get(outcome.document ?? 0)?.payload.body : outcome.text;
+    };
+    const repeated = '# Listing request\n\n# listing request \n\n## Draft\nRow';
+    expect(save('plan', { title: 'Listing request', body: repeated })).toBe('## Draft\nRow');
+    expect(save('plan', { title: 'Pricing', body: '# How pricing works\n\nBody' })).toBe(
+      '# How pricing works\n\nBody',
+    );
+    expect(save('plan', { title: 'Only a title', body: '# Only a title' })).toBe('# Only a title');
+    expect(save('plan', { title: 'Example', body: '#\nExample\n\nExplanation.' })).toBe(
+      '#\nExample\n\nExplanation.',
+    );
+    expect(
+      save('content', { title: 'Listing request', body: repeated, format_id: 'article' }),
+    ).toBe(repeated);
+  });
+
   it('stages a new numbered document only after a methodology', () => {
     const turn = state({ documents: [saved()] });
     const draft = { title: 'Guide', body: 'Body', format_id: 'article' };

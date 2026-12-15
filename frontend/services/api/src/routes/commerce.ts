@@ -14,8 +14,9 @@ import {
   commerceMarketplacesSchema,
   commerceProductDetailSchema,
   commerceProductIssuesFilterSchema,
-  commerceProductPageSchema,
+  commerceProductListSchema,
   commerceProductSchema,
+  commerceProductSourceSchema,
   commerceProjectionSchema,
   commerceShoppingOverviewSchema,
   competitorCandidateSchema,
@@ -49,7 +50,7 @@ import { fetchShopifyStore } from '../commerce/shopify-store.ts';
 import { marketplaces } from '../commerce/marketplaces.ts';
 import { shoppingOverview } from '../commerce/overview.ts';
 import { productDetail } from '../commerce/product-detail.ts';
-import { productMetrics } from '../commerce/products.ts';
+import { productList } from '../commerce/product-context.ts';
 import {
   buyerPrompts,
   candidates,
@@ -242,7 +243,7 @@ export const commerceRoutes = [
       path: projectPath,
       query: {
         source: {
-          scalar: { kind: 'literal', values: ['catalog', 'all', 'archived'] },
+          scalar: { kind: 'literal', values: commerceProductSourceSchema.options },
           default: 'catalog',
         },
         category: { scalar: { kind: 'uuid' } },
@@ -262,9 +263,9 @@ export const commerceRoutes = [
         },
       },
     },
-    response: commerceProductPageSchema,
+    response: commerceProductListSchema,
     async handle({ c, db }, { path, query }) {
-      return productMetrics(db, projectScopeOf(c, path.project_id), {
+      return productList(db, projectScopeOf(c, path.project_id), {
         source: query.source,
         category: query.category,
         windowDays: query.window,

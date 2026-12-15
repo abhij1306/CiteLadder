@@ -165,7 +165,7 @@ it.each([
   ['no active prompt', 'archived', { role: 'link', name: 'Add prompts' }, false],
   ['an active prompt', 'active', { role: 'button', name: 'Launch run' }, true],
 ] as const)(
-  'with no run and %s, the empty state carries the next step and no status tabs',
+  'with no run and %s, the empty state carries the next step under zero status tabs',
   async (_label, status, next, schedules) => {
     serveRuns([]);
     vi.spyOn(runsApi, 'listSchedules').mockResolvedValue([]);
@@ -191,6 +191,12 @@ it.each([
     );
     if (schedules) await screen.findByRole('heading', { name: 'Scheduled audits' });
     else expect(screen.queryByRole('heading', { name: 'Scheduled audits' })).toBeNull();
-    expect(screen.queryByRole('tab', { name: /Completed/ })).toBeNull();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'All (0)',
+      'Completed (0)',
+      'Partial (0)',
+      'Running (0)',
+      'Failed or cancelled (0)',
+    ]);
   },
 );

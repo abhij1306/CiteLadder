@@ -5,14 +5,15 @@ import { internalLinksReadSchema } from '@citeladder/contracts/site-health';
 
 import { createApp } from '../src/app.ts';
 import { actionFixture, type ActionSeed } from './action-support.ts';
-import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
+import { TEST_SESSION_COOKIE, asOwner, sessionToken, testConfig, testDatabase } from './support.ts';
 import { record } from '../src/db/json.ts';
 import { publishInternalLinks } from '../src/site-health/internal-link-publish.ts';
 import { recomputeOpportunities } from '../src/opportunities/refresh.ts';
 import type { LinkCandidate } from '../src/site-health/internal-link-candidates.ts';
 import { enqueueTask } from '../src/queue/enqueue.ts';
 import { loadLinkPages } from '../src/site-health/internal-link-pages.ts';
-import { policy } from '../src/config.ts';
+import { prepareInternalLinks } from '../src/site-health/internal-link-prepare.ts';
+import { failLinkRun } from '../src/site-health/internal-link-runs.ts';
 
 const config = testConfig();
 const db = testDatabase(config);
@@ -29,6 +30,32 @@ async function request(seed: ActionSeed, suffix = '', body?: unknown) {
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
 }
+async function claim(seed: ActionSeed, kind: string) {
+  return db
+    .updateTable('analytics_tasks')
+    .set({
+      status: 'running',
+      lease_owner: 'fixture',
+      lease_expires_at: new Date(Date.now() + 60_000),
+    })
+    .where('workspace_id', '=', seed.workspace_id)
+    .where('task_kind', '=', kind)
+    .where('status', '=', 'queued')
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+async function prepare(seed: ActionSeed) {
+  const task = await claim(seed, 'internal_link_prepare');
+  await prepareInternalLinks(task, { db, checkCancelled: async () => {}, maxAttempts: 2 });
+  return task;
+}
+const settle = (seed: ActionSeed) =>
+  db
+    .updateTable('analytics_tasks')
+    .set({ status: 'succeeded' })
+    .where('workspace_id', '=', seed.workspace_id)
+    .where('task_kind', 'in', ['internal_link_prepare', 'internal_link_judgment'])
+    .execute();
 afterAll(async () => {
   for (const seed of seeds) {
     await db.deleteFrom('workspaces').where('id', '=', seed.workspace_id).execute();
@@ -86,11 +113,16 @@ describe('internal link analysis admission', () => {
       ).json(),
     );
     const runId = admitted.analysis!.id;
-    const run = await db
-      .selectFrom('site_internal_link_runs')
-      .selectAll()
-      .where('id', '=', runId)
-      .executeTakeFirstOrThrow();
+    const prepared = await prepare(seed);
+    const frozen = () =>
+      db
+        .selectFrom('site_internal_link_runs')
+        .selectAll()
+        .where('id', '=', runId)
+        .executeTakeFirstOrThrow();
+    const run = await frozen();
+    await prepareInternalLinks(prepared, { db, checkCancelled: async () => {}, maxAttempts: 2 });
+    expect((await frozen()).manifest).toEqual(run.manifest);
     const candidates = record(run.manifest).candidates as LinkCandidate[];
     const source = candidates[0]!.source;
     const selected = candidates.filter((candidate) => candidate.source === source);
@@ -258,6 +290,14 @@ describe('internal link analysis admission', () => {
       replies.map(async (reply) => internalLinksReadSchema.parse(await reply.json())),
     );
     expect(first!.analysis!.id).toBe(replay!.analysis!.id);
+    expect(first!.analysis).toMatchObject({ state: 'queued', page_count: 0 });
+    const admitted = await db
+      .selectFrom('site_internal_link_runs')
+      .select('manifest')
+      .where('id', '=', first!.analysis!.id)
+      .executeTakeFirstOrThrow();
+    expect(admitted.manifest).toEqual({ page_count: 0, omitted_pages: 0 });
+    await prepare(seed);
     expect((await request(seed, '/analyses', { ...input, crawl_id: randomUUID() })).status).toBe(
       409,
     );
@@ -277,12 +317,7 @@ describe('internal link analysis admission', () => {
     expect(saved.manifest).toMatchObject({ page_count: 3 });
     const replacement = { crawl_id: seed.crawl_id, idempotency_key: randomUUID() };
     expect((await request(seed, '/analyses', replacement)).status).toBe(409);
-    await db
-      .updateTable('analytics_tasks')
-      .set({ status: 'succeeded' })
-      .where('workspace_id', '=', seed.workspace_id)
-      .where('task_kind', '=', 'internal_link_judgment')
-      .execute();
+    await settle(seed);
     expect((await request(seed, '/analyses', replacement)).status).toBe(202);
   });
 
@@ -300,12 +335,7 @@ describe('internal link analysis admission', () => {
         .set({ state: 'cancelled' })
         .where('workspace_id', '=', seed.workspace_id)
         .execute();
-      await db
-        .updateTable('analytics_tasks')
-        .set({ status: 'succeeded' })
-        .where('workspace_id', '=', seed.workspace_id)
-        .where('task_kind', '=', 'internal_link_judgment')
-        .execute();
+      await settle(seed);
       const refused = await request(seed, '/analyses', {
         crawl_id: seed.crawl_id,
         idempotency_key: randomUUID(),
@@ -324,49 +354,70 @@ describe('internal link analysis admission', () => {
     }
   });
 
-  it('fills the page cap with eligible pages, not the alphabetically first rows', async () => {
+  it('reads truncated pages from their stored part and never takes a truncated document as a source', async () => {
     const seed = await actionFixture<ActionSeed>('content');
     seeds.push(seed);
     const scope = { workspaceId: seed.workspace_id, projectId: seed.project_id };
-    const first = await db
-      .selectFrom('site_page_analyses as analysis')
-      .innerJoin('site_urls as url', 'url.id', 'analysis.site_url_id')
-      .select('analysis.artifact_id')
-      .where('analysis.workspace_id', '=', seed.workspace_id)
-      .where('analysis.crawl_id', '=', seed.crawl_id)
-      .orderBy('url.normalized_url')
-      .executeTakeFirstOrThrow();
-    await db
-      .updateTable('site_fetch_artifacts')
-      .set({
-        normalized_facts: sql`jsonb_set(normalized_facts, '{extraction,truncated}', 'true'::jsonb)`,
-      })
-      .where('id', '=', first.artifact_id)
-      .execute();
-    const limits = policy.internal_links as { max_pages: number };
-    const cap = limits.max_pages;
-    limits.max_pages = 2;
-    try {
-      const { pages, omittedPages } = await loadLinkPages(db, scope, seed.crawl_id);
-      expect(pages).toHaveLength(2);
-      expect(pages.map((page) => page.artifact_id)).not.toContain(first.artifact_id);
-      expect(omittedPages).toBe(0);
-      const source = pages[0]!;
-      expect(source.source_passages?.length).toBeGreaterThan(0);
-      await db
-        .updateTable('site_fetch_artifacts')
-        .set({
-          normalized_facts: sql`jsonb_set(normalized_facts, '{primary_content_truncated}', 'true'::jsonb)`,
-        })
-        .where('id', '=', source.artifact_id)
+    const before = await loadLinkPages(db, scope, seed.crawl_id);
+    const [document, content] = before.pages;
+    const facts = (artifactId: string, path: string) =>
+      asOwner((owner) =>
+        owner
+          .updateTable('site_fetch_artifacts')
+          .set({
+            normalized_facts: sql`jsonb_set(normalized_facts, ${path}::text[], 'true'::jsonb)`,
+          })
+          .where('id', '=', artifactId)
+          .where('workspace_id', '=', seed.workspace_id)
+          .execute(),
+      );
+    await facts(document!.artifact_id, '{extraction,truncated}');
+    await facts(content!.artifact_id, '{primary_content_truncated}');
+    const { pages, selection } = await loadLinkPages(db, scope, seed.crawl_id);
+    const find = (id: string) => pages.find((page) => page.analysis_id === id)!;
+    expect(find(document!.analysis_id)).toMatchObject({
+      links_complete: false,
+      eligible_target: true,
+    });
+    expect(find(content!.analysis_id).source_passages).toEqual(content!.source_passages);
+    expect(find(content!.analysis_id).source_passages!.length).toBeGreaterThan(0);
+    expect(selection).toMatchObject({
+      eligible: before.selection.eligible,
+      selected: pages.length,
+      search_console: 'not_connected',
+    });
+  });
+
+  it('marks a run failed with a reason when preparation finds too few pages or gives up', async () => {
+    const seed = await actionFixture<ActionSeed>('content');
+    seeds.push(seed);
+    await asOwner((owner) =>
+      owner
+        .updateTable('site_page_analyses')
+        .set({ page_kind: 'trust_policy' })
         .where('workspace_id', '=', seed.workspace_id)
-        .execute();
-      const loaded = await loadLinkPages(db, scope, seed.crawl_id);
-      const truncated = loaded.pages.find((page) => page.analysis_id === source.analysis_id)!;
-      expect(truncated.source_passages).toBeNull();
-      expect(truncated.eligible_target).toBe(true);
-    } finally {
-      limits.max_pages = cap;
-    }
+        .where('crawl_id', '=', seed.crawl_id)
+        .execute(),
+    );
+    const admit = async () =>
+      internalLinksReadSchema.parse(
+        await (
+          await request(seed, '/analyses', {
+            crawl_id: seed.crawl_id,
+            idempotency_key: randomUUID(),
+          })
+        ).json(),
+      ).analysis!.id;
+    const id = await admit();
+    expect((await request(seed, `/analyses/${id}/run`, {})).status).toBe(200);
+    const failed = internalLinksReadSchema.parse(await (await request(seed)).json()).analysis;
+    expect(failed).toMatchObject({ id, state: 'failed', failure_reason: 'too_few_pages' });
+    expect(failed!.selection).toBeNull();
+    const next = await admit();
+    const task = await claim(seed, 'internal_link_prepare');
+    await failLinkRun('preparation_failed')(db, task);
+    expect(
+      internalLinksReadSchema.parse(await (await request(seed)).json()).analysis,
+    ).toMatchObject({ id: next, state: 'failed', failure_reason: 'preparation_failed' });
   });
 });

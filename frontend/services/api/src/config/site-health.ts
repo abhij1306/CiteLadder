@@ -53,7 +53,7 @@ export const siteHealth = {
   ...links,
   ...acquisition,
   versions: {
-    extractor: 'sh-extractor-1',
+    extractor: 'sh-extractor-2',
     analyzer: 'sh-analyzer-1',
     rules: ruleVersion,
     architecture: architecture.architecture.formula_version,
@@ -64,12 +64,7 @@ export const siteHealth = {
     ...reads.reads,
     content_addressable_check_ids: [...contentChecks].sort(compareText),
   },
-  crawl: {
-    ...acquisition.crawl,
-    frontier_statuses: {
-      ...acquisition.crawl.frontier_statuses,
-    },
-  },
+  crawl: { ...acquisition.crawl },
   page_analysis: {
     ...analysis.page_analysis,
     classification: {

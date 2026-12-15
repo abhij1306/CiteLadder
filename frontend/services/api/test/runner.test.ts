@@ -167,7 +167,14 @@ describe('bounded runner', () => {
           nextDue: async () => due,
         },
       ],
-      { ...options(), deadline: 10_000, pause: async (ms) => pauses.push(ms) },
+      {
+        ...options(),
+        deadline: 10_000,
+        pause: async (ms) => {
+          pauses.push(ms);
+          vi.setSystemTime(Date.now() + ms);
+        },
+      },
     );
     expect(tasks).toBe(1);
     expect(pauses).toEqual([2000]);
@@ -510,6 +517,62 @@ describe('bounded runner', () => {
       { ...options(), deadline: Number.POSITIVE_INFINITY, idlePollMs: 50 },
     );
     expect(picked).toBe(1);
+  });
+
+  it('wakes an idle lane after progress elsewhere only when its own work is due', async () => {
+    let left = 3;
+    let dueAt: Date | null = null;
+    const runs = { quiet: 0, due: 0, upkept: 0 };
+    await drainLanes(
+      [
+        {
+          name: 'busy',
+          run: async () => {
+            if (!left) return 0;
+            left--;
+            if (left === 1) dueAt = new Date(Date.now() - 1000);
+            return 1;
+          },
+        },
+        { name: 'quiet', run: async () => ++runs.quiet && 0, nextDue: async () => null },
+        {
+          name: 'upkept',
+          upkeepMs: 0,
+          run: async () => ++runs.upkept && 0,
+          nextDue: async () => null,
+        },
+        {
+          name: 'due',
+          run: async () => {
+            runs.due++;
+            dueAt = null;
+            return 0;
+          },
+          nextDue: async () => dueAt,
+        },
+      ],
+      options(),
+    );
+    expect([runs.quiet, runs.due]).toEqual([1, 2]);
+    expect(runs.upkept).toBeGreaterThan(1);
+  });
+
+  it('starts the lead lane of a group first wherever the turn order begins', async () => {
+    const order: string[] = [];
+    const lane = (name: string, lead?: true) => ({
+      name,
+      group: 'web-fetch',
+      ...(lead ? { lead } : {}),
+      run: async () => {
+        order.push(name);
+        return 0;
+      },
+    });
+    await drainLanes([lane('analytics'), lane('discovery'), lane('site-health', true)], {
+      ...options(),
+      firstLane: 1,
+    });
+    expect(order).toEqual(['site-health', 'discovery', 'analytics']);
   });
 
   it.each(['deadline', 'signal'])(

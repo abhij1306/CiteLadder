@@ -61,14 +61,10 @@ export function readSeedQueries(
         .where('workspace_id', '=', workspaceId)
         .execute()
     ).map((row) => ({ name: row.name, aliases: strings(row.aliases) }));
-    const matching = projectEntityMatching(
-      record(profile?.business_context),
-      strings(profile?.products_services),
-      [
-        { name: brand?.name ?? project.brand_name, aliases: aliases.map((row) => row.alias) },
-        ...competitors,
-      ],
-    );
+    const matching = projectEntityMatching(record(profile?.business_context), [
+      { name: brand?.name ?? project.brand_name, aliases: aliases.map((row) => row.alias) },
+      ...competitors,
+    ]);
     const observed = await loadObservedQueries(trx, {
       ...scope,
       topics,

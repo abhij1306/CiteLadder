@@ -73,13 +73,18 @@ export function AeoReadinessPanel({
           score={data.score}
           state={data.state}
           rows={[
-            pageRow('analyzed', 'Pages audited', data.analysis_count, data.analysis_count),
-            pageRow(
-              'affected',
-              'Pages with an AEO gap',
-              data.affected_page_count,
-              data.analysis_count,
-            ),
+            pageRow({
+              key: 'analyzed',
+              label: 'Pages audited',
+              count: data.analysis_count,
+              of: data.analysis_count,
+            }),
+            pageRow({
+              key: 'affected',
+              label: 'Pages with an AEO gap',
+              count: data.affected_page_count,
+              of: data.analysis_count,
+            }),
           ]}
         />
         <ReadableCard dimensions={data.dimensions} />
@@ -102,7 +107,12 @@ export function AeoReadinessPanel({
   );
 }
 
-function pageRow(key: string, label: string, count: number, of: number): BarRow {
+function pageRow({
+  key,
+  label,
+  count,
+  of,
+}: Readonly<{ key: string; label: string; count: number; of: number }>): BarRow {
   return {
     key,
     label,

@@ -1,8 +1,12 @@
+import { downloadCsv } from '@/lib/csv/download';
+import { saveBlob } from '@/lib/download';
 import { CATALOG_TEMPLATE_COLUMNS } from '@citeladder/contracts/commerce-requests';
 import type { CatalogCategoryProposal } from '@citeladder/contracts/commerce-suite';
 
-export type SampleCsv = {
+export type CatalogSample = {
   filename: string;
+  label: string;
+  delimiter: 'comma' | 'tab';
   columns: readonly string[];
   rows: readonly (readonly string[])[];
 };
@@ -20,65 +24,92 @@ const EXAMPLE: Record<(typeof CATALOG_TEMPLATE_COLUMNS)[number], string> = {
   gtin: '',
 };
 
-export const CATALOG_SAMPLE: SampleCsv = {
+export const CATALOG_SAMPLE: CatalogSample = {
   filename: 'catalog-sample.csv',
+  label: 'Download sample CSV',
+  delimiter: 'comma',
   columns: CATALOG_TEMPLATE_COLUMNS,
   rows: [CATALOG_TEMPLATE_COLUMNS.map((column) => EXAMPLE[column])],
 };
 
-export const MERCHANT_FEED_SAMPLE: SampleCsv = {
-  filename: 'merchant-feed-sample.csv',
+export const MERCHANT_FEED_SAMPLE: CatalogSample = {
+  filename: 'merchant-center-feed-sample.tsv',
+  label: 'Download sample feed',
+  delimiter: 'tab',
   columns: [
     'id',
-    'item_group_id',
     'title',
-    'brand',
     'description',
-    'price',
     'link',
     'image_link',
-    'product_type',
+    'availability',
+    'price',
+    'condition',
+    'brand',
     'gtin',
+    'mpn',
+    'google_product_category',
+    'product_type',
+    'item_group_id',
   ],
   rows: [
     [
       'TR-001-42',
-      'TR-001',
-      'Trail Runner',
-      'Your brand',
-      'Light trail running shoe',
-      '120.00 USD',
+      'Trail Runner 42',
+      'Light trail running shoe with a grippy outsole',
       'https://www.example.com/products/trail-runner?size=42',
       'https://www.example.com/images/trail-runner.jpg',
+      'in_stock',
+      '120.00 USD',
+      'new',
+      'Your brand',
+      '00012345600012',
+      'TR001-42',
+      'Apparel & Accessories > Shoes',
       'Footwear > Running',
-      '',
+      'TR-001',
     ],
     [
       'TR-001-43',
-      'TR-001',
-      'Trail Runner',
-      'Your brand',
-      'Light trail running shoe',
-      '120.00 USD',
+      'Trail Runner 43',
+      'Light trail running shoe with a grippy outsole',
       'https://www.example.com/products/trail-runner?size=43',
       'https://www.example.com/images/trail-runner.jpg',
+      'in_stock',
+      '120.00 USD',
+      'new',
+      'Your brand',
+      '00012345600029',
+      'TR001-43',
+      'Apparel & Accessories > Shoes',
       'Footwear > Running',
-      '',
+      'TR-001',
     ],
     [
       'RS-002',
-      '',
       'Running Socks',
-      'Your brand',
       'Cushioned running socks',
-      '12.00 USD',
       'https://www.example.com/products/running-socks',
       'https://www.example.com/images/running-socks.jpg',
+      'in_stock',
+      '12.00 USD',
+      'new',
+      'Your brand',
+      '00012345600036',
+      'RS002',
+      'Apparel & Accessories > Clothing > Underwear & Socks',
       'Footwear > Accessories',
       '',
     ],
   ],
 };
+
+export function downloadSample(sample: CatalogSample): void {
+  if (sample.delimiter === 'comma')
+    return downloadCsv(sample.filename, sample.columns, sample.rows);
+  const text = [sample.columns, ...sample.rows].map((row) => row.join('\t')).join('\n');
+  saveBlob(new Blob([text], { type: 'text/tab-separated-values;charset=utf-8' }), sample.filename);
+}
 
 export function leftOutCategories(
   tree: readonly CatalogCategoryProposal[],

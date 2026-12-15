@@ -87,7 +87,7 @@ export function useTrafficData(tab: TrafficDataTab) {
     mutationFn: async () => {
       if (tab === 'overview') return;
       saveBlob(
-        await aiTrafficApi.export(projectId, tab, filters, options),
+        await aiTrafficApi.export({ projectId, view: tab, filters }, options),
         'ai-traffic-' + tab + '.csv',
       );
     },

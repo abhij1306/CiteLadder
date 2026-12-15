@@ -475,7 +475,7 @@ describe('AI Traffic state and navigation', () => {
       pattern: 'key_event_concentration',
     });
   });
-  it('shows one setup state, without filters, on every view while nothing is connected', async () => {
+  it('shows one setup state under the filter band on every view while nothing is connected', async () => {
     mswServer.use(
       http.get('/api/v1/integrations', () => HttpResponse.json([])),
       http.get(root + '/crawl-logs/sources', () => HttpResponse.json(sourceBody('available'))),
@@ -495,15 +495,15 @@ describe('AI Traffic state and navigation', () => {
     );
     renderWithProviders(<AiTrafficScreen />, { projectSelection: projectScope(project) });
     expect(await screen.findByRole('heading', { name: 'Connect a traffic source' })).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Connect Google Analytics 4' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Connect Google Analytics 4' })).toBeVisible();
     expect(screen.queryByRole('group', { name: 'AI traffic key figures' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Period:/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Period:/ })).toBeVisible();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('tab', { name: 'Activity' }));
     expect(await screen.findByRole('heading', { name: 'Connect a traffic source' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Export CSV' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Period:/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Period:/ })).toBeVisible();
   });
   it('persists tab selection, renders accessible activity and exports the selected filters', async () => {
     let exportStatus: string | null = null;

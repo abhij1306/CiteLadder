@@ -1,5 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 
 import { BackfillProgress } from '@/components/settings/backfill-progress';
@@ -26,33 +25,40 @@ import {
 import { Plug, type IconGlyph } from '@/lib/icons';
 import { hardNavigate } from '@/lib/navigation/hard-navigate';
 import { projectDestination } from '@/lib/navigation/project-destination';
-import { useSetUrlParams, useUrlParam, useUrlSearch } from '@/lib/navigation/url-params';
+import { useUrlSearch } from '@/lib/navigation/url-params';
+import { useOAuthReturn } from '@/lib/integrations/use-oauth-return';
 import { useProjectContext, useWorkspaceCapability } from '@/lib/project/project-context';
 
 import {
   CONNECT_ADMIN_ONLY,
   ConnectProviderButton,
 } from '@/components/settings/connect-provider-button';
+import { ConnectButton } from '@/components/settings/integration-row-parts';
+import {
+  ChooseProperty,
+  ReconnectButton,
+  useAutoOpenOnce,
+  type ClaimAutoOpen,
+} from './source-buttons';
 
-import { usePropertyChoice } from './property-choice';
 import { oauthErrorMessage, useDataSources, type SourceStep } from './data-sources';
 import { Notice } from '@/components/ui/notice';
 import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { StateBlock } from '@/components/ui/state-block';
 
-function useOAuthReturn() {
-  const connectedParam = useUrlParam('connected');
-  const errorParam = useUrlParam('error');
-  const setUrlParams = useSetUrlParams();
-  const [result] = useState(() => ({ connected: connectedParam, error: errorParam }));
-  const client = useQueryClient();
-  useEffect(() => {
-    if (!result.connected && !result.error) return;
-    if (result.connected) void refreshImportedReads(client);
-    setUrlParams({ connected: null, error: null }, 'replace');
-  }, [client, result, setUrlParams]);
+export function useSourceOAuthReturn() {
+  const result = useOAuthReturn(refreshImportedReads);
   const connected = isIntegrationProvider(result.connected) ? GRANT_FAMILY[result.connected] : null;
   return { connected, error: result.error };
+}
+
+export function SourceOAuthNotice({
+  oauth,
+}: Readonly<{ oauth: ReturnType<typeof useSourceOAuthReturn> }>) {
+  if (oauth.error) return <Notice tone="negative">{oauthErrorMessage(oauth.error)}</Notice>;
+  if (oauth.connected)
+    return <Notice tone="positive">{FAMILY_META[oauth.connected].title} connected.</Notice>;
+  return null;
 }
 
 type FamilyProviders = [IntegrationProvider, ...IntegrationProvider[]];
@@ -163,9 +169,12 @@ function ConnectRow({
       status={required ? 'Not connected' : 'Optional'}
       action={
         canManage ? (
-          <ConnectProviderButton
-            family={family}
-            label={connectLabel(providers[0])}
+          <ConnectButton
+            name={
+              connectLabel(providers[0])
+                ? PROVIDER_META[providers[0]].console
+                : FAMILY_META[family].title
+            }
             onConnect={() => startConnect(providers[0])}
           />
         ) : (
@@ -179,16 +188,14 @@ function ConnectRow({
 function SourceRow({
   provider,
   step,
-  projectId,
   canManage,
-  autoStart,
+  claimAutoOpen,
   startConnect,
 }: Readonly<{
   provider: IntegrationProvider;
   step: Exclude<SourceStep, { kind: 'connect' }>;
-  projectId: string;
   canManage: boolean;
-  autoStart: boolean;
+  claimAutoOpen?: ClaimAutoOpen;
   startConnect: StartConnect;
 }>) {
   const source = PROVIDER_META[provider];
@@ -202,9 +209,7 @@ function SourceRow({
         status={`${familyName} needs your consent again. Imported data is kept.`}
         action={
           canManage ? (
-            <Button variant="secondary" onClick={() => startConnect(provider)}>
-              Reconnect {familyName}
-            </Button>
+            <ReconnectButton provider={provider} onReconnect={() => startConnect(provider)} />
           ) : null
         }
       />
@@ -242,26 +247,12 @@ function SourceRow({
       </RowFrame>
     );
   return (
-    <ChooseRow
-      provider={provider}
-      connection={step.connection}
-      projectId={projectId}
-      autoStart={autoStart}
+    <RowFrame
+      Icon={source.Icon}
+      title={source.label}
       status={status}
+      action={<ChooseProperty connection={step.connection} claimAutoOpen={claimAutoOpen} />}
     />
-  );
-}
-
-function ChooseRow({
-  status,
-  ...choice
-}: Readonly<Parameters<typeof usePropertyChoice>[0] & { status: string }>) {
-  const source = PROVIDER_META[choice.provider];
-  const { action, body } = usePropertyChoice(choice);
-  return (
-    <RowFrame Icon={source.Icon} title={source.label} status={status} action={action}>
-      {body}
-    </RowFrame>
   );
 }
 
@@ -271,7 +262,7 @@ function unconnectedFamilies({
   rows,
 }: Readonly<{
   sources: ReturnType<typeof useDataSources>;
-  oauth: ReturnType<typeof useOAuthReturn>;
+  oauth: ReturnType<typeof useSourceOAuthReturn>;
   rows: readonly Row[];
 }>): IntegrationProvider[] | null {
   if (sources.error || oauth.error || oauth.connected) return null;
@@ -353,7 +344,8 @@ export function DataSourceSetup({
   const startConnect = useStartConnect();
   const providers = [...required, ...optional];
   const sources = useDataSources(activeWorkspaceId, activeProject?.id ?? null, providers);
-  const oauth = useOAuthReturn();
+  const oauth = useSourceOAuthReturn();
+  const claimAutoOpen = useAutoOpenOnce();
 
   if (!activeProject || !activeWorkspaceId || !startConnect || sources.loading) return null;
   const allReady = required.every((provider) => sources.steps.get(provider)?.kind === 'ready');
@@ -377,8 +369,8 @@ export function DataSourceSetup({
       rows={rows}
       sources={sources}
       oauth={oauth}
+      claimAutoOpen={claimAutoOpen}
       canManage={canManage}
-      projectId={activeProject.id}
       startConnect={startConnect}
     />
   );
@@ -390,17 +382,17 @@ function SetupCard({
   rows,
   sources,
   oauth,
+  claimAutoOpen,
   canManage,
-  projectId,
   startConnect,
 }: Readonly<{
   required: readonly IntegrationProvider[];
   title: string;
   rows: readonly Row[];
   sources: ReturnType<typeof useDataSources>;
-  oauth: ReturnType<typeof useOAuthReturn>;
+  oauth: ReturnType<typeof useSourceOAuthReturn>;
+  claimAutoOpen: ClaimAutoOpen;
   canManage: boolean;
-  projectId: string;
   startConnect: StartConnect;
 }>) {
   return (
@@ -410,10 +402,7 @@ function SetupCard({
           {sources.error ? 'Data sources' : setupTitle(required, sources.steps, title)}
         </SectionTitle>
       </SectionHeader>
-      {oauth.error ? <Notice tone="negative">{oauthErrorMessage(oauth.error)}</Notice> : null}
-      {oauth.connected ? (
-        <Notice tone="positive">{FAMILY_META[oauth.connected].title} connected.</Notice>
-      ) : null}
+      <SourceOAuthNotice oauth={oauth} />
       {sources.error ? (
         <Notice
           kind="read"
@@ -439,9 +428,10 @@ function SetupCard({
                 key={row.provider}
                 provider={row.provider}
                 step={row.step}
-                projectId={projectId}
                 canManage={canManage}
-                autoStart={oauth.connected === GRANT_FAMILY[row.provider]}
+                claimAutoOpen={
+                  GRANT_FAMILY[row.provider] === oauth.connected ? claimAutoOpen : undefined
+                }
                 startConnect={startConnect}
               />
             ),

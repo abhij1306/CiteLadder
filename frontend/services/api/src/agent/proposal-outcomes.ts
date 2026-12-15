@@ -19,7 +19,7 @@ import {
 } from './change-proposals.ts';
 import { allowTool } from '../connectors/allows.ts';
 import { approvalMessage } from './connector-proposals.ts';
-import type { TurnInput } from './store.ts';
+import type { TurnInput } from './turn-request.ts';
 import { workspaceChat } from './messages.ts';
 import { stepText } from './sources.ts';
 import { agentPolicy, type Run, type Scope } from './contracts.ts';

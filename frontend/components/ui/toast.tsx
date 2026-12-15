@@ -2,13 +2,13 @@ import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import * as ToastPrimitive from '@radix-ui/react-toast';
 
-import { Button } from '@/components/ui/button';
-import { AlertCircle, CheckCircle2, Info, X } from '@/lib/icons';
+import { Button, IconButton } from '@/components/ui/button';
+import { AlertCircle, CheckCircle2, Info, X } from '@/lib/icons-shell';
 import { cn } from '@/lib/utils';
 import { POP_FACE } from '@/components/ui/slip';
-import { Icon } from '@/components/ui/icon';
 
 import './notice.css';
+import { textRoleClass } from '@/components/ui/text-role';
 
 type ToastTone = 'neutral' | 'positive' | 'negative';
 
@@ -153,7 +153,9 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
                     {message.title}
                   </ToastPrimitive.Title>
                   {message.description ? (
-                    <ToastPrimitive.Description className="text-caption text-ink mt-1">
+                    <ToastPrimitive.Description
+                      className={cn(textRoleClass('caption', 'ink'), 'mt-1')}
+                    >
                       {message.description}
                     </ToastPrimitive.Description>
                   ) : null}
@@ -167,11 +169,14 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
                     </div>
                   ) : null}
                 </div>
-                <ToastPrimitive.Close
-                  className="focus-ring hit-area text-ink rounded-control hover:bg-accent-wash active:bg-accent-wash-strong mt-0.5 grid size-5 shrink-0 place-items-center transition-colors"
-                  aria-label="Dismiss notification"
-                >
-                  <Icon icon={X} size="lead" />
+                <ToastPrimitive.Close asChild>
+                  <IconButton
+                    icon={X}
+                    label="Dismiss notification"
+                    shape="close"
+                    box="fixed"
+                    tooltip={false}
+                  />
                 </ToastPrimitive.Close>
               </div>
             </ToastPrimitive.Root>

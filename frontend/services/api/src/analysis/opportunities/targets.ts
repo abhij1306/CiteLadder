@@ -10,6 +10,7 @@ export type TargetRef =
   | { kind: 'demand'; identity_hash: string; url: string | null; query: string | null }
   | { kind: 'product'; product_id: string }
   | { kind: 'category'; category_id: string }
+  | { kind: 'catalog' }
   | { kind: 'earned_page'; url_hash: string; url: string; theme: string | null }
   | { kind: 'search_gap'; terms: string; keyword: string; url: string | null }
   | { kind: 'rank_keyword'; keyword_id: string; keyword: string; url: string | null }
@@ -67,8 +68,29 @@ function siteColumns(target: SiteTarget): TargetColumns {
   }
 }
 
+type CatalogTarget = Extract<TargetRef, { kind: 'product' | 'category' | 'catalog' }>;
+const CATALOG_KINDS = new Set<TargetRef['kind']>(['product', 'category', 'catalog']);
+const isCatalogTarget = (target: TargetRef): target is CatalogTarget =>
+  CATALOG_KINDS.has(target.kind);
+
+function catalogColumns(target: CatalogTarget): TargetColumns {
+  switch (target.kind) {
+    case 'product':
+      return columns(`product:${target.product_id}`);
+    case 'category':
+      return columns(`category:${target.category_id}`);
+    case 'catalog':
+      return columns('catalog');
+    default: {
+      const unknownTarget: never = target;
+      throw new Error(`Unknown catalog target: ${JSON.stringify(unknownTarget)}`);
+    }
+  }
+}
+
 export function targetColumns(target: TargetRef): TargetColumns {
   if (isSiteTarget(target)) return siteColumns(target);
+  if (isCatalogTarget(target)) return catalogColumns(target);
   switch (target.kind) {
     case 'prompt':
       return columns(`prompt:${target.prompt_id}`, {
@@ -84,10 +106,6 @@ export function targetColumns(target: TargetRef): TargetColumns {
         target_url: target.url,
         target_theme: target.query,
       });
-    case 'product':
-      return columns(`product:${target.product_id}`);
-    case 'category':
-      return columns(`category:${target.category_id}`);
     case 'earned_page':
       return columns(earnedTargetKey(target.url_hash), {
         target_url: target.url,

@@ -16,8 +16,8 @@ it('settles fixture work but never ends the local app crawl that shares the data
     db.updateTable('workspaces').set({ name }).where('id', '=', app.workspaceId).execute();
   await rename('Local app');
   onTestFinished(() => rename(fixtureWorkspaceName(app.workspaceId)).then(() => undefined));
-  const fixtureTask = await fixtures.task(fixture, 'discover');
-  const appTask = await fixtures.task(app, 'discover');
+  const fixtureTask = await fixtures.task(fixture, 'analyze');
+  const appTask = await fixtures.task(app, 'analyze');
 
   const client = new pg.Client({ connectionString: process.env.API_TEST_DATABASE_URL });
   await client.connect();

@@ -10,7 +10,7 @@ export function IssuesExport({
 }: Readonly<{ workspaceId: string; crawlId: string; filters: IssueExportParams }>) {
   return (
     <ExportAction
-      scope="page"
+      scope="table"
       formats={['csv', 'md']}
       onExport={(format) =>
         downloadCrawlExport({ crawlId, format, view: 'issues', filters }, { workspaceId })

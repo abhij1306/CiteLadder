@@ -15,6 +15,7 @@ import { apiClient, type ApiRequestOptions } from './client';
 import { startInteractiveWork } from './interactive-work';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
+import { afterMutation } from './mutation-callbacks';
 
 const root = (projectId: string) => `/projects/${projectId}/rank-tracking`;
 const scoped = (scope: ProjectScope) => ({ workspaceId: scope.workspaceId });
@@ -84,39 +85,34 @@ export const rankMutations = {
     mutationOptions({
       mutationFn: (input: RankKeywordsAddRequest) =>
         rankApi.add(scope.projectId, input, scoped(scope)),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_added, _input, _result, { client }) => refreshRanks(client, scope),
+      onSuccess: afterMutation(({ client }) => refreshRanks(client, scope)),
     }),
   import: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (input: RankKeywordsImportRequest) =>
         rankApi.import(scope.projectId, input, scoped(scope)),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_added, _input, _result, { client }) => refreshRanks(client, scope),
+      onSuccess: afterMutation(({ client }) => refreshRanks(client, scope)),
     }),
   remove: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (keywordId: string) => rankApi.remove(scope.projectId, keywordId, scoped(scope)),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_data, _input, _result, { client }) => refreshRanks(client, scope),
+      onSuccess: afterMutation(({ client }) => refreshRanks(client, scope)),
     }),
   run: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: () => rankApi.run(scope.projectId, scoped(scope)),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_run, _input, _result, { client }) => {
+      onSuccess: afterMutation(({ client }) => {
         void refreshRanks(client, scope);
         void client.invalidateQueries({ queryKey: queryKeys.runs.all });
-      },
+      }),
     }),
   schedule: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (input: RankScheduleRequest) =>
         rankApi.schedule(scope.projectId, input, scoped(scope)),
-      // oxlint-disable-next-line max-params
-      onSuccess: (_data, _input, _result, { client }) => {
+      onSuccess: afterMutation(({ client }) => {
         void refreshRanks(client, scope);
         void client.invalidateQueries({ queryKey: queryKeys.runs.schedules(scope) });
-      },
+      }),
     }),
 };

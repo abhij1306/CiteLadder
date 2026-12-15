@@ -1,64 +1,57 @@
 :root[data-theme='dark']:not([data-public-surface]) {
   --color-image-edge: var(--ramp-white-a10);
   color-scheme: dark;
-  --color-ground: var(--ramp-grey-19_1);
-  --color-panel: var(--ramp-grey-21_8);
-  --color-raised-2: var(--ramp-grey-24_4);
+  --color-ground: var(--ramp-black);
+  --color-panel: var(--ramp-warm-20_5);
+  --color-raised-2: var(--ramp-warm-24_8);
   --color-thumb: var(--color-mark-ink-2);
-  --color-rule: var(--ramp-grey-26_9);
+  --color-rule: var(--ramp-warm-26_4);
   --color-control-line: var(--ramp-white-a22);
   --color-control-edge: var(--ramp-neutral-61_7);
   --color-control-edge-hover: var(--ramp-neutral-56);
-  --color-page: var(--ramp-grey-20_9);
+  --color-page: var(--ramp-black);
   --text-color-ink: var(--ramp-grey-94_6);
   --text-color-ink-2: var(--ramp-grey-68_6);
   --text-color-nav-ink: var(--text-color-ink-2);
   --text-color-nav-section-ink: var(--text-color-ink-2);
   --text-color-nav-icon: var(--text-color-ink-2);
   --text-color-nav-current-ink: var(--text-color-ink);
-  --color-accent: var(--ramp-bd-primary-30);
+  --color-focus-halo: oklch(from var(--color-focus) l c h / 35%);
   --text-color-ink-placeholder: var(--ramp-grey-63_3);
-  --text-color-accent-text: var(--ramp-bd-primary-30);
-  --text-color-accent-hover: var(--ramp-bd-primary-20);
+  --text-color-accent-text: var(--ramp-blue-67_8);
+  --text-color-accent-hover: var(--ramp-bd-primary-30);
   --color-accent-wash: var(--ramp-blue-27);
-  --color-accent-wash-strong: var(--ramp-blue-26);
-  --color-positive: var(--ramp-green-81_4);
+  --color-positive: var(--ramp-bd-success-40);
   --color-positive-wash: var(--ramp-green-27);
-  --color-negative: var(--ramp-red-74_8);
+  --color-negative: var(--ramp-red-67_5);
   --color-negative-wash: var(--ramp-red-28);
   --color-negative-wash-strong: oklch(from var(--color-negative) l c h / 24%);
-  --color-warning: var(--ramp-amber-81_4);
+  --color-warning: var(--ramp-bd-warning-50);
   --color-warning-wash: var(--ramp-amber-27);
-  --color-info: var(--ramp-blue-76_6);
+  --color-info: var(--ramp-blue-67_8);
   --color-info-wash: var(--ramp-blue-27);
-  --color-data-rival-2: var(--ramp-blue-74_2);
-  --color-data-rival-3: var(--ramp-violet-66_3);
-  --color-data-rival-4: var(--ramp-teal-75);
+  --color-data-rival-3: var(--ramp-violet-55_1);
   --color-data-other: var(--ramp-neutral-65);
   --color-state-hover: var(--ramp-white-a4);
   --color-state-selected: var(--ramp-white-a7-srgb);
-  --color-nav-hover: var(--ramp-white-a4);
-  --color-nav-pressed: var(--ramp-white-a7-srgb);
   --color-nav-active: var(--ramp-white-a7-srgb);
   --color-segment-track: var(--ramp-white-a4);
   --color-state-pressed: var(--color-state-selected);
   --color-state-fill: var(--ramp-white-a7-srgb);
-  --color-state-fill-hover: var(--ramp-white-a10);
-  --color-nav-current: var(--ramp-grey-26);
+  --color-nav-current: var(--ramp-warm-22_6);
   --color-scrim: var(--ramp-black-a60);
   --shadow-pop: inset 0 0 1px var(--ramp-white-a30);
-  --color-well: var(--ramp-grey-18_2);
-  --color-well-hover: var(--ramp-grey-23_5);
-  --color-field-hover: var(--ramp-grey-23_5);
-  --color-link: var(--ramp-bd-primary-30);
+  --color-well: var(--ramp-warm-17_8);
+  --color-well-hover: var(--ramp-warm-22_6);
+  --color-link: var(--ramp-blue-67_8);
   --scrollbar-thumb: var(--ramp-neutral-52_1);
   --shadow-thumb: 0 0 transparent;
-  --color-field: var(--ramp-grey-18_2);
-  --color-edge-field: var(--ramp-grey-28_5);
-  --color-edge-control: var(--ramp-grey-30_1);
-  --color-tray: var(--ramp-grey-23_9);
+  --color-field: var(--ramp-warm-17_8);
+  --color-edge-field: var(--ramp-warm-26_4);
+  --color-edge-control: var(--ramp-warm-33_7);
+  --color-tray: var(--ramp-warm-17_8);
   --text-color-ink-soft: var(--ramp-grey-78_6);
-  --text-color-faint: var(--ramp-grey-56_6);
+  --text-color-faint: var(--ramp-grey-60);
   --shadow-list: var(--shadow-pop);
 }
 
@@ -70,14 +63,11 @@
   --table-ground: var(--color-panel);
   --color-ground: var(--ramp-bd-secondary-10);
   --color-panel: var(--ramp-bd-white);
-  --color-raised: var(--color-panel);
   --color-raised-2: var(--ramp-bd-secondary-10);
   --color-well: var(--ramp-bd-secondary-10);
   --color-page: var(--ramp-bd-secondary-10);
   --color-rule: var(--ramp-bd-secondary-30);
-  --color-field-hover: var(--ramp-bd-white);
   --color-well-hover: var(--ramp-bd-secondary-20);
-  --spacing-control-x: 16px;
   --spacing-field-x: 8px;
   --color-control-line: var(--ramp-bd-secondary-30);
   --color-control-edge: var(--ramp-bd-secondary-60);
@@ -111,7 +101,6 @@
   --color-state-selected: var(--ramp-bd-primary-10);
   --color-state-pressed: var(--ramp-bd-primary-20);
   --color-state-fill: var(--ramp-bd-secondary-10);
-  --color-state-fill-hover: var(--ramp-bd-secondary-20);
   --color-link: var(--ramp-bd-primary-40);
   --scrollbar-thumb: var(--ramp-bd-secondary-40);
   --color-scrim: var(--ramp-bd-secondary-70-a50);
@@ -122,25 +111,15 @@
   --radius-overlay: 4px;
   --radius-popup-item: 0px;
   --spacing-tray-inset: 4px;
-  --spacing-popup-inset: 6px;
   --shadow-card: 0 1px 6px var(--ramp-bd-secondary-70-a20);
   --shadow-field: var(--shadow-field-look);
   --shadow-sheet: var(--shadow-pop);
-  --spacing-control-sm: 24px;
-  --spacing-control-md: 32px;
-  --spacing-control-lg: 40px;
-  --spacing-control-coarse: 44px;
   --button-hit: 40px;
-  --spacing-sidebar: 240px;
   --spacing-sidebar-rail: calc(2 * var(--spacing-sidebar-pad) + var(--spacing-nav-row));
-  --spacing-page-tabs: 40px;
   --sticky-header-offset: calc(
     var(--masthead-block-size, var(--spacing-masthead)) + var(--strips-block-size, 0px)
   );
   --color-nav-current: var(--color-panel);
-  --spacing-tag: 24px;
-  --spacing-card: 24px;
-  --spacing-gutter: 16px;
   --spacing-compact: 8px;
   --spacing-section: 16px;
   --color-field: var(--ramp-white);
@@ -148,14 +127,10 @@
   --color-edge-control: var(--ramp-bd-secondary-30);
   --color-tray: var(--ramp-bd-secondary-20);
   --text-color-ink-soft: var(--ramp-grey-38_7);
-  --text-color-faint: var(--ramp-grey-60);
+  --text-color-faint: var(--ramp-grey-56_6);
   --shadow-field-look: 0 0 0 var(--rule-width) var(--color-edge-field);
   --shadow-nav-current: 0 0 0 0 var(--ramp-black-a4);
   --spacing-sidebar-pad: 12px;
-  --spacing-nav-icon: 16px;
-  --spacing-nav-gap: 8px;
-  --spacing-nav-row-x: calc((var(--spacing-nav-row) - var(--spacing-nav-icon)) / 2);
-  --spacing-cell-x: 12px;
   --spacing-tray-frame: 5px;
   --spacing-tray-head-start: 8px;
   --spacing-tray-head-end: 6px;
@@ -168,16 +143,13 @@
   --shadow-pop: 0 2px 12px var(--ramp-bd-secondary-70-a20);
   --shadow-thumb:
     0 0 5px var(--ramp-black-a2), 0 2px 10px var(--ramp-black-a6), 0 0 1px var(--ramp-black-a30);
-  --spacing-check: 20px;
   --focus-offset: 0px;
   --table-head-height: var(--spacing-table-head);
-  --spacing-table-head: 44px;
   --spacing-table-cell-y: var(--spacing-row-inset);
   --color-row-hover: var(--color-state-fill);
   --shadow-list: 0 1px 6px var(--ramp-bd-secondary-70-a20);
   --spacing-list-block: 8px;
   --spacing-list-label: 36px;
-  --spacing-list-item-x: 16px;
   --spacing-list-group-gap: 16px;
 }
 
@@ -190,7 +162,6 @@
 @media (min-width: 900px) and (pointer: fine), (min-width: 900px) and (pointer: none) {
   :root:not([data-public-surface]) {
     --spacing-masthead: 52px;
-    --spacing-control-sm: 28px;
   }
 }
 
@@ -207,5 +178,5 @@
 }
 :root[data-theme='dark']:not([data-public-surface])
   :is([data-app-surface] > aside, [data-steps-nav], [role='tablist'][aria-orientation='vertical']) {
-  --color-nav-current: var(--ramp-grey-24_4);
+  --color-nav-current: var(--ramp-warm-22_6);
 }

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { dateFormat } from '@/lib/format';
+
 function isoDayDate(isoDay: string): Date | null {
   const date = new Date(`${isoDay}T00:00:00Z`);
   return Number.isNaN(date.getTime()) ? null : date;
@@ -32,11 +34,11 @@ export function formatWeekdayDate({
   const date = isoDayDate(isoDay);
   if (!date) return isoDay;
   const otherYear = today !== undefined && isoDay.slice(0, 4) !== today.slice(0, 4);
-  return date.toLocaleDateString('en-US', {
+  return dateFormat(`weekday-${weekday}${otherYear ? '-year' : ''}`, {
     weekday,
     month: 'short',
     day: 'numeric',
     ...(otherYear ? { year: 'numeric' } : {}),
     timeZone: 'UTC',
-  });
+  }).format(date);
 }

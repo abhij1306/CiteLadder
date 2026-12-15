@@ -46,6 +46,7 @@ import type {
   PromptSetList,
   PromptStatus,
 } from '@citeladder/contracts';
+import { afterMutation, afterMutationError, afterSettled } from './mutation-callbacks';
 
 const promptCandidateListSchema = z.array(promptCandidateSchema);
 
@@ -205,13 +206,9 @@ export type PromptBulkChange =
 
 type SetResolver = () => Promise<PromptSet>;
 const refreshed = (scope: ProjectScope) => ({
-  // oxlint-disable-next-line max-params
-  onSuccess: (
-    _data: unknown,
-    _vars: unknown,
-    _result: unknown,
-    { client }: { client: QueryClient },
-  ) => refreshPromptLibrary(client, scope.projectId),
+  onSuccess: afterMutation<unknown, unknown, unknown>(({ client }) =>
+    refreshPromptLibrary(client, scope.projectId),
+  ),
 });
 
 export const promptsMutations = {
@@ -230,15 +227,14 @@ export const promptsMutations = {
           scoped(scope),
         );
       },
-      // oxlint-disable-next-line max-params
-      onSuccess: async (created, _vars, _result, { client }) => {
+      onSuccess: afterMutation<PromptSet, void>(async ({ client, data: created }) => {
         client.setQueryData<PromptSetList>(queryKeys.prompts.sets(scope), (prev) =>
           prev && !prev.prompt_sets.some((set) => set.id === created.id)
             ? { ...prev, prompt_sets: [created, ...prev.prompt_sets] }
             : prev,
         );
         await client.invalidateQueries({ queryKey: queryKeys.prompts.project(scope.projectId) });
-      },
+      }),
     }),
   create: (scope: ProjectScope, resolveSet: SetResolver) =>
     mutationOptions({
@@ -275,13 +271,13 @@ export const promptsMutations = {
         );
         return { previous };
       },
-      // oxlint-disable-next-line max-params
-      onError: (_error, _vars, result, { client }) => {
+      onError: afterMutationError<
+        { promptId: string; enabled: boolean },
+        { previous: PromptSetList | undefined }
+      >(({ client, onMutateResult: result }) => {
         if (result?.previous) client.setQueryData(queryKey, result.previous);
-      },
-      // oxlint-disable-next-line max-params
-      onSettled: (_data, _error, _vars, _result, { client }) =>
-        refreshPromptLibrary(client, scope.projectId),
+      }),
+      onSettled: afterSettled(({ client }) => refreshPromptLibrary(client, scope.projectId)),
     });
   },
   remove: (scope: ProjectScope) =>
@@ -337,9 +333,7 @@ export const promptsMutations = {
           }
         }
       },
-      // oxlint-disable-next-line max-params
-      onSettled: (_data, _error, _vars, _result, { client }) =>
-        refreshPromptLibrary(client, scope.projectId),
+      onSettled: afterSettled(({ client }) => refreshPromptLibrary(client, scope.projectId)),
     }),
   check: (scope: ProjectScope) =>
     mutationOptions({
@@ -366,9 +360,7 @@ export const promptsMutations = {
           ...scoped(scope),
           idempotencyKey,
         }),
-      // oxlint-disable-next-line max-params
-      onSettled: (_data, _error, _vars, _result, { client }) =>
-        refreshPromptLibrary(client, scope.projectId),
+      onSettled: afterSettled(({ client }) => refreshPromptLibrary(client, scope.projectId)),
     }),
   reviewCandidates: (scope: ProjectScope) =>
     mutationOptions({

@@ -112,8 +112,8 @@ beforeAll(async () => {
   );
   const third = await answer(t, 'Most runners should get a gait analysis first.');
   await answer(foreign, '1. Acme Road Runner for daily miles');
-  await merchant(first, 'Acme Road Runner', 'runnerstore.com');
-  await merchant(second, 'Acme Road Runner', 'runnerstore.com');
+  await merchant(first, 'Acme Road Runner', 'www.amazon.com');
+  await merchant(second, 'Acme Road Runner', 'www.amazon.com');
   await merchant(second, 'Rival Pacer', 'rival.example');
   await fanout(first, ['best road running shoes', 'best road running shoes', 'acme reviews']);
   await fanout(second, []);
@@ -146,7 +146,7 @@ describe('Shopping overview read', () => {
     });
     expect(body.brands).toEqual([
       {
-        brand: 'Acme',
+        brand: 'Acme Corp',
         owned: true,
         visibility: 2 / 3,
         visibility_change: null,
@@ -178,6 +178,127 @@ describe('Shopping overview read', () => {
       ['Acme Trail Climber', 'owned', 1, 0, 3],
       ['Acme Merino Sock', 'owned', 0, null, null],
     ]);
+    const { days, brands } = body.trend;
+    expect(days.reduce((sum, day) => sum + day.executions, 0)).toBe(3);
+    expect(brands.map((brand) => [brand.brand, brand.owned])).toEqual([
+      ['Acme Corp', true],
+      ['Rival', false],
+    ]);
+    for (const brand of brands) {
+      expect(brand.visibility).toHaveLength(days.length);
+      expect(
+        brand.visibility.reduce((sum, share, index) => sum + share * days[index]!.executions, 0),
+      ).toBeCloseTo(2);
+    }
+  });
+
+  it('counts gendered twins named as one model as one slot of the shelf', async () => {
+    const tenant = await auditTenant(db, fixtures);
+    await importCatalog(
+      db,
+      { workspaceId: tenant.workspaceId, projectId: tenant.projectId },
+      [
+        'link,title,brand',
+        'https://shop.example/products/road,Acme Road Runner,Acme',
+        "https://shop.example/products/ride-m,Acme Ride 17 Men's,Acme",
+        "https://shop.example/products/ride-w,Acme Ride 17 Women's,Acme",
+      ].join('\n'),
+    );
+    await addCompetitor(db, tenant, 'Rival Pacer');
+    await answer(tenant, '1. Acme Ride 17 for daily miles\n2. Rival Pacer for tempo days');
+    const { body } = await read(tenant);
+    expect(body.slots).toBe(2);
+    expect(
+      body.brands.map((row) => [row.brand, row.appearances, row.slots, row.share_of_shelf]),
+    ).toEqual([
+      ['Acme Corp', 1, 1, 0.5],
+      ['Rival', 1, 1, 0.5],
+    ]);
+  });
+
+  it('keeps your brand on the trend at zero when no answer names it', async () => {
+    const unnamed = await auditTenant(db, fixtures);
+    await importCatalog(
+      db,
+      { workspaceId: unnamed.workspaceId, projectId: unnamed.projectId },
+      CATALOG,
+    );
+    await addCompetitor(db, unnamed, 'Rival Pacer');
+    await answer(unnamed, '1. Rival Pacer is the best value');
+    const { trend } = (await read(unnamed)).body;
+    expect(trend.days.map((day) => day.executions)).toEqual([1]);
+    expect(trend.brands.map((brand) => [brand.brand, brand.owned, brand.visibility])).toEqual([
+      ['Rival', false, [1]],
+      ['Acme Corp', true, [0]],
+    ]);
+  });
+
+  it('ranks every brand and competitor product an answer names, with your products under your brand', async () => {
+    const named = await auditTenant(db, fixtures);
+    await importCatalog(
+      db,
+      { workspaceId: named.workspaceId, projectId: named.projectId },
+      CATALOG,
+    );
+    const resolver = {
+      model: 'fixture',
+      resolve: async () => ({
+        recommendations: [
+          { span: 0, title: 'Clifton', brand: 'Hoka' },
+          { span: 1, title: 'Road Runner', brand: 'Acme' },
+          { span: 2, kind: 'brand', title: 'Brooks', brand: 'Brooks' },
+        ],
+      }),
+    };
+    const { taskId } = await recordAnswer(
+      db,
+      named,
+      '1. Hoka Clifton for long runs\n2. Acme Road Runner for daily miles\n3. Brooks is worth a look',
+      { runtime, worker: 'overview-worker', resolver },
+    );
+    tasks.push(taskId);
+    const { body } = await read(named);
+    expect(
+      body.brands.map((row) => [row.brand, row.owned, row.appearances, row.position, row.slots]),
+    ).toEqual([
+      ['Acme Corp', true, 1, 2, 1],
+      ['Brooks', false, 1, 3, 0],
+      ['Hoka', false, 1, 1, 1],
+    ]);
+    expect(body.products.map((row) => [row.name, row.kind, row.appearances])).toContainEqual([
+      'Clifton',
+      'ai_observed_competitor',
+      1,
+    ]);
+    const candidates = await db
+      .selectFrom('commerce_competitor_candidates')
+      .select(['product_name', 'brand_name', 'canonical_url', 'target_kind', 'state'])
+      .where('workspace_id', '=', named.workspaceId)
+      .execute();
+    expect(candidates).toEqual([
+      {
+        product_name: 'Clifton',
+        brand_name: 'Hoka',
+        canonical_url: '',
+        target_kind: null,
+        state: 'pending',
+      },
+    ]);
+    const extraction = await db
+      .selectFrom('commerce_answer_extractions')
+      .select(['model_version', 'spans'])
+      .where('workspace_id', '=', named.workspaceId)
+      .execute();
+    expect(extraction).toEqual([
+      {
+        model_version: 'fixture',
+        spans: [
+          'Hoka Clifton for long runs',
+          'Acme Road Runner for daily miles',
+          'Brooks is worth a look',
+        ],
+      },
+    ]);
   });
 
   it('lists the catalog’s most and least visible products without overlap', async () => {
@@ -189,8 +310,8 @@ describe('Shopping overview read', () => {
   it('reads merchants and the fan-out of answers that held a product', async () => {
     const { body } = await read(t);
     expect(body.merchants).toEqual([
-      { domain: 'runnerstore.com', answers: 2, products: 1 },
-      { domain: 'rival.example', answers: 1, products: 1 },
+      { name: 'www.amazon.com', answers: 2, products: 1 },
+      { name: 'rival.example', answers: 1, products: 1 },
     ]);
     expect(body.fanout).toEqual({
       answers: 2,
@@ -238,7 +359,7 @@ describe('Shopping overview read', () => {
     expect(before.body.category_shelf).toBeNull();
     expect(before.body.slots).toBe(4);
     expect(before.body.brands.map((row) => [row.brand, row.appearances, row.slots])).toEqual([
-      ['Acme', 2, 2],
+      ['Acme Corp', 2, 2],
       ['Rival', 2, 2],
     ]);
 
@@ -300,7 +421,7 @@ describe('Shopping overview read', () => {
     });
     expect(body.brands).toEqual([
       {
-        brand: 'Acme',
+        brand: 'Acme Corp',
         owned: true,
         visibility: null,
         visibility_change: null,
@@ -349,7 +470,7 @@ describe('Shopping overview read', () => {
     });
     expect(changes((await read(d)).body)).toEqual({
       comparison: { status: 'comparable', previous_executions: 2 },
-      brands: [['Acme', 0.5]],
+      brands: [['Acme Corp', 0.5]],
       products: [
         ['Acme Road Runner', 0.5],
         ['Acme Merino Sock', 0],
@@ -358,7 +479,7 @@ describe('Shopping overview read', () => {
     });
     expect(changes((await read(d, 'window=7')).body)).toEqual({
       comparison: { status: 'no_baseline', previous_executions: 0 },
-      brands: [['Acme', null]],
+      brands: [['Acme Corp', null]],
       products: [
         ['Acme Road Runner', null],
         ['Acme Merino Sock', null],
@@ -376,7 +497,7 @@ describe('Shopping overview read', () => {
     );
     expect(changes((await read(d)).body)).toMatchObject({
       comparison: { status: 'changed_context', previous_executions: 2 },
-      brands: [['Acme', null]],
+      brands: [['Acme Corp', null]],
     });
   });
 
@@ -413,7 +534,7 @@ describe('Shopping overview read', () => {
       view: 'overview',
       executions: 3,
       slots: 5,
-      brands: [{ brand: 'Acme', slots: 3, share_of_shelf: 3 / 5 }, { brand: 'Rival' }],
+      brands: [{ brand: 'Acme Corp', slots: 3, share_of_shelf: 3 / 5 }, { brand: 'Rival' }],
     });
     await expect(shelf(foreign, { category_id: roadCategory })).rejects.toThrow(
       'category_id is not a category of this project',
@@ -431,7 +552,7 @@ describe('Shopping overview read', () => {
       state: 'available',
       executions: 0,
       slots: 0,
-      brands: [{ brand: 'Acme', visibility: null, share_of_shelf: null }],
+      brands: [{ brand: 'Acme Corp', visibility: null, share_of_shelf: null }],
     });
   });
 });
@@ -446,15 +567,12 @@ describe('Marketplaces read', () => {
       top_rank: 10,
       prompt_total: 1,
       prompts_in_top: 1,
-      merchants: [
-        { domain: 'runnerstore.com', answers: 2, named: true },
-        { domain: 'rival.example', answers: 1, named: false },
-      ],
+      merchants: [{ domain: 'www.amazon.com', answers: 2, named: true }],
       prompts: [
         expect.objectContaining({
           prompt_id: t.promptId,
           answers: 3,
-          ranks: [{ domain: 'runnerstore.com', rank: 1 }],
+          ranks: [{ domain: 'www.amazon.com', rank: 1 }],
           leader: { brand: 'Acme', owned: true },
         }),
       ],

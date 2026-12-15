@@ -29,10 +29,22 @@ const grids: VisibilityMatrix['grids'] = {
 
 describe('performance matrix cells', () => {
   it('reads the same cell whichever axis holds the rows', () => {
-    const byEngine = cellAt(grids, { rows: 'engine', columns: 'brand' }, 1, 0);
-    const byBrand = cellAt(grids, { rows: 'brand', columns: 'engine' }, 0, 1);
+    const byEngine = cellAt({
+      grids,
+      axes: { rows: 'engine', columns: 'brand' },
+      row: 1,
+      column: 0,
+    });
+    const byBrand = cellAt({
+      grids,
+      axes: { rows: 'brand', columns: 'engine' },
+      row: 0,
+      column: 1,
+    });
     expect([byEngine, byBrand]).toEqual([{ kind: 'not_run' }, { kind: 'not_run' }]);
-    expect(cellAt(grids, { rows: 'brand', columns: 'engine' }, 1, 0)).toMatchObject({
+    expect(
+      cellAt({ grids, axes: { rows: 'brand', columns: 'engine' }, row: 1, column: 0 }),
+    ).toMatchObject({
       mention_rate: 0.2,
     });
   });

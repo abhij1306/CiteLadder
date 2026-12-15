@@ -37,7 +37,7 @@
   font-size: var(--text-body);
   line-height: var(--text-body--line-height);
   font-weight: var(--font-weight-emphasis);
-  &:not(:first-child) {
+  &:not(:first-child, [role='separator'] + *) {
     margin-top: var(--spacing-list-group-gap);
   }
 }

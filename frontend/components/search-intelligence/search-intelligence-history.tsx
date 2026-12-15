@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { AppGrid } from '@/components/ui/app-grid';
 import { Stack } from '@/components/ui/layout';
-import { Skeleton } from '@/components/ui/skeleton';
+import { ShapeSkeleton } from '@/components/ui/skeleton-block';
 import { AreaChart } from '@/components/ui/area-chart';
 import { type TrendPoint } from '@/components/ui/series-data';
 import { Text } from '@/components/ui/typography';
@@ -78,7 +78,7 @@ function HistoryBody({
         title="Saved history could not be loaded"
       />
     );
-  if (query.isPending) return <Skeleton variant="chart" />;
+  if (query.isPending) return <ShapeSkeleton label="Loading" shape={{ kind: 'chart' }} />;
   const [first] = observations;
   const last = observations.at(-1);
   if (!first || !last || observations.length < 2)

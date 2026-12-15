@@ -5,6 +5,7 @@ import {
   AuditQueue,
   ownedAuditTask,
   parkAuditTask,
+  wakeCapacityWaiters,
   type AuditTask,
   type ClaimedAuditTask,
 } from '../queue/audit-queue.ts';
@@ -13,9 +14,15 @@ import { logLaneFailure } from '../queue/lane-log.ts';
 import { AUDIT_LANE } from '../queue/task-queue.ts';
 import { ProviderError } from '../providers/errors.ts';
 import { executeAnswer } from '../answer-engines/execute.ts';
-import { acquireCapacity, releaseCapacity, type CapacityDecision } from '../providers/capacity.ts';
+import {
+  acquireCapacity,
+  awaitSlot,
+  releaseCapacity,
+  type CapacityDecision,
+} from '../providers/capacity.ts';
 import { loadExecutionContext, type ExecutionContext } from './execution-context.ts';
 import { auditPolicy, type AuditRuntime } from './config.ts';
+import type { SettingSource } from '../config/settings.ts';
 import { auditEvent } from './state.ts';
 import { repairOwnedCompletion } from './maintenance.ts';
 import type {
@@ -40,6 +47,7 @@ export class AuditWorker {
   readonly #deps: Omit<PhaseDeps, 'owner'>;
   readonly #taskScope: { workspaceId: string; auditId: string } | undefined;
   readonly #now: () => Date;
+  readonly #taskFailures: 'throw' | 'log';
   constructor(
     db: Database,
     runtime: AuditRuntime,
@@ -51,6 +59,8 @@ export class AuditWorker {
       execute?: typeof executeAnswer;
       taskScope?: { workspaceId: string; auditId: string };
       now?: () => Date;
+      env?: SettingSource;
+      taskFailures?: 'throw' | 'log';
     } = {},
   ) {
     this.#db = db;
@@ -59,6 +69,7 @@ export class AuditWorker {
     this.#projections = projections;
     this.#taskScope = options.taskScope;
     this.#now = options.now ?? (() => new Date());
+    this.#taskFailures = options.taskFailures ?? 'throw';
     this.owner = options.owner ?? `audit-worker-ts-${randomBytes(6).toString('hex')}`;
     this.#queue = new AuditQueue(db, runtime.audits.lease_ttl_seconds, this.#now);
     this.#deps = {
@@ -107,7 +118,9 @@ export class AuditWorker {
       for (const task of tasks) {
         const running: Promise<void> = this.#execute(task, signal)
           .catch((error: unknown) => {
-            failures.push(error);
+            if (this.#taskFailures === 'throw') failures.push(error);
+            else
+              logger.warning('audit_task_unsettled', { task_id: task.id, ...failureFacts(error) });
           })
           .finally(() => inFlight.delete(running));
         inFlight.add(running);
@@ -135,10 +148,14 @@ export class AuditWorker {
     const adapter = surfaceAdapter(claimed.logical_engine);
     let context: ExecutionContext | null = null;
     const dispatch: DispatchState = { started: false };
+    let settles = true;
     try {
       if (await repairOwnedCompletion(this.#db, claimed, deps.owner, this.#now())) return;
       const running = await this.#queue.markRunning(claimed, deps.owner, false);
-      if (!running) return;
+      if (!running) {
+        settles = false;
+        return;
+      }
       claimed = running.task;
       if ((await this.#checkDeadline(deps, adapter, claimed)).expired) return;
       context = await this.#loadContext(deps, adapter, claimed);
@@ -149,9 +166,10 @@ export class AuditWorker {
       const decision = await acquireCapacity(this.#db, capacity, this.#runtime, this.#now());
       if (!decision.acquired) {
         await this.#parkCapacity(deps.owner, claimed, decision, recovery);
+        settles = false;
         return;
       }
-      await this.#dispatchLeased(
+      settles = await this.#dispatchLeased(
         deps,
         adapter,
         claimed,
@@ -178,7 +196,7 @@ export class AuditWorker {
       });
     } finally {
       await heartbeat.stop();
-      await this.#finalize(claimed);
+      if (settles) await this.#finalize(claimed);
     }
   }
   async #finalize(task: AuditTask) {
@@ -205,14 +223,15 @@ export class AuditWorker {
       const live = await this.#db
         .transaction()
         .execute((trx) => ownedAuditTask(trx, claimed, deps.owner));
-      if (!live || signal.aborted) return;
-      if (!(await this.#queue.markRunning(claimed, deps.owner))) return;
+      if (!live || signal.aborted) return false;
+      if (!(await this.#queue.markRunning(claimed, deps.owner))) return false;
       await adapter.dispatch(deps, { context, state: dispatch, signal });
+      return true;
     } catch (error) {
       if (error instanceof ProviderError) dispatch.rateError = error;
       throw error;
     } finally {
-      await releaseCapacity(
+      const waiters = await releaseCapacity(
         this.#db,
         capacity,
         this.#runtime,
@@ -222,6 +241,7 @@ export class AuditWorker {
         },
         this.#now(),
       );
+      await wakeCapacityWaiters(this.#db, waiters, this.#now());
     }
   }
   async #loadContext(deps: PhaseDeps, adapter: SurfaceAdapter, claimed: AuditTask) {
@@ -290,11 +310,28 @@ export class AuditWorker {
     decision: Extract<CapacityDecision, { acquired: false }>,
     deadline: Date | null,
   ) {
-    const at = this.#now(),
-      available = deadline && decision.availableAt > deadline ? deadline : decision.availableAt;
+    const at = this.#now();
+    const wait =
+      decision.code === auditPolicy.constants.capacity_code_concurrency
+        ? new Date(at.getTime() + this.#runtime.audits.capacity_wait_park_seconds * 1000)
+        : decision.availableAt;
+    const until = deadline && wait > deadline ? deadline : wait;
     return this.#db.transaction().execute(async (trx) => {
       const locked = await ownedAuditTask(trx, task, owner);
       if (!locked) return;
+      const freed =
+        decision.code === auditPolicy.constants.capacity_code_concurrency &&
+        !(await awaitSlot(
+          trx,
+          {
+            bucketId: decision.bucketId,
+            taskId: task.id,
+            attempt: locked.task.attempt_count + 1,
+            until,
+          },
+          at,
+        ));
+      const available = freed ? at : until;
       await parkAuditTask(trx, locked.task, 'capacity_wait', available, at);
       await auditEvent(
         trx,

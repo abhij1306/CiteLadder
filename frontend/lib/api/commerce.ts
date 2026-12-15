@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 import { apiClient, type ApiRequestOptions } from './client';
 import { startInteractiveWork } from './interactive-work';
-import { retainPreviousDataForScope } from './query-client';
+import { retainPreviousDataForScope, keepScope } from './query-client';
 import { integrationsApi } from './integrations';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
@@ -32,7 +32,7 @@ import {
   type CatalogStoreSync,
   commerceMarketplacesSchema,
   commerceProductDetailSchema,
-  commerceProductPageSchema,
+  commerceProductListSchema,
   commerceProductSchema,
   commerceProjectionSchema,
   commerceShoppingOverviewSchema,
@@ -42,6 +42,7 @@ import {
   type CommerceTarget,
   type CompetitorDiscoveryTask,
 } from '@citeladder/contracts/commerce-suite';
+import { afterMutation } from './mutation-callbacks';
 
 const path = (projectId: string, suffix: string) => `/projects/${projectId}/commerce/${suffix}`;
 
@@ -81,9 +82,11 @@ export const commerceApi = {
       'commerce.storeSync',
     ),
   applyImport: async (
-    projectId: string,
-    importId: string,
-    input: CatalogImportApplyRequest,
+    {
+      projectId,
+      importId,
+      input,
+    }: Readonly<{ projectId: string; importId: string; input: CatalogImportApplyRequest }>,
     options?: ApiRequestOptions,
   ) =>
     strictValidate(
@@ -124,9 +127,11 @@ export const commerceApi = {
     );
   },
   decideCompetitor: async (
-    projectId: string,
-    candidateId: string,
-    input: CompetitorDecisionRequest,
+    {
+      projectId,
+      candidateId,
+      input,
+    }: Readonly<{ projectId: string; candidateId: string; input: CompetitorDecisionRequest }>,
     options?: ApiRequestOptions,
   ) =>
     strictValidate(
@@ -164,9 +169,11 @@ export const commerceApi = {
       'commerce.addBuyerPrompt',
     ),
   decideBuyerPrompt: async (
-    projectId: string,
-    promptId: string,
-    input: BuyerPromptDecisionRequest,
+    {
+      projectId,
+      promptId,
+      input,
+    }: Readonly<{ projectId: string; promptId: string; input: BuyerPromptDecisionRequest }>,
     options?: ApiRequestOptions,
   ) =>
     strictValidate(
@@ -175,9 +182,11 @@ export const commerceApi = {
       'commerce.decideBuyerPrompt',
     ),
   editProduct: async (
-    projectId: string,
-    productId: string,
-    input: ProductEditRequest,
+    {
+      projectId,
+      productId,
+      input,
+    }: Readonly<{ projectId: string; productId: string; input: ProductEditRequest }>,
     options?: ApiRequestOptions,
   ) =>
     strictValidate(
@@ -190,9 +199,11 @@ export const commerceApi = {
       'commerce.editProduct',
     ),
   setProductLifecycle: async (
-    projectId: string,
-    productId: string,
-    input: ProductLifecycleRequest,
+    {
+      projectId,
+      productId,
+      input,
+    }: Readonly<{ projectId: string; productId: string; input: ProductLifecycleRequest }>,
     options?: ApiRequestOptions,
   ) =>
     strictValidate(
@@ -205,15 +216,17 @@ export const commerceApi = {
       'commerce.setProductLifecycle',
     ),
   products: async (
-    projectId: string,
-    search: string,
-    cursor: string | null,
+    {
+      projectId,
+      search,
+      cursor,
+    }: Readonly<{ projectId: string; search: string; cursor: string | null }>,
     options?: ApiRequestOptions,
   ) => {
     const params = new URLSearchParams(search);
     if (cursor) params.set('cursor', cursor);
     return strictValidate(
-      commerceProductPageSchema,
+      commerceProductListSchema,
       await apiClient.get(`${path(projectId, 'products')}?${params.toString()}`, options),
       'commerce.products',
     );
@@ -231,9 +244,11 @@ export const commerceApi = {
       'commerce.marketplaces',
     ),
   productDetail: async (
-    projectId: string,
-    holderId: string,
-    search: string,
+    {
+      projectId,
+      holderId,
+      search,
+    }: Readonly<{ projectId: string; holderId: string; search: string }>,
     options?: ApiRequestOptions,
   ) => {
     const resource = path(projectId, 'products/' + encodeURIComponent(holderId));
@@ -284,24 +299,21 @@ export const commerceQueries = {
     queryOptions({
       queryKey: queryKeys.commerce.products(scope, search, cursor),
       queryFn: ({ signal }) =>
-        commerceApi.products(scope.projectId, search, cursor, scoped(scope, signal)),
-      placeholderData: (previous, previousQuery) =>
-        retainPreviousDataForScope(scope.projectId, previous, previousQuery),
+        commerceApi.products({ projectId: scope.projectId, search, cursor }, scoped(scope, signal)),
+      placeholderData: keepScope(scope.projectId),
     }),
   overview: (scope: ProjectScope, search: string) =>
     queryOptions({
       queryKey: queryKeys.commerce.overview(scope, search),
       queryFn: ({ signal }) => commerceApi.overview(scope.projectId, search, scoped(scope, signal)),
-      placeholderData: (previous, previousQuery) =>
-        retainPreviousDataForScope(scope.projectId, previous, previousQuery),
+      placeholderData: keepScope(scope.projectId),
     }),
   marketplaces: (scope: ProjectScope, search: string) =>
     queryOptions({
       queryKey: queryKeys.commerce.marketplaces(scope, search),
       queryFn: ({ signal }) =>
         commerceApi.marketplaces(scope.projectId, search, scoped(scope, signal)),
-      placeholderData: (previous, previousQuery) =>
-        retainPreviousDataForScope(scope.projectId, previous, previousQuery),
+      placeholderData: keepScope(scope.projectId),
     }),
   competitors: (scope: ProjectScope) =>
     queryOptions({
@@ -317,7 +329,10 @@ export const commerceQueries = {
     queryOptions({
       queryKey: queryKeys.commerce.productDetail(scope, holderId, search),
       queryFn: ({ signal }) =>
-        commerceApi.productDetail(scope.projectId, holderId, search, scoped(scope, signal)),
+        commerceApi.productDetail(
+          { projectId: scope.projectId, holderId, search },
+          scoped(scope, signal),
+        ),
       placeholderData: (previous, previousQuery) =>
         previous?.product.holder_id === holderId
           ? retainPreviousDataForScope(scope.projectId, previous, previousQuery)
@@ -397,12 +412,13 @@ export const commerceMutations = {
   applyImport: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: ({ importId, ...input }: { importId: string } & CatalogImportApplyRequest) =>
-        commerceApi.applyImport(scope.projectId, importId, input, scoped(scope)),
-      onSuccess: (_result, _input, _context, { client }) =>
+        commerceApi.applyImport({ projectId: scope.projectId, importId, input }, scoped(scope)),
+      onSuccess: afterMutation(({ client }) =>
         Promise.all([
           refreshCatalogProduct(client, scope.projectId),
           client.invalidateQueries({ queryKey: queryKeys.commerce.storeSync(scope) }),
         ]),
+      ),
     }),
   resyncStore: (scope: ProjectScope) =>
     mutationOptions({
@@ -412,8 +428,9 @@ export const commerceMutations = {
           { project_id: scope.projectId },
           { workspaceId: scope.workspaceId },
         ),
-      onSuccess: (_run, _connectionId, _context, { client }) =>
+      onSuccess: afterMutation(({ client }) =>
         client.invalidateQueries({ queryKey: queryKeys.commerce.storeSync(scope) }),
+      ),
     }),
   discoverCompetitors: (scope: ProjectScope) =>
     mutationOptions({
@@ -423,27 +440,35 @@ export const commerceMutations = {
   decideCompetitor: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: ({ id, decision }: { id: string } & CompetitorDecisionRequest) =>
-        commerceApi.decideCompetitor(scope.projectId, id, { decision }, scoped(scope)),
-      onSuccess: (_candidate, _input, _context, { client }) =>
+        commerceApi.decideCompetitor(
+          { projectId: scope.projectId, candidateId: id, input: { decision } },
+          scoped(scope),
+        ),
+      onSuccess: afterMutation(({ client }) =>
         Promise.all([
           refreshCompetitors(client, scope.projectId),
           refreshProducts(client, scope.projectId),
           refreshProductDetails(client, scope.projectId),
         ]),
+      ),
     }),
   editProduct: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: ({ id, ...input }: { id: string } & ProductEditRequest) =>
-        commerceApi.editProduct(scope.projectId, id, input, scoped(scope)),
-      onSuccess: (_product, _input, _context, { client }) =>
-        refreshCatalogProduct(client, scope.projectId),
+        commerceApi.editProduct(
+          { projectId: scope.projectId, productId: id, input },
+          scoped(scope),
+        ),
+      onSuccess: afterMutation(({ client }) => refreshCatalogProduct(client, scope.projectId)),
     }),
   setProductLifecycle: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: ({ id, ...input }: { id: string } & ProductLifecycleRequest) =>
-        commerceApi.setProductLifecycle(scope.projectId, id, input, scoped(scope)),
-      onSuccess: (_product, _input, _context, { client }) =>
-        refreshCatalogProduct(client, scope.projectId),
+        commerceApi.setProductLifecycle(
+          { projectId: scope.projectId, productId: id, input },
+          scoped(scope),
+        ),
+      onSuccess: afterMutation(({ client }) => refreshCatalogProduct(client, scope.projectId)),
     }),
   generateBuyerPrompts: (scope: ProjectScope) =>
     mutationOptions({
@@ -458,22 +483,22 @@ export const commerceMutations = {
           ...scoped(scope),
           idempotencyKey,
         }),
-      onSuccess: (_created, _input, _context, { client }) =>
-        refreshBuyerPrompts(client, scope.projectId),
+      onSuccess: afterMutation(({ client }) => refreshBuyerPrompts(client, scope.projectId)),
     }),
   addBuyerPrompt: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (input: BuyerPromptManualRequest) =>
         commerceApi.addBuyerPrompt(scope.projectId, input, scoped(scope)),
-      onSuccess: (_prompt, _input, _context, { client }) =>
-        refreshBuyerPrompts(client, scope.projectId),
+      onSuccess: afterMutation(({ client }) => refreshBuyerPrompts(client, scope.projectId)),
     }),
   decideBuyerPrompt: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: ({ id, approved }: { id: string; approved: boolean }) =>
-        commerceApi.decideBuyerPrompt(scope.projectId, id, { approved }, scoped(scope)),
-      onSuccess: (_prompt, _input, _context, { client }) =>
-        refreshBuyerPrompts(client, scope.projectId),
+        commerceApi.decideBuyerPrompt(
+          { projectId: scope.projectId, promptId: id, input: { approved } },
+          scoped(scope),
+        ),
+      onSuccess: afterMutation(({ client }) => refreshBuyerPrompts(client, scope.projectId)),
     }),
 };
 

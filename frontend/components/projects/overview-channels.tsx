@@ -1,13 +1,26 @@
+import { useState } from 'react';
+
+import { CrawlLogConnections } from '@/components/ai-traffic/crawl-log-connections';
+import {
+  SourceOAuthNotice,
+  useSourceOAuthReturn,
+} from '@/components/integrations/data-source-setup';
+import { SourceAction } from '@/components/integrations/source-action';
+import { useAutoOpenOnce, type ClaimAutoOpen } from '@/components/integrations/source-buttons';
+import { GRANT_FAMILY } from '@/components/settings/grant-model';
 import { LaunchAuditButton } from '@/components/runs/launch-audit-button';
+import { ConnectButton } from '@/components/settings/integration-row-parts';
 import { Absence } from '@/components/ui/absence';
 import { Button } from '@/components/ui/button';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+import { Icon } from '@/components/ui/icon';
 import { ProjectLink } from '@/components/ui/project-link';
 import { SkeletonBlock } from '@/components/ui/skeleton-block';
 import { StatusMark } from '@/components/ui/status-mark';
 import { TableCell, TableGroupRow, TableRow } from '@/components/ui/table';
 import { TextLink } from '@/components/ui/text-link';
 import { Text } from '@/components/ui/typography';
+import type { IntegrationProvider } from '@/lib/api/integrations';
 import { useDisplayTimeZone } from '@/lib/display-timezone';
 import { availabilityLabel, formatDisplayShortDate, formatShortDate } from '@/lib/format';
 import type {
@@ -16,8 +29,10 @@ import type {
   ChannelRow,
   ChannelStamp,
   ChannelState,
+  ChannelVerb,
 } from '@/lib/overview/channels';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
+import { Plus, Rocket, Upload, type IconGlyph } from '@/lib/icons';
 
 const GROUP_LABEL = {
   ai: 'AI engines',
@@ -47,13 +62,37 @@ function StampText({ stamp }: Readonly<{ stamp: ChannelStamp }>) {
   }
 }
 
-function ActionControl({ action }: Readonly<{ action: ChannelAction }>) {
+const VERB = {
+  add: { text: 'Add', icon: Plus },
+  run: { text: 'Run', icon: Rocket },
+  import: { text: 'Import', icon: Upload },
+} as const satisfies Record<ChannelVerb, Readonly<{ text: string; icon: IconGlyph }>>;
+
+type CellActs = Readonly<{
+  onConnectCrawlLogs: () => void;
+  autoOpenFor: (provider: IntegrationProvider) => ClaimAutoOpen | undefined;
+}>;
+
+function ActionControl({ action, acts }: Readonly<{ action: ChannelAction; acts: CellActs }>) {
   const canWrite = useWorkspaceCapability('write');
+  const canManage = useWorkspaceCapability('manage_credentials');
   if (action.kind === 'launch') return <LaunchAuditButton />;
+  if (action.kind === 'source')
+    return (
+      <SourceAction provider={action.provider} claimAutoOpen={acts.autoOpenFor(action.provider)} />
+    );
+  if (action.kind === 'crawl-logs')
+    return canManage ? (
+      <ConnectButton name="crawl logs" onConnect={acts.onConnectCrawlLogs} />
+    ) : null;
   if (!canWrite) return null;
+  const verb = VERB[action.verb];
   return (
     <Button asChild variant="secondary">
-      <ProjectLink href={action.href}>{action.label}</ProjectLink>
+      <ProjectLink href={action.href} aria-label={action.label}>
+        <Icon icon={verb.icon} />
+        {verb.text}
+      </ProjectLink>
     </Button>
   );
 }
@@ -88,7 +127,7 @@ function ValueCell({ state }: Readonly<{ state: ChannelState }>) {
   }
 }
 
-function StateCell({ state }: Readonly<{ state: ChannelState }>) {
+function StateCell({ state, acts }: Readonly<{ state: ChannelState; acts: CellActs }>) {
   switch (state.kind) {
     case 'live':
       return (
@@ -100,7 +139,7 @@ function StateCell({ state }: Readonly<{ state: ChannelState }>) {
       return <StatusMark tone="info">{state.label}</StatusMark>;
     case 'missing':
       return state.action ? (
-        <ActionControl action={state.action} />
+        <ActionControl action={state.action} acts={acts} />
       ) : (
         <Absence state={state.absence} />
       );
@@ -118,31 +157,45 @@ export function OverviewChannels({
   rows,
 }: Readonly<{ brand: string; rows: readonly ChannelRow[] }>) {
   const shown = columns(brand);
+  const [crawlOpen, setCrawlOpen] = useState<boolean | null>(null);
+  const oauth = useSourceOAuthReturn();
+  const claimAutoOpen = useAutoOpenOnce();
+  const acts: CellActs = {
+    onConnectCrawlLogs: () => setCrawlOpen(true),
+    autoOpenFor: (provider) =>
+      GRANT_FAMILY[provider] === oauth.connected ? claimAutoOpen : undefined,
+  };
   return (
-    <DataTable title={`Where buyers find ${brand}`} columns={shown}>
-      {rows.flatMap((row, index) => [
-        rows[index - 1]?.group === row.group ? null : (
-          <TableGroupRow key={`group-${row.group}`} span={shown.length}>
-            <Text as="span" variant="caption-strong">
-              {GROUP_LABEL[row.group]}
-            </Text>
-          </TableGroupRow>
-        ),
-        <TableRow key={row.key} data-channel={row.key}>
-          <TableCell nested branch={rows[index + 1]?.group === row.group ? 'mid' : 'last'}>
-            <TextLink href={row.href} underline="hover" text="inherit">
-              {row.channel}
-            </TextLink>
-          </TableCell>
-          <TableCell>{row.measure}</TableCell>
-          <TableCell>
-            <ValueCell state={row.state} />
-          </TableCell>
-          <TableCell>
-            <StateCell state={row.state} />
-          </TableCell>
-        </TableRow>,
-      ])}
-    </DataTable>
+    <>
+      <SourceOAuthNotice oauth={oauth} />
+      <DataTable title={`Where buyers find ${brand}`} columns={shown}>
+        {rows.flatMap((row, index) => [
+          rows[index - 1]?.group === row.group ? null : (
+            <TableGroupRow key={`group-${row.group}`} span={shown.length}>
+              <Text as="span" variant="caption-strong">
+                {GROUP_LABEL[row.group]}
+              </Text>
+            </TableGroupRow>
+          ),
+          <TableRow key={row.key} data-channel={row.key}>
+            <TableCell nested branch={rows[index + 1]?.group === row.group ? 'mid' : 'last'}>
+              <TextLink href={row.href} underline="hover" text="inherit">
+                {row.channel}
+              </TextLink>
+            </TableCell>
+            <TableCell>{row.measure}</TableCell>
+            <TableCell>
+              <ValueCell state={row.state} />
+            </TableCell>
+            <TableCell>
+              <StateCell state={row.state} acts={acts} />
+            </TableCell>
+          </TableRow>,
+        ])}
+      </DataTable>
+      {crawlOpen === null ? null : (
+        <CrawlLogConnections dialogOnly open={crawlOpen} onOpenChange={setCrawlOpen} />
+      )}
+    </>
   );
 }

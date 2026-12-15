@@ -4,6 +4,8 @@ import { Inline, Stack } from '@/components/ui/layout';
 import { ProgressMeter } from '@/components/ui/progress-meter';
 import { Section } from '@/components/ui/section';
 import { Spinner } from '@/components/ui/spinner';
+import { textRoleClass } from '@/components/ui/text-role';
+import { cn } from '@/lib/utils';
 
 type WorkMeter = Readonly<{ label: string; value: number }>;
 
@@ -26,7 +28,7 @@ export function WorkProgress({
         <Inline wrap justify="between">
           <Inline>
             <Spinner />
-            <span className="text-body text-ink min-w-0" aria-live="polite">
+            <span className={cn(textRoleClass('plain'), 'min-w-0')} aria-live="polite">
               {narration}
             </span>
           </Inline>

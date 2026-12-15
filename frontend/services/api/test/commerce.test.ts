@@ -248,6 +248,7 @@ describe('CSV evidence and catalog', () => {
         },
       ],
       product_total: 1,
+      archived_total: 0,
       categories: [
         { id: catalog.body.categories[0]!.id, name: 'Tools', parent_id: null, product_count: 1 },
       ],
@@ -292,10 +293,6 @@ describe('CSV evidence and catalog', () => {
         .orderBy('task_kind')
         .execute(),
     ).toEqual([
-      {
-        task_kind: 'commerce_answer_matching',
-        payload: { catalog_revision_id: revisions[0]!.id },
-      },
       {
         task_kind: 'opportunity_refresh',
         payload: { trigger_kind: 'commerce_catalog_import', trigger_id: one.body.import_id },

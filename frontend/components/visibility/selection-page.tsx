@@ -28,8 +28,7 @@ export function selectionPageFilterBar(
   state: SelectionPageState,
   filters: readonly FilterDefinition[],
 ): FilterBarProps | undefined {
-  if (state !== null && state !== 'loading') return undefined;
-  return { filters };
+  return state === 'error' ? undefined : { filters };
 }
 
 export function selectionPageState(queries: Queries): SelectionPageState {

@@ -6,6 +6,7 @@ import { siteWorkerSettings } from '../src/site-health/runtime.ts';
 import { policy } from '../src/config.ts';
 import { record } from '../src/db/json.ts';
 import { issueDetail, issues as readIssues } from '../src/site-health/reads/issues.ts';
+import { loadCrawl } from '../src/site-health/reads/crawl.ts';
 import { testDatabase } from './support.ts';
 import { SiteFixtures } from './site-health-fixtures.ts';
 
@@ -41,7 +42,7 @@ function page(
     title: '',
     description: '',
     kind,
-    depth: null,
+    reachable: null,
     inbound: 0,
     outbound: 0,
     contentOutbound: 0,
@@ -103,49 +104,42 @@ it('abstains on redirect collisions and breaks cycles while retaining an outside
 });
 it('counts in-content links apart from the links that menus repeat on every page', () => {
   const pages = [
-    page('home', '/', 'homepage', { depth: 0, outbound: 12, contentOutbound: 4 }),
-    page('a', '/a', 'product', { depth: 1, inbound: 1, outbound: 10, contentOutbound: 1 }),
+    page('home', '/', 'homepage', { reachable: true, outbound: 12, contentOutbound: 4 }),
+    page('a', '/a', 'product', { reachable: true, inbound: 1, outbound: 10, contentOutbound: 1 }),
   ];
   const { internal_linking } = buildArchitecture(pages, 'complete', context);
   expect(internal_linking).toMatchObject({ internal_link_count: 22, content_link_count: 5 });
 });
-it('keeps observed orphan counts under partial coverage but gates absence and depth findings', () => {
+it('keeps observed orphan counts under partial coverage but gates absence findings', () => {
   const pages = [
-    page('home', '/', 'homepage', { depth: 0, inbound: 1 }),
+    page('home', '/', 'homepage', { reachable: true, inbound: 1 }),
     ...['a', 'b', 'c'].map((id) =>
       page(id, `/missing/${id}`, 'product', {
         title: 'Same title',
         description: 'Same description',
-        depth: 5,
+        reachable: false,
       }),
     ),
   ];
   const model = buildArchitecture(pages, 'partial', context);
   expect(model.internal_linking.orphan_page_count).toBe(3);
   const partial = architectureRules(model, pages, 'partial');
-  expect(partial.find((row) => row.rule.rule_id.endsWith('excessive_depth'))).toMatchObject({
-    outcome: 'unknown',
-    reason: 'coverage_not_complete',
-  });
   expect(partial.find((row) => row.rule.rule_id.endsWith('duplicate_titles'))!.outcome).toBe(
     'missing',
   );
-  expect(partial.filter((row) => row.reason === 'coverage_not_complete')).toHaveLength(5);
+  expect(partial.filter((row) => row.reason === 'coverage_not_complete')).toHaveLength(4);
   const complete = architectureRules(
     buildArchitecture(pages, 'complete', context),
     pages,
     'complete',
   );
-  expect(complete.filter((row) => row.outcome === 'missing')).toHaveLength(6);
-  expect(model.structure_depth.buckets.find((row) => row.key === 'depth_3_plus')!.percentage).toBe(
-    0.75,
-  );
+  expect(complete.filter((row) => row.outcome === 'missing')).toHaveLength(5);
 });
 it('records site-wide duplicate sets, dead ends and the pages of an unhubbed kind', () => {
   const contact = { title: 'Contact us | Acme', description: 'Get in touch' };
   const read = { extraction: { state: 'available' } };
   const pages = [
-    page('home', '/', 'homepage', { depth: 0 }),
+    page('home', '/', 'homepage', { reachable: true }),
     page('c1', '/contact', 'about_contact', contact),
     page('c2', '/pages/contact', 'about_contact', { ...contact, title: ' contact US | acme ' }),
     page('c3', '/support/contact', 'about_contact', contact),
@@ -207,7 +201,10 @@ it('records site-wide duplicate sets, dead ends and the pages of an unhubbed kin
     count: 1,
     pages: [{ site_url_id: 'g1', page_kind: 'article' }],
   });
-  const unread = [page('home', '/', 'homepage', { depth: 0 }), page('u1', '/guides/u', 'article')];
+  const unread = [
+    page('home', '/', 'homepage', { reachable: true }),
+    page('u1', '/guides/u', 'article'),
+  ];
   const unreadRules = architectureRules(
     buildArchitecture(unread, 'complete', context),
     unread,
@@ -229,8 +226,8 @@ it('records site-wide duplicate sets, dead ends and the pages of an unhubbed kin
 });
 it('groups pages no link path from the homepage reaches by section, apart from orphans', () => {
   const pages = [
-    page('home', '/', 'homepage', { depth: 0, inbound: 1 }),
-    page('shop', '/collections/nets', 'category', { depth: 1, inbound: 3 }),
+    page('home', '/', 'homepage', { reachable: true, inbound: 1 }),
+    page('shop', '/collections/nets', 'category', { reachable: true, inbound: 3 }),
     page('hub', '/blogs/testimonials', 'editorial_index', { inbound: 3 }),
     page('one', '/blogs/testimonials/one', 'article', { inbound: 1 }),
     page('two', '/blogs/testimonials/two', 'article', { inbound: 1 }),
@@ -353,7 +350,7 @@ it('downgrades complete coverage when architecture evidence reaches its source c
       .where('source_architecture_id', '=', architecture.id)
       .execute();
     expect(evaluations.filter((row) => row.reason_code === 'coverage_not_complete')).toHaveLength(
-      5,
+      4,
     );
   } finally {
     policy.site_health.architecture.max_pages = previous;
@@ -366,7 +363,7 @@ it.each([
     { ...settings, architecture: { ...settings.architecture, offThreadPages: 0 } },
   ],
 ])(
-  'persists exact source IDs, nine root evaluations and replay-safe architecture built %s',
+  'persists exact source IDs, eight root evaluations and replay-safe architecture built %s',
   async (_, using) => {
     const seed = await fixtures.crawl();
     const snapshot = await fixtures.snapshot(seed);
@@ -421,9 +418,9 @@ it.each([
       .selectAll()
       .where('source_architecture_id', '=', architecture.id)
       .execute();
-    expect(evaluations).toHaveLength(9);
+    expect(evaluations).toHaveLength(8);
     expect(evaluations.every((row) => row.analysis_id === home.analysisId)).toBe(true);
-    expect(evaluations.filter((row) => row.outcome === 'unknown')).toHaveLength(5);
+    expect(evaluations.filter((row) => row.outcome === 'unknown')).toHaveLength(4);
     expect(record(architecture.archetype).archetype).toBe('commerce');
     await fixtures.task(seed, 'architecture');
     expect(await fixtures.worker(seed, { settings: using }).runOnce()).toBe(1);
@@ -440,7 +437,7 @@ it.each([
         .select('id')
         .where('source_architecture_id', '=', architecture.id)
         .execute(),
-    ).toHaveLength(9);
+    ).toHaveLength(8);
   },
 );
 it('complete coverage creates actionable root findings without borrowing foreign evidence', async () => {
@@ -462,8 +459,7 @@ it('complete coverage creates actionable root findings without borrowing foreign
   expect(issues.every((row) => row.site_url_id === home.id)).toBe(true);
   const catalog = await readIssues(
     db,
-    seed.workspaceId,
-    seed.crawlId,
+    await loadCrawl(db, seed.workspaceId, seed.crawlId),
     {
       query: null,
       severity: null,
@@ -489,8 +485,7 @@ it('complete coverage creates actionable root findings without borrowing foreign
     (
       await readIssues(
         db,
-        seed.workspaceId,
-        seed.crawlId,
+        await loadCrawl(db, seed.workspaceId, seed.crawlId),
         {
           query: null,
           severity: null,
@@ -521,6 +516,53 @@ it('complete coverage creates actionable root findings without borrowing foreign
       .where('crawl_id', '=', other.crawlId)
       .execute(),
   ).toHaveLength(0);
+});
+it('lands architecture findings on the homepage state without re-auditing other pages', async () => {
+  const seed = await fixtures.crawl();
+  await fixtures.snapshot(seed, 'complete');
+  const home = await fixtures.page(seed, '/', {});
+  const orphan = await fixtures.page(seed, '/orphan/product', {});
+  await fixtures.page(seed, '/orphan/other', {});
+  await db
+    .updateTable('site_page_analyses')
+    .set({ finalized_at: new Date() })
+    .where('workspace_id', '=', seed.workspaceId)
+    .where('crawl_id', '=', seed.crawlId)
+    .execute();
+  const long = new Date(0);
+  await db
+    .insertInto('site_issue_states')
+    .values({
+      id: crypto.randomUUID(),
+      workspace_id: seed.workspaceId,
+      project_id: seed.projectId,
+      site_url_id: orphan.id,
+      rule_id: 'technical.indexable',
+      state: 'page_unavailable',
+      first_seen_at: long,
+      last_seen_at: long,
+      last_audit_at: long,
+      source_crawl_id: seed.crawlId,
+      rule_version: '1',
+      analyzer_version: '1',
+      policy_version: '1',
+      created_at: long,
+      updated_at: long,
+    })
+    .execute();
+  await derive(seed);
+  const states = await db
+    .selectFrom('site_issue_states')
+    .select(['site_url_id', 'rule_id', 'state'])
+    .where('workspace_id', '=', seed.workspaceId)
+    .where('project_id', '=', seed.projectId)
+    .where('rule_id', 'in', ['architecture.orphan_pages', 'technical.indexable'])
+    .orderBy('rule_id')
+    .execute();
+  expect(states).toEqual([
+    { site_url_id: home.id, rule_id: 'architecture.orphan_pages', state: 'open' },
+    { site_url_id: orphan.id, rule_id: 'technical.indexable', state: 'page_unavailable' },
+  ]);
 });
 it('requires a persisted coverage snapshot and current-version metrics before creating a model', async () => {
   const seed = await fixtures.crawl();

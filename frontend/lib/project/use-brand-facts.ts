@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 
-import { projectQueries } from '@/lib/api/projects';
+import { projectKnowledgeQueries } from '@/lib/api/project-knowledge';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 
 export function useBrandFacts() {
-  return useQuery(projectQueries.brandFacts(useProjectScope()));
+  return useQuery(projectKnowledgeQueries.brandFacts(useProjectScope()));
 }

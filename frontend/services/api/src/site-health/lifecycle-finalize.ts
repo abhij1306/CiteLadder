@@ -1,4 +1,5 @@
 import { sql } from 'kysely';
+import { readFactsOnce } from './facts-sql.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { record } from '../db/json.ts';
@@ -22,7 +23,7 @@ import {
 import type { RuleEvaluation } from './analysis/rules.ts';
 import { crawlCoverage } from './coverage.ts';
 import { linkTargetUrl } from './discovery-links.ts';
-import { pageAnchors } from './link-graph.ts';
+import { pageAnchors } from './link-compact.ts';
 import {
   canonicalResolution,
   fetchResolutions,
@@ -168,17 +169,20 @@ function analyzedPage(finalUrl: string, facts: Facts, table: UrlTable) {
   };
 }
 
-const ruleFacts = sql<unknown>`case when p.status = 'completed' then jsonb_build_object(
-  'title', a.normalized_facts -> 'title',
-  'canonical_declarations', a.normalized_facts -> 'canonical_declarations',
-  'canonical_url', a.normalized_facts -> 'canonical_url',
-  'robots', a.normalized_facts -> 'robots',
-  'hreflang_alternates', a.normalized_facts -> 'hreflang_alternates',
-  'links', a.normalized_facts -> 'links',
-  'extraction', a.normalized_facts -> 'extraction',
-  'has_html', a.normalized_facts -> 'has_html',
-  'delivery', jsonb_build_object('status_code', a.normalized_facts -> 'delivery' -> 'status_code'),
-  'primary_content_text', a.normalized_facts -> 'primary_content_text') end`;
+const ruleFacts = sql<unknown>`case when p.status = 'completed' then ${readFactsOnce(
+  'a.normalized_facts',
+  (facts) => sql`jsonb_build_object(
+    'title', ${facts} -> 'title',
+    'canonical_declarations', ${facts} -> 'canonical_declarations',
+    'canonical_url', ${facts} -> 'canonical_url',
+    'robots', ${facts} -> 'robots',
+    'hreflang_alternates', ${facts} -> 'hreflang_alternates',
+    'links', ${facts} -> 'links',
+    'extraction', ${facts} -> 'extraction',
+    'has_html', ${facts} -> 'has_html',
+    'delivery', jsonb_build_object('status_code', ${facts} -> 'delivery' -> 'status_code'),
+    'primary_content_text', ${facts} -> 'primary_content_text')`,
+)} end`;
 
 function currentAfter(db: Database, crawl: Crawl, after: string | null, context: boolean) {
   return db

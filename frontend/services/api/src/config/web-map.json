@@ -1,0 +1,51 @@
+{
+  "provider": "nimble",
+  "provider_version": "nimble-map-v2",
+  "endpoint": "https://sdk.nimbleway.com/v2/map",
+  "domain_filter": "domain",
+  "extract": {
+    "provider_version": "nimble-extract-v2",
+    "batch_endpoint": "https://sdk.nimbleway.com/v2/extract/batch",
+    "batches_endpoint": "https://sdk.nimbleway.com/v2/batches",
+    "tasks_endpoint": "https://sdk.nimbleway.com/v2/tasks",
+    "driver": "auto",
+    "formats": ["html", "headers"],
+    "max_urls": 1000,
+    "result_concurrency": 8
+  },
+  "settings": {
+    "nimble_api_key": {
+      "env": ["NIMBLE_API_KEY"],
+      "type": "str",
+      "default": ""
+    },
+    "web_map_limit": {
+      "env": ["WEB_MAP_LIMIT"],
+      "type": "int",
+      "default": 100000,
+      "minimum": 1,
+      "maximum": 100000
+    },
+    "web_map_request_timeout_seconds": {
+      "env": ["WEB_MAP_REQUEST_TIMEOUT_SECONDS"],
+      "type": "float",
+      "default": 60,
+      "exclusive_minimum": 0,
+      "maximum": 300
+    },
+    "web_extract_poll_seconds": {
+      "env": ["WEB_EXTRACT_POLL_SECONDS"],
+      "type": "float",
+      "default": 3,
+      "exclusive_minimum": 0,
+      "maximum": 60
+    },
+    "web_extract_timeout_seconds": {
+      "env": ["WEB_EXTRACT_TIMEOUT_SECONDS"],
+      "type": "float",
+      "default": 300,
+      "exclusive_minimum": 0,
+      "maximum": 1800
+    }
+  }
+}

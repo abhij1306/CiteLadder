@@ -5,6 +5,7 @@ export const interactiveExecution = {
   admissionSeconds: 30,
   timeoutSeconds: 240,
   concurrency: 2,
+  crawlSetupSeconds: 15,
 };
 
 export const interactiveCapacity = {

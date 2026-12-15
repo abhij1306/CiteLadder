@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { TERMINAL_CRAWL_STATUSES } from '@citeladder/contracts/site-health';
 import { sql } from 'kysely';
 import { canonicalHash } from '../canonical-json.ts';
+import { readFactsOnce } from './facts-sql.ts';
 import { policy } from '../config.ts';
 import { subjectXactLock } from '../db/advisory-lock.ts';
 import type { Database } from '../db/database.ts';
@@ -19,7 +20,14 @@ import {
   type RuleState,
 } from './change-compare.ts';
 import { inventoryCrawlIds } from './reads/crawl.ts';
-import type { Crawl } from './site-task.ts';
+import type { SiteTask } from '../queue/task-queue.ts';
+import {
+  heldBySlot,
+  loadScope,
+  runInTransaction,
+  type Crawl,
+  type SiteTaskContext,
+} from './site-task.ts';
 import { enqueueTerminalAnalyticsRefresh } from './terminal-handoff.ts';
 import { isPageRerun, pageRerunSql } from './page-rerun.ts';
 import { expectedRuleOutcome } from '../opportunities/verification-decisions.ts';
@@ -71,10 +79,48 @@ async function previousComparableCrawl(db: Database, crawlB: Crawl) {
   );
 }
 
-async function pageRows(db: Database, crawl: Crawl) {
-  const rows = await db
+const comparedFacts = readFactsOnce(
+  'artifact.normalized_facts',
+  (facts) => sql<Record<string, unknown>>`jsonb_build_object(
+  'title', ${facts}->'title',
+  'meta_description', ${facts}->'meta_description',
+  'headings', jsonb_build_object('h1_texts', ${facts}->'headings'->'h1_texts'),
+  'canonical_url', ${facts}->'canonical_url',
+  'robots', jsonb_build_object('noindex', ${facts}->'robots'->'noindex'),
+  'structured_data', jsonb_build_object('has_json_ld', ${facts}->'structured_data'->'has_json_ld'),
+  'primary_content_text', ${facts}->'primary_content_text',
+  'primary_content_truncated', ${facts}->'primary_content_truncated',
+  'primary_content_pre_truncation_length', ${facts}->'primary_content_pre_truncation_length',
+  'primary_heading_outline', ${facts}->'primary_heading_outline',
+  'dates', jsonb_build_object('modified', ${facts}->'dates'->'modified'),
+  'internal_link_count', (SELECT count(*) FROM jsonb_array_elements(
+    CASE WHEN jsonb_typeof(${facts}->'links'->'anchors') = 'array'
+      THEN ${facts}->'links'->'anchors' ELSE '[]'::jsonb END) anchor
+    WHERE anchor->>'is_internal' = 'true')
+)`,
+);
+
+function pageBatch(db: Database, crawl: Crawl, after: { siteUrlId: string; id: string } | null) {
+  return db
     .selectFrom('site_page_analyses as analysis')
-    .innerJoin('site_fetch_artifacts as artifact', 'artifact.id', 'analysis.artifact_id')
+    .innerJoinLateral(
+      (eb) =>
+        eb
+          .selectFrom('site_fetch_artifacts')
+          .select([
+            'id',
+            'workspace_id',
+            'status_code',
+            'final_url',
+            'normalized_facts',
+            'extractor_version',
+          ])
+          .whereRef('site_fetch_artifacts.id', '=', 'analysis.artifact_id')
+          .whereRef('site_fetch_artifacts.crawl_id', '=', 'analysis.crawl_id')
+          .offset(0)
+          .as('artifact'),
+      (join) => join.onTrue(),
+    )
     .innerJoin('site_urls as url', 'url.id', 'analysis.site_url_id')
     .innerJoin('site_url_observations as observation', (join) =>
       join
@@ -84,15 +130,14 @@ async function pageRows(db: Database, crawl: Crawl) {
     .select([
       'analysis.id as analysisId',
       'analysis.source_evaluation_ids',
+      sql<string>`coalesce(analysis.supersedes_analysis_id, analysis.id)`.as('ownerAnalysisId'),
       'artifact.id as artifactId',
-      'artifact.normalized_facts',
+      comparedFacts.as('normalized_facts'),
       'artifact.status_code as artifactStatus',
       'artifact.final_url as artifactFinalUrl',
       'artifact.extractor_version',
       'url.id as siteUrlId',
       'url.normalized_url',
-      'observation.status_code as observedStatus',
-      'observation.final_url as observedFinalUrl',
     ])
     .where('analysis.workspace_id', '=', crawl.workspace_id)
     .where('analysis.project_id', '=', crawl.project_id)
@@ -104,13 +149,18 @@ async function pageRows(db: Database, crawl: Crawl) {
     .where('artifact.extractor_version', '=', crawl.extractor_version)
     .where('url.workspace_id', '=', crawl.workspace_id)
     .where('observation.workspace_id', '=', crawl.workspace_id)
+    .$if(after !== null, (query) =>
+      query.where(
+        sql<boolean>`(analysis.site_url_id, analysis.id) > (${after?.siteUrlId}::uuid, ${after?.id}::uuid)`,
+      ),
+    )
     .orderBy('analysis.site_url_id')
     .orderBy('analysis.id')
-    .limit(p.max_pages + 1)
+    .limit(p.page_batch)
     .execute();
-  return { rows: rows.slice(0, p.max_pages), capped: rows.length > p.max_pages };
 }
-type PageRow = Awaited<ReturnType<typeof pageRows>>['rows'][number];
+
+type PageRow = Awaited<ReturnType<typeof pageBatch>>[number];
 type Evaluation = {
   id: string;
   rule_id: string;
@@ -130,6 +180,9 @@ async function evaluations(db: Database, workspaceId: string, rows: PageRow[]) {
     .select(['id', 'rule_id', 'outcome', 'severity', 'evidence'])
     .where('workspace_id', '=', workspaceId)
     .where(sql<boolean>`id = any(${[...owner.keys()]}::uuid[])`)
+    .where(
+      sql<boolean>`analysis_id = any(${[...new Set(rows.map((row) => row.ownerAnalysisId))]}::uuid[])`,
+    )
     .where('rule_id', 'in', Object.values(p.field_rules))
     .orderBy('id')
     .execute();
@@ -147,19 +200,19 @@ function textCoverage(facts: Record<string, unknown>, content: string): [string,
   if (facts.primary_content_truncated) return ['partial', 'primary_content_truncated'];
   return ['complete', null];
 }
+function shingleHash(text: string) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  return hash >>> 0;
+}
 export function contentRecord(facts: Record<string, unknown>, extractorVersion: string) {
   const content = scalarText(facts.primary_content_text);
   const words = content.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [];
   const size = Math.min(p.shingle_size, words.length);
-  const shingles = size
-    ? [
-        ...new Set(
-          words.slice(0, words.length - size + 1).map((_, i) => words.slice(i, i + size).join(' ')),
-        ),
-      ]
-        .sort(compareText)
-        .slice(0, p.max_shingles)
-    : [];
+  const hashes = new Set<number>();
+  for (let i = 0; size && i <= words.length - size; i++)
+    hashes.add(shingleHash(words.slice(i, i + size).join(' ')));
+  const shingles = [...hashes].sort((a, b) => a - b).slice(0, p.max_shingles);
   const [coverage, reason] = textCoverage(facts, content);
   return {
     shingles,
@@ -177,7 +230,6 @@ export function contentRecord(facts: Record<string, unknown>, extractorVersion: 
 }
 function changePage(row: PageRow, rules: Map<string, Evaluation> | undefined): ChangePage {
   const facts = record(row.normalized_facts);
-  const anchors = record(facts.links).anchors;
   const states: Record<string, RuleState> = {};
   let intendedIndexable = false;
   for (const [field, ruleId] of Object.entries(p.field_rules)) {
@@ -205,19 +257,25 @@ function changePage(row: PageRow, rules: Map<string, Evaluation> | undefined): C
       canonical: scalarText(facts.canonical_url),
       robots_noindex: Boolean(record(facts.robots).noindex),
       json_ld_present: Boolean(record(facts.structured_data).has_json_ld),
-      internal_link_count: Array.isArray(anchors)
-        ? anchors.filter((anchor) => record(anchor).is_internal).length
-        : 0,
-      http_status: row.artifactStatus || row.observedStatus,
-      redirect_target: row.observedFinalUrl || row.artifactFinalUrl,
+      internal_link_count: Number(facts.internal_link_count ?? 0),
+      http_status: row.artifactStatus,
+      redirect_target: row.artifactFinalUrl,
       [p.change_field]: contentRecord(facts, row.extractor_version),
     },
   };
 }
 async function pages(db: Database, crawl: Crawl) {
-  const { rows, capped } = await pageRows(db, crawl);
-  const rules = await evaluations(db, crawl.workspace_id, rows);
-  return { pages: rows.map((row) => changePage(row, rules.get(row.analysisId))), capped };
+  const collected: ChangePage[] = [];
+  let after: { siteUrlId: string; id: string } | null = null;
+  for (;;) {
+    const rows = await pageBatch(db, crawl, after); // NOSONAR
+    const rules = await evaluations(db, crawl.workspace_id, rows); // NOSONAR
+    for (const row of rows) collected.push(changePage(row, rules.get(row.analysisId)));
+    const last = rows.at(-1);
+    if (!last || rows.length < p.page_batch || collected.length > p.max_pages) break;
+    after = { siteUrlId: last.siteUrlId, id: last.analysisId };
+  }
+  return { pages: collected.slice(0, p.max_pages), capped: collected.length > p.max_pages };
 }
 
 export function declaredCheckField(check: Record<string, unknown>): [string | null, unknown] {
@@ -356,23 +414,11 @@ function predecessorSnapshot(db: Database, crawlB: Crawl) {
     .executeTakeFirst();
 }
 
-async function persistChangeSnapshot(db: Database, crawlB: Crawl): Promise<string> {
-  await subjectXactLock(db, `site-change-snapshots:${crawlB.project_id}`);
+async function changeInput(db: Database, crawlB: Crawl) {
   const crawlA = await previousComparableCrawl(db, crawlB);
   const b = await pages(db, crawlB);
   const a = crawlA ? await pages(db, crawlA) : { pages: [], capped: false };
   const all = [...a.pages, ...b.pages];
-  const hash = sourceHash(crawlA, crawlB, all);
-  const existing = await db
-    .selectFrom('site_change_snapshots')
-    .select('id')
-    .where('workspace_id', '=', crawlB.workspace_id)
-    .where('crawl_a_id', crawlA ? '=' : 'is', crawlA?.id ?? null)
-    .where('crawl_b_id', '=', crawlB.id)
-    .where('source_hash', '=', hash)
-    .where('analyzer_version', '=', p.analyzer_version)
-    .executeTakeFirst();
-  if (existing) return existing.id;
   const [state, reason] = comparisonState(crawlA, crawlB, a.pages, b.pages);
   const available = state === p.state_available;
   const capped = a.capped || b.capped;
@@ -387,6 +433,24 @@ async function persistChangeSnapshot(db: Database, crawlB: Crawl): Promise<strin
           expected: await expectedChanges(db, crawlA, crawlB, b.pages),
         })
       : [];
+  const hash = sourceHash(crawlA, crawlB, all);
+  return { crawlA, a, b, all, hash, state, reason, capped, completePair, observations };
+}
+type ChangeInput = Awaited<ReturnType<typeof changeInput>>;
+
+async function writeChangeSnapshot(db: Database, crawlB: Crawl, input: ChangeInput) {
+  const { crawlA, a, b, all, hash, state, reason, capped, completePair, observations } = input;
+  await subjectXactLock(db, `site-change-snapshots:${crawlB.project_id}`);
+  const existing = await db
+    .selectFrom('site_change_snapshots')
+    .select('id')
+    .where('workspace_id', '=', crawlB.workspace_id)
+    .where('crawl_a_id', crawlA ? '=' : 'is', crawlA?.id ?? null)
+    .where('crawl_b_id', '=', crawlB.id)
+    .where('source_hash', '=', hash)
+    .where('analyzer_version', '=', p.analyzer_version)
+    .executeTakeFirst();
+  if (existing) return existing.id;
   const previous = await predecessorSnapshot(db, crawlB);
   const counts: Record<string, number> = {};
   for (const item of observations) counts[item.change_class] = (counts[item.change_class] ?? 0) + 1;
@@ -433,7 +497,13 @@ async function persistChangeSnapshot(db: Database, crawlB: Crawl): Promise<strin
   return id;
 }
 
-export async function runChangeIntel(db: Database, crawl: Crawl) {
-  const snapshot = isPageRerun(crawl) ? null : await persistChangeSnapshot(db, crawl);
-  await enqueueTerminalAnalyticsRefresh(db, crawl, snapshot);
+export async function runChangeIntel(ctx: SiteTaskContext, claimed: SiteTask) {
+  ctx.signal.throwIfAborted();
+  const scope = await loadScope(ctx.db, claimed);
+  if (!scope || !heldBySlot(scope.task, claimed, ctx.owner)) return;
+  const input = isPageRerun(scope.crawl) ? null : await changeInput(ctx.db, scope.crawl);
+  await runInTransaction(ctx, claimed, async (trx, crawl) => {
+    const snapshot = input && (await writeChangeSnapshot(trx, crawl, input));
+    await enqueueTerminalAnalyticsRefresh(trx, crawl, snapshot);
+  });
 }

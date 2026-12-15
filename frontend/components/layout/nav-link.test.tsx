@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { ListChecks } from '@/lib/icons';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
@@ -22,6 +22,50 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+function renderRow(onIntent: (href: string) => void) {
+  render(
+    <MemoryRouter>
+      <NavLink
+        item={{ label: 'Products', href: '/products', icon: ListChecks, scope: 'project' }}
+        active={false}
+        onIntent={onIntent}
+      />
+    </MemoryRouter>,
+  );
+  return screen.getByRole('link', { name: 'Products' });
+}
+
+describe('Navigation row hover prefetch', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('prefetches only after the pointer rests on the row', () => {
+    const onIntent = vi.fn();
+    const link = renderRow(onIntent);
+    fireEvent.mouseEnter(link);
+    vi.advanceTimersByTime(119);
+    expect(onIntent).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onIntent.mock.calls).toEqual([['/products']]);
+  });
+
+  it('does not prefetch when the pointer passes over the row', () => {
+    const onIntent = vi.fn();
+    const link = renderRow(onIntent);
+    fireEvent.mouseEnter(link);
+    vi.advanceTimersByTime(60);
+    fireEvent.mouseLeave(link);
+    vi.advanceTimersByTime(500);
+    expect(onIntent).not.toHaveBeenCalled();
+  });
+
+  it('prefetches at once on keyboard focus', () => {
+    const onIntent = vi.fn();
+    fireEvent.focus(renderRow(onIntent));
+    expect(onIntent.mock.calls).toEqual([['/products']]);
+  });
 });
 
 describe('Navigation row', () => {

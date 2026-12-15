@@ -5,6 +5,7 @@ import { focusFromKeyboard } from '@/components/ui/input-modality';
 import { TOOLTIP_SHEET } from '@/components/ui/tooltip';
 import { Info } from '@/lib/icons';
 import { cn } from '@/lib/utils';
+import { TOUCH_HIT } from '@/components/ui/link-look';
 import { Icon } from '@/components/ui/icon';
 
 export function InfoHint({ label, children }: Readonly<{ label: string; children: ReactNode }>) {
@@ -21,7 +22,10 @@ export function InfoHint({ label, children }: Readonly<{ label: string; children
         onFocus={() => {
           if (focusFromKeyboard()) setOpen(true);
         }}
-        className="focus-ring text-ink-2 hover:text-ink size-target -m-1 inline-flex items-center justify-center align-middle"
+        className={cn(
+          'focus-ring text-ink-2 hover:text-ink size-target -m-1 inline-flex items-center justify-center align-middle',
+          TOUCH_HIT,
+        )}
       >
         <Icon icon={Info} size="flush" />
       </PopoverPrimitive.Trigger>

@@ -11,14 +11,16 @@ import {
   useSelectProject,
 } from '@/lib/navigation/project-destination';
 import { PALETTE_LAUNCHER } from '@/components/ui/command-palette-launcher';
-import { SCRIM } from '@/components/ui/dialog';
+import { OverlayShell } from '@/components/ui/overlay-shell';
 import { returnTargetFor } from '@/components/ui/return-focus';
 import { pluralCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { OPEN_COMMAND_PALETTE_EVENT } from '@/lib/navigation/shell-events';
 import { useRouteIntent } from '@/lib/navigation/use-route-intent';
-import { SHEET_FACE } from '@/components/ui/slip';
 import { Icon } from '@/components/ui/icon';
+import { menuItemClasses } from '@/components/ui/menu';
+import { FIELD_TYPE } from '@/components/ui/input';
+import { textRoleClass } from '@/components/ui/text-role';
 
 type PaletteGroup = Readonly<{
   title: string;
@@ -128,12 +130,12 @@ export function CommandPalette({
   const commands = useMemo<Command[]>(() => {
     const navigation = destinations().flatMap((group) =>
       group.items.map((item) => {
-        const href = scopedNavigationDestination(
-          item.href,
-          item.scope,
-          activeProjectId,
-          activeWorkspaceId,
-        );
+        const href = scopedNavigationDestination({
+          href: item.href,
+          scope: item.scope,
+          projectId: activeProjectId,
+          workspaceId: activeWorkspaceId,
+        });
         return {
           id: `nav:${item.href}`,
           label: item.label,
@@ -204,139 +206,141 @@ export function CommandPalette({
   }
 
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={setOpenState}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className={cn('dialog-overlay', SCRIM)} />
-        <DialogPrimitive.Content
-          data-overlay=""
-          aria-describedby={undefined}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            inputRef.current?.focus();
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            restoreFocus();
-          }}
+    <OverlayShell
+      open={open}
+      onOpenChange={setOpenState}
+      placement="top"
+      width="form"
+      described={false}
+      className="overscroll-contain"
+      onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        inputRef.current?.focus();
+      }}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        restoreFocus();
+      }}
+    >
+      <DialogPrimitive.Title className="sr-only">Command palette</DialogPrimitive.Title>
+      <div className="palette-field border-rule text-ink-2 min-h-control-lg flex shrink-0 items-center gap-3 border-b px-4">
+        <Icon icon={Search} size="flush" />
+        <input
+          ref={inputRef}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={onInputKeyDown}
+          placeholder="Search or jump to…"
+          role="combobox"
+          aria-label="Search commands"
+          aria-expanded={results.length > 0}
+          aria-controls={listboxId}
+          aria-autocomplete="list"
+          aria-activedescendant={
+            results[activeIndex] ? `${listboxId}-${results[activeIndex].id}` : undefined
+          }
           className={cn(
-            SHEET_FACE,
-            'dialog-panel z-modal fixed top-16 left-1/2 flex max-h-dialog-max w-dialog-fit max-w-160 -translate-x-1/2 flex-col overflow-hidden overscroll-contain rounded-overlay',
+            FIELD_TYPE,
+            'placeholder:text-ink-placeholder min-w-0 flex-1 self-stretch bg-transparent',
           )}
+        />
+        <Kbd>Esc</Kbd>
+      </div>
+      <output className="sr-only">
+        {query.trim() ? paletteOutcome(results.length, query) : ''}
+      </output>
+
+      <div
+        ref={listRef}
+        className="max-h-100 min-h-0 flex-1 overflow-y-auto overscroll-contain py-2"
+      >
+        {results.length === 0 ? (
+          <p className={cn(textRoleClass('description'), 'py-section px-4 text-center')}>
+            {`No matches for “${query}”`}
+          </p>
+        ) : null}
+        <div
+          id={listboxId}
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+          role="listbox"
+          aria-label="Commands"
         >
-          <DialogPrimitive.Title className="sr-only">Command palette</DialogPrimitive.Title>
-          <div className="palette-field border-rule text-ink-2 min-h-control-lg flex shrink-0 items-center gap-3 border-b px-4">
-            <Icon icon={Search} size="flush" />
-            <input
-              ref={inputRef}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={onInputKeyDown}
-              placeholder="Search or jump to…"
-              role="combobox"
-              aria-label="Search commands"
-              aria-expanded={results.length > 0}
-              aria-controls={listboxId}
-              aria-autocomplete="list"
-              aria-activedescendant={
-                results[activeIndex] ? `${listboxId}-${results[activeIndex].id}` : undefined
-              }
-              className="text-body text-ink placeholder:text-ink-placeholder min-w-0 flex-1 self-stretch bg-transparent"
-            />
-            <Kbd>Esc</Kbd>
-          </div>
-          <output className="sr-only">
-            {query.trim() ? paletteOutcome(results.length, query) : ''}
-          </output>
-
-          <div
-            ref={listRef}
-            className="max-h-100 min-h-0 flex-1 overflow-y-auto overscroll-contain py-2"
-          >
-            {results.length === 0 ? (
-              <p className="text-body text-ink-2 py-section px-4 text-center">
-                {`No matches for “${query}”`}
-              </p>
-            ) : null}
-            <div
-              id={listboxId}
-              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
-              role="listbox"
-              aria-label="Commands"
-            >
-              {toSections(results).map((section, sectionIndex) => {
-                const headingId = `${listboxId}-group-${sectionIndex}`;
-                return (
-                  <div
-                    key={section.group}
-                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
-                    role="group"
-                    aria-labelledby={headingId}
-                    className="[&+&]:mt-4"
-                  >
-                    <p
-                      id={headingId}
-                      className="text-caption-strong text-ink-2 flex h-9 items-center px-4"
+          {toSections(results).map((section, sectionIndex) => {
+            const headingId = `${listboxId}-group-${sectionIndex}`;
+            return (
+              <div
+                key={section.group}
+                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+                role="group"
+                aria-labelledby={headingId}
+                className="[&+&]:mt-4"
+              >
+                <p
+                  id={headingId}
+                  className={cn(textRoleClass('caption-strong'), 'flex h-9 items-center px-4')}
+                >
+                  {section.group}
+                </p>
+                {section.rows.map(({ command, index }) => {
+                  const isActive = index === activeIndex;
+                  const Glyph = command.icon;
+                  return (
+                    <button
+                      key={command.id}
+                      id={`${listboxId}-${command.id}`}
+                      type="button"
+                      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+                      role="option"
+                      tabIndex={-1}
+                      aria-selected={isActive}
+                      data-active={isActive}
+                      onMouseMove={() => highlight(index)}
+                      onClick={() => runCommand(command)}
+                      className={menuItemClasses()}
                     >
-                      {section.group}
-                    </p>
-                    {section.rows.map(({ command, index }) => {
-                      const isActive = index === activeIndex;
-                      const Glyph = command.icon;
-                      return (
-                        <button
-                          key={command.id}
-                          id={`${listboxId}-${command.id}`}
-                          type="button"
-                          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
-                          role="option"
-                          tabIndex={-1}
-                          aria-selected={isActive}
-                          data-active={isActive}
-                          onMouseMove={() => highlight(index)}
-                          onClick={() => runCommand(command)}
-                          className={cn(
-                            'text-body text-ink flex min-h-control-md w-full items-center gap-2 rounded-popup-item px-4 py-1 text-left transition-[background-color,color]',
-                            isActive && 'bg-accent-wash text-accent-text',
-                          )}
+                      {Glyph ? (
+                        <Icon icon={Glyph} size="flush" tone={isActive ? undefined : 'ink-2'} />
+                      ) : (
+                        <BrandMark
+                          name={command.label}
+                          logoUrl={command.logoUrl}
+                          websiteUrl={command.websiteUrl}
+                          placement="inline"
+                        />
+                      )}
+                      <span className="min-w-0 flex-1 truncate">{command.label}</span>
+                      {command.hint ? (
+                        <span
+                          className={cn(textRoleClass('caption'), 'shrink-0 whitespace-nowrap')}
                         >
-                          {Glyph ? (
-                            <Icon icon={Glyph} size="flush" tone={isActive ? undefined : 'ink-2'} />
-                          ) : (
-                            <BrandMark
-                              name={command.label}
-                              logoUrl={command.logoUrl}
-                              websiteUrl={command.websiteUrl}
-                              placement="inline"
-                            />
-                          )}
-                          <span className="min-w-0 flex-1 truncate">{command.label}</span>
-                          {command.hint ? (
-                            <span className="text-caption text-ink-2 shrink-0 whitespace-nowrap">
-                              {command.hint}
-                            </span>
-                          ) : null}
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+                          {command.hint}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+      </div>
 
-          <div className="border-rule text-caption text-ink-2 flex shrink-0 items-center gap-4 border-t px-4 py-2">
-            <span className="inline-flex items-center gap-2">
-              <Kbd keys={['↑', '↓']} />
-              {'navigate'}
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <Kbd>↵</Kbd>
-              {'select'}
-            </span>
-          </div>
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+      <div
+        className={cn(
+          textRoleClass('caption'),
+          'border-rule flex shrink-0 items-center gap-4 border-t px-4 py-2',
+        )}
+      >
+        <span className="inline-flex items-center gap-2">
+          <Kbd keys={['↑', '↓']} />
+          {'navigate'}
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <Kbd>↵</Kbd>
+          {'select'}
+        </span>
+      </div>
+    </OverlayShell>
   );
 }
 

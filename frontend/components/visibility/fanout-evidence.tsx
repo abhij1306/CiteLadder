@@ -15,8 +15,8 @@ import { Button } from '@/components/ui/button';
 import { ProjectLink } from '@/components/ui/project-link';
 import { StateBlock } from '@/components/ui/state-block';
 import { readErrorProps } from '@/components/ui/notice';
-import { ArrowRight, Inbox, Search } from '@/lib/icons';
-import { retainPreviousDataForScope } from '@/lib/api/query-client';
+import { Inbox, Search } from '@/lib/icons';
+import { keepScope } from '@/lib/api/query-client';
 import { visibilityQueries } from '@/lib/api/visibility-queries';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { EngineStack } from '@/components/ui/engine-mark';
@@ -113,10 +113,7 @@ function FanoutEmpty({
       action={
         isFiltered ? undefined : (
           <Button asChild>
-            <ProjectLink href="/runs">
-              <Icon icon={ArrowRight} />
-              View Runs
-            </ProjectLink>
+            <ProjectLink href="/runs">View Runs</ProjectLink>
           </Button>
         )
       }
@@ -424,7 +421,7 @@ function useFanoutSummary(scope: FanoutScope, scopeReady: boolean, needle: strin
   const result = useQuery({
     ...visibilityQueries.fanout({ workspaceId, projectId }, params),
     enabled: scopeReady,
-    placeholderData: (data, query) => retainPreviousDataForScope(projectId, data, query),
+    placeholderData: keepScope(projectId),
   });
   return {
     distinctQueries: result.data?.distinct_queries ?? null,

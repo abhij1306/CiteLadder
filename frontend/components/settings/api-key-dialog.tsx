@@ -28,6 +28,8 @@ import {
 } from '@citeladder/contracts/api-keys';
 import { apiKeyMutations } from '@/lib/api/api-keys';
 import { useDisplayTimeZone } from '@/lib/display-timezone';
+import { Plus } from '@/lib/icons';
+import { Icon } from '@/components/ui/icon';
 import { useProjectContext, useWorkspaceCapability } from '@/lib/project/project-context';
 
 type KeyAccess = 'read' | 'write';
@@ -253,6 +255,7 @@ export function CreateKeyDialog({
             disabled={!ready}
             onClick={createKey}
           >
+            <Icon icon={Plus} />
             Create key
           </Button>
         )

@@ -34,12 +34,17 @@ function currentStep(discovery: BrandDiscovery | undefined): number {
   return PHASE_INDEX[discovery.progress.phase];
 }
 
-function countDetail(
-  count: number | undefined,
-  singular: string,
-  plural: string,
-  action: string,
-): string | undefined {
+function countDetail({
+  count,
+  singular,
+  plural,
+  action,
+}: Readonly<{
+  count: number | undefined;
+  singular: string;
+  plural: string;
+  action: string;
+}>): string | undefined {
   if (!count) return undefined;
   const noun = count === 1 ? singular : plural;
   return `${count} ${noun} ${action}`;
@@ -67,9 +72,14 @@ export function discoveryActivity(discovery: BrandDiscovery | undefined): TrailS
     current > 3 ? 'Prepared your review' : 'Preparing your review',
   ] as const;
   const details = [
-    countDetail(progress?.pages_read, 'page', 'pages', 'read'),
+    countDetail({ count: progress?.pages_read, singular: 'page', plural: 'pages', action: 'read' }),
     undefined,
-    countDetail(progress?.competitors_found, 'brand', 'brands', 'found'),
+    countDetail({
+      count: progress?.competitors_found,
+      singular: 'brand',
+      plural: 'brands',
+      action: 'found',
+    }),
     undefined,
   ] as const;
   return labels.map((label, index) => ({

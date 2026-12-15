@@ -17,10 +17,16 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./test/setup.ts'],
-    include: ['**/*.{test,spec}.{ts,tsx}'],
     maxWorkers,
     exclude: ['**/node_modules/**', 'e2e', 'services/**'],
     css: false,
+    projects: [
+      {
+        extends: true,
+        test: { name: 'components', include: ['**/*.{test,spec}.tsx'], pool: 'vmThreads' },
+      },
+      { extends: true, test: { name: 'modules', include: ['**/*.{test,spec}.ts'] } },
+    ],
   },
   lint: lintConfig,
   fmt: fmtConfig,

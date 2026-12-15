@@ -77,7 +77,12 @@ export function CommandField({
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const listId = `${id}-commands`;
-  const state = menuState(commands, disabled ? null : tokenAt(value, caret), dismissed, active);
+  const state = menuState({
+    commands,
+    token: disabled ? null : tokenAt(value, caret),
+    dismissed,
+    active,
+  });
   const open = state.options.length > 0;
   const trigger = state.token?.trigger ?? null;
   const query = state.token?.query ?? '';
@@ -205,12 +210,17 @@ function tokenKey(token: CommandToken | null): string | null {
   return token ? `${token.start}${token.trigger}` : null;
 }
 
-function menuState(
-  commands: ComposerCommands | undefined,
-  token: CommandToken | null,
-  dismissed: string | null,
-  active: number,
-): MenuState {
+function menuState({
+  commands,
+  token,
+  dismissed,
+  active,
+}: Readonly<{
+  commands: ComposerCommands | undefined;
+  token: CommandToken | null;
+  dismissed: string | null;
+  active: number;
+}>): MenuState {
   if (!commands || !token || tokenKey(token) === dismissed)
     return { token, options: [], selected: 0 };
   const options = commands.options(token);

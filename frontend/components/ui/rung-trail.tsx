@@ -150,7 +150,8 @@ function RungRow({
         {step.detail ? (
           <span
             className={cn(
-              'text-caption text-ink-2 break-words',
+              textRoleClass('caption'),
+              'break-words',
               step.status === 'failed' && 'text-negative',
             )}
           >
@@ -158,12 +159,12 @@ function RungRow({
           </span>
         ) : null}
         {!step.detail && step.status === 'unavailable' ? (
-          <span aria-hidden className="text-caption text-ink-2">
+          <span aria-hidden className={textRoleClass('caption')}>
             {STATUS_WORD.unavailable}
           </span>
         ) : null}
       </span>
-      <span className="text-caption text-ink-2 min-w-[6ch] text-right tabular-nums">
+      <span className={cn(textRoleClass('caption'), 'min-w-[6ch] text-right tabular-nums')}>
         {step.time}
       </span>
     </li>
@@ -186,7 +187,12 @@ export function FoldedTrail({
   return (
     <>
       <details className="group grid min-w-0">
-        <summary className="text-caption text-ink-2 focus-ring rounded-control flex min-h-6 min-w-0 cursor-pointer list-none items-center gap-2 whitespace-nowrap [&::-webkit-details-marker]:hidden">
+        <summary
+          className={cn(
+            textRoleClass('caption'),
+            'focus-ring rounded-control flex min-h-6 min-w-0 cursor-pointer list-none items-center gap-2 whitespace-nowrap [&::-webkit-details-marker]:hidden',
+          )}
+        >
           {live ? <Spinner /> : null}
           <span className="min-w-0 truncate">{live ? live.status : summary}</span>
           {live ? (
@@ -198,7 +204,7 @@ export function FoldedTrail({
           {steps.length ? (
             <RungTrail steps={steps} label={label} />
           ) : (
-            <p className="text-caption text-ink-2">{empty}</p>
+            <p className={textRoleClass('caption')}>{empty}</p>
           )}
         </div>
       </details>

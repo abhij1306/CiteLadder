@@ -138,23 +138,7 @@ export async function walkSitemaps(
     namedBy: new Map(),
   };
   walk.queue = [...walk.queued].map((url): Entry => ({ url, depth: 0, source: { kind: 'seed' } }));
-  let attempted = 0;
-  while (
-    walk.queue.length &&
-    attempted < settings.maxDocuments &&
-    walk.collector.urls.length < settings.maxSiteUrls
-  ) {
-    const wave = walk.queue.splice(
-      0,
-      Math.min(settings.concurrency, settings.maxDocuments - attempted),
-    );
-    attempted += wave.length;
-    const answers = await /* NOSONAR */ Promise.all(
-      wave.map(async (entry) => ({ entry, read: await readSitemap(ctx, entry.url, settings) })),
-    );
-    ctx.signal.throwIfAborted();
-    for (const { entry, read } of answers) collect(walk, entry, read);
-  }
+  await readPool(ctx, walk, settings);
   const limitReached = walk.queue.length > 0 || walk.collector.truncated;
   const complete = !limitReached && !walk.unread && walk.files > 0;
   return {
@@ -167,7 +151,47 @@ export async function walkSitemaps(
     ...admittedUrls(walk.collector, crawlScope(crawl)),
   };
 }
-export type SitemapWalk = Awaited<ReturnType<typeof walkSitemaps>>;
+type Read = { entry: Entry; answer: Promise<SitemapAnswer>; done: boolean };
+
+async function readPool(ctx: SiteTaskContext, walk: Walk, settings: WalkSettings) {
+  const reads: Read[] = [];
+  const window = settings.concurrency * 2;
+  let attempted = 0;
+  const fetching = () => reads.filter((read) => !read.done);
+  const start = (entry: Entry) => {
+    const read: Read = { entry, answer: readSitemap(ctx, entry.url, settings), done: false };
+    const settle = () => {
+      read.done = true;
+    };
+    read.answer.then(settle, settle);
+    reads.push(read);
+  };
+  for (;;) {
+    const room =
+      walk.collector.urls.length < settings.maxSiteUrls
+        ? Math.min(
+            settings.concurrency - fetching().length,
+            window - reads.length,
+            settings.maxDocuments - attempted,
+          )
+        : 0;
+    for (const entry of walk.queue.splice(0, Math.max(0, room))) {
+      attempted++;
+      start(entry);
+    }
+    const head = reads[0];
+    if (!head) return;
+    if (head.done) {
+      reads.shift();
+      if (walk.collector.urls.length < settings.maxSiteUrls)
+        collect(walk, head.entry, await head.answer);
+      else walk.queue.push(head.entry);
+      continue;
+    }
+    await /* NOSONAR */ Promise.race(fetching().map((read) => read.answer));
+    ctx.signal.throwIfAborted();
+  }
+}
 
 type IndexRead = {
   url: string;
@@ -268,7 +292,7 @@ function collectRefetch(walk: Walk, entry: Entry, stale: IndexRead, read: Sitema
   queueChildren(walk, indexRead(entry.url, entry.depth), read.document);
 }
 
-export type SitemapUrl = { item: Candidate; lastmod: string | null; declaredKind: string | null };
+export type ListedUrl = { item: Candidate; lastmod: string | null; declaredKind: string | null };
 
 export function admittedUrls(collector: SitemapCollector, scope: Scope) {
   const found = new Map<
@@ -284,16 +308,13 @@ export function admittedUrls(collector: SitemapCollector, scope: Scope) {
     else found.set(admission.hash, { admission, url: admission.url, raw, sources: [...sources] });
   }
   const listed = [...found.values()]
-    .map(({ admission, url, raw, sources }, linkOrdinal): SitemapUrl => {
+    .map(({ admission, url, raw, sources }): ListedUrl => {
       const listed = listedAdmission(admission, sources);
       return {
         item: candidate(listed.admission, {
           url,
           hash: admission.hash,
-          depth: 1,
           sourceKind: 'sitemap',
-          parentPosition: 0,
-          linkOrdinal,
         }),
         lastmod: collector.lastmod.get(raw) ?? null,
         declaredKind: listed.declaredKind,

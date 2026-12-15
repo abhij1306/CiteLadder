@@ -129,22 +129,21 @@ function metricValue(point: VisibilityTrendPoint, metric: TrendMetric): number |
   }
 }
 
-/**
- * Map the trend series into `TrendChart` points for `metric`. A point that
- * introduces a new analyzer/scoring version (its distinct version set differs
- * from the previous point's, or it spans a boundary) carries a `versionChange`
- * marker so the chart can flag it (version continuity).
- */
-export function toChartPoints(
-  points: readonly VisibilityTrendPoint[],
-  metric: TrendMetric,
+export function toChartPoints({
+  points,
+  metric,
   timeZone = 'UTC',
-  valueOf: (point: VisibilityTrendPoint) => number | null = (point) => metricValue(point, metric),
-): (TrendPoint & { dateLabel: string })[] {
+  readValue = (point) => metricValue(point, metric),
+}: Readonly<{
+  points: readonly VisibilityTrendPoint[];
+  metric: TrendMetric;
+  timeZone?: string;
+  readValue?: (point: VisibilityTrendPoint) => number | null;
+}>): (TrendPoint & { dateLabel: string })[] {
   let prevVersions: string | null = null;
   let previousIdentity: string | null | undefined = undefined;
   return points.map((point) => {
-    const value = valueOf(point);
+    const value = readValue(point);
     const versionKey = [...point.analyzer_versions, ...point.scoring_rule_versions].join('|');
     const changed = prevVersions !== null && versionKey !== prevVersions;
     const identityChanged =
@@ -201,15 +200,25 @@ function rankingMetricValue(row: RankingMetricRow, metric: TrendMetric): number 
   }
 }
 
-export function toNamedChartPoints(
-  points: readonly VisibilityTrendPoint[],
-  metric: TrendMetric,
-  name: string,
+export function toNamedChartPoints({
+  points,
+  metric,
+  name,
   timeZone = 'UTC',
-) {
-  return toChartPoints(points, metric, timeZone, (point) => {
-    const row = point.rankings.find((entry) => entry.name === name);
-    return row ? rankingMetricValue(row, metric) : null;
+}: Readonly<{
+  points: readonly VisibilityTrendPoint[];
+  metric: TrendMetric;
+  name: string;
+  timeZone?: string;
+}>) {
+  return toChartPoints({
+    points,
+    metric,
+    timeZone,
+    readValue: (point) => {
+      const row = point.rankings.find((entry) => entry.name === name);
+      return row ? rankingMetricValue(row, metric) : null;
+    },
   });
 }
 

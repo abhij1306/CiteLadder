@@ -12,23 +12,27 @@ import {
   TableActionsCell,
   TableCell,
   TableCellLines,
+  TableCellStack,
   TableRow,
-  TableSelectCell,
 } from '@/components/ui/table';
 import { TextLink } from '@/components/ui/text-link';
 import { Absence } from '@/components/ui/absence';
+import { MarkStack } from '@/components/ui/mark-stack';
+import { ProductImage } from '@/components/ui/product-image';
 import { ClampText } from '@/components/ui/clamp-text';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Value } from '@/components/ui/value';
 import type {
-  CommerceProductPage,
+  CommerceProductList,
   CommerceProductRow,
   CommerceProductSort,
 } from '@citeladder/contracts/commerce-suite';
 import {
   holderCaption,
   PRODUCT_COLUMNS,
-  productCell,
+  LIST_SEPARATOR,
+  listCell,
+  type ListCell,
   type ProductCell,
   type ProductColumnKey,
 } from '@/lib/products/product-columns';
@@ -52,6 +56,13 @@ const SORTABLE: Partial<Record<ProductColumnKey, CommerceProductSort>> = {
   position: 'position',
 };
 
+const TEXT_COLUMNS: ReadonlySet<ProductColumnKey> = new Set([
+  'competing_brands',
+  'competing_products',
+  'fan_out',
+  'merchants',
+]);
+
 const LOW_PRIORITY: ReadonlySet<ProductColumnKey> = new Set([
   'gtin',
   'catalog_brand',
@@ -59,6 +70,7 @@ const LOW_PRIORITY: ReadonlySet<ProductColumnKey> = new Set([
   'category_depth',
   'image_count',
   'mentioned_price',
+  'rating',
   'catalog_price',
   'merchants',
   'ai_revenue',
@@ -68,23 +80,38 @@ const COLUMN_WIDTHS: Record<ProductColumnKey, DataTableColumn['width']> = {
   appearances: 'shortMetric',
   win_rate: 'shortMetric',
   position: 'shortMetric',
+  competing_brands: 'category',
+  competing_products: 'category',
+  fan_out: 'category',
   gtin: 'shortMetric',
   catalog_brand: 'shortMetric',
   description_chars: 'figure',
   category_depth: 'figure',
   image_count: 'shortMetric',
   mentioned_price: 'figure',
+  rating: 'figure',
   catalog_price: 'figure',
   merchants: 'category',
   ai_revenue: 'metric',
   merchant_issues: 'shortMetric',
 };
 
-function MetricValue({ cell, text }: Readonly<{ cell: ProductCell; text: boolean }>) {
+function MetricValue({ cell, text }: Readonly<{ cell: ListCell; text: boolean }>) {
   let value: ReactNode;
+  if (cell.kind === 'marks')
+    return (
+      <MarkStack
+        marks={cell.marks.map((mark) => ({
+          key: mark.label,
+          tip: mark.label,
+          mark: { name: mark.name, websiteUrl: mark.websiteUrl, initials: false },
+        }))}
+        more={cell.more}
+      />
+    );
   if (cell.kind === 'missing') value = <MissingValue cell={cell} />;
   else value = text ? <FirstOfList text={cell.text} /> : <Value value={cell.text} />;
-  if (!cell.note) return value;
+  if (!cell.note || text) return value;
   return (
     <Inline as="span" inline nowrap align="baseline">
       {value}
@@ -94,12 +121,12 @@ function MetricValue({ cell, text }: Readonly<{ cell: ProductCell; text: boolean
 }
 
 function FirstOfList({ text }: Readonly<{ text: string }>) {
-  const [first, ...rest] = text.split(', ');
+  const [first, ...rest] = text.split(LIST_SEPARATOR);
   if (!rest.length) return <ClampText>{text}</ClampText>;
   return (
     <Inline as="span" inline nowrap align="baseline">
-      {first}
-      <Tooltip content={rest.join(', ')}>
+      <ClampText>{first}</ClampText>
+      <Tooltip content={rest.join(LIST_SEPARATOR)}>
         <Pressable text="description" look="inline">
           +{rest.length} more
         </Pressable>
@@ -114,8 +141,6 @@ export function MissingValue({
   switch (cell.state) {
     case 'none':
       return <Absence state="none" />;
-    case 'not_mentioned':
-      return <Absence state="none" label="Not mentioned" />;
     case 'not_applicable':
       return <Absence state="not_applicable" />;
     case 'unknown':
@@ -136,17 +161,31 @@ export type ProductsEmpty =
 export function ProductName({
   row,
   scope,
+  image,
+  summary,
 }: Readonly<{
   row: Pick<CommerceProductRow, 'holder_id' | 'name' | 'brand' | 'kind'>;
   scope: ProductScopeFilters;
+  image?: string | null;
+  summary?: string;
 }>) {
   const name = (
     <TextLink href={productHref(row.holder_id, scope)} text="inherit" underline="hover">
       {row.name}
     </TextLink>
   );
-  const caption = row.kind === 'owned' ? row.brand : holderCaption(row);
-  return <TableCellLines primary={name} secondary={caption || undefined} />;
+  const caption = summary || (row.kind === 'owned' ? row.brand : holderCaption(row));
+  if (image === undefined)
+    return <TableCellLines primary={name} secondary={caption || undefined} />;
+  return (
+    <Inline as="span" align="center">
+      {image ? <ProductImage src={image} size="row" /> : null}
+      <TableCellStack
+        primary={<ClampText rowTitle>{name}</ClampText>}
+        secondary={caption ? <ClampText>{caption}</ClampText> : undefined}
+      />
+    </Inline>
+  );
 }
 
 export function ProductsTable({
@@ -154,13 +193,10 @@ export function ProductsTable({
   columns,
   sort,
   onSort,
-  checked,
-  onCheck,
   pager,
   pageSize,
   scope,
   trackable = false,
-  selectable = true,
   empty,
   description,
   actions,
@@ -173,15 +209,12 @@ export function ProductsTable({
   onRetry?: () => void;
   description?: ReactNode;
   pageSize: number;
-  query: UseQueryResult<CommerceProductPage>;
+  query: UseQueryResult<CommerceProductList>;
   trackable?: boolean;
-  selectable?: boolean;
   scope: ProductScopeFilters;
   columns: readonly ProductColumnKey[];
   sort: CommerceProductSort;
   onSort: (sort: CommerceProductSort) => void;
-  checked: ReadonlySet<string>;
-  onCheck: (ids: string[], checked: boolean) => void;
   pager: DataTablePager;
 }>) {
   const shown = PRODUCT_COLUMNS.filter((column) => columns.includes(column.key));
@@ -199,7 +232,7 @@ export function ProductsTable({
         label: column.label,
         hint: column.hint,
         width: COLUMN_WIDTHS[column.key],
-        kind: column.key === 'merchants' ? 'text' : 'number',
+        kind: TEXT_COLUMNS.has(column.key) ? 'text' : 'number',
         ...(LOW_PRIORITY.has(column.key) ? { priority: 'low' as const } : {}),
         ...(sortKey
           ? {
@@ -226,13 +259,6 @@ export function ProductsTable({
   ];
   const projectScope = useProjectScope();
   const rows = query.data?.items ?? [];
-  const owned = selectable
-    ? rows.filter((row) => row.kind === 'owned').map((row) => row.holder_id)
-    : [];
-  const checkedOnPage = owned.filter((id) => checked.has(id)).length;
-  let all: boolean | 'indeterminate' = false;
-  if (checkedOnPage && checkedOnPage === owned.length) all = true;
-  else if (checkedOnPage) all = 'indeterminate';
   return (
     <DataTable
       label="Products"
@@ -242,44 +268,26 @@ export function ProductsTable({
       columns={tableColumns}
       pageSize={pageSize}
       busy={{ active: query.isFetching && !query.isPending, label: 'Updating products' }}
-      selection={{
-        all,
-        onAllChange: (next) => onCheck(owned, next),
-        noun: 'products on this page',
-      }}
       {...tableState({ query, empty, onRetry })}
       pager={pager}
     >
       {rows.map((row) => (
         <TableRow key={row.holder_id} highlight={trackable && row.kind === 'owned'}>
-          <TableSelectCell
-            label={`Select ${row.name}`}
-            checked={checked.has(row.holder_id)}
-            disabled={!owned.includes(row.holder_id)}
-            onCheckedChange={(next) => onCheck([row.holder_id], next)}
-          />
           <TableCell>
-            <ProductName row={row} scope={scope} />
+            <ProductName row={row} scope={scope} image={row.image_url} summary={row.summary} />
           </TableCell>
           {shown.map((column) => {
-            const cell = productCell(row, column.key, query.data?.revenue_currency ?? null);
+            const cell = listCell(row, column.key, query.data?.revenue_currency ?? null);
             return (
               <TableCell key={column.key}>
-                <MetricValue cell={cell} text={column.key === 'merchants'} />
+                <MetricValue cell={cell} text={TEXT_COLUMNS.has(column.key)} />
               </TableCell>
             );
           })}
           {trackable ? (
             <TableActionsCell>
               {row.kind === 'ai_observed_competitor' ? (
-                <AddToTracking
-                  scope={{
-                    workspaceId: projectScope.workspaceId,
-                    projectId: projectScope.projectId,
-                  }}
-                  candidateId={row.holder_id}
-                  name={row.name}
-                />
+                <AddToTracking scope={projectScope} candidateId={row.holder_id} name={row.name} />
               ) : null}
             </TableActionsCell>
           ) : null}
@@ -292,6 +300,7 @@ export function ProductsTable({
 const EMPTY_COPY = {
   catalog: { heading: 'No products yet' },
   all: { heading: 'No products yet' },
+  competitors: { heading: 'No competitors yet' },
   archived: { heading: 'No archived products' },
 } as const satisfies Record<ProductFilters['source'], { heading: string }>;
 
@@ -300,7 +309,7 @@ function tableState({
   empty,
   onRetry,
 }: Readonly<{
-  query: UseQueryResult<CommerceProductPage>;
+  query: UseQueryResult<CommerceProductList>;
   empty: ProductsEmpty;
   onRetry: () => void;
 }>) {

@@ -246,7 +246,13 @@
       ],
       "product_max_values": 12,
       "product_max_value_chars": 256,
-      "product_nested_value_keys": ["name", "ratingValue"]
+      "product_nested_value_keys": ["name", "ratingValue"],
+      "product_subtypes": ["IndividualProduct", "ProductGroup", "ProductModel"],
+      "non_selling_price_properties": [
+        "validForMemberTier",
+        "referenceQuantity",
+        "priceComponentType"
+      ]
     },
     "classification": {
       "version": "sh-classifier-1",
@@ -721,7 +727,8 @@
         "acquisition_unavailable": "acquisition_unavailable",
         "bot_blocked": "bot_blocked",
         "access_blocked": "access_blocked",
-        "crawl_overdue": "crawl_overdue"
+        "crawl_overdue": "crawl_overdue",
+        "crawl_bot_blocked": "crawl_bot_blocked"
       },
       "tls_certificate_error_codes": {
         "CERT_HAS_EXPIRED": "tls_cert_expired",

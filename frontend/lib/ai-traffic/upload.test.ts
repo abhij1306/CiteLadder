@@ -132,12 +132,14 @@ describe('local streaming upload privacy', () => {
       completedAt: '2026-10-04T00:05:00Z',
     });
     expect(aiTrafficApi.completeUpload).toHaveBeenCalledWith(
-      'project',
-      'source',
-      'upload',
-      expect.objectContaining({
-        scanned_dates: ['2026-10-01', '2026-10-02', '2026-10-03'],
-      }),
+      {
+        projectId: 'project',
+        sourceId: 'source',
+        uploadId: 'upload',
+        input: expect.objectContaining({
+          scanned_dates: ['2026-10-01', '2026-10-02', '2026-10-03'],
+        }),
+      },
       expect.anything(),
     );
   });
@@ -149,27 +151,31 @@ describe('local streaming upload privacy', () => {
           JSON.stringify(event('known-robot')),
       ),
     );
-    const posted = vi.mocked(aiTrafficApi.uploadBatch).mock.calls[0]![4];
+    const posted = vi.mocked(aiTrafficApi.uploadBatch).mock.calls[0]![0].lines;
     expect(posted).toHaveLength(1);
     expect(JSON.stringify(posted)).not.toContain('unmatched-private-agent');
     expect(aiTrafficApi.completeUpload).toHaveBeenCalledWith(
-      'project',
-      'source',
-      'upload',
-      expect.objectContaining({ scanned_lines: 2 }),
+      {
+        projectId: 'project',
+        sourceId: 'source',
+        uploadId: 'upload',
+        input: expect.objectContaining({ scanned_lines: 2 }),
+      },
       expect.anything(),
     );
     vi.mocked(aiTrafficApi.uploadBatch).mockClear();
     await run(file(JSON.stringify(event('unmatched-only'))));
     expect(aiTrafficApi.uploadBatch).not.toHaveBeenCalled();
     expect(aiTrafficApi.completeUpload).toHaveBeenLastCalledWith(
-      'project',
-      'source',
-      'upload',
-      expect.objectContaining({
-        scanned_lines: 1,
-        scanned_dates: ['2026-10-02'],
-      }),
+      {
+        projectId: 'project',
+        sourceId: 'source',
+        uploadId: 'upload',
+        input: expect.objectContaining({
+          scanned_lines: 1,
+          scanned_dates: ['2026-10-02'],
+        }),
+      },
       expect.anything(),
     );
   });
@@ -192,11 +198,13 @@ describe('local streaming upload privacy', () => {
     expect(aiTrafficApi.createUpload).not.toHaveBeenCalled();
     expect(aiTrafficApi.uploadBatch).toHaveBeenCalledTimes(1);
     expect(aiTrafficApi.uploadBatch).toHaveBeenCalledWith(
-      'project',
-      'source',
-      'upload',
-      1,
-      [expect.stringContaining('/two')],
+      {
+        projectId: 'project',
+        sourceId: 'source',
+        uploadId: 'upload',
+        seq: 1,
+        lines: [expect.stringContaining('/two')],
+      },
       expect.anything(),
     );
   });
@@ -221,8 +229,10 @@ describe('local streaming upload privacy', () => {
     const old = { ...event('known-robot', '/old'), timestamp: '2026-01-01T12:00:00Z' };
     await run(file([old, event('known-robot')].map((row) => JSON.stringify(row)).join('\n')));
     expect(aiTrafficApi.uploadBatch).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(aiTrafficApi.uploadBatch).mock.calls[0]![4].join()).not.toContain('/old');
-    expect(vi.mocked(aiTrafficApi.completeUpload).mock.calls[0]![3]).toMatchObject({
+    expect(vi.mocked(aiTrafficApi.uploadBatch).mock.calls[0]![0].lines.join()).not.toContain(
+      '/old',
+    );
+    expect(vi.mocked(aiTrafficApi.completeUpload).mock.calls[0]![0].input).toMatchObject({
       scanned_lines: 2,
       first_line_at: '2026-10-02T12:00:00.000Z',
     });
@@ -233,7 +243,7 @@ describe('local streaming upload privacy', () => {
   });
   it('skips a line without identifying fields and refuses files where none has them', async () => {
     await run(file(JSON.stringify(event('known-robot')) + '\n{"path":"/missing"}'));
-    expect(vi.mocked(aiTrafficApi.uploadBatch).mock.calls[0]![4]).toEqual([
+    expect(vi.mocked(aiTrafficApi.uploadBatch).mock.calls[0]![0].lines).toEqual([
       expect.stringContaining('known-robot'),
     ]);
     vi.clearAllMocks();

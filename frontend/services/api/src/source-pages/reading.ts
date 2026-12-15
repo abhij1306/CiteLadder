@@ -4,7 +4,7 @@ import { sql, type RawBuilder } from 'kysely';
 import { policy } from '../config.ts';
 import { sourcePageVocabulary } from '../config/source-pages.ts';
 import { compareIdentityText } from '../analysis/comparison.ts';
-import { storedEntityMatching } from '../analysis/entity-matching.ts';
+import { frozenEntityPolicies } from '../analysis/entity-matching.ts';
 import type { Database } from '../db/database.ts';
 import { record } from '../db/json.ts';
 import { scalarText } from '../text-order.ts';
@@ -22,7 +22,7 @@ export function projectRoster(configuration: unknown): string {
       return [scalarText(competitor.name || ''), ...sorted(competitor.aliases)];
     })
     .sort((a, b) => compareIdentityText(JSON.stringify(a), JSON.stringify(b)));
-  const matching = storedEntityMatching(config);
+  const matching = frozenEntityPolicies(config);
   const identity = {
     brand: scalarText(config.brand_name || ''),
     brand_aliases: sorted(config.brand_aliases),

@@ -60,7 +60,7 @@ export function discoveryQuery(target: CommerceTarget, context: Record<string, u
   const details = Object.entries(attributes)
     .filter(
       ([key, value]) =>
-        !['product_type', 'type', 'category', 'availability'].includes(key) &&
+        !p.query_skipped_attributes.includes(key) &&
         (typeof value === 'string' || typeof value === 'number'),
     )
     .map(([, value]) => String(value).trim())

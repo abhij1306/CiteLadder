@@ -3,10 +3,10 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 
 import type { Database } from '../db/database.ts';
-import { catalogItems, issueSummary, unfilteredIssues } from './reads/issues.ts';
-import { viewIssuesSql } from './reads/crawl.ts';
+import { catalogItems, issueSummary, unfilteredIssues, type IssueScope } from './reads/issues.ts';
+import { auditedPagesView, viewIssuesSql } from './reads/crawl.ts';
 import { issueGroupId } from './reads/rules.ts';
-import { CRAWL_COLUMNS, type Crawl } from './site-task.ts';
+import type { Crawl } from './site-task.ts';
 
 const SNIPPET_FACTS: Readonly<Record<string, readonly string[]>> = {
   'web.accessibility_form_names': ['accessibility', 'controls_missing_accessible_name_snippet'],
@@ -26,9 +26,11 @@ export const referenceSnippetSchema = z.object({
 });
 type IssueReferenceSnippet = z.infer<typeof referenceSnippetSchema>;
 
+type PageScope = Omit<IssueScope, 'filters'>;
+
 async function firstSnippetRow(
   db: Database,
-  crawl: Crawl,
+  { crawl, pages }: PageScope,
   family: { ruleId: string; path: readonly string[] },
 ) {
   const { rows } = await sql<{
@@ -43,7 +45,7 @@ async function firstSnippetRow(
         coalesce(nullif(u.display_url, ''), u.normalized_url) as page_url
       from site_issues i
       join site_urls u on u.workspace_id = i.workspace_id and u.id = i.site_url_id
-      where ${viewIssuesSql(crawl)}
+      where ${viewIssuesSql(crawl, 'i', pages)}
         and i.rule_id = ${family.ruleId}
     )
     -- The family's pages in URL order, each fetch read only until one carries a
@@ -61,10 +63,11 @@ async function firstSnippetRow(
   return rows[0];
 }
 
-async function referenceSnippets(db: Database, crawl: Crawl): Promise<IssueReferenceSnippet[]> {
+async function referenceSnippets(db: Database, scope: PageScope): Promise<IssueReferenceSnippet[]> {
+  const { crawl } = scope;
   const snippets: IssueReferenceSnippet[] = [];
   for (const [ruleId, path] of Object.entries(SNIPPET_FACTS)) {
-    const row = await firstSnippetRow(db, crawl, { ruleId, path }); // NOSONAR
+    const row = await firstSnippetRow(db, scope, { ruleId, path }); // NOSONAR
     const snippet = snippetSchema.safeParse(row?.snippet);
     if (!row || !snippet.success) continue;
     snippets.push({
@@ -81,17 +84,34 @@ async function referenceSnippets(db: Database, crawl: Crawl): Promise<IssueRefer
 }
 
 async function computeIssueCatalog(db: Database, crawl: Crawl) {
-  const filters = unfilteredIssues();
-  const items = await catalogItems(db, crawl, filters);
-  const summary = await issueSummary(db, crawl, filters);
-  const snippets = await referenceSnippets(db, crawl);
+  const scope = { crawl, filters: unfilteredIssues(), pages: await auditedPagesView(db, crawl) };
+  const items = await catalogItems(db, scope);
+  const summary = await issueSummary(db, scope);
+  const snippets = await referenceSnippets(db, scope);
   return { items, summary, snippets };
 }
 
-async function writeIssueCatalog(
+async function catalogStamp(db: Database, crawl: Crawl) {
+  const row = await db
+    .selectFrom('site_issue_catalogs')
+    .select('updated_at')
+    .where('workspace_id', '=', crawl.workspace_id)
+    .where('crawl_id', '=', crawl.id)
+    .executeTakeFirst();
+  return row?.updated_at ?? null;
+}
+
+export type PreparedIssueCatalog = Awaited<ReturnType<typeof prepareIssueCatalog>>;
+
+export async function prepareIssueCatalog(db: Database, crawl: Crawl) {
+  const stamp = await catalogStamp(db, crawl);
+  return { stamp, ...(await computeIssueCatalog(db, crawl)) };
+}
+
+export async function landIssueCatalog(
   db: Database,
   crawl: Crawl,
-  { items, summary, snippets }: Awaited<ReturnType<typeof computeIssueCatalog>>,
+  { stamp, items, summary, snippets }: PreparedIssueCatalog,
 ) {
   const now = new Date();
   await db
@@ -109,34 +129,29 @@ async function writeIssueCatalog(
       updated_at: now,
     })
     .onConflict((conflict) =>
-      conflict.column('crawl_id').doUpdateSet((eb) => ({
-        items: eb.ref('excluded.items'),
-        summary: eb.ref('excluded.summary'),
-        reference_snippets: eb.ref('excluded.reference_snippets'),
-        analyzer_version: eb.ref('excluded.analyzer_version'),
-        rule_catalog_version: eb.ref('excluded.rule_catalog_version'),
-        updated_at: eb.ref('excluded.updated_at'),
-      })),
+      conflict
+        .column('crawl_id')
+        .doUpdateSet((eb) => ({
+          items: eb.ref('excluded.items'),
+          summary: eb.ref('excluded.summary'),
+          reference_snippets: eb.ref('excluded.reference_snippets'),
+          analyzer_version: eb.ref('excluded.analyzer_version'),
+          rule_catalog_version: eb.ref('excluded.rule_catalog_version'),
+          updated_at: eb.ref('excluded.updated_at'),
+        }))
+        .where(
+          sql<boolean>`site_issue_catalogs.updated_at is not distinct from ${stamp}::timestamptz`,
+        ),
     )
     .execute();
 }
 
 export async function persistIssueCatalog(db: Database, crawl: Crawl): Promise<void> {
-  await writeIssueCatalog(db, crawl, await computeIssueCatalog(db, crawl));
+  await landIssueCatalog(db, crawl, await prepareIssueCatalog(db, crawl));
 }
 
-export async function publishRunningIssues(
-  db: Database,
-  task: { workspace_id: string; crawl_id: string },
-) {
-  const crawl = await db
-    .selectFrom('site_crawls')
-    .select(CRAWL_COLUMNS)
-    .where('workspace_id', '=', task.workspace_id)
-    .where('id', '=', task.crawl_id)
-    .executeTakeFirst();
-  if (!crawl || !isActiveCrawl(crawl.status)) return;
-  const catalog = await db.connection().execute((conn) => computeIssueCatalog(conn, crawl));
+export async function publishRunningIssues(db: Database, crawl: Crawl) {
+  const catalog = await prepareIssueCatalog(db, crawl);
   await db.transaction().execute(async (trx) => {
     const locked = await trx
       .selectFrom('site_crawls')
@@ -145,6 +160,6 @@ export async function publishRunningIssues(
       .where('id', '=', crawl.id)
       .forNoKeyUpdate()
       .executeTakeFirst();
-    if (locked && isActiveCrawl(locked.status)) await writeIssueCatalog(trx, crawl, catalog);
+    if (locked && isActiveCrawl(locked.status)) await landIssueCatalog(trx, crawl, catalog);
   });
 }

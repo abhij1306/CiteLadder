@@ -3,6 +3,7 @@ import * as RadioGroupPrimitive from '@radix-ui/react-radio-group';
 
 import { cn } from '@/lib/utils';
 import './check.css';
+import { textRoleClass } from '@/components/ui/text-role';
 
 type RadioOption<T extends string> = {
   value: T;
@@ -67,9 +68,9 @@ export function RadioGroup<T extends string>({
 function radioText<T extends string>(option: RadioOption<T>) {
   return (
     <span className="flex min-w-0 flex-1 flex-col">
-      <span className="text-body text-ink">{option.label}</span>
+      <span className={textRoleClass('plain')}>{option.label}</span>
       {option.description != null ? (
-        <span className="text-body text-ink-2">{option.description}</span>
+        <span className={textRoleClass('description')}>{option.description}</span>
       ) : null}
     </span>
   );

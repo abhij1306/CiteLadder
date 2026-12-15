@@ -3,7 +3,7 @@ import { useState } from 'react';
 
 import { brandProfileDraftSchema } from '@citeladder/contracts';
 
-import { projectMutations } from '@/lib/api/projects';
+import { projectKnowledgeMutations } from '@/lib/api/project-knowledge';
 import type { BrandProfile, BrandProfileDraft } from '@citeladder/contracts';
 import { identityFacets, type IdentityFacets } from '@/lib/project/identity-facets';
 
@@ -67,7 +67,9 @@ export function useBrandProfileForm({
   const draft: BrandProfileDraft = { ...savedDraft, ...edits.draft };
   const identity: IdentityFacets = { ...savedIdentity, ...edits.identity };
 
-  const save = useMutation(projectMutations.updateBrandProfile({ workspaceId, projectId }));
+  const save = useMutation(
+    projectKnowledgeMutations.updateBrandProfile({ workspaceId, projectId }),
+  );
   const submit = () =>
     save.mutate(
       {

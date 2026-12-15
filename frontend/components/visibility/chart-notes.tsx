@@ -6,6 +6,7 @@ import { Button, IconButton } from '@/components/ui/button';
 import { ClampText } from '@/components/ui/clamp-text';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { DateField } from '@/components/ui/date-field';
+import { Icon } from '@/components/ui/icon';
 import { Dialog } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Stack } from '@/components/ui/layout';
@@ -16,7 +17,7 @@ import { dayInZone } from '@/components/settings/api-key-expiry';
 import { projectNoteMutations, projectNoteQueries } from '@/lib/api/project-notes';
 import { useDisplayTimeZone } from '@/lib/display-timezone';
 import { formatWindowDate } from '@/lib/format';
-import { Trash2 } from '@/lib/icons';
+import { Plus, Trash2 } from '@/lib/icons';
 import { isIsoDay } from '@/lib/iso-day';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
@@ -140,6 +141,7 @@ function NotesDialog({ onClose }: Readonly<{ onClose: () => void }>) {
               )
             }
           >
+            <Icon icon={Plus} />
             Add note
           </Button>
         ) : undefined

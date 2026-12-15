@@ -74,16 +74,21 @@ describe('newProjectDestination', () => {
 
 describe('scopedNavigationDestination', () => {
   it('adds project identity to project routes and workspace identity to shared routes', () => {
-    expect(scopedNavigationDestination('/runs#history', 'project', PROJECT_1, WORKSPACE)).toBe(
-      `/runs?project=${PROJECT_1}#history`,
-    );
     expect(
-      scopedNavigationDestination(
-        '/settings?tab=providers#credentials',
-        'workspace',
-        PROJECT_1,
-        WORKSPACE,
-      ),
+      scopedNavigationDestination({
+        href: '/runs#history',
+        scope: 'project',
+        projectId: PROJECT_1,
+        workspaceId: WORKSPACE,
+      }),
+    ).toBe(`/runs?project=${PROJECT_1}#history`);
+    expect(
+      scopedNavigationDestination({
+        href: '/settings?tab=providers#credentials',
+        scope: 'workspace',
+        projectId: PROJECT_1,
+        workspaceId: WORKSPACE,
+      }),
     ).toBe(`/settings?tab=providers&workspace=${WORKSPACE}#credentials`);
   });
 
@@ -96,7 +101,14 @@ describe('scopedNavigationDestination', () => {
       '/\n/example.com/path',
     ]) {
       expect(isAppRoute(href)).toBe(false);
-      expect(() => scopedNavigationDestination(href, 'project', PROJECT_1, WORKSPACE)).toThrow();
+      expect(() =>
+        scopedNavigationDestination({
+          href,
+          scope: 'project',
+          projectId: PROJECT_1,
+          workspaceId: WORKSPACE,
+        }),
+      ).toThrow();
     }
     expect(isAppRoute('/runs?tab=history#details')).toBe(true);
   });

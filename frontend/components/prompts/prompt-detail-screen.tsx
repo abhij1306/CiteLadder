@@ -5,12 +5,10 @@ import { NotFoundScreen } from '@/components/templates/not-found-screen';
 import { RecordPage } from '@/components/templates/record-page';
 import { ActionButton } from '@/components/ui/actions';
 import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
 import { Stack } from '@/components/ui/layout';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
 import { marketFilter } from '@/components/visibility/visibility-toolbar';
-import { ArchiveRestore } from '@/lib/icons';
 import { agentHandoffHref } from '@/lib/agent/handoff';
 import { httpErrorStatus } from '@/lib/api/errors';
 import { promptsMutations } from '@/lib/api/prompts';
@@ -133,7 +131,6 @@ function ArchivedNotice({
                 restore.mutate({ promptId, input: { status: 'active' } }, { onSuccess: onRestored })
               }
             >
-              <Icon icon={ArchiveRestore} />
               Restore
             </Button>
           ) : undefined

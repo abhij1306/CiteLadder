@@ -3,37 +3,12 @@ import { Slot, Slottable } from '@radix-ui/react-slot';
 import { ProjectLink } from '@/components/ui/project-link';
 import { ExternalHttpLink } from '@/components/ui/external-http-link';
 import { textRoleClass, type TextRole } from '@/components/ui/text-role';
-import { ArrowUpRight } from '@/lib/icons';
+import { ArrowUpRight } from '@/lib/icons-shell';
 import { parseAbsoluteHttpUrl } from '@/lib/safe-http-url';
 import { cn } from '@/lib/utils';
+import { TOUCH_HIT } from '@/components/ui/link-look';
 
-/**
- * TextLink — the text link, with the 2px focus ring.
- *
- * Where it stands decides its underline (decision D13). A link set at a type
- * role stands on its own in a list, table, row or card (an item title, a
- * URL, "Ask agent about this page"): its place says it is a link, so it is
- * underlined only on hover and keyboard focus. A link inside a sentence
- * (`text="inherit"`) is underlined at rest, so it never depends on colour
- * alone.
- *
- *   tone `ink` (default, the app): `ink`; in a sentence a `line-control`
- *     underline that turns `ink` on hover.
- *   tone `prose` (long reading copy): `accent-ink` with a solid
- *     underline that thickens on hover.
- *   tone `muted` (footers, metadata): `ink-secondary`, underlined on hover.
- *
- *   variant `internal` — an app route, scoped to the active project (or
- *     `projectId`) through `ProjectLink`.
- *   variant `external` — an API-supplied http(s) URL: a new tab, `noopener
- *     noreferrer`, a 14px `arrow-up-right` and "(opens in a new tab)" for
- *     assistive tech. An unsafe or missing URL renders as plain text.
- *
- * `text` is the type role the link sits at (`control` by default; `inherit`
- * only inside a sentence: a link in a list or table cell takes the role of
- * its text). `asChild` keeps the recipe on a link the caller owns.
- */
-type TextLinkVariant = 'internal' | 'external';
+type TextLinkVariant = 'internal' | 'external' | 'site';
 export type TextLinkText = TextRole | 'inherit';
 
 const UNDERLINE = {
@@ -51,26 +26,39 @@ function textLinkClasses({
   const recipe = cn(
     'focus-ring rounded-mark underline decoration-1 underline-offset-3 app:link-rule app:underline-offset-4 transition-[color,text-decoration-color]',
     UNDERLINE[underline],
+    TOUCH_HIT,
   );
-  return text === 'inherit' ? recipe : cn(textRoleClass(text), recipe);
+  return cn(roleClass(text), recipe);
 }
+
+const roleClass = (text: TextLinkText) => (text === 'inherit' ? undefined : textRoleClass(text));
 
 type TextLinkTarget =
   | {
       variant?: 'internal';
       href?: string | null;
       projectId?: string | null;
+      newTab?: never;
       asChild?: false;
     }
   | {
       variant: 'external';
       href?: string | null;
       projectId?: never;
+      newTab?: never;
+      asChild?: false;
+    }
+  | {
+      variant: 'site';
+      href: string;
+      newTab?: boolean;
+      projectId?: never;
       asChild?: false;
     }
   | {
       variant?: TextLinkVariant;
       href?: never;
+      newTab?: never;
       projectId?: never;
       asChild: true;
     };
@@ -104,6 +92,21 @@ type TextLinkProps = Readonly<
     }
 >;
 
+export function SiteAnchor({
+  href,
+  newTab = false,
+  children,
+  ...props
+}: Readonly<
+  Omit<ComponentPropsWithRef<'a'>, 'href' | 'target' | 'rel'> & { href: string; newTab?: boolean }
+>) {
+  return (
+    <a {...props} href={href} {...(newTab ? { target: '_blank', rel: 'noreferrer' } : {})}>
+      {children}
+    </a>
+  );
+}
+
 function withGlyphs(variant: TextLinkVariant, children: ReactNode): ReactNode[] {
   const label = <Slottable key="label">{children}</Slottable>;
   if (variant === 'external') {
@@ -134,28 +137,44 @@ function withGlyphs(variant: TextLinkVariant, children: ReactNode): ReactNode[] 
   return [label];
 }
 
+type LinkTargetProps = Omit<TextLinkProps, 'text' | 'underline' | 'truncate' | 'box'> & {
+  variant: TextLinkVariant;
+};
+
+function LinkTarget({ variant, href, projectId, newTab, children, ...props }: LinkTargetProps) {
+  if (variant === 'site')
+    return (
+      <SiteAnchor {...props} href={href ?? ''} newTab={newTab}>
+        {children}
+      </SiteAnchor>
+    );
+  if (variant === 'external')
+    return (
+      <ExternalHttpLink {...props} href={href}>
+        {children}
+      </ExternalHttpLink>
+    );
+  return (
+    <ProjectLink {...props} href={href ?? ''} projectId={projectId}>
+      {children}
+    </ProjectLink>
+  );
+}
+
 export function TextLink({
   variant = 'internal',
-  underline = 'always',
-  text = underline === 'hover' ? 'inherit' : 'link',
-  truncate = false,
-  href,
-  projectId,
-  asChild = false,
   box,
+  underline = box === 'go' ? 'hover' : 'always',
+  text = box === 'go' || underline === 'always' ? 'plain' : 'inherit',
+  truncate = false,
+  asChild = false,
   children,
   ...props
 }: TextLinkProps) {
   const className = box && BOX[box];
-  if (variant === 'external' && !asChild && !parseAbsoluteHttpUrl(href)) {
+  if (variant === 'external' && !asChild && !parseAbsoluteHttpUrl(props.href)) {
     return (
-      <span
-        className={cn(
-          text === 'inherit' ? className : cn(textRoleClass(text), className),
-          'no-underline',
-        )}
-        title={props.title}
-      >
+      <span className={cn(roleClass(text), className, 'no-underline')} title={props.title}>
         {children}
       </span>
     );
@@ -169,20 +188,11 @@ export function TextLink({
       </Slot>
     );
   }
-  if (variant === 'external') {
-    return (
-      <Slot className={classes}>
-        <ExternalHttpLink {...props} href={href}>
-          {content}
-        </ExternalHttpLink>
-      </Slot>
-    );
-  }
   return (
     <Slot className={classes}>
-      <ProjectLink {...props} href={href ?? ''} projectId={projectId}>
+      <LinkTarget {...props} variant={variant}>
         {content}
-      </ProjectLink>
+      </LinkTarget>
     </Slot>
   );
 }

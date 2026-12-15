@@ -159,6 +159,13 @@ describe('discovery provisional / sample-mode copy', () => {
     expect(discoveryProgressLabel(base)).toBe('42 pages discovered so far');
   });
 
+  it('treats a stopped discovery as settled, not "so far"', () => {
+    const stopped = { ...base, discovery_status: 'stopped' as const };
+    expect(isDiscoveryTerminal('stopped')).toBe(true);
+    expect(isDiscoveryProvisional(stopped)).toBe(false);
+    expect(discoveryProgressLabel(stopped)).toBe('42 pages discovered');
+  });
+
   it('renders settled "discovered" once complete', () => {
     expect(
       discoveryProgressLabel({ ...base, discovery_status: 'completed', inventory_complete: true }),

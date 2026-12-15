@@ -11,9 +11,7 @@ import type { z } from 'zod';
 import { JoinMark, Joined } from '@/components/ui/joined';
 import { Absence } from '@/components/ui/absence';
 import { ActionButton } from '@/components/ui/actions';
-import { Button, IconButton } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
-import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu';
+import { Button } from '@/components/ui/button';
 import { StateBlock } from '@/components/ui/state-block';
 import { ConfirmDialog, Dialog, type ConfirmRequest } from '@/components/ui/dialog';
 import { DisplayTime } from '@/components/ui/display-time';
@@ -26,19 +24,20 @@ import {
   IssuedToken,
 } from './crawl-log-setup';
 import { CrawlLogAvailabilityNotice } from './crawl-log-availability';
-import {
-  collectionPointLabel,
-  stallReasonLabel,
-  verificationFailureLabel,
-  words,
-} from '@/lib/ai-traffic/vocabulary';
+import { collectionPointLabel, words } from '@/lib/ai-traffic/vocabulary';
 import { SinkFilterUpdates } from './gcp-pull-setup';
-import { CRAWL_LOG_SETUPS } from '@/lib/config/crawl-logs';
-import { MoreHorizontal, PlugZap, RotateCcw, Trash2 } from '@/lib/icons';
+import {
+  CrawlSourceRows,
+  SourceMenu,
+  StallDetail,
+  diagnosticsText,
+  setupLabel,
+  type CrawlSource,
+  type SourceHandlers,
+} from './crawl-source-rows';
 import { StatusMark } from '@/components/ui/status-mark';
 import { Inline } from '@/components/ui/layout';
 import { Notice, readErrorProps } from '@/components/ui/notice';
-import { formatCount } from '@/lib/format';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
 
 const SOURCE_COLUMNS: readonly DataTableColumn[] = [
@@ -48,20 +47,24 @@ const SOURCE_COLUMNS: readonly DataTableColumn[] = [
   { key: 'diagnostics', label: 'Diagnostics', width: 'name' },
   { key: 'manage', label: 'Manage', kind: 'actions', width: 'action' },
 ];
-const setupLabel = (setup: string) =>
-  CRAWL_LOG_SETUPS.find((option) => option.value === setup)?.label ?? words(setup);
+export type SourceTable = (parts: Readonly<{ rows: ReactNode; extras: ReactNode }>) => ReactNode;
+
 export function CrawlLogConnections({
   open,
   onOpenChange,
   headerWhenEmpty = true,
+  dialogOnly = false,
+  table,
 }: Readonly<{
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   headerWhenEmpty?: boolean;
+  dialogOnly?: boolean;
+  table?: SourceTable;
 }> = {}) {
   const { activeProject } = useProjectContext(),
     canManage = useWorkspaceCapability('manage_credentials');
-  if (!activeProject) return null;
+  if (!activeProject) return table ? table({ rows: null, extras: null }) : null;
   return (
     <Connections
       key={activeProject.workspace_id + activeProject.id}
@@ -72,53 +75,41 @@ export function CrawlLogConnections({
       open={open}
       onOpenChange={onOpenChange}
       headerWhenEmpty={headerWhenEmpty}
+      dialogOnly={dialogOnly}
+      table={table}
     />
   );
 }
 function Connections({
   headerWhenEmpty,
+  dialogOnly,
+  table,
   ...input
-}: CrawlConnectionInput & { headerWhenEmpty: boolean }) {
+}: CrawlConnectionInput & {
+  headerWhenEmpty: boolean;
+  dialogOnly: boolean;
+  table: SourceTable | undefined;
+}) {
   const model = useCrawlConnections(input);
   const { sources, canManage, open, setOpen, setIssued, mutation } = model;
   const [revoking, setRevoking] = useState<z.infer<typeof crawlSourceSchema> | null>(null);
   const [rotating, setRotating] = useState<z.infer<typeof crawlSourceSchema> | null>(null);
-  const showHeader = headerWhenEmpty || Boolean(sources.data?.items.length);
-  const { setupAvailable, unavailable } = setupState(sources);
-  const connect = unavailable ? undefined : (
-    <ActionButton
-      action="connectCrawlLogs"
-      onClick={() => {
-        setIssued(null);
-        setOpen(true);
-      }}
-      disabled={!canManage}
-    />
-  );
+  const dialog = <SetupDialog model={model} />;
+  if (dialogOnly) return dialog;
+  const handlers: SourceHandlers = {
+    onRotate: setRotating,
+    onRevoke: setRevoking,
+    onSetup: (id) => {
+      setIssued({ id, token: null, setup: 'gcp_pubsub_pull' });
+      setOpen(true);
+    },
+  };
+  const items = sources.data?.items ?? [];
   const body = (
     <>
-      {sources.isError ? (
-        <StateBlock
-          kind="error"
-          {...readErrorProps(sources)}
-          title="Couldn't load the crawl log sources"
-          fallback="The request failed or timed out."
-        />
-      ) : null}
-      {sources.data ? (
-        <CrawlLogAvailabilityNotice availability={sources.data.availability} />
-      ) : null}
-      {sources.data?.items.length ? (
-        <SourceDiagnostics
-          items={sources.data.items}
-          canManage={canManage}
-          onRotate={setRotating}
-          onRevoke={setRevoking}
-          onSetup={(id) => {
-            setIssued({ id, token: null, setup: 'gcp_pubsub_pull' });
-            setOpen(true);
-          }}
-        />
+      <SourcesRead model={model} />
+      {!table && items.length ? (
+        <SourceDiagnostics items={items} canManage={canManage} {...handlers} />
       ) : null}
       {sources.data ? (
         <SinkFilterUpdates
@@ -144,34 +135,82 @@ function Connections({
       {mutation.isError && !open ? (
         <Notice kind="mutation" error={mutation.error} act="update the crawl-log source" />
       ) : null}
-      <Dialog
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) setIssued(null);
-        }}
-        title="Connect crawl logs"
-        description={setupAvailable ? 'One live source per host. Uploads are backfill.' : undefined}
-        width="wide"
-        footer={setupAvailable ? <CrawlLogSetupSubmit model={model} /> : undefined}
-      >
-        <CrawlLogCredential model={model} />
-        <SetupAvailability model={model} />
-      </Dialog>
+      {dialog}
     </>
   );
-  if (!showHeader) return body;
+  if (table)
+    return table({
+      rows: <CrawlSourceRows items={items} canManage={canManage} {...handlers} />,
+      extras: body,
+    });
+  if (!headerWhenEmpty && !items.length) return body;
   return (
     <Section id="crawl-log-connections" aria-label="Crawl log connections" tray>
-      <ConnectionsHead empty={sources.data?.items.length === 0} connect={connect} />
+      <ConnectionsHead
+        empty={sources.data?.items.length === 0}
+        unavailable={setupState(sources).unavailable}
+        canManage={canManage}
+        onConnect={() => {
+          setIssued(null);
+          setOpen(true);
+        }}
+      />
       {body}
     </Section>
   );
 }
 
-function ConnectionsHead({ empty, connect }: Readonly<{ empty: boolean; connect: ReactNode }>) {
+type CrawlModel = ReturnType<typeof useCrawlConnections>;
+
+function SetupDialog({ model }: Readonly<{ model: CrawlModel }>) {
+  const { setupAvailable } = setupState(model.sources);
   return (
-    <SectionHeader actions={connect}>
+    <Dialog
+      open={model.open}
+      onOpenChange={(next) => {
+        model.setOpen(next);
+        if (!next) model.setIssued(null);
+      }}
+      title="Connect crawl logs"
+      description={setupAvailable ? 'One live source per host. Uploads are backfill.' : undefined}
+      width="wide"
+      footer={setupAvailable ? <CrawlLogSetupSubmit model={model} /> : undefined}
+    >
+      <CrawlLogCredential model={model} />
+      <SetupAvailability model={model} />
+    </Dialog>
+  );
+}
+
+function SourcesRead({ model }: Readonly<{ model: CrawlModel }>) {
+  const { sources } = model;
+  if (sources.isError)
+    return (
+      <StateBlock
+        kind="error"
+        {...readErrorProps(sources)}
+        title="Couldn't load the crawl log sources"
+        fallback="The request failed or timed out."
+      />
+    );
+  if (!sources.data) return null;
+  return <CrawlLogAvailabilityNotice availability={sources.data.availability} />;
+}
+
+function ConnectionsHead({
+  empty,
+  unavailable,
+  canManage,
+  onConnect,
+}: Readonly<{ empty: boolean; unavailable: boolean; canManage: boolean; onConnect: () => void }>) {
+  return (
+    <SectionHeader
+      actions={
+        unavailable ? undefined : (
+          <ActionButton action="connectCrawlLogs" onClick={onConnect} disabled={!canManage} />
+        )
+      }
+    >
       <Inline gap="tight">
         <SectionTitle>Crawl logs</SectionTitle>
         {empty ? <StatusMark>Not connected</StatusMark> : null}
@@ -221,44 +260,13 @@ function SetupAvailability({ model }: Readonly<{ model: ReturnType<typeof useCra
     </>
   );
 }
-function StallDetail({ source }: Readonly<{ source: z.infer<typeof crawlSourceSchema> }>) {
-  if (!source.stall_reason) return null;
-  const failure = source.pull?.verification_failure;
-  return (
-    <>
-      <JoinMark />
-      <span>
-        {stallReasonLabel(source.stall_reason)}
-        {failure ? ' ' + verificationFailureLabel(failure) : ''}
-      </span>
-    </>
-  );
-}
-function diagnosticsText(source: z.infer<typeof crawlSourceSchema>): string {
-  const counts = [
-    [source.rejected_lines, 'rejected'],
-    [source.overlapping_lines, 'overlapping'],
-    [source.unsupported_uploads, 'unsupported uploads'],
-    [source.unsupported_batches, 'unsupported batches'],
-  ] as const;
-  const found = counts.filter(([count]) => count > 0);
-  return found.length
-    ? found.map(([count, word]) => `${formatCount(count)} ${word}`).join(' · ')
-    : 'No problems';
-}
 function SourceDiagnostics({
   items,
   canManage,
   onRotate,
   onRevoke,
   onSetup,
-}: Readonly<{
-  items: z.infer<typeof crawlSourceSchema>[];
-  canManage: boolean;
-  onRotate: (source: z.infer<typeof crawlSourceSchema>) => void;
-  onRevoke: (source: z.infer<typeof crawlSourceSchema>) => void;
-  onSetup: (id: string) => void;
-}>) {
+}: SourceHandlers & Readonly<{ items: CrawlSource[]; canManage: boolean }>) {
   return (
     <DataTable label="Crawl log source diagnostics" columns={SOURCE_COLUMNS}>
       {items.map((s) => (
@@ -309,26 +317,7 @@ function SourceDiagnostics({
           </TableCell>
           <TableActionsCell>
             {canManage && s.status === 'active' ? (
-              <Menu>
-                <MenuTrigger asChild>
-                  <IconButton icon={MoreHorizontal} label={`${s.host} actions`} />
-                </MenuTrigger>
-                <MenuContent align="end">
-                  {s.kind === 'webhook' ? (
-                    <MenuItem icon={<Icon icon={RotateCcw} />} onSelect={() => onRotate(s)}>
-                      Rotate token
-                    </MenuItem>
-                  ) : null}
-                  {s.kind === 'pull' ? (
-                    <MenuItem icon={<Icon icon={PlugZap} />} onSelect={() => onSetup(s.id)}>
-                      Set up and verify
-                    </MenuItem>
-                  ) : null}
-                  <MenuItem icon={<Icon icon={Trash2} />} danger onSelect={() => onRevoke(s)}>
-                    Revoke
-                  </MenuItem>
-                </MenuContent>
-              </Menu>
+              <SourceMenu source={s} onRotate={onRotate} onRevoke={onRevoke} onSetup={onSetup} />
             ) : null}
           </TableActionsCell>
         </TableRow>

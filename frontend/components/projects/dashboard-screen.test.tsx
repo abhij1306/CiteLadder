@@ -196,21 +196,21 @@ vi.mock('@/components/runs/launch-dialog', () => ({
 }));
 vi.mock('@tanstack/react-query', () => ({
   queryOptions: <T,>(options: T) => options,
+  mutationOptions: <T,>(options: T) => options,
   useQuery: (options: { queryKey: readonly unknown[] }) => {
     if (options.queryKey[0] === 'providers') return { data: providerCatalogFixture };
     if (options.queryKey[0] === 'prompts') return promptSetsResult;
+    if (options.queryKey[0] === 'ai-traffic') return { data: undefined };
+    if (options.queryKey[0] === 'integrations')
+      return { data: [], isLoading: false, isError: false, error: null };
     return options.queryKey[0] === 'visibility' ? promptsResult : queryResult;
   },
+  useQueries: () => [],
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
   useMutation: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock('@/lib/api/projects', () => ({
-  projectsApi: { getCommandCenter: vi.fn(), downloadOverviewReport },
-  projectQueries: {
-    commandCenter: ({ projectId }: { projectId: string }) => ({
-      queryKey: ['projects', 'command-center', projectId],
-    }),
-  },
+  projectsApi: { downloadOverviewReport },
 }));
 vi.mock('@/lib/overview/overview-queries', () => ({
   useOverviewReads: () => reads.current,
@@ -232,11 +232,11 @@ const scopeProject = makeProject({
   website_url: project.website_url,
 });
 
-function renderDashboard(ui: ReactElement, role: TestRole = 'owner') {
+function renderDashboard(ui: ReactElement, role: TestRole = 'owner', path = '/projects') {
   const selection = testProjectSelection(projectScope(scopeProject, role));
   function RouterTestWrapper({ children }: Readonly<{ children: ReactNode }>) {
     return (
-      <MemoryRouter initialEntries={['/projects']}>
+      <MemoryRouter initialEntries={[path]}>
         <ProjectSelectionProvider value={selection}>
           <ActiveProjectScopeProvider project={scopeProject}>{children}</ActiveProjectScopeProvider>
         </ProjectSelectionProvider>
@@ -265,15 +265,23 @@ describe('DashboardScreen', () => {
     reads.current = overviewReads();
   });
 
-  function renderOverview(role: TestRole = 'owner') {
+  function renderOverview(role: TestRole = 'owner', path?: string) {
     return renderDashboard(
       <TooltipProvider>
         <DashboardScreen />
       </TooltipProvider>,
       role,
+      path,
     );
   }
 
+  it.each([
+    { query: 'connected=gsc', notice: 'Google connected.' },
+    { query: 'error=no_such_code', notice: 'The connection could not be completed. Try again.' },
+  ])('says how a consent started on Overview ended ($query)', ({ query, notice }) => {
+    renderOverview('owner', `/projects?${query}`);
+    expect(screen.getByText(notice)).toBeVisible();
+  });
   it('reads top to bottom: the figures, the channel table, then topics beside top actions', () => {
     renderOverview();
     const figures = screen.getByRole('group', { name: 'Overview figures' });
@@ -293,7 +301,8 @@ describe('DashboardScreen', () => {
       expect(order[index]?.compareDocumentPosition(node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
-  it('shows a measured channel with its leader and links each unconnected channel to its setup', () => {
+  it('shows a measured channel with its leader and starts each unconnected channel in place', async () => {
+    const user = userEvent.setup();
     const { container } = renderOverview();
     const answers = container.querySelector<HTMLElement>('[data-channel="answers"]');
     expect(answers).not.toBeNull();
@@ -301,15 +310,22 @@ describe('DashboardScreen', () => {
     const search = container.querySelector<HTMLElement>('[data-channel="search"]');
     expect(within(search ?? document.body).getByText('Not connected')).toBeVisible();
     expect(
-      within(search ?? document.body).getByRole('link', { name: 'Connect Search Console' }),
-    ).toHaveAttribute('href', expect.stringContaining('/performance'));
+      within(search ?? document.body).getByRole('button', {
+        name: 'Connect Google Search Console',
+      }),
+    ).toHaveTextContent('Connect');
+    const crawlers = container.querySelector<HTMLElement>('[data-channel="crawlers"]');
+    await user.click(
+      within(crawlers ?? document.body).getByRole('button', { name: 'Connect crawl logs' }),
+    );
+    expect(await screen.findByRole('dialog', { name: 'Connect crawl logs' })).toBeVisible();
   });
 
   it('hides setup buttons from a Viewer but keeps the channel state', () => {
     const { container } = renderOverview('viewer');
     const search = container.querySelector<HTMLElement>('[data-channel="search"]');
     expect(within(search ?? document.body).getByText('Not connected')).toBeVisible();
-    expect(screen.queryByRole('link', { name: 'Connect Search Console' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Connect/ })).not.toBeInTheDocument();
   });
 
   it('ranks measured topics by visibility and leaves unmeasured ones out', () => {
@@ -327,7 +343,7 @@ describe('DashboardScreen', () => {
       ...overviewReads(),
       topics: {
         isError: true,
-        error: new ApiError('No completed audit', 404, '', undefined, { code }),
+        error: new ApiError({ message: 'No completed audit', status: 404, body: '', code }),
       },
     });
     reads.current = failed('visibility_not_measured');

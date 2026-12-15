@@ -5,13 +5,14 @@ import {
 } from '@/lib/performance/performance';
 import type { usePerformanceSync } from './use-performance-sync';
 import { Icon } from '@/components/ui/icon';
+import { Inline } from '@/components/ui/layout';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import type { useRangeProjection } from './use-range-projection';
 import { choiceFilter, type FilterDefinition } from '@/components/ui/all-filters';
 import { SegmentedAction } from '@/components/ui/segmented-action';
 import { SegmentedControl } from '@/components/ui/tabs';
-import { ChevronDown, RefreshCw, RotateCcw } from '@/lib/icons';
+import { ChevronDown, RefreshCw } from '@/lib/icons';
 import type { PerformanceGranularity } from '@/lib/api/performance';
 import { formatWindowDate } from '@/lib/format';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
@@ -48,12 +49,12 @@ export function PerformanceWindowCaption({
   latestDate,
 }: Readonly<{ label: string; latestDate: string | null }>) {
   return (
-    <>
+    <Inline as="span" inline nowrap>
       <span data-testid="performance-window">{label}</span>
       <span>
         {latestDate ? `Data through ${formatWindowDate(latestDate)}` : 'No imported history'}
       </span>
-    </>
+    </Inline>
   );
 }
 
@@ -99,7 +100,6 @@ export function PerformanceToolbar({
       />
       {comparing ? (
         <Button variant="quiet" onClick={onReset} data-testid="reset-filters-button">
-          <Icon icon={RotateCcw} />
           Reset filters
         </Button>
       ) : null}

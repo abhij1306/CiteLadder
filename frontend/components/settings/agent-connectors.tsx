@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import type { AgentConnector } from '@citeladder/contracts/agent-connectors';
 import { CONNECT_ADMIN_ONLY } from '@/components/settings/connect-provider-button';
@@ -20,7 +20,7 @@ import {
 } from '@/lib/api/agent-connectors';
 import { Check, Plug } from '@/lib/icons';
 import { hardNavigate } from '@/lib/navigation/hard-navigate';
-import { useUrlParam } from '@/lib/navigation/url-params';
+import { useOAuthReturn, type OAuthReturn } from '@/lib/integrations/use-oauth-return';
 import { useActiveWorkspaceId, useWorkspaceCapability } from '@/lib/project/project-context';
 
 type Connection = AgentConnector['connection'];
@@ -240,9 +240,7 @@ function ConnectorRow({
   );
 }
 
-function CallbackNotice({
-  notice,
-}: Readonly<{ notice: { connected: string | null; error: string | null; name: string | null } }>) {
+function CallbackNotice({ notice }: Readonly<{ notice: OAuthReturn & { name: string | null } }>) {
   if (notice.connected)
     return (
       <Notice tone="positive">
@@ -260,16 +258,7 @@ function CallbackNotice({
 
 export function AgentConnectors() {
   const workspaceId = useActiveWorkspaceId();
-  const connected = useUrlParam('connected');
-  const error = useUrlParam('error');
-  const [callback] = useState(() => ({ connected, error }));
-  const hasCallback = connected !== null || error !== null;
-  useEffect(() => {
-    if (!hasCallback) return;
-    const url = new URL(window.location.href);
-    for (const key of ['connected', 'error', 'connector']) url.searchParams.delete(key);
-    window.history.replaceState(null, '', url);
-  }, [hasCallback]);
+  const callback = useOAuthReturn();
   const query = useQuery({
     ...agentConnectorQueries.list(workspaceId),
     enabled: workspaceId !== null,

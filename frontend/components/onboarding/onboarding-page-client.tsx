@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useState, type ReactNode } from 'react';
 
 import { FirstFrame } from '@/components/layout/first-frame';
 import { UserMenuTrigger } from '@/components/layout/user-menu';
@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { WORKSPACE_LOADING_STALL_MS } from '@/lib/config/operational';
 import { workspaceDestination } from '@/lib/navigation/project-destination';
 import { useProjectContext } from '@/lib/project/project-context';
+import { useAfterDelay } from '@/lib/use-after-delay';
 
 import { OnboardingScreen } from './onboarding-screen';
 
@@ -57,12 +58,8 @@ function ProjectSetupLoading({
   onRetry,
   projectsHref,
 }: Readonly<{ onRetry: () => void; projectsHref: string }>) {
-  const [stalled, setStalled] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setStalled(true), WORKSPACE_LOADING_STALL_MS);
-    return () => window.clearTimeout(timer);
-  }, [attempt]);
+  const stalled = useAfterDelay(WORKSPACE_LOADING_STALL_MS, true, attempt);
 
   if (!stalled) return <FirstFrame />;
   return (
@@ -70,7 +67,6 @@ function ProjectSetupLoading({
       title="Your workspace is taking longer to load"
       projectsHref={projectsHref}
       onRetry={() => {
-        setStalled(false);
         setAttempt((current) => current + 1);
         onRetry();
       }}
@@ -98,7 +94,7 @@ function ProjectSetupBlocked({
               Retry
             </Button>
           )}
-          <Button asChild variant="secondary">
+          <Button asChild variant="quiet">
             <Link to={projectsHref}>Back to projects</Link>
           </Button>
         </AuthActions>

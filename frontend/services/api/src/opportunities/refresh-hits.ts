@@ -233,7 +233,7 @@ export async function demandHits(
 
 function commerceHit(
   rule: string,
-  target: Extract<TargetRef, { kind: 'product' | 'category' }>,
+  target: Extract<TargetRef, { kind: 'product' | 'category' | 'catalog' }>,
   evidence: Json,
   metricIds: string[],
   analysisIds: string[] = [],
@@ -260,10 +260,15 @@ type ShelfSnapshot = {
 const CATALOG_FIELDS = ['name', 'description', 'brand', 'price', 'currency'] as const;
 type CatalogProduct = Record<(typeof CATALOG_FIELDS)[number], unknown> & { id: string };
 
-function missingFieldHit(product: CatalogProduct, observationIds: string[]): DetectorHit | null {
-  const missing = CATALOG_FIELDS.filter(
-    (field) => product[field] === null || product[field] === '',
-  );
+const missingFields = (product: CatalogProduct) =>
+  CATALOG_FIELDS.filter((field) => product[field] === null || product[field] === '');
+
+function missingFieldHit(
+  product: CatalogProduct,
+  observationIds: string[],
+  catalogWide: ReadonlySet<string>,
+): DetectorHit | null {
+  const missing = missingFields(product).filter((field) => !catalogWide.has(field));
   if (!missing.length || !observationIds.length) return null;
   return commerceHit(
     o.RULE_CATALOG_FIELDS_MISSING,
@@ -293,10 +298,28 @@ async function catalogFieldHits(db: Database, scope: Scope): Promise<DetectorHit
   const byProduct = new Map<string, string[]>();
   for (const row of observations)
     byProduct.set(row.product_id, [...(byProduct.get(row.product_id) ?? []), row.id]);
-  return products.flatMap((product) => {
-    const found = missingFieldHit(product, byProduct.get(product.id) ?? []);
+  const observed = products.filter((product) => byProduct.has(product.id));
+  const catalogWide = new Set(
+    observed.length >= o.CATALOG_WIDE_MIN_PRODUCTS
+      ? CATALOG_FIELDS.filter((field) =>
+          observed.every((product) => missingFields(product).includes(field)),
+        )
+      : [],
+  );
+  const perProduct = products.flatMap((product) => {
+    const found = missingFieldHit(product, byProduct.get(product.id) ?? [], catalogWide);
     return found ? [found] : [];
   });
+  if (!catalogWide.size) return perProduct;
+  const catalogHit = commerceHit(
+    o.RULE_CATALOG_FIELDS_MISSING,
+    { kind: 'catalog' },
+    { product_count: observed.length, missing_fields: [...catalogWide] },
+    observed
+      .slice(0, o.CATALOG_WIDE_EVIDENCE_LIMIT)
+      .flatMap((product) => (byProduct.get(product.id) ?? []).slice(-1)),
+  );
+  return [catalogHit, ...perProduct];
 }
 
 async function alternativeHits(

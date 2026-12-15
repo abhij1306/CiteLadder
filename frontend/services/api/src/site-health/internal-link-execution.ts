@@ -4,7 +4,9 @@ import { loadWorkerSettings } from '../config/analytics.ts';
 import type { Database } from '../db/database.ts';
 import { createJevClient, jevSettings } from '../models/jev.ts';
 import { AnalyticsWorker } from '../workers/analytics-worker.ts';
+import type { Executor } from '../queue/executor.ts';
 import { internalLinkJudge } from './internal-link-judgments.ts';
+import { prepareInternalLinks } from './internal-link-prepare.ts';
 import { publishInternalLinks } from './internal-link-publish.ts';
 import type { LinkScope } from './internal-link-pages.ts';
 
@@ -25,7 +27,7 @@ export async function executeLinkRun(
       .where('task_kind', '=', kind)
       .where(sql<string>`payload ->> 'run_id'`, '=', runId)
       .execute();
-  const run = async (kind: string, executor: typeof publishInternalLinks) => {
+  const run = async (kind: string, executor: Executor) => {
     const rows = await tasks(kind);
     const worker = new AnalyticsWorker(db, settings, {
       taskScope: { workspaceId: scope.workspaceId, taskIds: rows.map((row) => row.id) },
@@ -33,6 +35,7 @@ export async function executeLinkRun(
     });
     await worker.runUntilIdle(rows.length);
   };
+  await run('internal_link_prepare', prepareInternalLinks);
   await run(
     'internal_link_judgment',
     internalLinkJudge(() => createJevClient(jevSettings(env)), {

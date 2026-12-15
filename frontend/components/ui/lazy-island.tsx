@@ -1,6 +1,7 @@
 import { Component, Suspense, type ReactNode } from 'react';
 
 import { isChunkLoadError, reportClientError } from '@/lib/client-errors';
+import { textRoleClass } from '@/components/ui/text-role';
 
 type DefectHandling = 'surface' | 'contain';
 
@@ -63,7 +64,7 @@ export function LazyIsland({
 export function IslandUnavailable({ message }: Readonly<{ message: string }>) {
   return (
     <div className="grid h-full place-items-center">
-      <p className="text-caption text-ink-2">{message}</p>
+      <p className={textRoleClass('caption')}>{message}</p>
     </div>
   );
 }

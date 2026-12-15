@@ -11,12 +11,7 @@ import { isSiteLevelRule } from '@/lib/site-health/site-level-evidence';
 
 const ANY_ISSUE = '*';
 
-export const PAGES_FILTER_URL_KEYS = [
-  'pages_rule',
-  'pages_indexable',
-  'pages_depth',
-  'pages_score',
-] as const;
+export const PAGES_FILTER_URL_KEYS = ['pages_rule', 'pages_indexable', 'pages_score'] as const;
 
 const INDEXABLE = [
   { value: '', label: 'All pages' },
@@ -24,14 +19,6 @@ const INDEXABLE = [
   { value: 'no', label: 'Not indexable' },
 ] as const;
 type IndexableChoice = (typeof INDEXABLE)[number]['value'];
-
-const DEPTHS = [
-  { value: '', label: 'All depths', min_depth: undefined, max_depth: undefined },
-  { value: '0-1', label: '0–1 clicks', min_depth: 0, max_depth: 1 },
-  { value: '2-3', label: '2–3 clicks', min_depth: 2, max_depth: 3 },
-  { value: '4+', label: '4+ clicks', min_depth: 4, max_depth: undefined },
-] as const;
-type DepthChoice = (typeof DEPTHS)[number]['value'];
 
 const SCORE_BANDS: ReadonlyArray<{
   value: string;
@@ -74,10 +61,6 @@ const INDEXABLE_CODEC = stringUrlCodec<IndexableChoice>(
   INDEXABLE.map((choice) => choice.value),
   '',
 );
-const DEPTH_CODEC = stringUrlCodec<DepthChoice>(
-  DEPTHS.map((choice) => choice.value),
-  '',
-);
 const SCORE_CODEC = stringUrlCodec<string>(
   SCORE_BANDS.map((band) => band.value),
   '',
@@ -86,24 +69,20 @@ const SCORE_CODEC = stringUrlCodec<string>(
 export function usePagesFilterState() {
   const [rule, setRule] = useUrlState(PAGES_FILTER_URL_KEYS[0], RULE_CODEC);
   const [indexable, setIndexable] = useUrlState(PAGES_FILTER_URL_KEYS[1], INDEXABLE_CODEC);
-  const [depth, setDepth] = useUrlState(PAGES_FILTER_URL_KEYS[2], DEPTH_CODEC);
-  const [score, setScore] = useUrlState(PAGES_FILTER_URL_KEYS[3], SCORE_CODEC);
-  return { rule, setRule, indexable, setIndexable, depth, setDepth, score, setScore };
+  const [score, setScore] = useUrlState(PAGES_FILTER_URL_KEYS[2], SCORE_CODEC);
+  return { rule, setRule, indexable, setIndexable, score, setScore };
 }
 
 type PagesFilterState = ReturnType<typeof usePagesFilterState>;
 
 export function pagesFilterParams(
-  state: Pick<PagesFilterState, 'rule' | 'indexable' | 'depth' | 'score'>,
+  state: Pick<PagesFilterState, 'rule' | 'indexable' | 'score'>,
 ): PageFilterParams {
-  const depth = DEPTHS.find((choice) => choice.value === state.depth);
   const band = SCORE_BANDS.find((choice) => choice.value === state.score);
   return {
     rule: state.rule && state.rule !== ANY_ISSUE ? state.rule : undefined,
     with_issues: state.rule === ANY_ISSUE || undefined,
     indexable: state.indexable === '' ? undefined : state.indexable === 'yes',
-    min_depth: depth?.min_depth,
-    max_depth: depth?.max_depth,
     score_role: band?.score_role,
     max_score: band?.max_score,
   };
@@ -177,14 +156,6 @@ export function usePagesFilters(source: IssueRuleSource): FilterDefinition[] {
       defaultValue: '',
       onChange: state.setIndexable,
       groups: [{ options: INDEXABLE }],
-    }),
-    choiceFilter({
-      id: 'depth',
-      label: 'Depth',
-      value: state.depth,
-      defaultValue: '',
-      onChange: state.setDepth,
-      groups: [{ options: DEPTHS }],
     }),
     choiceFilter({
       id: 'score',

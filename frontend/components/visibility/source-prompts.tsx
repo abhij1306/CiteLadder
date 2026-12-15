@@ -2,7 +2,6 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 
 import { Button } from '@/components/ui/button';
 import { EngineBrandMark } from '@/components/ui/engine-mark';
-import { Icon } from '@/components/ui/icon';
 import type { EvidenceSubject } from '@/components/runs/answer-dialog';
 import { useAnswerDialog } from '@/components/runs/answer-link';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
@@ -16,7 +15,7 @@ import type {
   VisibilityEvidenceResponse,
   VisibilityExecutionEvidence,
 } from '@citeladder/contracts';
-import { MessageSquare, MessageSquareText } from '@/lib/icons';
+import { MessageSquare } from '@/lib/icons';
 import { visibilityQueries } from '@/lib/api/visibility-queries';
 import { useEngineCatalog } from '@/lib/providers/engines';
 import type { SourceFilters } from '@/components/visibility/source-rows';
@@ -145,7 +144,6 @@ function PromptRow({
             })
           }
         >
-          <Icon icon={MessageSquareText} />
           Open answer
         </Button>
       </TableCell>

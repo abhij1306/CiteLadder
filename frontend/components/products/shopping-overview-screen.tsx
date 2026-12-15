@@ -2,15 +2,15 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 
 import { ReportPage } from '@/components/templates/report-page';
 import { Button } from '@/components/ui/button';
+import { Icon } from '@/components/ui/icon';
 import { ProjectLink } from '@/components/ui/project-link';
 import { AppGrid } from '@/components/ui/app-grid';
-import { ClampText } from '@/components/ui/clamp-text';
+import { AreaChart } from '@/components/ui/area-chart';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { DisplayTime } from '@/components/ui/display-time';
 import { TableCell, TableCellLines, TableRow } from '@/components/ui/table';
 import { FilterChoice } from '@/components/ui/filter-bar';
 import { TextLink } from '@/components/ui/text-link';
-import { Absence } from '@/components/ui/absence';
 import { Delta } from '@/components/ui/delta';
 import { Value } from '@/components/ui/value';
 import { ProductName } from '@/components/products/products-table';
@@ -20,11 +20,11 @@ import type {
   CommerceOverviewProduct,
   CommerceShoppingOverview,
 } from '@citeladder/contracts/commerce-suite';
-import { ShoppingBag } from '@/lib/icons';
+import { Plus, ShoppingBag } from '@/lib/icons';
 import { commerceQueries } from '@/lib/api/commerce';
-import { PRODUCT_WINDOW_DAYS, type ProductWindowDays } from '@/lib/config/commerce';
+import type { ProductWindowDays } from '@/lib/config/commerce';
 import { categoryFilter, windowFilter } from './product-scope-filters';
-import { formatCount, formatMean, formatPercent, pluralCount } from '@/lib/format';
+import { formatCount, formatMean, formatPercent, formatShortDate, pluralCount } from '@/lib/format';
 import { targetHref } from '@/lib/products/targets';
 import {
   overviewSearch,
@@ -35,11 +35,13 @@ import { stringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
-import { TitledSection } from '@/components/ui/section';
+import { SectionContent, TitledSection } from '@/components/ui/section';
 import { FigureStrip, type FigureSegment } from '@/components/ui/figure-strip';
-import { useEngineCatalog } from '@/lib/providers/engines';
+import { wholePercentAxis } from '@/lib/visibility/dashboard';
 
-const WIDEST_WINDOW = PRODUCT_WINDOW_DAYS.at(-1) ?? '90';
+import { CountBars } from './count-bars';
+import { meanValue, rateValue } from './product-values';
+import { QuietLink } from '@/components/ui/actions';
 
 const RANKINGS = [
   { value: 'brands', label: 'Brands' },
@@ -83,13 +85,6 @@ const SHARE_COLUMN: DataTableColumn = {
   width: 'metric',
 };
 
-function Measured({
-  value,
-  format,
-}: Readonly<{ value: number | null; format: (value: number) => string }>) {
-  return <Value value={value === null ? null : format(value)} absent="unavailable" />;
-}
-
 const NOT_COMPARED: Record<Exclude<CommerceComparisonStatus, 'comparable'>, string> = {
   no_baseline: 'No shopping answers in the previous period.',
   no_observations: 'No shopping answers in this period.',
@@ -125,15 +120,9 @@ function VisibilityChange({
 function MetricCells({ row }: Readonly<{ row: CommerceOverviewProduct | CommerceOverviewBrand }>) {
   return (
     <>
-      <TableCell>
-        <Measured value={row.visibility} format={formatPercent} />
-      </TableCell>
-      <TableCell>
-        <Measured value={row.win_rate} format={formatPercent} />
-      </TableCell>
-      <TableCell>
-        <Measured value={row.position} format={formatMean} />
-      </TableCell>
+      <TableCell>{rateValue(row.visibility)}</TableCell>
+      <TableCell>{rateValue(row.win_rate)}</TableCell>
+      <TableCell>{meanValue(row.position)}</TableCell>
     </>
   );
 }
@@ -174,9 +163,7 @@ function RankingTable({
                 />
               </TableCell>
               <MetricCells row={row} />
-              <TableCell>
-                <Measured value={row.share_of_shelf} format={formatPercent} />
-              </TableCell>
+              <TableCell>{rateValue(row.share_of_shelf)}</TableCell>
               <TableCell>
                 <VisibilityChange row={row} status={overview.comparison.status} />
               </TableCell>
@@ -232,83 +219,62 @@ function ProductList({
           <TableCell>
             <Value value={formatCount(row.appearances)} />
           </TableCell>
-          <TableCell>
-            <Measured value={row.visibility} format={formatPercent} />
-          </TableCell>
+          <TableCell>{rateValue(row.visibility)}</TableCell>
         </TableRow>
       ))}
     </DataTable>
   );
 }
 
-function MerchantTable({ rows }: Readonly<{ rows: Overview['merchants'] }>) {
+function BrandTrend({ trend }: Readonly<{ trend: Overview['trend'] }>) {
+  const you = trend.brands.find((brand) => brand.owned) ?? trend.brands[0];
+  if (!you) return null;
+  const percents = (brand: Overview['trend']['brands'][number]) =>
+    brand.visibility.map((share) => share * 100);
+  const lead = percents(you);
   return (
-    <DataTable
-      paging={{ noun: 'rows' }}
-      title="Top merchants"
-      columns={[
-        { key: 'domain', label: 'Merchant', kind: 'identity' },
-        { key: 'answers', label: 'Answers', kind: 'number' },
-        { key: 'products', label: 'Products', kind: 'number' },
-      ]}
-      state={rows.length ? undefined : emptyTable('No merchant yet')}
-    >
-      {rows.map((row) => (
-        <TableRow key={row.domain}>
-          <TableCell>
-            <ClampText>{row.domain}</ClampText>
-          </TableCell>
-          <TableCell>
-            <Value value={formatCount(row.answers)} />
-          </TableCell>
-          <TableCell>
-            <Value value={formatCount(row.products)} />
-          </TableCell>
-        </TableRow>
-      ))}
-    </DataTable>
+    <TitledSection title="Brand visibility">
+      <SectionContent>
+        <AreaChart
+          label="Brand visibility over time"
+          name={you.brand}
+          you={you.owned}
+          data={trend.days.map((day, index) => ({
+            label: `${formatShortDate(day.date)} · ${pluralCount(day.executions, 'answer')}`,
+            axisLabel: formatShortDate(day.date),
+            value: lead[index] ?? null,
+            timestamp: Date.parse(day.date),
+          }))}
+          series={trend.brands
+            .filter((brand) => brand !== you)
+            .map((brand) => ({ label: brand.brand, values: percents(brand) }))}
+          yFormat={wholePercentAxis}
+          lonePoint="plot"
+        />
+      </SectionContent>
+    </TitledSection>
   );
 }
 
-function fanoutCoverage(fanout: Overview['fanout']) {
-  const unknown = fanout.answers - fanout.answers_with_queries - fanout.answers_without_search;
-  const parts = [
-    pluralCount(fanout.answers, 'answer'),
-    `${formatCount(fanout.answers_with_queries)} with queries`,
-    `${formatCount(fanout.answers_without_search)} without a search`,
-    ...(unknown ? [`${formatCount(unknown)} unknown`] : []),
+function brandFigures(overview: Overview): FigureSegment[] {
+  const own = overview.brands.find((brand) => brand.owned);
+  const figure = (key: string, label: string, value: string | null): FigureSegment => ({
+    key,
+    label,
+    value,
+    missingState: 'not_measured',
+  });
+  return [
+    figure('visibility', 'Brand visibility', share(own?.visibility)),
+    figure('share', 'Share of shelf', share(own?.share_of_shelf)),
+    figure('win', 'Win rate', share(own?.win_rate)),
+    figure('position', 'Position', own?.position == null ? null : formatMean(own.position)),
+    shoppingRate(overview.shopping),
+    { key: 'answers', label: 'Answers', value: formatCount(overview.executions) },
   ];
-  return parts.join(' · ');
 }
 
-function FanoutTable({ fanout }: Readonly<{ fanout: Overview['fanout'] }>) {
-  const empty = emptyTable('No fan-out queries yet');
-  return (
-    <DataTable
-      paging={{ noun: 'queries' }}
-      title="Top fan-out queries"
-      description={fanout.answers ? fanoutCoverage(fanout) : undefined}
-      columns={[
-        { key: 'query', label: 'Query', kind: 'identity' },
-        { key: 'answers', label: 'Answers', kind: 'number' },
-      ]}
-      state={fanout.queries.length ? undefined : empty}
-    >
-      {fanout.queries.map((row) => (
-        <TableRow key={row.query}>
-          <TableCell>
-            <ClampText>{row.query}</ClampText>
-          </TableCell>
-          <TableCell>
-            <Value value={formatCount(row.answers)} />
-          </TableCell>
-        </TableRow>
-      ))}
-    </DataTable>
-  );
-}
-
-const shelfPercent = (value: number | null) => (value === null ? null : formatPercent(value));
+const share = (value: number | null | undefined) => (value == null ? null : formatPercent(value));
 
 function CategoryShelf({
   shelf,
@@ -318,11 +284,11 @@ function CategoryShelf({
   const segments = [
     {
       label: 'Product visibility',
-      value: shelfPercent(shelf?.product_visibility ?? null),
+      value: share(shelf?.product_visibility),
     },
     {
       label: 'Share of shelf',
-      value: shelfPercent(shelf?.share_of_shelf ?? null),
+      value: share(shelf?.share_of_shelf),
     },
     {
       label: 'Average position',
@@ -331,7 +297,7 @@ function CategoryShelf({
     },
     {
       label: 'First-position rate',
-      value: shelfPercent(shelf?.first_position_win_rate ?? null),
+      value: share(shelf?.first_position_win_rate),
     },
   ];
   return (
@@ -355,7 +321,8 @@ function CategoryShelf({
         segments={segments.map(({ label, value }) => ({
           key: label,
           label,
-          value: value ?? <Absence state={missing} />,
+          value,
+          missingState: missing,
         }))}
       />
     </TitledSection>
@@ -383,13 +350,12 @@ export function OverviewSections({
   query: UseQueryResult<Overview>;
   windowDays: ProductWindowDays;
 }>) {
-  const engines = useEngineCatalog();
   if (query.isPending)
     return (
       <StateBlock
         kind="loading"
-        label="Loading the Shopping overview"
-        shape={{ kind: 'figures', count: 4 }}
+        label="Loading the Commerce overview"
+        shape={{ kind: 'figures', count: 6 }}
       />
     );
   if (query.isError)
@@ -397,8 +363,8 @@ export function OverviewSections({
       <StateBlock
         kind="error"
         {...readErrorProps(query)}
-        title="Couldn't load the Shopping overview"
-        fallback="The Shopping overview could not be loaded."
+        title="Couldn't load the Commerce overview"
+        fallback="The Commerce overview could not be loaded."
       />
     );
   const overview = query.data;
@@ -417,7 +383,8 @@ export function OverviewSections({
           action={
             <Button asChild>
               <ProjectLink href="/products?generate=shopping">
-                Generate shopping prompts
+                <Icon icon={Plus} />
+                Add prompts
               </ProjectLink>
             </Button>
           }
@@ -427,29 +394,12 @@ export function OverviewSections({
   return (
     <>
       {shelf}
-      <FigureStrip
-        segments={[
-          {
-            key: 'answers',
-            label: 'Answers',
-            value: formatCount(overview.executions),
-            sub: `In the last ${overview.window_days} days`,
-          },
-          {
-            key: 'recommendations',
-            label: 'Product recommendations',
-            value: formatCount(overview.slots),
-          },
-          shoppingRate(overview.shopping),
-          {
-            key: 'engines',
-            label: 'Engines',
-            value: overview.engines.map((engine) => engines.label(engine)).join(', '),
-          },
-        ]}
-      />
-      <RankingTable overview={overview} scope={scope} />
-      <AppGrid layout="halves">
+      <FigureStrip label="Your brand in shopping answers" segments={brandFigures(overview)} />
+      <AppGrid layout="pair">
+        <BrandTrend trend={overview.trend} />
+        <RankingTable overview={overview} scope={scope} />
+      </AppGrid>
+      <AppGrid layout="pair">
         <ProductList
           title="Most visible"
           empty="No product named yet"
@@ -463,17 +413,26 @@ export function OverviewSections({
           scope={scope}
         />
       </AppGrid>
-      <AppGrid layout="halves">
-        <MerchantTable rows={overview.merchants} />
-        <FanoutTable fanout={overview.fanout} />
+      <AppGrid layout="pair">
+        <CountBars
+          title="Fan-out queries"
+          heads={['Query', 'Answers']}
+          rows={overview.fanout.queries.map((row) => ({ key: row.query, count: row.answers }))}
+          empty="No fan-out queries were captured in these answers."
+        />
+        <CountBars
+          title="Merchants"
+          heads={['Merchant', 'Answers']}
+          rows={overview.merchants.map((row) => ({ key: row.name, count: row.answers }))}
+          empty="No answer named a merchant."
+        />
       </AppGrid>
     </>
   );
 }
 
 export function ShoppingOverviewScreen() {
-  const { workspaceId, projectId } = useProjectScope();
-  const scope = { workspaceId, projectId };
+  const scope = useProjectScope();
   const overviewFilters = useOverviewFilters();
   const { filters } = overviewFilters;
   const catalog = useQuery(commerceQueries.catalog(scope));
@@ -483,30 +442,15 @@ export function ShoppingOverviewScreen() {
     ...commerceQueries.overview(scope, overviewSearch({ ...filters, category })),
     enabled: !filters.category || !catalog.isPending,
   });
-  const widest = useQuery({
-    ...commerceQueries.overview(scope, overviewSearch({ window: WIDEST_WINDOW, category: null })),
-    enabled: query.data?.executions === 0,
-  });
-  const neverAnswered = widest.data?.executions === 0;
   return (
     <ReportPage
-      actions={
-        query.data?.executions === 0 ? null : (
-          <TextLink text="link" underline="hover" box="go" href="/products">
-            Open Products
-          </TextLink>
-        )
-      }
-      filters={
-        neverAnswered
-          ? undefined
-          : {
-              filters: [
-                windowFilter(filters.window, overviewFilters.setWindow),
-                categoryFilter(category, catalog.data, overviewFilters.setCategory),
-              ],
-            }
-      }
+      actions={<QuietLink href="/products">Open Products</QuietLink>}
+      filters={{
+        filters: [
+          windowFilter(filters.window, overviewFilters.setWindow),
+          categoryFilter(category, catalog.data, overviewFilters.setCategory),
+        ],
+      }}
     >
       <OverviewSections query={query} windowDays={filters.window} />
     </ReportPage>

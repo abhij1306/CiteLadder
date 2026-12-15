@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 
 import { CHART_MARKER, SERIES_WEIGHT } from '@/components/ui/chart-geometry';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 export type SeriesTone = 'you' | 'rival-1' | 'rival-2' | 'rival-3' | 'rival-4' | 'other';
 
@@ -76,7 +77,7 @@ export function EventLegend({
       {events.map((event) => (
         <li
           key={event.key}
-          className="text-caption text-ink-2 inline-flex min-w-0 items-center gap-2"
+          className={cn(textRoleClass('caption'), 'inline-flex min-w-0 items-center gap-2')}
         >
           <svg aria-hidden viewBox="0 0 10 10" className="size-2.5 shrink-0">
             <path d={diamond(5, 5, 5)} className={EVENT_FILL[event.kind ?? 'action']} />

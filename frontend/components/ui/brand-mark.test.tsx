@@ -29,6 +29,14 @@ describe('BrandMark', () => {
     expect(container.textContent).toBe('A');
   });
 
+  it('renders nothing instead of the letter when initials are off and no logo loads', () => {
+    const none = render(<BrandMark name="Rival" initials={false} />);
+    expect(none.container.innerHTML).toBe('');
+    const failed = render(<BrandMark name="Quiet" logoUrl="/quiet/logo" initials={false} />);
+    fireEvent.error(failed.container.querySelector('img')!);
+    expect(failed.container.innerHTML).toBe('');
+  });
+
   it('shows the letter at once when a remounted mark meets a logo that already failed', () => {
     const first = render(<BrandMark name="Initech" logoUrl="/api/v1/projects/initech/logo" />);
     fireEvent.error(first.container.querySelector('img')!);

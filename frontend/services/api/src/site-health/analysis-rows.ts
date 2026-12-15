@@ -4,7 +4,6 @@ import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { timeOrderedId } from '../db/ids.ts';
 import { record } from '../db/json.ts';
-import { scalarText } from '../text-order.ts';
 import type { FetchCall, FetchedPage } from '../safe-fetch.ts';
 import type { SiteTask } from '../queue/task-queue.ts';
 import type { analyzePage } from './analysis/analyze-page.ts';
@@ -46,7 +45,7 @@ export async function writeArtifact(
   fetch: {
     policyVersion: string;
     latencyMs: number;
-    purpose: 'analyze' | 'discover';
+    purpose: 'analyze';
     robotsExcluded: boolean;
   },
 ) {
@@ -195,13 +194,7 @@ function rootSiteFacts(crawl: Crawl, task: SiteTask): Facts | null {
   }
 }
 
-async function refreshUrlState(
-  db: Database,
-  crawl: Crawl,
-  siteUrlId: string,
-  artifactId: string,
-  facts: Facts,
-) {
+async function refreshUrlState(db: Database, crawl: Crawl, siteUrlId: string, facts: Facts) {
   const title = typeof facts.title === 'string' ? facts.title : '';
   const contentType = typeof facts.content_type === 'string' ? facts.content_type : '';
   await db
@@ -213,21 +206,6 @@ async function refreshUrlState(
     })
     .where('id', '=', siteUrlId)
     .where('workspace_id', '=', crawl.workspace_id)
-    .execute();
-  const delivery = record(facts.delivery);
-  await db
-    .updateTable('site_url_observations')
-    .set({
-      status_code: typeof delivery.status_code === 'number' ? delivery.status_code : null,
-      final_url: scalarText(delivery.final_url).slice(0, 2048),
-      content_type: contentType.slice(0, 128),
-      title: title.slice(0, 1024),
-      source_artifact_id: artifactId,
-    })
-    .where('crawl_id', '=', crawl.id)
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('site_url_id', '=', siteUrlId)
-    .where('status_code', 'is', null)
     .execute();
 }
 
@@ -244,7 +222,11 @@ const chunksOf = <T>(rows: T[]) =>
     rows.slice(index * INSERT_CHUNK, (index + 1) * INSERT_CHUNK),
   );
 
-export async function insertEvaluations(db: Database, crawl: Crawl, groups: EvaluationGroup[]) {
+export async function insertEvaluations(
+  db: Database,
+  crawl: Crawl,
+  { groups, current = false }: { groups: EvaluationGroup[]; current?: boolean },
+) {
   const now = new Date();
   const pairs = groups.flatMap((group) =>
     group.evaluations.map((evaluation) => ({ group, evaluation })),
@@ -298,6 +280,7 @@ export async function insertEvaluations(db: Database, crawl: Crawl, groups: Eval
             remediation: evaluation.remediation,
             analyzer_version: analyzerVersion(crawl),
             rule_version: evaluation.rule_version,
+            is_current: current,
             created_at: now,
           },
         ]
@@ -306,13 +289,27 @@ export async function insertEvaluations(db: Database, crawl: Crawl, groups: Eval
   for (const chunk of chunksOf(issues)) await db.insertInto('site_issues').values(chunk).execute(); // NOSONAR
 }
 
-export async function pageAnalysisContext(
+type AnalyzedTask = SiteTask & { site_url_id: string };
+type SitemapListing = Awaited<ReturnType<typeof sitemapObservation>>;
+
+export async function pageAnalysisInput(db: Database, crawl: Crawl, task: AnalyzedTask) {
+  const observation = await sitemapObservation(db, crawl, task.site_url_id);
+  const walked = !sitemapWalkUnfinished(crawl);
+  return { task, observation, walked, context: contextFrom(crawl, task, observation) };
+}
+
+export async function pageContextMoved(
   db: Database,
   crawl: Crawl,
-  task: SiteTask & { site_url_id: string },
+  { task, observation, walked, context }: Awaited<ReturnType<typeof pageAnalysisInput>>,
 ) {
+  const settled = walked || observation?.crawl_id === crawl.id;
+  const current = settled ? observation : await sitemapObservation(db, crawl, task.site_url_id);
+  return JSON.stringify(contextFrom(crawl, task, current)) !== JSON.stringify(context);
+}
+
+function contextFrom(crawl: Crawl, task: AnalyzedTask, observation: SitemapListing) {
   const auditTime = crawl.started_at ?? crawl.created_at;
-  const observation = await sitemapObservation(db, crawl, task.site_url_id);
   const observationId = observation?.id ?? null;
   const siteFacts = rootSiteFacts(crawl, task);
   return {
@@ -340,7 +337,7 @@ export async function writePageAnalysis(
   result: ReturnType<typeof analyzePage>,
 ) {
   const siteUrlId = task.site_url_id;
-  await refreshUrlState(db, crawl, siteUrlId, artifactId, facts);
+  await refreshUrlState(db, crawl, siteUrlId, facts);
   const superseded = await db
     .updateTable('site_page_analyses')
     .set({ is_current: false })
@@ -381,20 +378,24 @@ export async function writePageAnalysis(
       traits_version: pa.traits.version,
       source_artifact_ids: [artifactId],
       source_evaluation_ids: evaluations.map((evaluation) => evaluation.id),
+      context_sources: result.contextSources && JSON.stringify(result.contextSources),
       is_current: true,
       supersedes_analysis_id: null,
       finalized_at: null,
       created_at: new Date(),
     })
     .execute();
-  await insertEvaluations(db, crawl, [{ analysisId: id, siteUrlId, artifactId, evaluations }]);
-  await syncIssueCurrency(db, crawl, [
-    id,
-    ...superseded.map((row) => row.supersedes_analysis_id ?? row.id),
-  ]);
+  await insertEvaluations(db, crawl, {
+    groups: [{ analysisId: id, siteUrlId, artifactId, evaluations }],
+    current: true,
+  });
+  if (superseded.length)
+    await syncIssueCurrency(db, crawl, [
+      id,
+      ...superseded.map((row) => row.supersedes_analysis_id ?? row.id),
+    ]);
   if (superseded.some((row) => row.finalized_at !== null)) {
     await refreshIssueCurrency(db, crawl, { resync: false });
     await refreshTerminalCounters(db, crawl);
   }
-  return { id, pageKind: result.assessment.page_kind };
 }

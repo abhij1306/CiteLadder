@@ -58,6 +58,7 @@ afterAll(() => mswServer.close());
 const CATALOG = {
   products: [],
   product_total: 3,
+  archived_total: 0,
   categories: [
     { id: SHOES, name: 'Shoes', parent_id: null, product_count: 2 },
     { id: SOCKS, name: 'Socks', parent_id: null, product_count: 1 },
@@ -76,7 +77,7 @@ describe('GenerateShoppingPrompts', () => {
     renderWithProviders(<Harness />, route);
 
     expect(await screen.findByText('Read failed')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Generate shopping prompts' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add prompts' })).toBeDisabled();
     expect(screen.queryByRole('combobox', { name: 'Category' })).not.toBeInTheDocument();
   });
 

@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { Impact } from '@/components/agent/actions-rows';
-import { TextLink } from '@/components/ui/text-link';
 import { LinkRow, LinkRows } from '@/components/ui/link-rows';
 import { readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
@@ -10,6 +9,7 @@ import { agentHandoffHref } from '@/lib/agent/handoff';
 import { ACTION_GROUPING_LABEL } from '@/lib/agent/vocabulary';
 import { actionsQueries } from '@/lib/api/actions';
 import { useProjectScope } from '@/lib/project/active-project-scope';
+import { QuietLink } from '@/components/ui/actions';
 
 const URL_ASK = 'Fix every action on this URL, starting with the shared ones.';
 
@@ -57,13 +57,8 @@ export function FixUrlWithAgent({ siteUrlId }: Readonly<{ siteUrlId: string }>) 
   const open = data?.items.some((item) => item.status === 'open' || item.status === 'in_progress');
   if (!open) return null;
   return (
-    <TextLink
-      text="link"
-      underline="hover"
-      box="go"
-      href={agentHandoffHref({ urlActionsSiteUrlId: siteUrlId, prompt: URL_ASK })}
-    >
+    <QuietLink href={agentHandoffHref({ urlActionsSiteUrlId: siteUrlId, prompt: URL_ASK })}>
       Work with agent
-    </TextLink>
+    </QuietLink>
   );
 }

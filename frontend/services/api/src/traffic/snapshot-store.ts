@@ -22,22 +22,22 @@ type Owner = Readonly<{ workspaceId: string; projectId: string }>;
 async function deleteStats(db: Database, owner: Owner, snapshotIds: readonly string[]) {
   if (snapshotIds.length === 0) return;
   const size = p.TRAFFIC_DELETE_BATCH_SIZE;
+  await sql`set local enable_seqscan = off`.execute(db);
   for (const table of STAT_TABLES)
     for (;;) {
-      const batch = db
-        .selectFrom(table)
-        .select('id')
-        .where('workspace_id', '=', owner.workspaceId)
-        .where('project_id', '=', owner.projectId)
-        .where('snapshot_id', 'in', snapshotIds)
-        .limit(size);
-      const result = await db // NOSONAR
-        .deleteFrom(table)
-        .where('workspace_id', '=', owner.workspaceId)
-        .where('id', 'in', batch)
-        .executeTakeFirst();
-      if (Number(result.numDeletedRows) < size) break;
+      const result = await sql`
+        delete from ${sql.table(table)} where id in (
+          select stat.id from unnest(${snapshotIds}::uuid[]) as snapshot(id)
+          cross join lateral (
+            select s.id, s.workspace_id, s.project_id from ${sql.table(table)} s
+            where s.snapshot_id = snapshot.id offset 0
+          ) stat
+          where stat.workspace_id = ${owner.workspaceId} and stat.project_id = ${owner.projectId}
+          limit ${size}
+        )`.execute(db); // NOSONAR
+      if (Number(result.numAffectedRows) < size) break;
     }
+  await sql`reset enable_seqscan`.execute(db);
 }
 
 export async function deleteSnapshots(db: Database, owner: Owner, snapshotIds: readonly string[]) {
@@ -107,11 +107,11 @@ export async function persist(
         .where('traffic_snapshots.workspace_id', '=', task.workspace_id);
       return preserve ? update.where('traffic_snapshots.stale_since', 'is not', null) : update;
     })
-    .returning('id')
+    .returning(['id', sql<boolean>`xmax = 0`.as('inserted')])
     .executeTakeFirst();
   if (!row) return null;
   const owner = { workspaceId: task.workspace_id, projectId: requireProject(task) };
-  await deleteStats(db, owner, [row.id]);
+  if (!row.inserted) await deleteStats(db, owner, [row.id]);
   if (target.grain === p.TRAFFIC_DEFAULT_GRANULARITY)
     await insertStats(db, { task, snapshotId: row.id, projection: indexable(projection) });
   return row.id;

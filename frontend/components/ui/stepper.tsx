@@ -1,12 +1,9 @@
 import type { ComponentPropsWithoutRef } from 'react';
 
-import { Icon } from '@/components/ui/icon';
-import { NUMBER_FIELD } from '@/components/ui/input';
+import { IconButton } from '@/components/ui/button';
+import { FIELD_TYPE, NUMBER_FIELD } from '@/components/ui/input';
 import { Minus, Plus, type IconGlyph } from '@/lib/icons';
 import { cn } from '@/lib/utils';
-
-const STEP_BUTTON =
-  'focus-ring grid w-control-md shrink-0 place-items-center self-stretch text-ink-2 transition-colors not-disabled:hover:overlay-hover not-disabled:hover:text-ink disabled:cursor-not-allowed disabled:opacity-disabled';
 
 export function stepValue({
   value,
@@ -26,15 +23,14 @@ function StepButton({
   onClick,
 }: Readonly<{ icon: IconGlyph; label: string; disabled: boolean; onClick: () => void }>) {
   return (
-    <button
-      type="button"
-      aria-label={label}
+    <IconButton
+      icon={icon}
+      label={label}
       disabled={disabled}
       onClick={onClick}
-      className={STEP_BUTTON}
-    >
-      <Icon icon={icon} />
-    </button>
+      box="joined"
+      tooltip={false}
+    />
   );
 }
 
@@ -65,10 +61,7 @@ export function Stepper({
   return (
     <div
       data-disabled={disabled || undefined}
-      className={cn(
-        'focus-frame border-control-line bg-panel rounded-control min-h-control-md inline-flex w-fit items-stretch overflow-hidden border',
-        disabled && 'opacity-disabled',
-      )}
+      className="focus-frame border-control-line bg-panel rounded-control min-h-control-md box-content inline-flex w-fit items-stretch overflow-hidden border"
     >
       <StepButton
         icon={Minus}
@@ -86,7 +79,8 @@ export function Stepper({
         disabled={disabled}
         onChange={(event) => onValueChange(event.target.value)}
         className={cn(
-          'border-rule text-body text-ink w-12 min-w-0 grow border-x bg-transparent text-center tabular-nums outline-none disabled:cursor-not-allowed',
+          FIELD_TYPE,
+          'border-rule w-12 min-w-0 grow border-x bg-transparent text-center tabular-nums outline-none disabled:cursor-not-allowed',
           NUMBER_FIELD,
         )}
       />

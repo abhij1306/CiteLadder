@@ -13,7 +13,7 @@ import { INTERACTIVE_EXECUTION_REQUEST_TIMEOUT_MS } from '@/lib/config/operation
 import type { MetaSuggestions } from '@citeladder/contracts/site-health';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
-import { retainPreviousDataForScope } from './query-client';
+import { keepScope } from './query-client';
 import {
   siteHealthApi,
   type ChangesPageRequest,
@@ -26,6 +26,7 @@ import {
   type RobotsPage,
   type StartCrawlInput,
 } from './site-health';
+import { afterMutation } from './mutation-callbacks';
 
 const scoped = (scope: ProjectScope, signal?: AbortSignal) => ({
   signal,
@@ -57,8 +58,6 @@ const PAGE_KEY_PARAMS = [
   'rule',
   'with_issues',
   'indexable',
-  'min_depth',
-  'max_depth',
   'score_role',
   'max_score',
 ] as const satisfies ReadonlyArray<keyof PagesParams>;
@@ -124,11 +123,7 @@ export const siteHealthQueries = {
         const { crawlAId, crawlBId, cursor, limit } = page;
         if (!crawlAId || !crawlBId) throw new Error('A persisted crawl pair is required');
         return siteHealthApi.getChanges(
-          scope.projectId,
-          crawlAId,
-          crawlBId,
-          cursor,
-          limit,
+          { projectId: scope.projectId, crawlAId, crawlBId, cursor, limit },
           scoped(scope, signal),
         );
       },
@@ -141,14 +136,7 @@ export const siteHealthQueries = {
       }),
       queryFn: ({ signal }) =>
         siteHealthApi.listCrawls({ project_id: scope.projectId, ...page }, scoped(scope, signal)),
-      placeholderData: (previousData, previousQuery) =>
-        retainPreviousDataForScope(scope.projectId, previousData, previousQuery),
-    }),
-  monitored: (scope: ProjectScope) =>
-    queryOptions({
-      queryKey: queryKeys.siteHealth.monitored(scope),
-      queryFn: ({ signal }) =>
-        siteHealthApi.getMonitoredUrls(scope.projectId, scoped(scope, signal)),
+      placeholderData: keepScope(scope.projectId),
     }),
   crawlBudgets: (scope: ProjectScope) =>
     queryOptions({
@@ -175,8 +163,7 @@ export const siteHealthQueries = {
         keyFilters<InventoryParams>(INVENTORY_KEY_PARAMS, params),
       ),
       queryFn: ({ signal }) => siteHealthApi.getInventory(crawlId, params, { signal, workspaceId }),
-      placeholderData: (previousData, previousQuery) =>
-        retainPreviousDataForScope(crawlId, previousData, previousQuery),
+      placeholderData: keepScope(crawlId),
     }),
   pages: (workspaceId: string | null, crawlId: string, params?: PagesParams) =>
     queryOptions({
@@ -186,8 +173,7 @@ export const siteHealthQueries = {
         keyFilters<PagesParams>(PAGE_KEY_PARAMS, params),
       ),
       queryFn: ({ signal }) => siteHealthApi.getPages(crawlId, params, { signal, workspaceId }),
-      placeholderData: (previousData, previousQuery) =>
-        retainPreviousDataForScope(crawlId, previousData, previousQuery),
+      placeholderData: keepScope(crawlId),
     }),
   page: (workspaceId: string | null, crawlId: string, siteUrlId: string) =>
     queryOptions({
@@ -202,25 +188,33 @@ export const siteHealthQueries = {
         keyFilters<IssuesParams>(ISSUE_KEY_PARAMS, params),
       ),
       queryFn: ({ signal }) => siteHealthApi.getIssues(crawlId, params, { signal, workspaceId }),
-      placeholderData: (previousData, previousQuery) =>
-        retainPreviousDataForScope(crawlId, previousData, previousQuery),
+      placeholderData: keepScope(crawlId),
     }),
-  issue: (
-    workspaceId: string | null,
-    crawlId: string,
-    groupId: string,
-    params?: IssueDetailParams,
-  ) =>
+  issue: ({
+    workspaceId,
+    crawlId,
+    groupId,
+    params,
+  }: Readonly<{
+    workspaceId: string | null;
+    crawlId: string;
+    groupId: string;
+    params?: IssueDetailParams;
+  }>) =>
     queryOptions({
-      queryKey: queryKeys.siteHealth.issue(workspaceId, crawlId, groupId, {
-        cursor: params?.cursor ?? null,
-        limit: params?.limit ?? null,
-        page_kind: params?.page_kind ?? null,
+      queryKey: queryKeys.siteHealth.issue({
+        workspaceId,
+        crawlId,
+        groupId,
+        filters: {
+          cursor: params?.cursor ?? null,
+          limit: params?.limit ?? null,
+          page_kind: params?.page_kind ?? null,
+        },
       }),
       queryFn: ({ signal }) =>
-        siteHealthApi.getIssue(crawlId, groupId, params, { signal, workspaceId }),
-      placeholderData: (previousData, previousQuery) =>
-        retainPreviousDataForScope(crawlId, previousData, previousQuery),
+        siteHealthApi.getIssue({ crawlId, groupId, params }, { signal, workspaceId }),
+      placeholderData: keepScope(crawlId),
     }),
   metaSuggestions: (
     workspaceId: string | null,
@@ -232,8 +226,7 @@ export const siteHealthQueries = {
       queryFn: ({ signal }) =>
         siteHealthApi.getMetaSuggestions(crawlId, query, { signal, workspaceId }),
       enabled: query.siteUrlIds.length > 0,
-      placeholderData: (previousData, previousQuery) =>
-        retainPreviousDataForScope(crawlId, previousData, previousQuery),
+      placeholderData: keepScope(crawlId),
       refetchInterval: (query) => (generating(query.state.data) ? META_SUGGESTION_POLL_MS : false),
     }),
   issueFixes: (workspaceId: string | null, crawlId: string) =>
@@ -241,21 +234,27 @@ export const siteHealthQueries = {
       queryKey: queryKeys.siteHealth.issueFixes(workspaceId, crawlId),
       queryFn: ({ signal }) => siteHealthApi.getIssueFixes(crawlId, { signal, workspaceId }),
     }),
-  issueHistory: (
-    workspaceId: string | null,
-    crawlId: string,
-    siteUrlId: string,
-    params?: IssueHistoryParams,
-  ) =>
+  issueHistory: ({
+    workspaceId,
+    crawlId,
+    siteUrlId,
+    params,
+  }: Readonly<{
+    workspaceId: string | null;
+    crawlId: string;
+    siteUrlId: string;
+    params?: IssueHistoryParams;
+  }>) =>
     queryOptions({
-      queryKey: queryKeys.siteHealth.issueHistory(workspaceId, crawlId, siteUrlId, {
-        cursor: params?.cursor ?? null,
-        limit: params?.limit ?? null,
+      queryKey: queryKeys.siteHealth.issueHistory({
+        workspaceId,
+        crawlId,
+        siteUrlId,
+        filters: { cursor: params?.cursor ?? null, limit: params?.limit ?? null },
       }),
       queryFn: ({ signal }) =>
-        siteHealthApi.getIssueHistory(crawlId, siteUrlId, params, { signal, workspaceId }),
-      placeholderData: (previousData, previousQuery) =>
-        retainPreviousDataForScope(crawlId, previousData, previousQuery),
+        siteHealthApi.getIssueHistory({ crawlId, siteUrlId, params }, { signal, workspaceId }),
+      placeholderData: keepScope(crawlId),
     }),
 };
 
@@ -278,15 +277,12 @@ export function refreshCrawlViews(client: QueryClient, crawlId: string) {
 export const refreshSiteHealthDashboard = (client: QueryClient, projectId: string) =>
   client.invalidateQueries({ queryKey: queryKeys.siteHealth.resource(projectId, 'dashboard') });
 
-export const refreshMonitoredUrls = (client: QueryClient, projectId: string) =>
-  client.invalidateQueries({ queryKey: queryKeys.siteHealth.resource(projectId, 'monitored') });
-
-async function refreshWhenRerunLands(
-  client: QueryClient,
-  scope: ProjectScope,
-  crawlId: string,
-  rerunCrawlId: string,
-) {
+async function refreshWhenRerunLands({
+  client,
+  scope,
+  crawlId,
+  rerunCrawlId,
+}: Readonly<{ client: QueryClient; scope: ProjectScope; crawlId: string; rerunCrawlId: string }>) {
   const rerun = siteHealthQueries.crawl(scope.workspaceId, rerunCrawlId);
   for (let poll = 0; poll < ISSUE_RERUN_MAX_POLLS; poll += 1) {
     const crawl = await client.fetchQuery({ ...rerun, staleTime: 0 }).catch(() => null);
@@ -309,10 +305,7 @@ async function refreshWhenRerunLands(
 
 async function refreshCrawlStart(client: QueryClient, projectId: string) {
   await client.cancelQueries({ queryKey: queryKeys.siteHealth.resource(projectId, 'dashboard') });
-  await Promise.all([
-    refreshSiteHealthDashboard(client, projectId),
-    refreshMonitoredUrls(client, projectId),
-  ]);
+  await refreshSiteHealthDashboard(client, projectId);
 }
 
 export type CrawlStart = { refreshed: Promise<void> | null };
@@ -336,38 +329,40 @@ export const siteHealthMutations = {
           { groupId, body },
           { workspaceId, timeoutMs: INTERACTIVE_EXECUTION_REQUEST_TIMEOUT_MS },
         ),
-      onSuccess: (_result, _body, _context, { client }) =>
+      onSuccess: afterMutation(({ client }) =>
         client.invalidateQueries({ queryKey: queryKeys.siteHealth.allMetaSuggestions() }),
+      ),
     }),
   createCrawl: (workspaceId: string | null) =>
     mutationOptions({
       mutationFn: (input: StartCrawlInput) => siteHealthApi.createCrawl(input, { workspaceId }),
       onMutate: (): CrawlStart => ({ refreshed: null }),
-      onSuccess: (_crawl, input, start, { client }) => {
+      onSuccess: afterMutation(({ client, variables: input, onMutateResult: start }) => {
         void refreshCrawlBudgets(client);
         start.refreshed = refreshCrawlStart(client, input.project_id);
-      },
+      }),
     }),
   updateCrawlSchedule: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (input: CrawlScheduleUpdateRequest) =>
         siteHealthApi.updateCrawlSchedule(scope.projectId, input, scoped(scope)),
-      onSuccess: (schedule, _input, _result, { client }) =>
+      onSuccess: afterMutation(({ client, data: schedule }) =>
         client.setQueryData(queryKeys.siteHealth.crawlSchedule(scope), schedule),
+      ),
     }),
   cancelCrawl: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: (crawlId: string) => siteHealthApi.cancelCrawl(crawlId, scoped(scope)),
-      onSuccess: (_crawl, _crawlId, _result, { client }) => {
+      onSuccess: afterMutation(({ client }) => {
         void refreshCrawlBudgets(client);
         return refreshSiteHealthDashboard(client, scope.projectId);
-      },
+      }),
     }),
   markIssueFixed: (workspaceId: string | null, crawlId: string) =>
     mutationOptions({
       mutationFn: (groupId: string) =>
         siteHealthApi.markIssueFixed(crawlId, groupId, { workspaceId }),
-      onSuccess: (progress, _groupId, _result, { client }) =>
+      onSuccess: afterMutation(({ client, data: progress }) =>
         client.setQueryData<IssueFixes>(
           queryKeys.siteHealth.issueFixes(workspaceId, crawlId),
           (previous) =>
@@ -378,20 +373,21 @@ export const siteHealthMutations = {
               ),
             },
         ),
+      ),
     }),
   rerunIssue: (scope: ProjectScope, crawlId: string) =>
     mutationOptions({
       mutationFn: (groupId: string) => siteHealthApi.rerunIssue(crawlId, groupId, scoped(scope)),
-      onSuccess: (rerun, _groupId, _result, { client }) => {
+      onSuccess: afterMutation(({ client, data: rerun }) => {
         void refreshCrawlBudgets(client);
-        void refreshWhenRerunLands(client, scope, crawlId, rerun.crawl_id);
-      },
+        void refreshWhenRerunLands({ client, scope, crawlId, rerunCrawlId: rerun.crawl_id });
+      }),
     }),
   rerunPage: (workspaceId: string | null) =>
     mutationOptions({
       mutationFn: (vars: { crawlId: string; siteUrlId: string }) =>
         siteHealthApi.rerunPage(vars.crawlId, vars.siteUrlId, { workspaceId }),
-      onSuccess: (result, _vars, _result, { client }) => {
+      onSuccess: afterMutation(({ client, data: result }) => {
         void refreshCrawlBudgets(client);
         client.setQueryData<PageDetail>(
           queryKeys.siteHealth.page(workspaceId, result.crawl_id, result.site_url_id),
@@ -400,6 +396,6 @@ export const siteHealthMutations = {
               ? { ...previous, crawl_id: result.crawl_id, analysis_status: result.analysis_status }
               : previous,
         );
-      },
+      }),
     }),
 };

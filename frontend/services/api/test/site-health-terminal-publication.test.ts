@@ -5,10 +5,11 @@ import type { SiteCrawls } from '../src/generated/db-schema.ts';
 import { record } from '../src/db/json.ts';
 import { analyzePage } from '../src/site-health/analysis/analyze-page.ts';
 import { extractPageFacts } from '../src/site-health/analysis/facts.ts';
-import { pageAnalysisContext, writePageAnalysis } from '../src/site-health/analysis-rows.ts';
+import { pageAnalysisInput, writePageAnalysis } from '../src/site-health/analysis-rows.ts';
 import { prepareFinalization } from '../src/site-health/lifecycle-finalize.ts';
 import { appendFinalRevisions } from '../src/site-health/terminal-analysis.ts';
 import { issues } from '../src/site-health/reads/issues.ts';
+import { loadCrawl } from '../src/site-health/reads/crawl.ts';
 import { addArchitectureIssues, persistCrawlSnapshot } from '../src/site-health/snapshot.ts';
 import {
   publishCancelledCrawls,
@@ -94,6 +95,34 @@ describe('terminal analysis publication', () => {
         .executeTakeFirstOrThrow(),
     ).toEqual(first);
   });
+  it('keeps the fetch attempt of a page whose current analysis is from an earlier crawl', async () => {
+    const seed = await fixtures.crawl('completed');
+    const page = await monitoredPage(seed, '/kept');
+    await db
+      .updateTable('site_page_analyses')
+      .set({ finalized_at: new Date() })
+      .where('id', '=', page.analysisId)
+      .execute();
+    await db
+      .updateTable('monitored_site_urls')
+      .set({ fill_order: 1 })
+      .where('site_url_id', '=', page.id)
+      .execute();
+    const attemptId = await fetchAttempt(seed, page.taskId, {
+      outcome: 'success',
+      error_code: '',
+      status_code: 200,
+    });
+    const later = await fixtures.sibling(seed, { analyzed_url_count: 1 });
+    await persistCrawlSnapshot(db, await crawlRow(later), true);
+    expect(
+      await db
+        .selectFrom('site_health_snapshots')
+        .select(['source_task_ids', 'source_attempt_ids'])
+        .where('crawl_id', '=', later)
+        .executeTakeFirstOrThrow(),
+    ).toEqual({ source_task_ids: [page.taskId], source_attempt_ids: [attemptId] });
+  });
   it('compares only with earlier usable, non-empty site crawls of the same scope', async () => {
     const seed = await fixtures.crawl('completed');
     const publish = async (values: Partial<Insertable<SiteCrawls>>) => {
@@ -167,6 +196,13 @@ describe('terminal analysis publication', () => {
       },
       { observed: true },
     );
+    const sources = { sitemap_crawl_id: seed.crawlId, sitemap_observation_id: null };
+    await db
+      .updateTable('site_page_analyses')
+      .set({ context_sources: JSON.stringify(sources) })
+      .where('workspace_id', '=', seed.workspaceId)
+      .where('id', '=', page.analysisId)
+      .execute();
     await Promise.all([finalize(seed), finalize(seed)]);
     const analyses = await db
       .selectFrom('site_page_analyses')
@@ -177,6 +213,7 @@ describe('terminal analysis publication', () => {
     const final = analyses.find((row) => row.is_current)!;
     expect(final.supersedes_analysis_id).toBe(page.analysisId);
     expect(final.finalized_at).not.toBeNull();
+    expect(final.context_sources).toEqual(sources);
     const evaluations = await db
       .selectFrom('site_rule_evaluations')
       .selectAll()
@@ -227,8 +264,7 @@ describe('terminal analysis publication', () => {
     expect(summary.score_summary).toEqual({ issue_count: 2 });
     const listed = await issues(
       db,
-      seed.workspaceId,
-      seed.crawlId,
+      await loadCrawl(db, seed.workspaceId, seed.crawlId),
       {
         query: null,
         severity: null,
@@ -365,8 +401,7 @@ describe('terminal analysis publication', () => {
     ]);
     const catalog = await issues(
       db,
-      seed.workspaceId,
-      seed.crawlId,
+      await loadCrawl(db, seed.workspaceId, seed.crawlId),
       {
         query: null,
         severity: null,
@@ -474,7 +509,7 @@ describe('terminal analysis publication', () => {
     });
     const scope = { ...task, site_url_id: first.id };
     await db.transaction().execute(async (trx) => {
-      const result = analyzePage(facts, await pageAnalysisContext(trx, crawl, scope));
+      const result = analyzePage(facts, (await pageAnalysisInput(trx, crawl, scope)).context);
       await writePageAnalysis(trx, crawl, scope, first.artifactId, facts, result);
     });
     expect(await flagged()).toEqual(await derived());
@@ -565,19 +600,26 @@ async function failedTask(
     .where('id', '=', page.taskId)
     .execute();
   if (status_code === undefined) return page;
+  await fetchAttempt(seed, page.taskId, { outcome: 'error', error_code, status_code });
+  return page;
+}
+async function fetchAttempt(
+  seed: SiteSeed,
+  taskId: string,
+  result: { outcome: string; error_code: string; status_code: number },
+) {
+  const id = randomUUID();
   await db
     .insertInto('site_fetch_attempts')
     .values({
-      id: randomUUID(),
+      id,
       workspace_id: seed.workspaceId,
       crawl_id: seed.crawlId,
-      task_id: page.taskId,
+      task_id: taskId,
       attempt_number: 1,
       request_ordinal: 0,
       method: 'GET',
-      outcome: 'error',
-      error_code,
-      status_code,
+      ...result,
       target_host: 'example.test',
       acquisition_policy_version: 'fixture',
       acquisition_transport: 'recorded',
@@ -586,7 +628,7 @@ async function failedTask(
       created_at: new Date(),
     })
     .execute();
-  return page;
+  return id;
 }
 
 describe('crawl lifecycle', () => {
@@ -595,8 +637,8 @@ describe('crawl lifecycle', () => {
     const done = await monitoredPage(seed, '/');
     const failed = await failedTask(seed, { path: '/failed', error_code: 'task_failed' });
     const pending = await fixtures.analyzable(seed, '/pending');
-    await reconcileAfterTask(db, settled(seed, done.taskId), cadence());
-    await reconcileAfterTask(db, settled(seed, failed.taskId), cadence());
+    await reconcileAfterTask(db, settled(seed, done.taskId), { cadence: cadence() });
+    await reconcileAfterTask(db, settled(seed, failed.taskId), { cadence: cadence() });
     const live = await crawlRow(seed.crawlId);
     expect([live.status, live.failed_url_count]).toEqual(['running', 0]);
     expect(live.score_summary).toMatchObject({
@@ -609,7 +651,7 @@ describe('crawl lifecycle', () => {
       .set({ status: 'failed', error_code: 'task_failed' })
       .where('id', '=', pending.taskId)
       .execute();
-    await reconcileAfterTask(db, settled(seed, pending.taskId), cadence());
+    await reconcileAfterTask(db, settled(seed, pending.taskId), { cadence: cadence() });
     expect((await crawlRow(seed.crawlId)).status).toBe('running');
     expect(await finalize(seed)).toBe(true);
     expect(await crawlRow(seed.crawlId)).toMatchObject({
@@ -633,39 +675,6 @@ describe('crawl lifecycle', () => {
     expect(await tasksOf(seed.crawlId, 'link_metrics')).toHaveLength(1);
   });
 
-  it('reconciles discovery progress on cadence and settles discovery without a score rebuild', async () => {
-    const seed = await running({ discovery_status: 'running' });
-    const done = await monitoredPage(seed, '/');
-    await fixtures.analyzable(seed, '/pending');
-    const analyzed = await fixtures.analyzable(seed, '/analyzed');
-    const discovers = [1, 2, 3].map(() => fixtures.task(seed, 'discover'));
-    const [first, middle, last] = await Promise.all(discovers);
-    const gates = cadence();
-    const succeed = (id: string) =>
-      sql`update site_crawl_tasks set status = 'succeeded' where id = ${id}`.execute(db);
-    const settle = (id: string) =>
-      succeed(id).then(() => reconcileAfterTask(db, settled(seed, id), gates));
-    await settle(first!);
-    await succeed(analyzed.taskId);
-    await settle(middle!);
-    const progress = await crawlRow(seed.crawlId);
-    expect(progress).toMatchObject({
-      discovery_status: 'running',
-      analyzed_url_count: 1,
-      live_counters: { analyzed: 1 },
-    });
-    await settle(last!);
-    expect(await crawlRow(seed.crawlId)).toMatchObject({
-      status: 'running',
-      discovery_status: 'completed',
-      analyzed_url_count: 2,
-      score_summary: null,
-      live_counters: { analyzed: 2 },
-    });
-    await reconcileAfterTask(db, settled(seed, done.taskId), gates);
-    expect((await crawlRow(seed.crawlId)).score_summary).toMatchObject({ analyzed_count: 1 });
-  });
-
   it('does not count a policy exclusion or a page that is gone as an incomplete analysis', async () => {
     const seed = await running();
     await monitoredPage(seed, '/');
@@ -681,43 +690,11 @@ describe('crawl lifecycle', () => {
     });
   });
 
-  it('does not call discovery failed for robots exclusions, pages that are gone, or non-HTML links', async () => {
-    const seed = await running();
-    await monitoredPage(seed, '/');
-    const kind = 'discover';
-    await failedTask(seed, { path: '/policies/privacy-policy', kind, error_code: 'robots_denied' });
-    await failedTask(seed, {
-      path: '/products/retired',
-      kind,
-      error_code: 'http_4xx',
-      status_code: 404,
-    });
-    await failedTask(seed, { path: '/size-chart', kind, error_code: 'unsupported_content_type' });
-    await finalize(seed);
-    expect(await crawlRow(seed.crawlId)).toMatchObject({ status: 'completed', partial_reason: '' });
-    const snapshot = await db
-      .selectFrom('site_health_snapshots')
-      .select('coverage_evidence')
-      .where('crawl_id', '=', seed.crawlId)
-      .executeTakeFirstOrThrow();
-    expect(
-      (snapshot.coverage_evidence as { reasons: string[]; failed_discovery_task_count: number })
-        .failed_discovery_task_count,
-    ).toBe(0);
-
-    const other = await running();
-    await monitoredPage(other, '/');
-    await failedTask(other, { path: '/broken', kind: 'discover', error_code: 'http_5xx' });
-    await finalize(other);
-    expect((await crawlRow(other.crawlId)).status).toBe('partially_completed');
-  });
-
   it('counts a page whose fetch failed as an error or exclusion, never as pending', async () => {
     const seed = await running();
     await monitoredPage(seed, '/');
-    const kind = 'discover';
-    await failedTask(seed, { path: '/rate-limited', kind, error_code: 'http_4xx' });
-    await failedTask(seed, { path: '/policies/privacy-policy', kind, error_code: 'robots_denied' });
+    await failedTask(seed, { path: '/rate-limited', error_code: 'http_4xx' });
+    await failedTask(seed, { path: '/policies/privacy-policy', error_code: 'robots_denied' });
     await finalize(seed);
     const snapshot = await db
       .selectFrom('site_health_snapshots')
@@ -740,7 +717,7 @@ describe('crawl lifecycle', () => {
     });
     await failAnalysis(rerun, '/rerun');
     const site = await running();
-    const root = await fixtures.task(site, 'discover');
+    const root = await fixtures.task(site, 'site_setup');
     await db
       .updateTable('site_crawl_tasks')
       .set({ status: 'succeeded' })
@@ -769,7 +746,7 @@ describe('crawl lifecycle', () => {
     });
     const page = await monitoredPage(rerun, '/');
     const pending = await fixtures.analyzable(rerun, '/pending');
-    await reconcileAfterTask(db, settled(rerun, page.taskId), cadence());
+    await reconcileAfterTask(db, settled(rerun, page.taskId), { cadence: cadence() });
     expect((await crawlRow(rerun.crawlId)).score_summary).toBeNull();
     await db
       .updateTable('site_crawl_tasks')
@@ -817,50 +794,29 @@ describe('crawl lifecycle', () => {
     });
   });
 
-  it('marks the inventory complete only when no page limit cut discovery short', async () => {
-    const discovered = async (changes: Partial<Insertable<SiteCrawls>>, pending = false) => {
-      const seed = await running({ discovery_status: 'running', ...changes });
-      const root = await fixtures.task(seed, 'discover');
+  it('marks the inventory complete only when the provider map listed the whole site', async () => {
+    const discovered = async (partial: boolean) => {
+      const urlMap = { state: 'mapped', url_count: 0, partial };
+      const seed = await running({
+        discovery_status: 'running',
+        discovered_url_count: 1,
+        site_facts: JSON.stringify({ url_map: urlMap }),
+      });
+      const setup = await fixtures.task(seed, 'site_setup');
       await db
         .updateTable('site_crawl_tasks')
         .set({ status: 'succeeded' })
-        .where('id', '=', root)
+        .where('id', '=', setup)
         .execute();
       await fixtures.page(seed, '/', {}, { observed: true });
-      if (pending)
-        await db
-          .insertInto('site_discovery_frontier')
-          .values({
-            id: randomUUID(),
-            workspace_id: seed.workspaceId,
-            crawl_id: seed.crawlId,
-            url_hash: 'left-behind',
-            normalized_url: 'https://example.test/left-behind',
-            status: 'pending',
-            depth: 1,
-            link_ordinal: 0,
-            parent_position: 0,
-            referrer_site_url_ids: [],
-            rewrite_reason: '',
-            rewrite_version: '',
-            source_kind: 'link',
-            value_kind: 'other',
-            value_priority: 0,
-            admitted_at: null,
-            created_at: new Date(),
-          })
-          .execute();
       await finalize(seed);
       return crawlRow(seed.crawlId);
     };
-    expect(await discovered({})).toMatchObject({ status: 'completed', inventory_complete: true });
-    expect(await discovered({ discovery_requested_count: 1 })).toMatchObject({
+    expect(await discovered(false)).toMatchObject({
       status: 'completed',
       inventory_complete: true,
     });
-    expect(await discovered({ discovery_requested_count: 1 }, true)).toMatchObject({
-      inventory_complete: false,
-    });
+    expect(await discovered(true)).toMatchObject({ inventory_complete: false });
   });
 
   it('hands analytics the crawl identity when no page was analyzed', async () => {
@@ -886,7 +842,7 @@ describe('crawl lifecycle', () => {
     await reconcileAfterTask(
       db,
       { ...settled(seed, page.taskId), workspace_id: foreign.workspaceId },
-      cadence(),
+      { cadence: cadence() },
     );
     expect(await crawlRow(seed.crawlId)).toMatchObject({ status: 'running', score_summary: null });
   });
@@ -939,9 +895,9 @@ describe('crawl lifecycle', () => {
     const plain = await fixtures.crawl('cancelled');
     await monitoredPage(plain, '/');
     const empty = await fixtures.crawl('cancelled');
-    await publishCancelledCrawls(db, 50);
+    await publishCancelledCrawls(db, { batch: 50, cancelledWindowSeconds: 3600 });
     for (const crawl of [seed, plain, empty]) await finalize(crawl); // NOSONAR
-    await publishCancelledCrawls(db, 50);
+    await publishCancelledCrawls(db, { batch: 50, cancelledWindowSeconds: 3600 });
     expect(await snapshots(seed.crawlId)).toHaveLength(1);
     expect(await tasksOf(seed.crawlId, 'finalize')).toHaveLength(1);
     expect(await tasksOf(empty.crawlId, 'finalize')).toHaveLength(0);
@@ -985,9 +941,9 @@ describe('crawl lifecycle', () => {
       .where('id', '=', rerun.crawlId)
       .execute();
     const page = await monitoredPage(rerun, '/');
-    await publishCancelledCrawls(db, 50);
+    await publishCancelledCrawls(db, { batch: 50, cancelledWindowSeconds: 3600 });
     await finalize(rerun);
-    await publishCancelledCrawls(db, 50);
+    await publishCancelledCrawls(db, { batch: 50, cancelledWindowSeconds: 3600 });
     expect(await tasksOf(rerun.crawlId, 'finalize')).toHaveLength(1);
     const current = await db
       .selectFrom('site_page_analyses')

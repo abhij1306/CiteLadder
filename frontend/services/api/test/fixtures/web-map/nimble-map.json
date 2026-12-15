@@ -1,0 +1,27 @@
+{
+  "task_id": "123e4567-e89b-12d3-a456-426614174000",
+  "success": true,
+  "links": [
+    {
+      "url": "https://shop.example/",
+      "title": "Shop",
+      "description": "Home page"
+    },
+    {
+      "url": "https://shop.example/products/kettle#reviews",
+      "title": "Kettle"
+    },
+    {
+      "url": "https://shop.example/products/kettle"
+    },
+    {
+      "url": "https://shop.example/about"
+    },
+    {
+      "url": "mailto:hello@shop.example"
+    },
+    {
+      "url": "not a url"
+    }
+  ]
+}

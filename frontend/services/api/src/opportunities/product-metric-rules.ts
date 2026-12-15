@@ -7,8 +7,12 @@ import { rules } from '../analysis/opportunities/detectors.ts';
 import { isOwnedHost, ownedHosts } from '../commerce/discovery-validation.ts';
 import { productMetrics, scopedSlots, type ExecutionScope } from '../commerce/products.ts';
 import type { CommerceScope } from '../commerce/reads.ts';
+import { namesHost } from '../commerce/shelf-read-sql.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
+
+const ownedMerchant = (item: { name: string; domain: string }, owned: readonly string[]) =>
+  isOwnedHost(item.domain, owned) || owned.some((host) => namesHost(item.name, host));
 
 const o = policy.opportunity.opportunities;
 const m = o.PRODUCT_METRICS;
@@ -41,10 +45,15 @@ type Raw =
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
-function priceGap(price: number, catalog: { min: number; max: number }) {
+function rangeGap(price: number, catalog: { min: number; max: number }) {
   if (price < catalog.min) return (catalog.min - price) / catalog.min;
   if (price > catalog.max) return (price - catalog.max) / catalog.max;
   return 0;
+}
+
+function priceGap(price: number, catalog: { min: number; max: number; list: number | null }) {
+  const range = rangeGap(price, catalog);
+  return catalog.list ? Math.min(range, Math.abs(price - catalog.list) / catalog.list) : range;
 }
 
 function raw(
@@ -69,7 +78,7 @@ function raw(
     case 'owned_merchant_answers':
       return {
         value: sum(
-          row.merchants.filter((item) => isOwnedHost(item.domain, owned)).map((item) => item.count),
+          row.merchants.filter((item) => ownedMerchant(item, owned)).map((item) => item.count),
         ),
         samples: sum(row.merchants.map((item) => item.count)),
         excluded: 0,
@@ -172,9 +181,8 @@ async function shoppingReach(
     WITH ${scopedSlots(scope, executions)},
     shopping AS (
       SELECT DISTINCT sp.task_id, c.target_kind, c.target_id
-      FROM (SELECT DISTINCT task_id FROM scoped_passes) sp
-      JOIN audit_tasks t ON t.id = sp.task_id AND t.workspace_id = ${ws}
-      JOIN audit_prompt_snapshots s ON s.id = t.prompt_snapshot_id AND s.audit_id = t.audit_id
+      FROM scoped_passes sp
+      JOIN audit_prompt_snapshots s ON s.id = sp.prompt_snapshot_id AND s.audit_id = sp.audit_id
       JOIN commerce_prompt_targets c ON c.prompt_id = s.prompt_id
         AND c.workspace_id = ${ws} AND c.project_id = ${project}
     ),

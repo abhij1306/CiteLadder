@@ -15,9 +15,6 @@
   --color-state-pressed: oklch(from var(--color-mark-ink) l c h / 8%);
   --color-state-selected: oklch(from var(--color-mark-ink) l c h / 10%);
   --color-state-fill: oklch(from var(--color-mark-ink) l c h / 8%);
-  --color-state-fill-hover: oklch(from var(--color-mark-ink) l c h / 11%);
-  --color-field-hover: var(--color-well);
-  --color-field-disabled: var(--ramp-bd-secondary-20);
   --color-tooltip: var(--ramp-bd-secondary-70);
   --color-link: currentColor;
   --color-rule: var(--ramp-neutral-92_2);
@@ -36,7 +33,6 @@
   --text-color-accent-text: var(--ramp-orange-52_3);
   --text-color-accent-hover: var(--text-color-accent-text);
   --color-accent-wash: var(--ramp-orange-94_2);
-  --color-accent-wash-strong: var(--ramp-bd-primary-20);
   --color-focus: var(--color-mark-ink);
   --color-focus-negative: var(--ramp-bd-danger-20);
   --color-focus-halo: var(--ramp-bd-primary-20);
@@ -60,17 +56,13 @@
   --color-scrim: oklch(from var(--color-mark-ink) l c h / 32%);
   --color-raised: var(--color-panel);
   --color-raised-2: var(--color-well);
-  --color-face-from: var(--color-ground);
-  --color-face-to: color-mix(in oklch, var(--color-ground), var(--ramp-black) 3%);
   --color-button-edge: var(--ramp-stone-87_3);
   --color-primary-from: var(--ramp-orange-54_5-h38);
   --color-primary-to: var(--ramp-orange-48_5-h38);
-  --color-primary-edge: var(--ramp-orange-40_5-h38);
   --text-color-on-primary: var(--ramp-white);
   --color-primary: var(--color-primary-from);
   --color-primary-hover: var(--color-primary-to);
   --color-primary-pressed: var(--ramp-bd-primary-60);
-  --color-disabled: var(--ramp-bd-secondary-30);
   --color-thumb: var(--color-panel);
   --color-data-you: var(--color-accent);
   --color-data-rival-1: var(--color-mark-ink);
@@ -104,10 +96,8 @@
   --color-brand-meta: var(--ramp-brand-meta);
   --color-nav-current: transparent;
   --color-table-head-ground: transparent;
-  --color-nav-hover: var(--ramp-bd-primary-10);
   --color-segment-track: var(--ramp-black-a4);
   --color-nav-active: var(--ramp-bd-primary-20);
-  --color-nav-pressed: var(--ramp-bd-primary-20);
   --color-nav-bar: var(--ramp-bd-primary-40);
   --color-step-next: var(--ramp-bd-secondary-60);
   --color-progress-track: var(--ramp-bd-secondary-20);
@@ -141,10 +131,11 @@
   --shadow-nav-bar-under: inset 0 calc(-1 * var(--spacing-nav-bar)) 0 var(--color-nav-bar);
 
   --container-app: 1440px;
+  --container-answer: 1080px;
+  --container-rail: 880px;
   --container-page: 1040px;
   --container-detail: 800px;
   --container-reading: 720px;
-  --container-thread: 1040px;
   --container-chat: 720px;
   --container-prose: 720px;
   --container-narrow: 560px;
@@ -152,6 +143,8 @@
   --container-flow: 480px;
   --container-copy: 72ch;
   --container-row-wide: 640px;
+  --container-state: 500px;
+  --container-tooltip: 336px;
 
   --transition-duration-fast: 120ms;
   --transition-duration-close: 160ms;
@@ -169,6 +162,7 @@
 
   --opacity-disabled: 50%;
   --opacity-muted: 80%;
+  --opacity-dim: 70%;
 
   --z-index-behind: -1;
   --z-index-base: 1;
@@ -180,36 +174,41 @@
 
   --spacing-control-sm: 28px;
   --spacing-control-md: 32px;
-  --spacing-control-lg: 48px;
-  --spacing-control-coarse: var(--spacing-control-md);
-  --spacing-control-x: 12px;
+  --spacing-control-lg: 40px;
+  --spacing-control-coarse: 44px;
+  --spacing-control-x: calc((var(--spacing-control-md) - 8px) / 2);
   --spacing-field-x: 12px;
-  --spacing-tag: 24px;
-  --spacing-check: 16px;
+  --spacing-tag: 20px;
+  --spacing-check: 20px;
   --spacing-target: 24px;
   --spacing-nav-row: 32px;
   --spacing-nav-bar: 4px;
+  --spacing-nav-icon: 16px;
+  --spacing-nav-gap: 8px;
+  --spacing-nav-row-x: calc((var(--spacing-nav-row) - var(--spacing-nav-icon)) / 2);
+  --spacing-list-item-x: 16px;
   --spacing-rail-button: 40px;
   --spacing-masthead: 48px;
-  --spacing-page-tabs: var(--spacing-control-md);
+  --spacing-page-tabs: 40px;
   --spacing-filter-bar: 48px;
-  --spacing-sidebar: 248px;
+  --spacing-sidebar: 240px;
   --spacing-sidebar-compact: 200px;
   --spacing-sidebar-rail: calc(var(--spacing-control-md) + 24px);
   --spacing-mark: 2px;
   --spacing-row: 44px;
   --spacing-segment: calc(var(--spacing-control-md) - 2px - var(--spacing));
+  --spacing-segment-x: calc((var(--spacing-segment) - 8px) / 2);
   --spacing-row-inset: max(
     var(--spacing),
     calc((var(--spacing-row) - var(--spacing-control-md)) / 2)
   );
-  --spacing-table-head: var(--spacing-control-md);
+  --spacing-table-head: 44px;
   --spacing-cell-x: 12px;
   --spacing-cell-y: 8px;
   --spacing-chart-sm: 160px;
   --spacing-chart-md: 240px;
   --spacing-chart-lg: 320px;
-  --spacing-gutter: 32px;
+  --spacing-gutter: 16px;
   --spacing-page-inline: var(--spacing-gutter);
   --spacing-page-block: 20px;
   --spacing-page-top: 24px;
@@ -229,13 +228,13 @@
   --spacing-flow-gap: 48px;
   --spacing-section-rail: 192px;
   --spacing-tray-inset: 2px;
-  --spacing-popup-inset: 4px;
+  --spacing-popup-inset: 6px;
   --spacing-indent: 16px;
   --spacing-indent-2: 32px;
   --spacing-viewport-fit: calc(100vw - 2rem);
   --spacing-dialog-fit: calc(100vw - 3rem);
   --spacing-dialog-max: calc(100dvh - 8rem);
-  --transition-property-field: background-color, border-color, outline-color;
+  --transition-property-field: background-color, border-color, outline-color, box-shadow;
   --transition-property-tint: background-color, color;
   --transition-property-edge: border-color, box-shadow;
 
@@ -250,8 +249,6 @@
 }
 
 @theme inline {
-  --color-control-face: var(--control-face, var(--color-raised));
-  --color-control-face-hover: var(--control-face-hover, var(--color-raised-2));
   --grid-template-columns-label-value: 160px minmax(0, 1fr);
   --grid-template-columns-lead-body-end: auto minmax(0, 1fr) auto;
   --spacing-body-line: var(--text-body--line-height);

@@ -79,13 +79,11 @@ export function GenerateErrorAlert({
 }
 
 const resets = new WeakMap<object, number>();
+const RESET_TIME = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
 
 function resetTime(error: unknown, seconds: number) {
   const key = typeof error === 'object' && error !== null ? error : null;
   const at = (key && resets.get(key)) ?? Date.now() + seconds * 1000;
   if (key) resets.set(key, at);
-  return new Date(at).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return RESET_TIME.format(at);
 }

@@ -15,13 +15,9 @@ import {
 } from './admission-writes.ts';
 import { probeHttpOrigin } from './http-origin.ts';
 import { insertRobotsSnapshot } from './robots-snapshots.ts';
-import { analyzeSeed, lockRuntime } from './frontier.ts';
-import {
-  logFetchFailure,
-  walkSitemaps,
-  type SitemapUrl,
-  type SitemapWalk,
-} from './sitemap-walk.ts';
+import { admitSample, analyzeSeed, lockRuntime } from './frontier.ts';
+import { mapListing } from './map-discovery.ts';
+import { logFetchFailure, walkSitemaps, type ListedUrl } from './sitemap-walk.ts';
 import { joinInFillOrder, trackedFillOrder, trackedRoom } from './tracked-set.ts';
 import {
   Abandoned,
@@ -32,7 +28,6 @@ import {
   type Crawl,
   type SiteTaskContext,
 } from './site-task.ts';
-import { canonicalIdentity } from './url-identity.ts';
 import { widen } from '../widen.ts';
 
 const crawlPolicy = policy.site_health.crawl;
@@ -48,8 +43,8 @@ export function setupSettings(env: SettingSource = process.env) {
     concurrency: Math.max(1, number('sitemap_fetch_concurrency')),
     maxDocuments: number('max_sitemap_documents'),
     maxSiteUrls: number('max_sitemap_urls'),
-    walkRetries: number('sitemap_walk_retries'),
-    walkRetryDelay: number('sitemap_walk_retry_delay_seconds'),
+    maxDiscovery: number('max_discovery_urls'),
+    sampleCap: number('sample_discovery_url_cap'),
     sitemap: {
       maxDecodedBytes: number('max_sitemap_decoded_bytes'),
       maxUrls: number('max_sitemap_document_urls'),
@@ -100,16 +95,17 @@ async function siteEvidence(
     status_code: widen<number | null>(null),
     present: false,
   };
-  if (walks && llmsUrl && robots?.permits(llmsUrl) !== false) {
-    const page = await wellKnown(ctx, llmsUrl, settings);
-    if (page) {
-      llms.fetched = true;
-      llms.status_code = page.status;
-      llms.present =
-        page.status >= 200 && page.status < 300 && page.body.toString('utf8').trim() !== '';
-    }
+  const fetchesLlms = walks && llmsUrl !== '' && robots?.permits(llmsUrl) !== false;
+  const [page, httpOrigin] = await Promise.all([
+    fetchesLlms ? wellKnown(ctx, llmsUrl, settings) : null,
+    probeHttpOrigin(ctx, origin),
+  ]);
+  if (page) {
+    llms.fetched = true;
+    llms.status_code = page.status;
+    llms.present =
+      page.status >= 200 && page.status < 300 && page.body.toString('utf8').trim() !== '';
   }
-  const httpOrigin = await probeHttpOrigin(ctx, origin);
   return {
     body: robots?.body ?? null,
     facts: {
@@ -131,6 +127,8 @@ async function siteEvidence(
   };
 }
 type SiteFacts = Record<string, unknown>;
+type Listing = { listed: ListedUrl[]; discovered?: number; facts: SiteFacts };
+type Runtime = Awaited<ReturnType<typeof lockRuntime>>;
 
 async function observedIds(trx: Database, crawl: Crawl, hashes: string[]) {
   const { rows } = await sql<{ url_hash: string; id: string }>`
@@ -151,68 +149,78 @@ async function observedIds(trx: Database, crawl: Crawl, hashes: string[]) {
   return new Map(rows.map((row) => [row.url_hash, row.id]));
 }
 
-async function saveSitemapInventory(ctx: SiteTaskContext, claimed: SiteTask, listed: SitemapUrl[]) {
+async function writeInventory(trx: Database, crawl: Crawl, chunk: ListedUrl[]) {
+  const ids = await observedIds(
+    trx,
+    crawl,
+    chunk.map(({ item }) => item.hash),
+  );
+  const fresh = chunk.filter(({ item }) => !ids.has(item.hash)).map(({ item }) => item);
+  for (const [hash, id] of await upsertSiteUrls(trx, crawl, fresh)) ids.set(hash, id);
+  const added = await insertObservations(
+    trx,
+    crawl,
+    fresh.map((item) => candidateObservation(ids.get(item.hash)!, item, null)),
+  );
+  if (added > 0)
+    await trx
+      .updateTable('site_crawls')
+      .set((eb) => ({
+        admitted_url_count: eb('admitted_url_count', '+', added),
+        updated_at: new Date(),
+      }))
+      .where('id', '=', crawl.id)
+      .where('workspace_id', '=', crawl.workspace_id)
+      .execute();
+  await insertSitemapEntries(
+    trx,
+    crawl,
+    chunk
+      .filter(({ item }) => item.sourceKind === 'sitemap')
+      .map(({ item, lastmod, declaredKind }) => ({
+        siteUrlId: ids.get(item.hash)!,
+        listedUrl: item.url,
+        lastmod,
+        declaredKind,
+      })),
+  );
+}
+
+async function saveInventory(ctx: SiteTaskContext, claimed: SiteTask, listed: ListedUrl[]) {
   for (let offset = 0; offset < listed.length; offset += INVENTORY_CHUNK) {
     const chunk = listed.slice(offset, offset + INVENTORY_CHUNK);
     // NOSONAR
     const committed = await commitTask(ctx, claimed, async (trx, lock) => {
       const { crawl } = await lock();
-      if (crawl.discovery_status !== 'pending') return;
-      const ids = await observedIds(
-        trx,
-        crawl,
-        chunk.map(({ item }) => item.hash),
-      );
-      const fresh = chunk.filter(({ item }) => !ids.has(item.hash)).map(({ item }) => item);
-      for (const [hash, id] of await upsertSiteUrls(trx, crawl, fresh)) ids.set(hash, id);
-      const added = await insertObservations(
-        trx,
-        crawl,
-        fresh.map((item) => candidateObservation(ids.get(item.hash)!, item, null)),
-      );
-      if (added > 0)
-        await trx
-          .updateTable('site_crawls')
-          .set((eb) => ({
-            admitted_url_count: eb('admitted_url_count', '+', added),
-            updated_at: new Date(),
-          }))
-          .where('id', '=', crawl.id)
-          .where('workspace_id', '=', crawl.workspace_id)
-          .execute();
-      await insertSitemapEntries(
-        trx,
-        crawl,
-        chunk.map(({ item, lastmod, declaredKind }) => ({
-          siteUrlId: ids.get(item.hash)!,
-          listedUrl: item.url,
-          lastmod,
-          declaredKind,
-        })),
-      );
+      if (crawl.discovery_status === 'pending') await writeInventory(trx, crawl, chunk);
     });
     if (!committed) return false;
   }
   return true;
 }
 
-async function trackSitemapPages(ctx: SiteTaskContext, claimed: SiteTask, listed: SitemapUrl[]) {
+async function trackListedPages(ctx: SiteTaskContext, claimed: SiteTask, listed: ListedUrl[]) {
+  const byHash = new Map(listed.map((entry) => [entry.item.hash, entry]));
+  const tracked = new Set<string>();
   const ordered = trackedFillOrder(listed.map(({ item }) => item));
   for (let offset = 0; offset < ordered.length; offset += INVENTORY_CHUNK) {
     const window = ordered.slice(offset, offset + INVENTORY_CHUNK);
     let full = false;
     // NOSONAR
     const committed = await commitTask(ctx, claimed, async (trx, lock) => {
-      const live = await loadScope(trx, claimed);
-      if (live?.task.lease_owner !== ctx.owner) throw new Abandoned();
-      const { crawl } = live;
-      if (crawl.sample_mode || crawl.discovery_status !== 'pending') {
+      await lockRuntime(trx, claimed.workspace_id);
+      const { crawl: locked } = await lock();
+      if (locked.discovery_status !== 'pending') {
         full = true;
         return;
       }
-      await lockRuntime(trx, crawl.workspace_id);
-      const { crawl: locked } = await lock();
       const joined = await joinInFillOrder(trx, locked, window);
+      for (const { item } of joined) tracked.add(item.hash);
+      await writeInventory(
+        trx,
+        locked,
+        joined.flatMap(({ item }) => byHash.get(item.hash) ?? []),
+      );
       await enqueueCrawlTasks(
         trx,
         locked,
@@ -221,27 +229,36 @@ async function trackSitemapPages(ctx: SiteTaskContext, claimed: SiteTask, listed
       );
       full = (await trackedRoom(trx, locked)) <= 0;
     });
-    if (!committed) return false;
+    if (!committed) return null;
     if (full) break;
   }
-  return true;
+  return tracked;
 }
+
+type Discovery = { discovered?: number; discoveryStatus?: 'completed' | 'sample_completed' };
 
 async function discover(
   trx: Database,
   crawl: Crawl,
-  walk: SitemapWalk | null,
-): Promise<{ discovered?: number; discoveryStatus?: 'completed' | 'running' }> {
-  if (crawl.sample_mode || crawl.discovery_status !== 'pending') return {};
-  if (walk?.listed.length) return { discovered: walk.discovered, discoveryStatus: 'completed' };
-  if (walk?.unread) return { discoveryStatus: 'completed' };
-  await enqueueCrawlTasks(
+  { listing, runtime }: { listing: Listing; runtime: Runtime },
+): Promise<Discovery> {
+  if (!crawl.sample_mode)
+    return crawl.discovery_status === 'pending'
+      ? { discovered: listing.discovered, discoveryStatus: 'completed' }
+      : {};
+  if (crawl.discovery_status !== 'running') return {};
+  if (!listing.listed.length)
+    return { discovered: listing.discovered, discoveryStatus: 'completed' };
+  const admission = await admitSample(
     trx,
     crawl,
-    [{ kind: 'discover', url: crawl.root_url, hash: canonicalIdentity(crawl.root_url).hash }],
-    'admit',
+    listing.listed.map(({ item }) => item),
+    runtime,
   );
-  return { discoveryStatus: 'running' };
+  return {
+    discovered: listing.discovered,
+    discoveryStatus: admission.sampleCapped ? 'sample_completed' : 'completed',
+  };
 }
 
 async function policySample(
@@ -277,17 +294,17 @@ async function policySample(
 async function persist(
   ctx: SiteTaskContext,
   claimed: SiteTask,
-  facts: SiteFacts,
-  walk: SitemapWalk | null,
+  listing: Listing,
   settings: Settings,
 ) {
-  const urls = walk?.listed.map(({ item }) => item.url) ?? [];
+  const { facts } = listing;
+  const urls = listing.listed.map(({ item }) => item.url);
   await commitTask(ctx, claimed, async (trx, lock) => {
     const live = await loadScope(trx, claimed);
     if (live?.task.lease_owner !== ctx.owner) throw new Abandoned();
     const { crawl } = live;
-    if (!crawl.sample_mode) await lockRuntime(trx, crawl.workspace_id);
-    const discovery = await discover(trx, crawl, walk);
+    const runtime = await lockRuntime(trx, crawl.workspace_id);
+    const discovery = await discover(trx, crawl, { listing, runtime });
     const locked = await lock();
     const { pending: _pending, ...sitemap } = record(facts.sitemap);
     const robots = record(facts.robots);
@@ -326,7 +343,8 @@ async function persist(
         ...(discovery.discovered === undefined
           ? {}
           : { discovered_url_count: discovery.discovered }),
-        ...(discovery.discoveryStatus && locked.crawl.discovery_status === 'pending'
+        ...(discovery.discoveryStatus &&
+        ['pending', 'running'].includes(locked.crawl.discovery_status)
           ? { discovery_status: discovery.discoveryStatus }
           : {}),
         updated_at: new Date(),
@@ -392,66 +410,48 @@ export async function runSiteSetup(
     if (!committed) return;
   }
   if (walks) return walkThenPersist({ ctx, claimed, crawl, origin, facts, settings });
-  await persist(ctx, claimed, facts, null, settings);
+  if (origin && crawl.sample_mode) {
+    const site = { origin, limit: settings.sampleCap, sitemap: 'skip' as const };
+    const map = await mapListing(ctx, crawl, site);
+    const listing = { listed: map.listed, discovered: map.listed.length };
+    return persist(ctx, claimed, { ...listing, facts: { ...facts, url_map: map.facts } }, settings);
+  }
+  await persist(ctx, claimed, { listed: [], facts }, settings);
 }
 
-async function walkThenPersist(input: Parameters<typeof sitemapDiscovery>[0]) {
-  const found = await sitemapDiscovery(input);
-  if (found.kind === 'lost') return;
-  if (found.kind === 'retry') return deferWalk(input.ctx, input.claimed, found);
-  if (
-    found.walk?.listed.length &&
-    !(await trackSitemapPages(input.ctx, input.claimed, found.walk.listed))
-  )
-    return;
-  await persist(input.ctx, input.claimed, found.facts, found.walk, input.settings);
-}
-
-async function deferWalk(
-  ctx: SiteTaskContext,
-  claimed: SiteTask,
-  retry: { facts: SiteFacts; delaySeconds: number },
-) {
-  await commitTask(ctx, claimed, async (trx, lock) => {
-    const { crawl, task } = await lock();
-    await trx
-      .updateTable('site_crawls')
-      .set({ site_facts: JSON.stringify(retry.facts), updated_at: new Date() })
-      .where('id', '=', crawl.id)
-      .where('workspace_id', '=', crawl.workspace_id)
-      .execute();
-    await settleTask(trx, ctx, task, { kind: 'deferred', delaySeconds: retry.delaySeconds });
-  });
-}
-
-async function sitemapDiscovery(input: {
+type WalkInput = {
   ctx: SiteTaskContext;
   claimed: SiteTask;
   crawl: Crawl;
   origin: string;
   facts: SiteFacts;
   settings: Settings;
-}) {
-  const { ctx, claimed, crawl, origin, settings } = input;
+};
+
+async function walkThenPersist(input: WalkInput) {
+  const listing = await fullListing(input);
+  const { listed } = listing;
+  const tracked = listed.length
+    ? await trackListedPages(input.ctx, input.claimed, listed)
+    : new Set<string>();
+  if (!tracked) return;
+  const untracked = listed.filter(({ item }) => !tracked.has(item.hash));
+  if (
+    input.crawl.discovery_status === 'pending' &&
+    !(await saveInventory(input.ctx, input.claimed, untracked))
+  )
+    return;
+  await persist(input.ctx, input.claimed, listing, input.settings);
+}
+
+async function fullListing(input: WalkInput): Promise<Listing> {
+  const { ctx, crawl, origin, settings } = input;
   const declared = record(input.facts.robots).sitemaps;
   const seeds =
     Array.isArray(declared) && declared.length
       ? declared.filter((url): url is string => typeof url === 'string')
       : crawlPolicy.sitemap_default_paths.map((path) => `${origin}${path}`);
   const walk = await walkSitemaps(ctx, crawl, seeds, settings);
-  const pending = record(input.facts.sitemap);
-  const retries = Number(pending.retries) || 0;
-  if (walk.unread && crawl.discovery_status === 'pending' && retries < settings.walkRetries)
-    return {
-      kind: 'retry' as const,
-      facts: { ...input.facts, sitemap: { ...pending, retries: retries + 1 } },
-      delaySeconds: settings.walkRetryDelay * 2 ** retries,
-    };
-  if (
-    crawl.discovery_status === 'pending' &&
-    !(await saveSitemapInventory(ctx, claimed, walk.listed))
-  )
-    return { kind: 'lost' as const };
   const facts: SiteFacts = {
     ...input.facts,
     sitemap: {
@@ -463,8 +463,19 @@ async function sitemapDiscovery(input: {
       unread_count: walk.unread,
       invalid_count: walk.invalidCount,
       invalid_documents: walk.invalid,
-      ...(retries ? { retries } : {}),
     },
   };
-  return { kind: 'walked' as const, walk, facts };
+  if (crawl.discovery_status !== 'pending' || (walk.listed.length && !walk.unread))
+    return { listed: walk.listed, discovered: walk.discovered, facts };
+  const map = await mapListing(ctx, crawl, {
+    origin,
+    limit: settings.maxDiscovery,
+    sitemap: walk.unread ? 'only' : 'skip',
+    known: new Set(walk.listed.map(({ item }) => item.hash)),
+  });
+  return {
+    listed: [...walk.listed, ...map.listed],
+    discovered: walk.discovered + map.listed.length,
+    facts: { ...facts, url_map: map.facts },
+  };
 }

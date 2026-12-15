@@ -5,6 +5,7 @@ import type { Database } from '../db/database.ts';
 import { strings } from '../db/json.ts';
 import { policy } from '../config.ts';
 import { settingValues, type SettingSource } from '../config/settings.ts';
+import { flagCommonWords } from '../analysis/common-words.ts';
 import { createAuditsInTransaction } from '../audits/creation.ts';
 import { marketIds } from '../projects/markets.ts';
 import { auditInput } from '../audits/inputs.ts';
@@ -50,7 +51,18 @@ export class AuditScheduler {
       },
     );
   }
-  planClaim(claim: LeasedClaim, at = this.now()) {
+  async planClaim(claim: LeasedClaim, at = this.now()) {
+    const target = await this.db
+      .selectFrom('audit_schedules')
+      .select('project_id')
+      .where('workspace_id', '=', claim.workspaceId)
+      .where('id', '=', claim.id)
+      .executeTakeFirst();
+    if (target)
+      await flagCommonWords(this.db, {
+        workspaceId: claim.workspaceId,
+        projectId: target.project_id,
+      });
     return this.db.transaction().execute(async (trx) => {
       const schedule = await trx
         .selectFrom('audit_schedules')

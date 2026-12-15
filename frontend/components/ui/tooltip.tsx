@@ -12,12 +12,14 @@ import {
 import { focusFromKeyboard } from '@/components/ui/input-modality';
 import { POP_FACE } from '@/components/ui/slip';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 const Provided = createContext(false);
 
 export const TOOLTIP_SHEET = cn(
   POP_FACE,
-  'tooltip-panel z-modal text-caption text-ink-2 app:text-on-tooltip app:bg-tooltip block max-w-72 min-w-0 px-2 py-1 app:max-w-84 app:p-2 wrap-anywhere',
+  textRoleClass('caption'),
+  'tooltip-panel z-modal app:text-on-tooltip app:bg-tooltip block max-w-72 min-w-0 px-2 py-1 app:max-w-tooltip app:p-2 wrap-anywhere',
 );
 
 export function isTextCut(node: Element): boolean {
@@ -95,7 +97,7 @@ export function Tooltip({
           <span className="flex items-baseline gap-2">
             <span className="min-w-0 flex-1">{content}</span>
             {shortcut ? (
-              <span className="text-code text-ink-2 app:text-on-tooltip shrink-0 font-mono">
+              <span className={cn(textRoleClass('code', 'ink-2'), 'app:text-on-tooltip shrink-0')}>
                 {shortcut}
               </span>
             ) : null}

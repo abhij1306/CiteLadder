@@ -1,4 +1,5 @@
 import { Inline } from '@/components/ui/layout';
+import { Notice } from '@/components/ui/notice';
 import { StatusMark } from '@/components/ui/status-mark';
 import { CRAWL_STATES, crawlDisplayStatus } from '@/lib/site-health/status';
 import type { SiteCrawl } from '@citeladder/contracts';
@@ -19,11 +20,12 @@ export function CrawlRunNotice({
   message,
   tone = 'info',
 }: Readonly<{ crawl: CrawlState; message: string; tone?: 'info' | 'warning' }>) {
-  const line = (
-    <Inline wrap>
-      <CrawlStatusBadge crawl={crawl} />
-      <span>{message}</span>
-    </Inline>
+  return (
+    <Notice tone={tone} glyph={false}>
+      <Inline wrap>
+        <CrawlStatusBadge crawl={crawl} />
+        <span>{message}</span>
+      </Inline>
+    </Notice>
   );
-  return tone === 'warning' ? <div role="alert">{line}</div> : <output>{line}</output>;
 }

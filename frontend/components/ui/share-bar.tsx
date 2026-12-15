@@ -1,5 +1,7 @@
 import { SERIES_FILL, type SeriesTone } from '@/components/ui/series-palette';
+import { ProportionFill } from '@/components/ui/proportion-fill';
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 type SharePart = Readonly<{ key: string; label: string; value: number; tone: SeriesTone }>;
 
@@ -16,15 +18,14 @@ export function ShareBar({
     <span className="inline-flex">
       <span className="sr-only">{label}</span>
       <span aria-hidden className="rounded-mark bg-well flex h-2 w-30 gap-px overflow-hidden">
-        {total > 0
-          ? parts.map((part) => (
-              <span
-                key={part.key}
-                className={cn('h-full w-(--share)', SERIES_FILL[part.tone])}
-                style={{ '--share': `${(part.value / total) * 100}%` }}
-              />
-            ))
-          : null}
+        {parts.map((part) => (
+          <ProportionFill
+            key={part.key}
+            value={part.value}
+            of={total}
+            tone={SERIES_FILL[part.tone]}
+          />
+        ))}
       </span>
     </span>
   );
@@ -37,7 +38,7 @@ export function ShareLegend({
   return (
     <ul aria-label={label} className="m-0 flex list-none flex-wrap gap-x-3 gap-y-1 p-0">
       {items.map((item) => (
-        <li key={item.key} className="text-caption text-ink-2 flex items-center gap-1">
+        <li key={item.key} className={cn(textRoleClass('caption'), 'flex items-center gap-1')}>
           <ShareSwatch tone={item.tone} />
           {item.label}
         </li>

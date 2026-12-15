@@ -20,6 +20,7 @@ import {
   type SiteTask,
   type TaskQueue,
 } from '../queue/task-queue.ts';
+import type { MapSite } from '../web-evidence/url-map.ts';
 import type { SitePageFetcher } from './page-fetch.ts';
 import type { CrawlCadences } from './refresh-cadence.ts';
 import type { SiteWorkerSettings } from './runtime.ts';
@@ -75,10 +76,15 @@ export type SiteTaskRunner = {
   queue: TaskQueue<'site_crawl_tasks'>;
   fetcher: SitePageFetcher;
   settings: SiteWorkerSettings;
+  mapSite: (workspaceId: string) => MapSite;
   cadence: CrawlCadences;
   signal?: AbortSignal;
 };
-export type SiteTaskContext = SiteTaskRunner & { signal: AbortSignal; startedAt: number };
+export type SiteTaskContext = SiteTaskRunner & {
+  signal: AbortSignal;
+  startedAt: number;
+  classification: { expected: boolean };
+};
 
 export type SiteTaskWork =
   | { kind: 'acquire'; run: (ctx: SiteTaskContext, task: SiteTask) => Promise<void> }
@@ -103,7 +109,10 @@ const retryDelay = (settings: SiteWorkerSettings, attempt: number) =>
   Math.min(settings.retryMax, settings.retryBase * 2 ** Math.max(0, attempt - 1)) +
   jitter(settings.retryJitter);
 
-export const owned = (db: Database, task: SiteTask, owner: string) =>
+const classified = (ctx: Pick<SiteTaskContext, 'classification'>) =>
+  ctx.classification.expected ? { classification_expected: true } : {};
+
+const owned = (db: Database, task: SiteTask, owner: string) =>
   db
     .updateTable('site_crawl_tasks')
     .where('id', '=', task.id)
@@ -116,8 +125,7 @@ export const heldBySlot = (loaded: SiteTask, claimed: SiteTask, owner: string) =
 
 export async function cancelTask(db: Database, task: SiteTask, owner: string) {
   const now = new Date();
-  await db
-    .updateTable('site_crawl_tasks')
+  await owned(db, task, owner)
     .set({
       status: statuses.cancelled,
       lease_owner: null,
@@ -126,29 +134,50 @@ export async function cancelTask(db: Database, task: SiteTask, owner: string) {
       updated_at: now,
       error_code: 'cancelled',
     })
-    .where('id', '=', task.id)
-    .where('workspace_id', '=', task.workspace_id)
-    .where('lease_owner', '=', owner)
-    .where('attempt_count', '=', task.attempt_count)
     .where('status', 'not in', [statuses.succeeded, statuses.failed, statuses.cancelled])
     .execute();
 }
 
 export async function loadScope(db: Database, claimed: SiteTask) {
-  const task = await db
-    .selectFrom('site_crawl_tasks')
-    .selectAll()
-    .where('id', '=', claimed.id)
-    .where('crawl_id', '=', claimed.crawl_id)
-    .where('workspace_id', '=', claimed.workspace_id)
+  const row = await db
+    .selectFrom('site_crawls as crawl')
+    .innerJoin('site_crawl_tasks as task', (join) =>
+      join
+        .onRef('task.crawl_id', '=', 'crawl.id')
+        .onRef('task.workspace_id', '=', 'crawl.workspace_id'),
+    )
+    .select(CRAWL_COLUMNS.map((column) => `crawl.${column}` as const))
+    .select([
+      'task.status as task_status',
+      'task.lease_owner as task_lease_owner',
+      'task.attempt_count as task_attempt_count',
+    ])
+    .where('task.id', '=', claimed.id)
+    .where('crawl.id', '=', claimed.crawl_id)
+    .where('crawl.workspace_id', '=', claimed.workspace_id)
     .executeTakeFirst();
+  if (!row) return null;
+  const { task_status, task_lease_owner, task_attempt_count, ...crawl } = row;
+  const task: SiteTask = {
+    ...claimed,
+    status: task_status,
+    lease_owner: task_lease_owner,
+    attempt_count: task_attempt_count,
+  };
+  return { task, crawl };
+}
+
+export async function loadActiveCrawl(
+  db: Database,
+  target: { workspace_id: string; crawl_id: string },
+) {
   const crawl = await db
     .selectFrom('site_crawls')
     .select(CRAWL_COLUMNS)
-    .where('id', '=', claimed.crawl_id)
-    .where('workspace_id', '=', claimed.workspace_id)
+    .where('workspace_id', '=', target.workspace_id)
+    .where('id', '=', target.crawl_id)
     .executeTakeFirst();
-  return task && crawl ? { task, crawl } : null;
+  return crawl && isActiveCrawl(crawl.status) ? crawl : null;
 }
 
 export type TaskScope = NonNullable<Awaited<ReturnType<typeof loadScope>>>;
@@ -207,11 +236,18 @@ export const finalFailure = (task: SiteTask, retryable: boolean) =>
 
 export type CrawlLock = 'update' | 'share';
 
+const LIVE_CRAWL_COLUMNS = [
+  'status',
+  'analysis_status',
+  'site_facts',
+  'started_at',
+] as const satisfies readonly (typeof CRAWL_COLUMNS)[number][];
+
 export async function lockSiteTask(
   trx: Database,
   runner: Pick<SiteTaskRunner, 'queue' | 'owner'>,
   claimed: SiteTask,
-  strength: { task?: 'update' | 'keyShare'; crawl?: CrawlLock } = {},
+  strength: { task?: 'update' | 'keyShare'; crawl?: CrawlLock; known?: Crawl } = {},
 ): Promise<HeldTask | null> {
   const query = trx
     .selectFrom('site_crawls as crawl')
@@ -220,12 +256,19 @@ export async function lockSiteTask(
         .onRef('project.id', '=', 'crawl.project_id')
         .onRef('project.workspace_id', '=', 'crawl.workspace_id'),
     )
-    .select(CRAWL_COLUMNS.map((column) => `crawl.${column}` as const))
     .where('crawl.id', '=', claimed.crawl_id)
-    .where('crawl.workspace_id', '=', claimed.workspace_id);
-  const crawl = await (
-    strength.crawl === 'share' ? query.forShare('crawl') : query.forNoKeyUpdate('crawl')
-  ).executeTakeFirst();
+    .where('crawl.workspace_id', '=', claimed.workspace_id)
+    .$call((q) => (strength.crawl === 'share' ? q.forShare('crawl') : q.forNoKeyUpdate('crawl')));
+  let crawl: Crawl | undefined;
+  if (strength.known) {
+    const live = await query
+      .select(LIVE_CRAWL_COLUMNS.map((column) => `crawl.${column}` as const))
+      .executeTakeFirst();
+    crawl = live && { ...strength.known, ...live };
+  } else
+    crawl = await query
+      .select(CRAWL_COLUMNS.map((column) => `crawl.${column}` as const))
+      .executeTakeFirst();
   const task = await runner.queue.fence(trx, claimed, runner.owner, undefined, strength.task);
   return crawl && task?.crawl_id === claimed.crawl_id ? { crawl, task } : null;
 }
@@ -233,12 +276,15 @@ export async function lockSiteTask(
 export async function commitTask(
   ctx: Pick<SiteTaskContext, 'db' | 'owner' | 'queue' | 'signal'>,
   claimed: SiteTask,
-  body: (trx: Database, lock: (crawl?: CrawlLock) => Promise<HeldTask>) => Promise<void>,
+  body: (
+    trx: Database,
+    lock: (crawl?: CrawlLock, known?: Crawl) => Promise<HeldTask>,
+  ) => Promise<void>,
 ): Promise<boolean> {
   ctx.signal.throwIfAborted();
   const committed = await asyncCommit(ctx.db, async (trx) => {
-    await body(trx, async (crawl) => {
-      const held = await lockSiteTask(trx, ctx, claimed, { crawl, task: 'keyShare' });
+    await body(trx, async (crawl, known) => {
+      const held = await lockSiteTask(trx, ctx, claimed, { crawl, known, task: 'keyShare' });
       if (!held) throw new Abandoned();
       if (!isActiveCrawl(held.crawl.status)) throw new CrawlStopped();
       return held;
@@ -255,7 +301,7 @@ export async function commitTask(
 
 export async function settleTask(
   db: Database,
-  ctx: Pick<SiteTaskContext, 'owner' | 'settings' | 'startedAt'>,
+  ctx: Pick<SiteTaskContext, 'owner' | 'settings' | 'startedAt' | 'classification'>,
   task: SiteTask,
   outcome: SiteTaskOutcome,
 ) {
@@ -275,6 +321,7 @@ export async function settleTask(
     lease_expires_at: null,
     heartbeat_at: null,
     updated_at: now,
+    ...classified(ctx),
   };
   const update = owned(db, task, ctx.owner);
   switch (outcome.kind) {
@@ -376,15 +423,25 @@ export async function recordCrawlEvent(
 const failureDetail = (error: unknown) =>
   error instanceof Error ? error.message.slice(0, 2000) : 'Site Health task failed';
 
-export async function runInTransaction(
+export async function inHeldTransaction(
   ctx: SiteTaskContext,
   claimed: SiteTask,
-  run: Extract<SiteTaskWork, { kind: 'transaction' }>['run'],
+  run: (trx: Database, held: HeldTask) => Promise<unknown>,
 ) {
   await asyncCommit(ctx.db, async (trx) => {
     ctx.signal.throwIfAborted();
     const held = await lockSiteTask(trx, ctx, claimed, { task: 'keyShare' });
     if (!held) throw new TaskCancelledError('Site Health task lost its lease or scope');
+    await run(trx, held);
+  });
+}
+
+export async function runInTransaction(
+  ctx: SiteTaskContext,
+  claimed: SiteTask,
+  run: Extract<SiteTaskWork, { kind: 'transaction' }>['run'],
+) {
+  await inHeldTransaction(ctx, claimed, async (trx, held) => {
     await run(trx, held.crawl, held.task);
     ctx.signal.throwIfAborted();
     if (!(await lockSiteTask(trx, ctx, claimed)))
@@ -434,6 +491,7 @@ export async function runSiteTask(runner: SiteTaskRunner, claimed: SiteTask, wor
     ...runner,
     signal: leaseSignal(heartbeat.signal, runner.signal),
     startedAt: performance.now(),
+    classification: { expected: false },
   };
   try {
     if (work.kind === 'acquire') await work.run(ctx, claimed);
@@ -442,7 +500,7 @@ export async function runSiteTask(runner: SiteTaskRunner, claimed: SiteTask, wor
     if (runner.signal?.aborted && !heartbeat.signal.aborted) {
       await releaseOwnedLeases(runner.db, SITE_HEALTH_LANE, {
         owner: runner.owner,
-        task: claimed,
+        tasks: [claimed],
       });
       return;
     }

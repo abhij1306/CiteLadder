@@ -63,7 +63,7 @@ export function ReadableCard({
               value={row.passing}
               max={row.passing + row.failing}
               valueText={`${formatCount(row.passing)} of ${formatCount(row.passing + row.failing)} pages`}
-              tone="ink"
+              tone="accent"
             />
           </TableCell>
           <TableCell numeric>{formatCount(row.passing)}</TableCell>

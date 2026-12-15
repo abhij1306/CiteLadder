@@ -50,6 +50,7 @@ export type LogoSource = Readonly<{
   logoUrl?: string | null;
   websiteUrl?: string | null;
   entity?: 'brand' | 'site';
+  initials?: boolean;
 }>;
 
 type GlyphSource = Readonly<{ kind: 'glyph'; glyph: EngineKey; children: ReactNode }>;
@@ -58,6 +59,21 @@ export function BrandMark(
   props: Readonly<(LogoSource | GlyphSource) & { placement?: BrandMarkPlacement }>,
 ) {
   const placement = props.placement ?? 'inline';
+  if (props.kind !== 'glyph') return <LogoImage source={props} placement={placement} />;
+  return (
+    <MarkFrame placement={placement} glyph>
+      <EngineFrame engine={props.glyph} size={placement} flow="block">
+        {props.children}
+      </EngineFrame>
+    </MarkFrame>
+  );
+}
+
+function MarkFrame({
+  placement,
+  glyph = false,
+  children,
+}: Readonly<{ placement: BrandMarkPlacement; glyph?: boolean; children: ReactNode }>) {
   const spec = PLACEMENT[placement];
   return (
     <span
@@ -65,22 +81,16 @@ export function BrandMark(
       data-brand-mark={placement}
       className={cn(
         'grid shrink-0 place-items-center',
-        props.kind === 'glyph' && placement !== 'tile' ? spec.image : ['overflow-hidden', spec.box],
+        glyph && placement !== 'tile' ? spec.image : ['overflow-hidden', spec.box],
       )}
     >
-      {props.kind === 'glyph' ? (
-        <EngineFrame engine={props.glyph} size={placement} flow="block">
-          {props.children}
-        </EngineFrame>
-      ) : (
-        <LogoImage source={props} placement={placement} />
-      )}
+      {children}
     </span>
   );
 }
 
 function LogoImage({
-  source: { name, logoUrl, websiteUrl, entity = 'brand' },
+  source: { name, logoUrl, websiteUrl, entity = 'brand', initials = true },
   placement,
 }: Readonly<{ source: LogoSource; placement: BrandMarkPlacement }>) {
   const [failedHere, setFailedHere] = useState<readonly string[]>([]);
@@ -89,34 +99,43 @@ function LogoImage({
     (candidate) => !failedHere.includes(candidate) && !recentlyFailed(candidate),
   );
   const [letter = '?'] = brandInitials(name.replace(/^www\./u, ''));
+  if (!src && !initials) return null;
   if (src)
     return (
-      <img
-        key={src}
-        src={src}
-        alt=""
-        width={spec.pixels}
-        height={spec.pixels}
-        decoding={loadedSources.has(src) ? 'sync' : 'async'}
-        className={cn('block object-contain', spec.image, placement !== 'header' && 'rounded-mark')}
-        onLoad={() => loadedSources.add(src)}
-        onError={() => {
-          failedSources.set(src, Date.now());
-          setFailedHere((current) => [...current, src]);
-        }}
-      />
+      <MarkFrame placement={placement}>
+        <img
+          key={src}
+          src={src}
+          alt=""
+          width={spec.pixels}
+          height={spec.pixels}
+          decoding={loadedSources.has(src) ? 'sync' : 'async'}
+          className={cn(
+            'block object-contain',
+            spec.image,
+            placement !== 'header' && 'rounded-mark',
+          )}
+          onLoad={() => loadedSources.add(src)}
+          onError={() => {
+            failedSources.set(src, Date.now());
+            setFailedHere((current) => [...current, src]);
+          }}
+        />
+      </MarkFrame>
     );
   return (
-    <span
-      className={cn(
-        'grid place-items-center font-emphasis uppercase',
-        entity === 'site'
-          ? 'border-control-line text-ink-2 rounded-mark border'
-          : 'bg-mark-ink text-on-ink',
-        placement === 'header' ? 'size-full' : spec.image,
-      )}
-    >
-      {letter}
-    </span>
+    <MarkFrame placement={placement}>
+      <span
+        className={cn(
+          'grid place-items-center font-emphasis uppercase',
+          entity === 'site'
+            ? 'border-control-line text-ink-2 rounded-mark border'
+            : 'bg-mark-ink text-on-ink',
+          placement === 'header' ? 'size-full' : spec.image,
+        )}
+      >
+        {letter}
+      </span>
+    </MarkFrame>
   );
 }

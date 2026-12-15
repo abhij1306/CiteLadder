@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,36 +6,18 @@ import { Columns, Inline, Stack } from '@/components/ui/layout';
 import { Notice } from '@/components/ui/notice';
 import { StatusMark } from '@/components/ui/status-mark';
 import { Text } from '@/components/ui/typography';
-import { providerQueries } from '@/lib/api/providers';
 import type { LogicalEngine, ProviderConnection } from '@citeladder/contracts';
-import {
-  buildEngineCards,
-  buildProviderGroups,
-  isVerified,
-  transportForEngine,
-  type ProviderGroup,
-} from '@/lib/providers/catalog';
+import { isVerified, transportForEngine, type ProviderGroup } from '@/lib/providers/catalog';
 import { useProviderConnection } from '@/lib/providers/use-provider-connection';
-import { useActiveWorkspaceId, useWorkspaceCapability } from '@/lib/project/project-context';
+import { useProviderGroups } from '@/lib/providers/use-provider-groups';
+import { useWorkspaceCapability } from '@/lib/project/project-context';
 
 type ConnectionState = ReturnType<typeof useProviderConnection>;
 
 type RowProps = Readonly<{ engine: LogicalEngine; ready: boolean; lead?: ReactNode }>;
 
 export function ProviderKeyRow({ engine, ready, lead }: RowProps) {
-  const catalogQuery = useQuery(providerQueries.catalog());
-  const workspaceId = useActiveWorkspaceId();
-  const connectionsQuery = useQuery({
-    ...providerQueries.connections(workspaceId),
-    enabled: workspaceId !== null,
-  });
-  const statesQuery = useQuery({
-    ...providerQueries.states(workspaceId),
-    enabled: workspaceId !== null,
-  });
-  const groups = buildProviderGroups(
-    buildEngineCards(catalogQuery.data, statesQuery.data?.providers),
-  );
+  const { catalogQuery, connectionsQuery, groups } = useProviderGroups();
   const transport = transportForEngine(groups, engine);
   const group = groups.find((candidate) => candidate.transport === transport);
   if (catalogQuery.isError || connectionsQuery.isError) {

@@ -14,6 +14,7 @@ import {
   formatMean,
   formatPercent,
   formatDisplayTimestamp,
+  formattedText,
   type Formatted,
 } from '@/lib/format';
 import type {
@@ -102,6 +103,8 @@ export function formatWholePercent(value: number | null): Formatted {
   if (value === null || Number.isNaN(value)) return absent();
   return `${Math.round(value)}%`;
 }
+
+export const wholePercentAxis = (value: number) => formattedText(formatWholePercent(value));
 
 export { formatScore } from '@/lib/format';
 

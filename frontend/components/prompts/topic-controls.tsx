@@ -123,6 +123,7 @@ export function AddTopicDialog({
             Cancel
           </Button>
           <Button type="submit" form={formId} disabled={isCreating || !name.trim()}>
+            <Icon icon={Plus} />
             Add topic
           </Button>
         </>

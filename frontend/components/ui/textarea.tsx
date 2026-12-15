@@ -7,14 +7,16 @@ import {
   type Ref,
 } from 'react';
 
-import { FIELD_EDGE } from '@/components/ui/input';
+import { FIELD_EDGE, FIELD_TYPE } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
-const textareaClasses =
-  'text-ink placeholder:text-ink-placeholder text-body block w-full rounded-control border disabled:cursor-not-allowed';
+const textareaClasses = cn(
+  FIELD_TYPE,
+  'placeholder:text-ink-placeholder block w-full rounded-control border disabled:cursor-not-allowed',
+);
 
 const fieldClasses = cn(
-  'focus-input disabled:bg-raised-2 disabled:text-ink-2 app:disabled:opacity-disabled field-sizing-content min-h-[calc(var(--field-min-rows)_*_1lh_+_1rem_+_2px)] max-h-[calc(var(--field-max-rows)_*_1lh_+_1rem_+_2px)] resize-none px-3 py-2 transition-field duration-fast app:duration-fast',
+  'focus-input site:disabled:text-ink-2 site:disabled:bg-raised-2 field-sizing-content min-h-[calc(var(--field-min-rows)_*_1lh_+_1rem_+_2px)] max-h-[calc(var(--field-max-rows)_*_1lh_+_1rem_+_2px)] resize-none px-3 py-2 transition-field duration-fast app:duration-fast',
   FIELD_EDGE,
 );
 

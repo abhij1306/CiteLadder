@@ -1,7 +1,6 @@
 import type { z } from 'zod';
 
 import { Absence } from '@/components/ui/absence';
-import { TextLink } from '@/components/ui/text-link';
 import { BrandMark } from '@/components/ui/brand-mark';
 import { ClampText } from '@/components/ui/clamp-text';
 import { StateBlock } from '@/components/ui/state-block';
@@ -22,6 +21,7 @@ import {
   type PageEntity,
 } from '@/lib/visibility/source-pages';
 import { sinceLabel } from '@/lib/visibility/sources';
+import { QuietLink } from '@/components/ui/actions';
 
 type Page = NonNullable<z.infer<typeof visibilitySourceUrlSchema>['page']>;
 type Mark = { logoUrl: string | null; websiteUrl: string | null };
@@ -140,19 +140,12 @@ function GetListed({ url, actionId }: Readonly<{ url: string; actionId: string |
   if (actionId)
     return (
       <>
-        <TextLink text="link" underline="hover" box="go" href={agentHandoffHref({ actionId })}>
-          Draft the request
-        </TextLink>
-        <TextLink text="link" underline="hover" box="go" href={`/actions/${actionId}`}>
-          Open the Action
-        </TextLink>
+        <QuietLink href={agentHandoffHref({ actionId })}>Draft the request</QuietLink>
+        <QuietLink href={`/actions/${actionId}`}>Open the Action</QuietLink>
       </>
     );
   return (
-    <TextLink
-      text="link"
-      underline="hover"
-      box="go"
+    <QuietLink
       href={agentHandoffHref({
         targetUrl: url,
         skillId: 'earned_authority',
@@ -160,6 +153,6 @@ function GetListed({ url, actionId }: Readonly<{ url: string; actionId: string |
       })}
     >
       Draft a request to be listed
-    </TextLink>
+    </QuietLink>
   );
 }

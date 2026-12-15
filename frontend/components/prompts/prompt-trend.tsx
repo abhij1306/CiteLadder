@@ -7,13 +7,13 @@ import { AreaChart } from '@/components/ui/area-chart';
 import { TableCell, TableCellLines, TableRow } from '@/components/ui/table';
 import { TextLink } from '@/components/ui/text-link';
 import { useDisplayTimeZone } from '@/lib/display-timezone';
-import { formatCount, formatDisplayDate, formatPercent, formattedText } from '@/lib/format';
+import { formatCount, formatDisplayDate, formatPercent } from '@/lib/format';
 import {
   implementationEvents,
   mentionRatePoints,
   ownedCitationValues,
 } from '@/lib/prompts/history';
-import { formatWholePercent } from '@/lib/visibility/dashboard';
+import { wholePercentAxis } from '@/lib/visibility/dashboard';
 import type { PromptHistory } from '@citeladder/contracts';
 
 import { NO_ANSWERS, NOT_MEASURED } from './prompt-figures';
@@ -36,7 +36,7 @@ export function PromptTrend({ history }: Readonly<{ history: PromptHistory }>) {
         events={implementationEvents(history.implementations, timeZone)}
         eventsLabel="Marked implemented"
         yMax={100}
-        yFormat={(value) => formattedText(formatWholePercent(value))}
+        yFormat={wholePercentAxis}
         lonePoint="plot"
       />
       <RunData points={points} />

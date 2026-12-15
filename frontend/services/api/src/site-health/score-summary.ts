@@ -29,7 +29,7 @@ export async function lockProfile(db: Database, crawl: Crawl) {
     .executeTakeFirstOrThrow();
 }
 
-function evaluationsById(db: Database, crawl: Crawl, ids: string[], siteOnly = false) {
+function evaluationRows(db: Database, crawl: Crawl) {
   return db
     .selectFrom('site_rule_evaluations')
     .select([
@@ -53,9 +53,12 @@ function evaluationsById(db: Database, crawl: Crawl, ids: string[], siteOnly = f
       sql<unknown>`case when 'aeo_readiness' = any(score_roles) then evidence end`.as('evidence'),
     ])
     .where('workspace_id', '=', crawl.workspace_id)
+    .orderBy('id');
+}
+
+function evaluationsById(db: Database, crawl: Crawl, ids: string[]) {
+  return evaluationRows(db, crawl)
     .where('id', '=', sql<string>`any(${ids}::uuid[])`)
-    .$if(siteOnly, (query) => query.where('scope', '=', 'site'))
-    .orderBy('id')
     .execute();
 }
 export type ProjectionEvaluation = Awaited<ReturnType<typeof evaluationsById>>[number];
@@ -133,11 +136,10 @@ async function batchTasks(db: Database, crawl: Crawl, ids: string[], rows: Analy
     .distinctOn(['crawl_id', 'site_url_id'])
     .where('workspace_id', '=', crawl.workspace_id)
     .where('crawl_id', '=', sql<string>`any(${crawlIds}::uuid[])`)
-    .where('task_kind', 'in', ['analyze', 'discover'])
+    .where('task_kind', '=', 'analyze')
     .where('site_url_id', '=', sql<string>`any(${ids}::uuid[])`)
     .orderBy('crawl_id')
     .orderBy('site_url_id')
-    .orderBy(sql`task_kind = 'analyze'`, 'desc')
     .orderBy('generation', 'desc')
     .orderBy('id', 'desc')
     .execute();
@@ -164,13 +166,20 @@ async function eachBatch(
   }
 }
 
-async function sharedSiteEvaluations(db: Database, crawl: Crawl) {
-  const shared = new Map<string, ProjectionEvaluation>();
-  await eachBatch(db, crawl, async (_ids, rows) => {
-    const named = [...new Set(rows.flatMap((row) => row.source_evaluation_ids ?? []))];
-    for (const row of await evaluationsById(db, crawl, named, true)) shared.set(row.id, row);
-  });
-  return [...shared.values()].sort((a, b) => compareText(a.id, b.id));
+function sharedSiteEvaluations(db: Database, crawl: Crawl) {
+  return evaluationRows(db, crawl)
+    .where('scope', '=', 'site')
+    .where(
+      'id',
+      'in',
+      sql<string>`(select unnest(p.source_evaluation_ids) from site_page_analyses p
+        join monitored_site_urls m on m.workspace_id = p.workspace_id
+          and m.project_id = p.project_id and m.site_url_id = p.site_url_id and m.active
+        where p.workspace_id = ${crawl.workspace_id} and p.project_id = ${crawl.project_id}
+          and p.status = 'completed'
+          and p.id in (select v.analysis_id from (${pageAuditsSql(crawl)}) v))`,
+    )
+    .execute();
 }
 
 const TASK_ENDED = new Set(['succeeded', 'failed', 'cancelled']);

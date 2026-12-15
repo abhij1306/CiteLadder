@@ -51,13 +51,16 @@ function gate(totals: Record<'eligible' | 'blocked' | 'unknown' | 'excluded', nu
   return order.find((state) => totals[state] > 0) ?? 'unknown';
 }
 
-async function latestAttempts(db: Database, crawl: Crawl, taskIds: string[]) {
-  if (!taskIds.length) return new Map<string, { id: string; status_code: number | null }>();
+async function latestAttempts(db: Database, crawl: Crawl, tasks: Task[]) {
+  if (!tasks.length) return new Map<string, { id: string; status_code: number | null }>();
+  const crawlIds = [...new Set(tasks.map((row) => row.crawl_id))];
+  const taskIds = tasks.map((row) => row.id);
   const attempts = await db
     .selectFrom('site_fetch_attempts')
     .select(['id', 'task_id', 'status_code'])
     .distinctOn('task_id')
     .where('workspace_id', '=', crawl.workspace_id)
+    .where('crawl_id', '=', sql<string>`any(${crawlIds}::uuid[])`)
     .where('task_id', '=', sql<string>`any(${taskIds}::uuid[])`)
     .orderBy('task_id')
     .orderBy('attempt_number', 'desc')
@@ -91,9 +94,9 @@ export class EligibilityFold {
     this.crawler = crawler;
   }
   async add(db: Database, crawl: Crawl, batch: EligibilityBatch) {
-    const taskIds = [...batch.tasks.values()].map((row) => row.id);
-    const attempts = await latestAttempts(db, crawl, taskIds);
-    this.taskIds.push(...taskIds);
+    const tasks = [...batch.tasks.values()];
+    const attempts = await latestAttempts(db, crawl, tasks);
+    this.taskIds.push(...tasks.map((row) => row.id));
     this.attemptIds.push(...[...attempts.values()].map((row) => row.id));
     const crawler = this.crawler;
     for (const id of batch.selectedIds) {

@@ -191,7 +191,7 @@ describe('Actions', () => {
     ]);
   });
 
-  it('draws one empty state with Create action for a project that never had an action, and the filters once one is set', async () => {
+  it('draws one empty state with Create action under the filters for a project that never had an action', async () => {
     serve();
     mswServer.use(
       http.get(`/api/v1/projects/${PROJECT}/actions/tree`, () =>
@@ -209,8 +209,9 @@ describe('Actions', () => {
     );
     const empty = renderActions();
     expect(await screen.findByRole('heading', { name: 'No actions yet' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Create action' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: /^Status: / })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Create action' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /^Status: / })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Accept actions' })).toBeDisabled();
     empty.unmount();
 
     renderActions('/actions?impact=high');

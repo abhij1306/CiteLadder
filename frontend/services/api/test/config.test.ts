@@ -92,7 +92,7 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ APP_ENV: 'test', INTEGRATION_LEASE_TTL_SECONDS: '0' })).toThrow(
       ConfigError,
     );
-    expect(() => loadConfig({ APP_ENV: 'test', RUNNER_DB_POOL_SIZE: '5' })).toThrow(ConfigError);
+    expect(() => loadConfig({ APP_ENV: 'test', RUNNER_DB_POOL_SIZE: '9' })).toThrow(ConfigError);
     expect(() =>
       loadConfig({ APP_ENV: 'test', ANALYTICS_HEARTBEAT_INTERVAL_SECONDS: '100000' }),
     ).toThrow('heartbeat_interval_seconds');

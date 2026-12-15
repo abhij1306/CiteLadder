@@ -7,6 +7,7 @@ import { acquireProjectLock } from '../prompts/locks.ts';
 import type { SourceScope } from './admission.ts';
 import type { ExtractedPage } from './extract.ts';
 import type { assessPage } from './assessment.ts';
+import type { ProviderFetch } from '../web-evidence/page-extract.ts';
 import { lockOwnedTask } from './task-fence.ts';
 
 type PageResponse = {
@@ -18,28 +19,19 @@ type PageResponse = {
   redirects: string[];
   headers: Record<string, string> | null;
 };
-export type FetchOutcome = { requestedUrl: string } & (
+export type FetchOutcome = { requestedUrl: string; via: ProviderFetch | null } & (
   | { outcome: 'inspected'; response: PageResponse }
-  | { outcome: 'failed'; reason: string; response: PageResponse | null }
-  | { outcome: 'blocked'; reason: 'robots_disallowed' }
+  | {
+      outcome: 'failed' | 'blocked';
+      reason: string;
+      status: number | null;
+      response: PageResponse | null;
+    }
 );
 function fetchFacts(fetch: FetchOutcome) {
-  switch (fetch.outcome) {
-    case 'inspected':
-      return { response: fetch.response, reason: null, robots: 'allowed' };
-    case 'failed':
-      return { response: fetch.response, reason: fetch.reason, robots: failedRobots(fetch) };
-    case 'blocked':
-      return { response: null, reason: fetch.reason, robots: 'disallowed' };
-    default: {
-      const unknownFetch: never = fetch;
-      throw new Error(`Unknown fetch outcome: ${JSON.stringify(unknownFetch)}`);
-    }
-  }
-}
-function failedRobots(fetch: { reason: string; response: PageResponse | null }) {
-  if (fetch.response) return 'allowed';
-  return fetch.reason === 'robots_unavailable' ? 'unavailable' : null;
+  return fetch.outcome === 'inspected'
+    ? { response: fetch.response, reason: null, status: fetch.response.status }
+    : { response: fetch.response, reason: fetch.reason, status: fetch.status };
 }
 const strength = policy.source_pages.format_method_strength;
 const rank = (method: string | null) => {
@@ -59,7 +51,7 @@ type InspectionInput = {
 };
 export function recordInspection(db: Database, task: QueueTask, input: InspectionInput) {
   const { scope, pageId, lease, fetch, auditId, roster, extracted, assessment } = input;
-  const { response, reason, robots } = fetchFacts(fetch);
+  const { response, reason, status } = fetchFacts(fetch);
   return db.transaction().execute(async (trx) => {
     if (!(await lockOwnedTask(trx, task))) return null;
     const audit = await trx
@@ -106,13 +98,15 @@ export function recordInspection(db: Database, task: QueueTask, input: Inspectio
         audit_id: auditId,
         requested_url: fetch.requestedUrl,
         final_url: response?.finalUrl ?? '',
-        status_code: response?.status ?? null,
+        status_code: status,
         content_type: response?.type ?? null,
         charset: response?.charset ?? null,
         body_bytes: response?.bytes ?? 0,
         redirect_chain: response?.redirects.length ? JSON.stringify(response.redirects) : null,
         redacted_headers: response?.headers ? JSON.stringify(response.headers) : null,
-        robots_state: robots,
+        robots_state: null,
+        fetch_provider: fetch.via?.provider ?? null,
+        fetch_driver: fetch.via?.driver ?? null,
         outcome: fetch.outcome,
         outcome_reason: reason,
         content_hash: extracted?.content_hash ?? null,

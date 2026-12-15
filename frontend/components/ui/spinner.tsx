@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils';
+import { textRoleClass } from '@/components/ui/text-role';
 
 const SPINNER_TONE = { accent: 'text-accent', inherit: undefined } as const;
 
@@ -28,7 +29,7 @@ export function Spinner({
         aria-hidden
         className="animate-busy-ring block size-3.5 shrink-0 rounded-full border-2 border-current border-t-transparent"
       />
-      {label && showLabel ? <span className="text-body text-ink-2">{label}</span> : null}
+      {label && showLabel ? <span className={textRoleClass('description')}>{label}</span> : null}
     </Root>
   );
 }

@@ -186,13 +186,17 @@ const pastAnswer = (n: number, search: PromptAnswer['search']): PromptAnswer => 
 });
 
 it('shows the not-found state for a prompt the API cannot find, and an error for any other failure', async () => {
-  getPromptHistory.mockRejectedValueOnce(new ApiError('Prompt not found', 404, '{}'));
+  getPromptHistory.mockRejectedValueOnce(
+    new ApiError({ message: 'Prompt not found', status: 404, body: '{}' }),
+  );
   const notFound = renderScreen();
   expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
   expect(screen.queryByText("Couldn't load this prompt")).toBeNull();
   notFound.unmount();
 
-  getPromptHistory.mockRejectedValueOnce(new ApiError('Server error', 500, '{}'));
+  getPromptHistory.mockRejectedValueOnce(
+    new ApiError({ message: 'Server error', status: 500, body: '{}' }),
+  );
   renderScreen();
   expect(await screen.findByText("Couldn't load this prompt")).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Page not found' })).toBeNull();
@@ -228,9 +232,11 @@ it('reads Past answers under the strip filters, keeping an unreported search apa
   const bold = [...table.querySelectorAll('tbody strong')].map((name) => name.textContent);
   expect(bold).toEqual(['Acme, named first']);
   expect(listPromptExecutions).toHaveBeenCalledWith(
-    expect.objectContaining({ projectId: PROJECT }),
-    PROMPT,
-    { engine: 'claude', brand: 'Globex', cited: true, search: 'used', limit: 10 },
+    {
+      scope: expect.objectContaining({ projectId: PROJECT }),
+      promptId: PROMPT,
+      params: { engine: 'claude', brand: 'Globex', cited: true, search: 'used', limit: 10 },
+    },
     expect.anything(),
   );
   for (const set of [/^Brand named: /, 'Cited: Cited', 'Search used: Yes'])
@@ -238,9 +244,7 @@ it('reads Past answers under the strip filters, keeping an unreported search apa
   expect(screen.getByRole('button', { name: /^Engine: / })).toBeVisible();
   expect(screen.getByRole('button', { name: /^Period/ })).toBeVisible();
   expect(getPromptHistory).toHaveBeenCalledWith(
-    PROJECT,
-    PROMPT,
-    { engine: 'claude' },
+    { projectId: PROJECT, promptId: PROMPT, params: { engine: 'claude' } },
     expect.anything(),
   );
 });
@@ -260,9 +264,7 @@ it('charts the prompt over time with declared work marked, and hands off to its 
   expect(marked.textContent).toMatch(/^Marked implemented .+: reviews\.example\/crm$/);
   expect(screen.getByText('Marked implemented')).toBeVisible();
   expect(getPromptHistory).toHaveBeenCalledWith(
-    PROJECT,
-    PROMPT,
-    { market: undefined },
+    { projectId: PROJECT, promptId: PROMPT, params: { market: undefined } },
     expect.anything(),
   );
   expect(screen.getByRole('link', { name: 'reviews.example/crm' })).toHaveAttribute(
@@ -376,9 +378,7 @@ it('reads the market from the address and keeps a run without answers unavailabl
 
   const figures = within(await screen.findByRole('group', { name: 'Latest measurement' }));
   expect(getPromptHistory).toHaveBeenCalledWith(
-    PROJECT,
-    PROMPT,
-    { market: RUN(7) },
+    { projectId: PROJECT, promptId: PROMPT, params: { market: RUN(7) } },
     expect.anything(),
   );
   expect(

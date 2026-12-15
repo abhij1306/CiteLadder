@@ -2,13 +2,10 @@ import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
 import { policy } from '../src/config.ts';
-import { extractPageFacts, factSettings } from '../src/site-health/analysis/facts.ts';
 import { parseSitemapAsync } from '../src/site-health/analysis/off-thread.ts';
-import { discoveryLinks } from '../src/site-health/discovery-links.ts';
 import { routePageKind } from '../src/site-health/routes.ts';
 import { admittedUrls } from '../src/site-health/sitemap-walk.ts';
 import { classifyUrlAdmission, listedAdmission } from '../src/site-health/url-admission.ts';
-import { document } from '../src/web-evidence/html.ts';
 import {
   parseSitemap,
   SitemapCollector,
@@ -165,82 +162,6 @@ it('keeps a public-suffix sibling outside the root site', () => {
       reason: 'out_of_scope',
     });
   }
-});
-
-describe('discovery links', () => {
-  it('keeps in-scope, canonical, first-seen links in order and repairs an encoded tracking query', () => {
-    const root = document(
-      Buffer.from(
-        '<title> Home </title><a href="#top">x</a><a href="mailto:a@b">x</a>' +
-          '<a href="/a">a</a><a href="/a#again">dup</a><a href="https://other.test/x">out</a>' +
-          '<a href="/p%3Futm_source%3Dnews">p</a><a href="/b">b</a><a href="/c">c</a>',
-      ),
-    );
-    const { title, links } = discoveryLinks(root, 'https://example.test/', scope, 3);
-    expect(title).toBe('Home');
-    expect(links.map((link) => [link.admission.url, link.ordinal, link.rewriteReason])).toEqual([
-      ['https://example.test/a', 0, ''],
-      ['https://example.test/p', 1, policy.site_health.crawl.link_rewrite.reason],
-      ['https://example.test/b', 2, ''],
-    ]);
-  });
-
-  it('resolves relative links against the document base, not the page URL', () => {
-    const root = document(
-      Buffer.from(
-        '<head><base href="/shop/"></head><a href="boots">b</a><a href="/about">a</a>' +
-          '<a href="../blog/news">n</a>',
-      ),
-    );
-    const { links } = discoveryLinks(root, 'https://example.test/blog/post', scope, 10);
-    expect(links.map((link) => link.admission.url)).toEqual([
-      'https://example.test/shop/boots',
-      'https://example.test/about',
-      'https://example.test/blog/news',
-    ]);
-  });
-
-  it('discovers a tagged link once, as its clean target', () => {
-    const root = document(
-      Buffer.from(
-        '<a href="/products/net?srsltid=AfmBOo&utm_source=chatgpt.com">tagged</a>' +
-          '<a href="/products/net">clean</a>',
-      ),
-    );
-    const { links } = discoveryLinks(root, 'https://example.test/blogs/news/a', scope, 10);
-    expect(links.map((link) => link.admission.url)).toEqual(['https://example.test/products/net']);
-  });
-
-  it('reads anchors the fact extractor prunes, keeps reserved escapes, and decodes the declared charset', () => {
-    const root = document(
-      Buffer.from(
-        '<title>Café</title><a hidden href="/hidden">h</a><template><a href="/template">t</a></template>' +
-          '<a href="/items/%3Ffaq">q</a><a href="/items/%3Fsku%3D42">s</a><a href="/items/%2Fpart">p</a>',
-        'latin1',
-      ),
-      'ISO-8859-1',
-    );
-    const { title, links } = discoveryLinks(root, 'https://example.test/', scope, 10);
-    expect(title).toBe('Café');
-    expect(links.map((link) => [link.admission.url, link.rewriteReason])).toEqual([
-      ['https://example.test/hidden', ''],
-      ['https://example.test/template', ''],
-      ['https://example.test/items/%3Ffaq', ''],
-      ['https://example.test/items/%3Fsku%3D42', ''],
-      ['https://example.test/items/%2Fpart', ''],
-    ]);
-  });
-
-  it('shares one parse with fact extraction without escaping the fact byte cap', () => {
-    const prefix = '<html><body><p>within budget</p>';
-    const body = Buffer.from(`${prefix}<a href="/beyond">outside budget</a></body></html>`);
-    const root = document(body);
-    expect(discoveryLinks(root, 'https://example.test/', scope, 10).links).toHaveLength(1);
-    const settings = { ...factSettings({}), maxHtmlBytes: prefix.length };
-    const facts = extractPageFacts(body, { finalUrl: 'https://example.test/' }, settings, root);
-    expect(facts.extraction.truncated).toBe(true);
-    expect(facts.body.text).not.toContain('outside budget');
-  });
 });
 
 describe('sitemaps', () => {

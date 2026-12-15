@@ -4,7 +4,7 @@ import {
   MODE_HOMES,
   navDestinations,
 } from '@/lib/navigation/app-routes';
-import { ICONS, type IconGlyph } from '@/lib/icons';
+import { ICONS, type IconGlyph } from '@/lib/icons-shell';
 import type { NavDestination } from '@/lib/navigation/route-types';
 
 export type NavItem = Omit<NavDestination, 'icon'> & { icon: IconGlyph };

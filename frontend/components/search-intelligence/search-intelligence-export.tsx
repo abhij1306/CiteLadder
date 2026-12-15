@@ -15,7 +15,7 @@ export function SearchIntelligenceExport({
   params,
 }: Readonly<{
   dataset: SearchIntelligenceDataset;
-  params: Parameters<typeof searchIntelligenceApi.rows>[3];
+  params: Parameters<typeof searchIntelligenceApi.rows>[0]['params'];
 }>) {
   const { workspaceId, projectId } = useProjectScope();
   const controller = useRef<AbortController | null>(null);
@@ -28,10 +28,8 @@ export function SearchIntelligenceExport({
       let cursor: string | undefined;
       do {
         const saved = await /* NOSONAR */ searchIntelligenceApi.rows(
-          projectId,
-          dataset.id,
+          { projectId, datasetId: dataset.id, params: { ...params, cursor, limit: 200 } },
           { workspaceId, signal },
-          { ...params, cursor, limit: 200 },
         );
         exported.push(...saved.rows);
         cursor = saved.next_cursor ?? undefined;

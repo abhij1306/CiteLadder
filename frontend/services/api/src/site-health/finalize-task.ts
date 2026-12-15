@@ -18,6 +18,7 @@ import {
   lockSiteTask,
   settleTask,
   type Crawl,
+  type CrawlLock,
   type HeldTask,
   type SiteTaskContext,
 } from './site-task.ts';
@@ -40,12 +41,13 @@ async function commit(
     mode: Mode;
     body: (trx: Database, held: HeldTask) => Promise<void>;
     durable?: boolean;
+    crawl?: CrawlLock;
   },
 ) {
-  const { mode, body, durable } = step;
+  const { mode, body, durable, crawl } = step;
   ctx.signal.throwIfAborted();
   const run = async (trx: Database) => {
-    const held = await lockSiteTask(trx, ctx, claimed, { task: 'keyShare' });
+    const held = await lockSiteTask(trx, ctx, claimed, { task: 'keyShare', crawl });
     if (!held) throw new Abandoned();
     if (modeOf(held.crawl) !== mode) throw new Stopped();
     await body(trx, held);
@@ -141,16 +143,14 @@ export async function runFinalize(ctx: SiteTaskContext, claimed: SiteTask) {
       await markDuplicates(trx, held.crawl, aliases);
       const pending = await stillPending(trx, held.crawl, batch);
       if (mode === 'drained')
-        await insertEvaluations(
-          trx,
-          held.crawl,
-          await freshEvaluations(trx, held.crawl, pending, prepared),
-        );
+        await insertEvaluations(trx, held.crawl, {
+          groups: await freshEvaluations(trx, held.crawl, pending, prepared),
+        });
       sources ??= await crawlSiteSources(trx, held.crawl);
       await appendFinalRevisions(trx, held.crawl, pending, sources);
       await syncIssueCurrency(trx, held.crawl, pending);
     };
-    const committed = await commit(ctx, claimed, { mode, body: write }); // NOSONAR
+    const committed = await commit(ctx, claimed, { mode, body: write, crawl: 'share' }); // NOSONAR
     if (!committed) return;
     aliases = [];
     siteSources = sources;

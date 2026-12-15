@@ -1,5 +1,13 @@
+import {
+  dedentLinks,
+  foldCarousels,
+  rejoinFragments,
+  resolveRelativeLinks,
+  titleLists,
+} from './cloro-prose.ts';
+
 const ITEM = /^(\d+)\.\s+(\S.*)$/;
-const PRICE = /^#{1,3}\s+([$€£¥₹]\s?\d.*)$/;
+const PRICE = /^(?:#{1,3}\s+)?([$€£¥₹]\s?\d.*)$/;
 const LINK_ONLY = /^(\[[^\]]+\]\([^)]+\)\s*)+$/;
 const MAX_LABELS = 2;
 const MAX_DETAILS = 2;
@@ -11,9 +19,15 @@ const isFenceLine = (line: string) => FENCE_LINE.test(line);
 
 class Blocks {
   readonly #raw: string[];
+  readonly #gaps: string[];
   at = 0;
   constructor(markdown: string) {
-    this.#raw = markdown.split(/\n{2,}/);
+    const parts = markdown.split(/(\n{2,})/);
+    this.#raw = parts.filter((_part, index) => index % 2 === 0);
+    this.#gaps = parts.filter((_part, index) => index % 2 === 1);
+  }
+  get gap() {
+    return this.#gaps[this.at] ?? '';
   }
   get current() {
     return (this.#raw[this.at] ?? '').trim();
@@ -46,7 +60,11 @@ function takeWhile(blocks: Blocks, keep: (block: string) => boolean, max: number
 }
 
 const isTitle = (block: string) =>
-  isDetail(block) && block.length <= MAX_TITLE && !/[.:!?]$/.test(block) && !BULLETS.test(block);
+  isDetail(block) &&
+  !PRICE.test(block) &&
+  block.length <= MAX_TITLE &&
+  !/[.:!?]$/.test(block) &&
+  !BULLETS.test(block);
 
 function namedCard(blocks: Blocks) {
   const start = blocks.at;
@@ -96,18 +114,20 @@ function unwrapWidgetLine(line: string) {
 }
 
 function cleanProse(markdown: string) {
-  return markdown
+  const lines = markdown
     .split('\n')
     .flatMap((line) => unwrapWidgetLine(line) ?? [])
     .join('\n')
     .replaceAll(GLUED_LINKS, '$1 · ');
+  const blocks = resolveRelativeLinks(lines).split(/\n{2,}/);
+  return dedentLinks(rejoinFragments(foldCarousels(blocks))).join('\n\n');
 }
 
 export function normalizeCloroMarkdown(markdown: string) {
   const cleaned = fencedParts(markdown)
     .map((part, index) => (index % 2 === 1 ? part : cleanProse(part)))
     .join('');
-  return foldProductCards(cleaned);
+  return foldProductCards(cleaned, /^#{1,6}\s/m.test(cleaned));
 }
 
 function fencedParts(markdown: string) {
@@ -128,30 +148,40 @@ function fencedParts(markdown: string) {
   return parts;
 }
 
-function foldProductCards(markdown: string) {
+function foldProductCards(markdown: string, hasHeadings: boolean) {
   const blocks = new Blocks(markdown);
-  const out: string[] = [];
+  const out: { text: string; gap: string | null }[] = [];
   let list: string[] = [];
   let fenced = false;
-  let folded = false;
+  const flush = () => {
+    if (list.length) out.push({ text: list.join('\n'), gap: null });
+    list = [];
+  };
   while (!blocks.done) {
     if (fenced || opensOrClosesFence(blocks.raw)) {
       if (opensOrClosesFence(blocks.raw)) fenced = !fenced;
-      if (list.length) out.push(list.join('\n'));
-      list = [];
-      out.push(blocks.takeRaw());
+      flush();
+      const gap = blocks.gap;
+      out.push({ text: blocks.takeRaw(), gap });
       continue;
     }
     const line = card(blocks) ?? namedCard(blocks);
     if (line) {
-      folded = true;
       list.push(line);
       continue;
     }
-    if (list.length) out.push(list.join('\n'));
-    list = [];
-    out.push(blocks.takeRaw());
+    flush();
+    out.push({ text: blocks.takeRaw(), gap: null });
   }
-  if (list.length) out.push(list.join('\n'));
-  return folded ? out.join('\n\n') : markdown;
+  flush();
+  const titled = titleLists(
+    out.map((block) => (block.gap === null ? block.text : '')),
+    hasHeadings,
+  );
+  return out
+    .map((block, index) => {
+      const text = block.gap === null ? (titled[index] ?? '') : block.text;
+      return index === out.length - 1 ? text : text + (block.gap || '\n\n');
+    })
+    .join('');
 }

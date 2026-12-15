@@ -263,6 +263,11 @@
     "recovery_hours": 23,
     "task_missing_code": "provider_task_missing",
     "out_of_credit_task_code": "INSUFFICIENT_CREDITS",
+    "task_failure_codes": {
+      "PROMPT_REFUSED": "content_filter",
+      "DELIVERY_DEADLINE_EXCEEDED": "timeout"
+    },
+    "deliver_within_minutes": 1380,
     "default_country": "US",
     "prompt_max_chars": 10000,
     "absent_answer_code": "no_ai_overview",
@@ -271,6 +276,7 @@
         "task_type": "CHATGPT",
         "query_field": "prompt",
         "answer_field": "",
+        "options": { "legacy": true },
         "include": {
           "markdown": true,
           "searchQueries": true
@@ -280,6 +286,7 @@
         "task_type": "CHATGPT",
         "query_field": "prompt",
         "answer_field": "",
+        "options": {},
         "include": {
           "markdown": true
         }
@@ -288,6 +295,7 @@
         "task_type": "GOOGLE",
         "query_field": "query",
         "answer_field": "aioverview",
+        "options": {},
         "include": {
           "aioverview": {
             "markdown": true
@@ -298,6 +306,7 @@
         "task_type": "AIMODE",
         "query_field": "prompt",
         "answer_field": "",
+        "options": {},
         "include": {
           "markdown": true
         }
@@ -306,6 +315,7 @@
         "task_type": "GEMINI",
         "query_field": "prompt",
         "answer_field": "",
+        "options": {},
         "include": {
           "markdown": true
         }
@@ -314,6 +324,7 @@
         "task_type": "BING_AIMODE",
         "query_field": "prompt",
         "answer_field": "",
+        "options": {},
         "include": {
           "markdown": true
         }
@@ -322,6 +333,7 @@
         "task_type": "META_AI",
         "query_field": "prompt",
         "answer_field": "",
+        "options": {},
         "include": {
           "markdown": true
         }

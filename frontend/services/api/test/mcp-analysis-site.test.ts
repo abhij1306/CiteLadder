@@ -169,7 +169,6 @@ it('reads AEO readiness and architecture apart from not measured, refusing anoth
           page_kind: 'home',
           parent_site_url_id: null,
           parent_source: 'unknown',
-          depth_from_home: 0,
         },
       ]),
       internal_linking: JSON.stringify({
@@ -179,11 +178,6 @@ it('reads AEO readiness and architecture apart from not measured, refusing anoth
         pages_with_incoming_percentage: 0,
       }),
       page_kinds: '[]',
-      structure_depth: JSON.stringify({
-        measured_page_count: 1,
-        unmeasured_page_count: 0,
-        buckets: [],
-      }),
       architecture_formula_version: 'fixture',
       archetype_policy_version: 'fixture',
       analyzer_version: 'fixture',

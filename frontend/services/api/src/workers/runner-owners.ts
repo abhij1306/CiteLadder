@@ -89,7 +89,7 @@ export async function runnerOwners(
   const analyticsSuspects = analytics(ANALYTICS_KIND_NAMES, 'only');
   const discovery = new DiscoveryWorker(db, { env });
   const integration = new IntegrationWorker(db, undefined, integrationSettings(env));
-  const agent = new AgentWorker(db, await createAgentBindings(db, env, config));
+  const agent = new AgentWorker(db, () => createAgentBindings(db, env, config));
   const audit = new AuditWorker(
     db,
     runtime,
@@ -104,6 +104,7 @@ export async function runnerOwners(
       signal,
       leaseDb,
       suspects,
+      upkeep: suspects === 'exclude',
     });
   const site = siteWorker('exclude');
   const siteSuspects = siteWorker('only');
@@ -157,6 +158,8 @@ export async function runnerOwners(
       {
         name: 'site-health',
         group: crawler,
+        lead: true,
+        upkeepMs: site.settings.backstopInterval * 1000,
         run: (canAdmit, peersDue) =>
           site.drain(Math.min(site.settings.concurrency, slots), canAdmit, peersDue),
         nextDue: () => site.nextDue(),

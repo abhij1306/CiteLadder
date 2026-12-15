@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 
-import { retainPreviousDataForScope } from '@/lib/api/query-client';
+import { keepScope } from '@/lib/api/query-client';
 import { visibilityQueries } from '@/lib/api/visibility-queries';
 import { useEngineCatalog } from '@/lib/providers/engines';
 import type { ActiveProjectScope } from '@/lib/project/active-project-scope';
@@ -32,8 +32,7 @@ export function useSurfaceRates({
     ...visibilityQueries.surfaceRates(requestScope, params),
     enabled:
       onInsights && surfaceEngine !== null && Boolean(activeRunId) && selectedRunIds?.length !== 0,
-    placeholderData: (data, query) =>
-      retainPreviousDataForScope(requestScope.projectId, data, query),
+    placeholderData: keepScope(requestScope.projectId),
   });
   return { surfaceEngine, surfaceRatesQuery };
 }

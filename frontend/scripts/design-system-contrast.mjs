@@ -113,6 +113,7 @@ const CONTRAST_PAIRS = [
   },
   { inks: [color('site-mark')], surfaces: [color('site-page')], minimum: 3, only: 'marketing' },
   { inks: [color('focus')], surfaces: APP_FILLS, minimum: 3, only: 'app' },
+  { inks: [text('faint')], surfaces: ['panel', 'raised'].map(color), minimum: 4.5, only: 'app' },
   { inks: [color('control-edge')], surfaces: APP_FILLS, minimum: 3, only: 'app' },
   {
     inks: [text('ink-placeholder')],
@@ -122,13 +123,7 @@ const CONTRAST_PAIRS = [
   },
   {
     inks: ['ink', 'ink-soft', 'ink-2'].map(text),
-    surfaces: [
-      'state-hover',
-      'state-pressed',
-      'state-selected',
-      'state-fill',
-      'state-fill-hover',
-    ].map(color),
+    surfaces: ['state-hover', 'state-pressed', 'state-selected', 'state-fill'].map(color),
     over: ['ground', 'panel', 'raised'].map(color),
     minimum: 4.5,
     only: 'app',

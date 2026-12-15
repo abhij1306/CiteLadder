@@ -11,7 +11,7 @@ import { recoverExpiredLeases } from '../src/site-health/lease-recovery.ts';
 import { crawlCadences } from '../src/site-health/refresh-cadence.ts';
 import { siteWorkerSettings } from '../src/site-health/runtime.ts';
 import { SiteHealthWorker } from '../src/workers/site-health-worker.ts';
-import { lockSiteTask } from '../src/site-health/site-task.ts';
+import { loadActiveCrawl, lockSiteTask } from '../src/site-health/site-task.ts';
 import { cancelCrawl } from '../src/site-health/controls.ts';
 import { liveScoreSummary } from '../src/site-health/live-score.ts';
 import { finalizeHash } from '../src/site-health/terminal-publication.ts';
@@ -264,7 +264,12 @@ it('finishes its leased batch and stops new claims once the budget expires or sh
   try {
     expect(await worker.runUntilIdle(new AbortController().signal, 0.01)).toBe(1);
     expect((await row(first)).status).toBe('succeeded');
-    expect((await row(remaining)).status).toBe('queued');
+    expect(await row(remaining)).toMatchObject({
+      status: 'retry_wait',
+      lease_owner: null,
+      attempt_count: 0,
+      result_artifact_id: null,
+    });
     const stop = new AbortController();
     stop.abort();
     expect(await worker.runUntilIdle(stop.signal)).toBe(0);
@@ -283,8 +288,13 @@ it('finishes its leased batch and stops new claims once the budget expires or sh
 
 it('refills a freed slot while a slow task is still running', async () => {
   const slow = await fixtures.task(await fixtures.crawl(), 'link_metrics', { priority: 100 });
-  await fixtures.task(await fixtures.crawl(), 'link_metrics', { priority: 90 });
+  const second = await fixtures.task(await fixtures.crawl(), 'link_metrics', { priority: 90 });
   const third = await fixtures.task(await fixtures.crawl(), 'link_metrics');
+  await db
+    .updateTable('site_crawl_tasks')
+    .set({ error_code: policy.task_queue.lease_expired_error })
+    .where('id', 'in', [slow, second, third])
+    .execute();
   const order: string[] = [];
   let releaseSlow: () => void = () => {};
   const slowDone = new Promise<void>((resolve) => {
@@ -293,6 +303,7 @@ it('refills a freed slot while a slow task is still running', async () => {
   const fallback = setTimeout(releaseSlow, 3000);
   const worker = new SiteHealthWorker(db, {
     settings,
+    suspects: 'only',
     executors: {
       link_metrics: async (_trx, _crawl, task) => {
         if (task.id === slow) {
@@ -315,11 +326,11 @@ it('refills a freed slot while a slow task is still running', async () => {
 
 it('opens another claim window while no peer of its group has work due', async () => {
   const run = async (peersDue: boolean) => {
-    const ids = await Promise.all(
-      [1, 2, 3].map(async () => fixtures.task(await fixtures.crawl(), 'link_metrics')),
-    );
+    const seed = await fixtures.crawl();
+    const ids = await Promise.all([1, 2, 3].map(() => fixtures.task(seed, 'link_metrics')));
     const worker = new SiteHealthWorker(db, {
       settings: { ...settings, claimWindow: 1e-9 },
+      taskScope: seed,
       executors: { link_metrics: async () => {} },
     });
     const claimed = await worker.drain(
@@ -331,7 +342,7 @@ it('opens another claim window while no peer of its group has work due', async (
       .updateTable('site_crawl_tasks')
       .set({ status: 'cancelled' })
       .where('id', 'in', ids)
-      .where('status', '=', 'queued')
+      .where('status', 'in', ['queued', 'retry_wait'])
       .execute();
     return claimed;
   };
@@ -339,11 +350,104 @@ it('opens another claim window while no peer of its group has work due', async (
   expect(await run(false)).toBe(3);
 });
 
+it('claims a buffered batch whose commits still fence on the lease, and hands the buffer back on abort', async () => {
+  const seed = await fixtures.crawl();
+  const ids = await Promise.all([1, 2, 3, 4].map(() => fixtures.task(seed, 'link_metrics')));
+  const abort = new AbortController();
+  const ran: string[] = [];
+  const held: Record<string, string> = {};
+  const worker = new SiteHealthWorker(db, {
+    settings,
+    taskScope: seed,
+    signal: abort.signal,
+    upkeep: false,
+    executors: {
+      link_metrics: async (_trx, _crawl, task) => {
+        ran.push(task.id);
+        const owned = await db
+          .selectFrom('site_crawl_tasks')
+          .select('id')
+          .where('id', 'in', ids)
+          .where('lease_owner', '=', worker.owner)
+          .where('id', '<>', task.id)
+          .execute();
+        const buffered = owned.find((row) => !ran.includes(row.id) && row.id !== held.expired)!.id;
+        if (ran.length === 1) {
+          held.expired = buffered;
+          await db
+            .updateTable('site_crawl_tasks')
+            .set({ lease_expires_at: sql<Date>`clock_timestamp() - interval '1 second'` })
+            .where('id', '=', buffered)
+            .execute();
+          return;
+        }
+        held.buffered = buffered;
+        abort.abort();
+      },
+    },
+  });
+  await worker.drain(1);
+  expect(ran).toHaveLength(2);
+  expect(ran).not.toContain(held.expired);
+  const [first, aborted] = ran;
+  const status = async (id: string) => {
+    const task = await row(id);
+    return [task.status, task.lease_owner, task.error_code];
+  };
+  expect(await status(first!)).toEqual(['succeeded', null, '']);
+  expect(await status(held.expired!)).toEqual(['running', worker.owner, '']);
+  expect((await status(aborted!)).slice(0, 2)).toEqual(['retry_wait', null]);
+  expect(await status(held.buffered!)).toEqual([
+    'retry_wait',
+    null,
+    policy.task_queue.runner_stopped_error,
+  ]);
+  await db
+    .updateTable('site_crawl_tasks')
+    .set({ status: 'cancelled' })
+    .where('id', 'in', ids)
+    .execute();
+});
+
+it('hands a buffered task back once its lease ages while every slot stays busy', async () => {
+  const seed = await fixtures.crawl();
+  const ids = await Promise.all([1, 2].map(() => fixtures.task(seed, 'link_metrics')));
+  const ran: string[] = [];
+  const handedBack: unknown[] = [];
+  const worker = new SiteHealthWorker(db, {
+    settings: { ...settings, lease: 1, heartbeat: 0.25 },
+    taskScope: seed,
+    upkeep: false,
+    executors: {
+      link_metrics: async (_trx, _crawl, task) => {
+        ran.push(task.id);
+        if (ran.length > 1) return;
+        const buffered = ids.find((id) => id !== task.id)!;
+        await vi.waitFor(
+          async () => {
+            const held = await row(buffered);
+            expect(held.lease_owner).toBeNull();
+            handedBack.push([held.status, held.attempt_count, held.error_code]);
+          },
+          { timeout: 3000, interval: 50 },
+        );
+      },
+    },
+  });
+  await worker.drain(1);
+  expect(handedBack).toEqual([['retry_wait', 0, policy.task_queue.runner_stopped_error]]);
+  await db
+    .updateTable('site_crawl_tasks')
+    .set({ status: 'cancelled' })
+    .where('id', 'in', ids)
+    .execute();
+});
+
 it('drains every bounded recovery batch before treating an empty claim as idle', async () => {
   const seed = await fixtures.crawl();
   const ids = await Promise.all([
     fixtures.task(seed, 'site_setup', { maximum: 1 }),
-    fixtures.task(seed, 'discover', { maximum: 1 }),
+    fixtures.task(seed, 'analyze', { maximum: 1 }),
   ]);
   for (const id of ids) await expired(id);
   const worker = new SiteHealthWorker(db, {
@@ -550,10 +654,7 @@ it('scores a running crawl as the mean of its tracked pages’ stored scores', a
         observed_url: siteUrlId,
         final_url: siteUrlId,
         content_type: 'text/html',
-        depth: 0,
         title: '',
-        rewrite_reason: '',
-        rewrite_version: '',
         value_kind: kind,
         value_priority: 0,
         created_at: new Date(),
@@ -608,7 +709,7 @@ it('refreshes a running crawl summary without overwriting one that settled meanw
     let refreshing: Promise<unknown> = Promise.resolve();
     await db.transaction().execute(async (trx) => {
       await sql`select id from site_crawls where id = ${seed.crawlId} for update`.execute(trx);
-      refreshing = lifecycle.reconcileAfterTask(db, task, cadence);
+      refreshing = lifecycle.reconcileAfterTask(db, task, { cadence });
       if (settle)
         await trx
           .updateTable('site_crawls')
@@ -632,8 +733,9 @@ it('renders the counters an active crawl persisted, probing an expired lease at 
   const seed = await fixtures.crawl('running');
   const page = await fixtures.analyzable(seed, '/persisted');
   const target = { workspace_id: seed.workspaceId, crawl_id: seed.crawlId };
+  const live = async () => (await loadActiveCrawl(db, target))!;
   const read = async () => crawlCounters(db, await crawlOf(seed.crawlId));
-  await persistLiveCounters(db, target);
+  await persistLiveCounters(db, await live());
   await fixtures.analyzable(seed, '/later');
   expect(await read()).toMatchObject({
     queued: 1,
@@ -659,8 +761,9 @@ it('renders the counters an active crawl persisted, probing an expired lease at 
     queued: 1,
     activity: { state: 'stalled', reason: 'expired_lease' },
   });
-  await persistLiveCounters(db, target);
+  await persistLiveCounters(db, await live());
   expect(await read()).toMatchObject({ queued: 1, running: 1 });
+  const stale = await live();
   await db
     .updateTable('site_crawls')
     .set({ status: 'completed' })
@@ -671,6 +774,6 @@ it('renders the counters an active crawl persisted, probing an expired lease at 
     .set({ status: 'cancelled' })
     .where('crawl_id', '=', seed.crawlId)
     .execute();
-  await persistLiveCounters(db, target);
+  await persistLiveCounters(db, stale);
   expect((await crawlOf(seed.crawlId)).live_counters).toMatchObject({ queued: 1, running: 1 });
 });

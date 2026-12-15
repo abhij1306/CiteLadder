@@ -335,8 +335,10 @@ describe('internal link judgment execution', () => {
       });
     await expect(admit()).rejects.toThrow('An internal link analysis is already running');
     await compensateTerminalTasks(db, { workspaceId: seed.workspaceId, taskIds: [taskId!] });
-    expect((await linkRun(db, scope, runId)).analysis?.state).toBe('failed');
-    await expect(admit()).rejects.toThrow('The crawl captured too few pages to link');
+    expect((await linkRun(db, scope, runId)).analysis).toMatchObject({
+      state: 'failed',
+      failure_reason: 'publication_failed',
+    });
     const rerun = await siteFixtures.sibling(seed, {
       configuration: JSON.stringify({ page_rerun: true }),
     });
@@ -345,6 +347,7 @@ describe('internal link judgment execution', () => {
       await expect(
         admitLinkRun(db, scope, seed.userId, { crawl_id: crawlId, idempotency_key: randomUUID() }),
       ).rejects.toThrow('Completed crawl not found');
+    expect((await admit()).analysis?.state).toBe('queued');
   });
 
   it('terminal recovery settles unfinished pairs idempotently after lease sweep', async () => {

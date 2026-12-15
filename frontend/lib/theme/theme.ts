@@ -61,7 +61,7 @@ function resolve(preference: ThemePreference): Theme {
   return preference === 'system' ? systemTheme() : preference;
 }
 
-export function withoutTransitions(change: () => void) {
+function withoutTransitions(change: () => void) {
   const pause = document.createElement('style');
   pause.textContent = '*,*::before,*::after{transition:none!important}';
   document.head.append(pause);
@@ -69,16 +69,27 @@ export function withoutTransitions(change: () => void) {
   window.requestAnimationFrame(() => window.requestAnimationFrame(() => pause.remove()));
 }
 
+export function crossFadeTheme(change: () => void) {
+  const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? true;
+  const fade = still ? undefined : document.startViewTransition?.(() => withoutTransitions(change));
+  if (!fade) withoutTransitions(change);
+}
+
 function apply() {
   const theme = resolve(storedPreference());
   const root = document.documentElement;
-  if (root.dataset.theme !== theme) {
-    withoutTransitions(() => {
-      root.dataset.theme = theme;
-      document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', theme);
-    });
+  const notify = () => {
+    for (const listener of listeners) listener();
+  };
+  if (root.dataset.theme === theme) {
+    notify();
+    return;
   }
-  for (const listener of listeners) listener();
+  crossFadeTheme(() => {
+    root.dataset.theme = theme;
+    document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', theme);
+    notify();
+  });
 }
 
 export function setThemePreference(preference: ThemePreference) {

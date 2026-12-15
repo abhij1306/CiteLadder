@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import type { IconGlyph } from '@/lib/icons';
+import type { IconGlyph } from '@/lib/icons-shell';
 import { TEXT_TONE_CLASS, type TextTone } from '@/components/ui/text-role';
 import { cn } from '@/lib/utils';
 
@@ -19,7 +19,7 @@ type IconSize = keyof typeof ICON_SIZE;
 
 const ICON_FLAGS = [
   ['muted', 'opacity-muted'],
-  ['dim', 'opacity-[70%]'],
+  ['dim', 'opacity-dim'],
   ['flipOnOpen', 'turn group-data-[state=open]:rotate-180 motion-reduce:transition-none'],
   ['revealOnHover', 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'],
   ['turnOnOpen', 'group-open:rotate-90'],
