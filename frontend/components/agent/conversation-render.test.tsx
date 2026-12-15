@@ -44,9 +44,7 @@ describe('A polled chat', () => {
     const onDocument = () => {
       documentRenders += 1;
     };
-    const { rerender } = renderWithProviders(<PolledChat chat={first} onDocument={onDocument} />, {
-      entitlement: { grants: ['agent'] },
-    });
+    const { rerender } = renderWithProviders(<PolledChat chat={first} onDocument={onDocument} />);
     await screen.findByText(/^Skill: /);
     expect(screen.getByRole('region', { name: 'Document' })).toHaveTextContent('Saved result.');
     const before = documentRenders;

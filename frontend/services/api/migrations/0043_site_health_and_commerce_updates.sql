@@ -32,7 +32,6 @@ CREATE INDEX ix_commerce_answer_extractions_workspace_id
 CREATE INDEX ix_commerce_answer_extractions_project_id
   ON public.commerce_answer_extractions USING btree (project_id);
 
-REVOKE UPDATE, DELETE ON public.commerce_answer_extractions FROM citeladder_app;
 
 -- 0021_source_page_fetch_provenance.sql
 -- Source pages are fetched through a web-extract provider; each snapshot records which
@@ -248,8 +247,6 @@ BEGIN
                        WHEN 'site_issues' THEN ' WITH (' || analyze_early || ')'
                        ELSE ''
                    END);
-    -- The services reach rows only through the parent, whose grants apply.
-    EXECUTE format('REVOKE ALL ON public.%I FROM citeladder_app', part);
     -- The parent's workspace/crawl dependency; a partition does not inherit it.
     IF p_table IN ('site_fetch_artifacts', 'site_issues', 'site_url_observations') THEN
         EXECUTE format('CREATE STATISTICS public.%I (dependencies) ON workspace_id, crawl_id FROM public.%I',

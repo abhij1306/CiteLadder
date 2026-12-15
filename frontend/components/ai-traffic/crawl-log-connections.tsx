@@ -194,12 +194,7 @@ function SourcesRead({ model }: Readonly<{ model: CrawlModel }>) {
       />
     );
   if (!sources.data) return null;
-  return (
-    <CrawlLogAvailabilityNotice
-      availability={sources.data.availability}
-      workspaceId={model.workspaceId}
-    />
-  );
+  return <CrawlLogAvailabilityNotice availability={sources.data.availability} />;
 }
 
 function ConnectionsHead({
