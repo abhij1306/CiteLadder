@@ -1,4 +1,4 @@
-import type { McpSitePages, McpSiteSnapshot } from '@citeladder/contracts/mcp-app';
+import type { McpSiteSnapshot } from '@citeladder/contracts/mcp-app';
 import { robotsFactsSchema } from '@citeladder/contracts/site-health';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -19,7 +19,7 @@ import {
   currentRuleEvidence,
   pageRows,
 } from '../site-health/reads/page-rows.ts';
-import { isKnownRule } from '../site-health/reads/rules.ts';
+import { isKnownRule, ruleTitle } from '../site-health/reads/rules.ts';
 import { referenceSnippetSchema } from '../site-health/issue-catalog.ts';
 import { policy } from '../config.ts';
 
@@ -32,6 +32,14 @@ import { McpInputError, type Evidence, type ProjectRead } from './types.ts';
 import { isNonEmpty, lastOf } from '../lists.ts';
 
 type Page = { cursor?: string | null; limit?: number | null };
+
+const storedIssues = z.array(z.looseObject({ rule_id: z.string(), affected_pages: z.number() }));
+function recordedIssues(stored: unknown) {
+  const parsed = storedIssues.safeParse(stored);
+  return parsed.success
+    ? parsed.data.map((issue) => ({ ...issue, title: ruleTitle(issue.rule_id) }))
+    : null;
+}
 
 export async function siteSnapshot(
   { db, scope, origin }: ProjectRead,
@@ -66,7 +74,7 @@ export async function siteSnapshot(
       aeo: row.aeo_measurement_state,
       classification: row.classification_state,
     },
-    top_issues: row.top_issues,
+    top_issues: recordedIssues(row.top_issues),
     versions: {
       analyzer: row.analyzer_version,
       scoring: row.scoring_version,
@@ -449,7 +457,7 @@ export async function sitePages(
         row.analysis_id ? [reference('site_page', row.analysis_id)] : [],
       ),
     ],
-  } satisfies McpSitePages & Evidence;
+  };
 }
 
 function crawledPages({ db }: ProjectRead, crawl: ViewCrawl) {

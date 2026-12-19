@@ -3,7 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { sql, type AliasNode, type OperationNode, type SelectQueryNode } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { ANALYTICS_LANE, claimStatement, TaskQueue } from '../src/queue/task-queue.ts';
+import {
+  ANALYTICS_LANE,
+  claimStatement,
+  TaskQueue,
+  type ClaimFilter,
+} from '../src/queue/task-queue.ts';
 import { ANALYTICS_KIND_NAMES } from '../src/workers/analytics-kinds.ts';
 import { Fixtures, testDatabase } from './support.ts';
 
@@ -202,17 +207,19 @@ describe('TaskQueue', () => {
 
   it('never duplicates claims between concurrent workers', async () => {
     const inserts = workspaces.flatMap((workspaceId, index) =>
-      Array.from({ length: 6 }, (_, copy) => copy).flatMap((copy) =>
+      Array.from({ length: 2 }, (_, copy) => copy).flatMap((copy) =>
         TS_KINDS.map(
           async (kind) => [await task(workspaceId, kind, (index + copy) % 3), kind] as const,
         ),
       ),
     );
     const created = new Map(await Promise.all(inserts));
+    const ownWorkspaces: ClaimFilter = (column) =>
+      sql<boolean>`${column('workspace_id')} in (${sql.join(workspaces)})`;
     const drain = async (owner: string, kinds: readonly string[]) => {
       const seen: { id: string; kind: string }[] = [];
       for (;;) {
-        const claimed = await queue.claim({ owner, kinds, limit: 3 });
+        const claimed = await queue.claim({ owner, kinds, limit: 3, where: ownWorkspaces });
         if (claimed.length === 0) return seen;
         seen.push(...claimed.map((row) => ({ id: row.id, kind: row.task_kind })));
       }

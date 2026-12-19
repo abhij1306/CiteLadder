@@ -13,6 +13,7 @@ import { policy } from '../config.ts';
 import { componentSchemas } from '../openapi/components.ts';
 import { openApiDocument, type JsonSchema, type OpenApiDocument } from '../openapi/document.ts';
 import type { RouteContract } from '../openapi/routes.ts';
+import { ERROR_COMPONENTS, errorResponses, RATE_LIMIT_HEADERS } from './error-responses.ts';
 import { exampleOf } from './example.ts';
 import { docKey, OPERATION_DOCS } from './operation-docs.ts';
 
@@ -22,6 +23,17 @@ const PROJECT_PREFIX = `${policy.api.machine_prefix}/projects/{project_id}/`;
 function groupOf(path: string): string {
   if (!path.startsWith(PROJECT_PREFIX)) return 'projects';
   return path.slice(PROJECT_PREFIX.length).split('/')[0] ?? 'projects';
+}
+
+function operationIdOf(summary: string): string {
+  return summary
+    .replaceAll(/[’']/g, '')
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((word, index) =>
+      index === 0 ? word.toLowerCase() : `${word[0]?.toUpperCase()}${word.slice(1).toLowerCase()}`,
+    )
+    .join('');
 }
 
 const CONTRACT_NAMES = new Map<z.ZodType, string>();
@@ -42,6 +54,7 @@ export function publicApiDocument(routes: readonly RouteContract[]) {
   );
   const document: OpenApiDocument = openApiDocument(published, emit);
   const documented = new Set<string>();
+  const operationIds = new Set<string>();
   const json = (media: { schema: JsonSchema }, example: unknown) => ({
     'application/json': { ...media, example },
   });
@@ -57,18 +70,30 @@ export function publicApiDocument(routes: readonly RouteContract[]) {
           const doc = OPERATION_DOCS[key];
           if (!doc) throw new Error(`Public operation ${key} has no entry in operation-docs`);
           documented.add(key);
+          const operationId = operationIdOf(doc.summary);
+          if (operationIds.has(operationId))
+            throw new Error(`Public operations share the operationId ${operationId}`);
+          operationIds.add(operationId);
           const body = operation.requestBody?.content['application/json'];
           const responses = Object.fromEntries(
             Object.entries(operation.responses).map(([status, response]) => {
               const media = response.content?.['application/json'];
               const example = media && exampleOf(media.schema, { components, io: 'output' });
-              return [status, media ? { ...response, content: json(media, example) } : response];
+              return [
+                status,
+                {
+                  ...response,
+                  headers: RATE_LIMIT_HEADERS,
+                  ...(media ? { content: json(media, example) } : {}),
+                },
+              ];
             }),
           );
           return [
             method,
             {
               ...operation,
+              operationId,
               summary: doc.summary,
               description: doc.description,
               tags: [groupOf(path)],
@@ -83,7 +108,15 @@ export function publicApiDocument(routes: readonly RouteContract[]) {
                     },
                   }
                 : {}),
-              responses,
+              responses: {
+                ...responses,
+                ...errorResponses({
+                  method,
+                  path,
+                  parameters: operation.parameters ?? [],
+                  hasBody: body !== undefined,
+                }),
+              },
               security: [{ apiKey: [scope ?? 'read'] }],
               ...(scope ? { 'x-citeladder-scope': scope } : {}),
             },
@@ -100,7 +133,9 @@ export function publicApiDocument(routes: readonly RouteContract[]) {
     servers: [{ url: P.document.server_url }],
     security: [{ apiKey: [] }],
     components: {
-      schemas: components,
+      schemas: { ...components, ...ERROR_COMPONENTS.schemas },
+      headers: ERROR_COMPONENTS.headers,
+      responses: ERROR_COMPONENTS.responses,
       securitySchemes: {
         apiKey: {
           type: 'http',

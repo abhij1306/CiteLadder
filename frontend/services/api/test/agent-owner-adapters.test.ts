@@ -113,7 +113,7 @@ describe('Agent bindings to the evidence and Action owners', () => {
     const offered = agentTools(db);
     expect(named.size).toBeGreaterThan(0);
     expect([...named].filter((name) => !offered.has(name))).toEqual([]);
-    const chatOnly = ['list_projects', 'render_visibility', 'render_site_health', 'open_analytics'];
+    const chatOnly = ['list_projects', 'render_visibility', 'render_site_health'];
     expect(chatOnly.filter((name) => offered.has(name))).toEqual([]);
     const lacking = [...chatOnly];
     const described = offered.catalog().map((tool) => tool.description);
@@ -122,7 +122,7 @@ describe('Agent bindings to the evidence and Action owners', () => {
       text.startsWith('List the work CiteLadder recommends'),
     );
     expect(actions).toMatch(
-      /Pass action_id for one Action in full: [^.]+\. The update_action_status change kind accepts, declines or restores one\.$/u,
+      /or group_by for the grouped tree\. The update_action_status change kind accepts, declines or restores one\.$/u,
     );
     expect(sharedTools.definitions.read_actions.description).toContain('declare_implemented');
     const plugin = new URL('../../../../plugins/citeladder/skills/', import.meta.url);

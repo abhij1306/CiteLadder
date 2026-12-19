@@ -1249,6 +1249,8 @@ it("finds a crawled page by the address a person types and reads its copy, never
   expect(await call('read_page_text', { url: 'https://example.test/pric' })).toEqual({
     state: 'unavailable',
     reason: 'page_not_crawled',
+    meaning:
+      'The crawl has no page at that address; crawled_urls lists the nearest crawled addresses to try.',
     crawl_id: seed.crawlId,
     crawl_status: expect.any(String),
     crawled_urls: ['https://example.test/pricing', 'https://example.test/pricing-faq'],

@@ -12,6 +12,7 @@ import { siteTools } from './tools-site.ts';
 import { trafficTools } from './tools-traffic.ts';
 import { searchTools } from './tools-search.ts';
 import { appTools } from './tools-apps.ts';
+import { unavailableMeanings } from './unavailable-meanings.ts';
 
 export const definitions = {
   ...accountTools,
@@ -26,7 +27,6 @@ type ToolName = keyof typeof definitions;
 export const presentationTools: ReadonlySet<string> = new Set<ToolName>([
   'render_visibility',
   'render_site_health',
-  'open_analytics',
 ]);
 
 const FORMATS = new Set(['uuid', 'date', 'date-time']);
@@ -105,5 +105,13 @@ export async function dispatchTool(
   if (!parsed.success) throw new McpInputError(argumentProblem(parsed.error));
   const call = principalForCall(principal);
   const result = await definition.read({ db, principal: call, origin, maxBytes }, parsed.data);
-  return output.parse(plainJson(result));
+  const meaning =
+    result.state === 'unavailable' && typeof result.reason === 'string'
+      ? unavailableMeanings.get(result.reason)
+      : undefined;
+  const notes =
+    result.state !== 'unavailable' && parsed.data.cursor == null ? definition.notes : undefined;
+  return output.parse(
+    plainJson({ ...result, ...(meaning ? { meaning } : {}), ...(notes?.length ? { notes } : {}) }),
+  );
 }

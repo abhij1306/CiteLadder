@@ -7,7 +7,7 @@ const WINDOWS = {
   workspace: budget('public_api_workspace'),
 } as const satisfies Record<string, Budget>;
 
-const POLICY = Object.entries(WINDOWS)
+export const RATE_LIMIT_POLICY = Object.entries(WINDOWS)
   .map(([name, { limit, windowSeconds }]) => `"${name}";q=${limit};w=${windowSeconds}`)
   .join(', ');
 
@@ -21,7 +21,7 @@ async function spend(db: Database, name: keyof typeof WINDOWS, subject: string):
       code: error.code,
       headers: {
         ...error.headers,
-        'RateLimit-Policy': POLICY,
+        'RateLimit-Policy': RATE_LIMIT_POLICY,
         RateLimit: `"${name}";r=0;t=${error.headers?.['retry-after'] ?? 1}`,
       },
     });
@@ -34,5 +34,5 @@ export async function spendRateLimits(
 ): Promise<Record<string, string>> {
   const keyWindow = await spend(db, 'key', key.id);
   const workspaceWindow = await spend(db, 'workspace', key.workspace_id);
-  return { 'RateLimit-Policy': POLICY, RateLimit: `${keyWindow}, ${workspaceWindow}` };
+  return { 'RateLimit-Policy': RATE_LIMIT_POLICY, RateLimit: `${keyWindow}, ${workspaceWindow}` };
 }

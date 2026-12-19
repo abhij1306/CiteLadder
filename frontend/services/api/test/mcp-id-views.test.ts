@@ -289,6 +289,9 @@ it('lists keyword research runs awaiting confirmation beside confirmed ones', as
     [confirmed, 'succeeded', false],
   ]);
   expect(idsOf(listed, 'items', 'id')).not.toContain(theirs);
+  const latest = (await read(own, 'read_search_intelligence', {})).latest_run;
+  expect(latest).toMatchObject({ id: confirmed, status: 'succeeded' });
+  expect(latest).not.toHaveProperty('call_plan');
   const empty = await read(await fixtures.crawl(), 'read_search_intelligence', { view: 'runs' });
   expect(empty.items).toEqual([]);
   await expect(

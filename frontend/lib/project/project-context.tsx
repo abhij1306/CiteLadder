@@ -27,7 +27,6 @@ export {
   useActiveProject,
   useActiveWorkspaceId,
   useNavScope,
-  useOptionalProjectContext,
   useOptionalProjectSelection,
   useProjectContext,
   useProjectSelection,

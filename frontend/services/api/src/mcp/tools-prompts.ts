@@ -34,7 +34,11 @@ export const promptTools = {
   read_prompt_portfolio: projectTool({
     title: 'Read prompts',
     description:
-      'List the prompts the project tracks, so you know what is measured before reading results or changing prompts. Each row has the prompt id, text, topic, intent, buyer stage, cohort (core prompts are scored; comparison prompts name a competitor and are reported separately), status and whether audits measure it now, plus its prompt set and topic_id. The first page (no cursor) also has topics: every project topic (id, name, description), including topics with no prompts yet; topics_truncated says the list is partial. Rows come oldest first, in pages; pass next_cursor for more. To find one prompt by its wording use search; to see what engines answered for a prompt use read_visibility_results with its prompt_id. Prompt ids feed the update_prompt_text, update_prompts and launch_audit change kinds. view sets lists every prompt set, empty ones included; view candidates lists suggested prompts waiting for review, with their ids.',
+      'List the prompts the project tracks, with topic, cohort and status, so you know what is measured before reading results. To find a prompt by its wording use search; for what engines answered use read_visibility_results with its prompt_id. Prompt ids feed the update_prompt_text, update_prompts and launch_audit change kinds.',
+    notes: [
+      'Core prompts are scored; comparison prompts name a competitor and are reported separately.',
+      'The first page also has topics: every project topic, including topics with no prompts yet; topics_truncated says the list is partial.',
+    ],
     schema: z.strictObject({
       ...project,
       prompt_set_id: optional(
@@ -45,7 +49,9 @@ export const promptTools = {
       view: z
         .enum(['prompts', 'sets', 'candidates'])
         .default('prompts')
-        .describe('prompts (the default), sets or candidates; each is paged.'),
+        .describe(
+          'prompts (the default); sets lists every prompt set, empty ones included; candidates lists suggested prompts waiting for review. Each is paged.',
+        ),
       cohort: optional(
         z
           .enum(['core', 'comparison'])
@@ -82,7 +88,8 @@ export const promptTools = {
   read_prompt_metrics: projectTool({
     title: 'Read prompt metrics',
     description:
-      "Find which prompts the brand wins or loses. view list ranks one run's prompts by score, each with its visibility and citation rates, share of voice, average position among the tracked brands, win rate, net sentiment, web search share, the brands its answers named and its change against the previous run, paged (pass next_cursor). view history is one prompt's score per run with the Actions implemented along the way; view answers lists that prompt's answers across runs, newest first, with the brands named, your position, whether you were cited and whether the engine searched, each with a citeladder:// id for fetch. Null rates, win rate or sentiment are unavailable or not applicable, never zero. list defaults to the latest completed run; unavailable no_completed_run means none has finished. Use read_prompt_portfolio for the wording and topic of every tracked prompt, and read_visibility_results for every answer of one run.",
+      "Find which prompts the brand wins or loses: one run's prompts ranked by score, or one prompt's score and answers across runs. Use read_prompt_portfolio for every prompt's wording and read_visibility_results for every answer of one run.",
+    notes: ['Null rates, win rate or sentiment are unavailable or not applicable, never zero.'],
     schema: z.strictObject({
       ...project,
       market_id,
@@ -90,7 +97,7 @@ export const promptTools = {
         .enum(['list', 'history', 'answers'])
         .default('list')
         .describe(
-          "list is one run's prompts (the default); history and answers are one prompt across runs and need prompt_id.",
+          "list ranks one run's prompts by score, with their change against the previous run (the default); history is one prompt's score per run with the Actions implemented along the way; answers lists that prompt's answers across runs, newest first. history and answers need prompt_id.",
         ),
       prompt_id,
       audit_id: optional(run.describe('With view list: a run id (audit_id); omit for the latest.')),
@@ -106,7 +113,11 @@ export const promptTools = {
   read_query_fanouts: projectTool({
     title: 'Read query fanouts',
     description:
-      "Read the web and X searches engines ran while answering one run's prompts: each query with how often it ran, its share of every search, its change against the previous comparable run (null when not compared), the engines and prompts behind it, how many of its answers named the brand, and the tracked brands the query itself names (null when the run counted no queries). event_count, distinct_queries and coverage describe the whole run, unaffected by paging. order top ranks by share; rising and falling by change. Pass search to match query text, prompt_id or topic_id to narrow. It defaults to the latest completed run; unavailable no_completed_run means none has finished. Use read_prompt_metrics for the prompts themselves.",
+      "Read the web and X searches engines ran while answering one run's prompts: each query with how often it ran, its share, its change against the previous comparable run and the prompts behind it. Use read_prompt_metrics for the prompts themselves.",
+    notes: [
+      'event_count, distinct_queries and coverage describe the whole run, unaffected by paging.',
+      'A null change means the run was not compared; null named brands means the run counted no queries.',
+    ],
     schema: z.strictObject({
       ...project,
       market_id,
@@ -127,13 +138,16 @@ export const promptTools = {
   read_competitors: projectTool({
     title: 'Read competitors',
     description:
-      "Read the competitors. view list is the tracked roster (names, aliases, domains) and the brand's own domains. view focus is one tracked competitor against the brand over a run: how many answers named it, the sources cited where it was named, and the prompts where it was named instead of the brand; it defaults to the latest completed run and takes topic_id. view suggestions lists pending competitor suggestions from audits (a cited domain or a name answers used), with how many prompts and engines raised them; a suggestion is a signal, not a tracked competitor, until the user accepts it (review_competitor_suggestion, or in CiteLadder). Use read_visibility_overview for every brand's rates side by side.",
+      "Read the competitors: the tracked roster, one tracked competitor against the brand over a run, or pending suggestions from audits. Use read_visibility_overview for every brand's rates side by side. A user accepts a suggestion with the review_competitor_suggestion change kind or in CiteLadder.",
+    notes: ['A suggestion is a signal, not a tracked competitor, until the user accepts it.'],
     schema: z.strictObject({
       ...project,
       view: z
         .enum(['list', 'focus', 'suggestions'])
         .default('list')
-        .describe('list is the roster (the default); focus needs name; suggestions are pending.'),
+        .describe(
+          'list is the tracked roster and the brand domains (the default); focus is one tracked competitor against the brand over a run and needs name; suggestions lists pending competitor suggestions from audits.',
+        ),
       name: optional(
         z
           .string()
@@ -155,14 +169,22 @@ export const promptTools = {
   read_seed_queries: projectTool({
     title: 'Read seed queries',
     description:
-      "List the searches a prompt generation run could ground its wording on, for each search data source the project has (search_console or search_intelligence): each query's id, text and topic. Only non-branded, question-like searches are listed; a seed steers wording and is never copied into a prompt. There is no volume or impression count: never present a query as AI prompt volume. unavailable no_search_data means no source is connected. Pass the source as seed_source and the kept query ids as seed_query_ids to generate_prompts.",
+      "List the searches a prompt generation run could ground its wording on, for each search data source the project has: each query's id, text and topic. Only non-branded, question-like searches are listed. Pass the source as seed_source and the kept query ids as seed_query_ids to generate_prompts.",
+    notes: [
+      'A seed steers wording and is never copied into a prompt.',
+      'There is no volume or impression count: never present a query as AI prompt volume.',
+    ],
     schema: z.strictObject(project),
     read: seedQueriesRead,
   }),
   read_actions: projectTool({
     title: 'Read Actions',
     description:
-      'List the work CiteLadder recommends to improve visibility, highest priority first. Statuses: open (New), in_progress (accepted), done (declared implemented; its measurement is measuring or verified) and dismissed (Declined). By default it lists only open and in-progress Actions; pass status any to list every status, and query to find Actions whose title contains that text. Each item has its id, target (page, prompt or source), status, measurement, priority score, approach and link, and status_counts counts every status. Items come in pages; pass next_cursor for more. Pass site_url_id for the Actions on one page, or group_by for the grouped tree (the count and top items per group). Pass action_id for one Action in full: its diagnosis, each finding with its remediation, the measured outcome and any declaration. The update_action_status change kind accepts, declines or restores one. The declare_implemented change kind records that its work is done.',
+      'List the work CiteLadder recommends to improve visibility, highest priority first: open and in-progress Actions by default. Pass action_id for one Action in full, or group_by for the grouped tree. The update_action_status change kind accepts, declines or restores one. The declare_implemented change kind records that its work is done.',
+    notes: [
+      'Statuses: open (New), in_progress (accepted), done (declared implemented; its measurement is measuring or verified) and dismissed (Declined).',
+      'status_counts counts every status, whatever the filter.',
+    ],
     schema: z.strictObject({
       ...project,
       action_id: optional(
@@ -201,13 +223,23 @@ export const promptTools = {
   read_content_differentiation: projectTool({
     title: 'Read content comparisons',
     description:
-      'Read how the competitor pages AI answers cite differ from your own page on the topics they win. Use it before rewriting a page to compete. It returns up to the 10 newest comparison reports, each with its query, the owned page compared, the features both have (parity), those only competitors have (gaps) and those only you have, each with the share of inspected pages showing it. A report with state insufficient_evidence had fewer than 3 readable competitor pages or no matching owned page. An empty list means no comparison was made yet; this tool never reads new pages. Use read_visibility_sources to find the competing pages first.',
+      'Read how the competitor pages AI answers cite differ from your own page on the topics they win; use it before rewriting a page to compete. Returns up to the 10 newest comparison reports. Use read_visibility_sources to find the competing pages.',
+    notes: [
+      'A report with state insufficient_evidence had fewer than 3 readable competitor pages or no matching owned page.',
+      'An empty list means no comparison was made yet; this tool never reads new pages.',
+    ],
     schema: z.strictObject(project),
     read: differentiationRead,
   }),
   read_ai_shelf: projectTool({
     title: 'Read the AI Shelf',
-    description: `Read how AI answers recommend products for an ecommerce project, per product over a window of days. Without holder_id it returns the categories with product counts and one page of products, most visible first: for each, its holder_id, kind (owned, approved_competitor or ai_observed_competitor), visibility (share of the answers in scope that named it), appearances, win rate (share of its ordered appearances at rank 1), mean position, the median mentioned price beside the catalog price, the median quoted rating with the most reviews quoted, and the merchants (store name, or domain when only a link named it) answers send shoppers to; executions is the number of answers in scope. source all adds competitors to your catalog; category_id narrows to one category; pass next_cursor for more. With holder_id it returns that product's page: the same metrics, its description and image, the products competing in the same answers, merchants, cited sources, fan-out queries, per-prompt metrics, the answers it appeared in (won, lost or unranked, with rank) and its open Actions. A null metric is unavailable (no answer in scope, or no ordered appearance), never zero. view overview is the shopping totals: shelf slots, share of shelf per brand, most and least visible products, merchants and fan-out. unavailable no_product_catalog means the project has no product catalog, which is normal for non-ecommerce brands; use read_visibility_overview for brand mentions instead. view catalog lists your products with their ids; competitor_candidates, buyer_prompts and discoveries (competitor searches still running) list the commerce setup with ids, each paged.`,
+    description:
+      "Read how AI answers recommend an ecommerce project's products over a window of days: visibility, win rate, position, prices and merchants. In view products, holder_id reads one product's page. For brand mentions use read_visibility_overview.",
+    notes: [
+      'kind is owned, approved_competitor or ai_observed_competitor.',
+      'Visibility is the share of the answers in scope that named the product; win rate is the share of its ordered appearances at rank 1.',
+      'A null metric is unavailable (no answer in scope, or no ordered appearance), never zero.',
+    ],
     schema: z.strictObject({
       ...project,
       view: z
@@ -221,7 +253,7 @@ export const promptTools = {
         ])
         .default('products')
         .describe(
-          'products is visibility per product (the default); overview is the totals; the others are setup.',
+          'products is visibility per product (the default; source all adds competitors); overview is the shopping totals: shelf slots, share of shelf per brand, merchants and fan-out; catalog lists your products; competitor_candidates, buyer_prompts and discoveries (competitor searches still running) list the commerce setup. Each list is paged.',
         ),
       holder_id: optional(
         uuid.describe('A holder_id from a previous product list, to read that product in full.'),

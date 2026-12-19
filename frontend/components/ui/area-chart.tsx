@@ -298,7 +298,7 @@ function AreaPlot({
               fits(gap)
                 ? {
                     value: 'No reading',
-                    position: 'insideTop',
+                    position: 'center',
                     fill: 'var(--text-color-ink-2)',
                     fontSize: CHART_TEXT_SIZE,
                   }

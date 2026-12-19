@@ -15,11 +15,8 @@ import {
 import { BrandMark } from '@/components/ui/brand-mark';
 import { Building2, Plus } from '@/lib/icons-shell';
 import { projectQueries } from '@/lib/api/projects';
-import {
-  newProjectDestination,
-  useSelectProject,
-  useSelectWorkspace,
-} from '@/lib/navigation/project-destination';
+import { newProjectDestination } from '@/lib/navigation/project-destination';
+import { useSelectProject, useSelectWorkspace } from '@/lib/navigation/project-switch';
 import { useProjectContext } from '@/lib/project/project-context';
 
 import { useProjectCreation } from '@/components/layout/use-project-creation';

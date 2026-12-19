@@ -415,6 +415,42 @@ describe('perception executor', () => {
     expect(audit.status).toBe('completed');
   });
 
+  it('counts a running peer task against the cap, so side-by-side tasks never pass it', async () => {
+    const auditId = await fixtures.audit(tenant, { configuration });
+    await analysed(tenant, auditId, ANSWER);
+    const now = new Date();
+    await db
+      .insertInto('analytics_tasks')
+      .values({
+        id: randomUUID(),
+        workspace_id: tenant.workspaceId,
+        project_id: tenant.projectId,
+        task_kind: 'answer_perception',
+        payload: '{}',
+        idempotency_key: `peer:${randomUUID()}`,
+        status: 'running',
+        priority: 0,
+        randomized_position: 0,
+        available_at: now,
+        attempt_count: 0,
+        max_attempts: 3,
+        error_code: '',
+        error_detail: '',
+        created_at: now,
+        updated_at: now,
+      })
+      .execute();
+    const gateway = fakeGateway([goodOutput]);
+    await drain(tenant, gateway.factory, {
+      ...policy.perception,
+      max_classifications_per_audit: 1,
+    });
+    expect((await perceptions(tenant.workspaceId)).map((row) => row.outcome_reason)).toEqual([
+      'platform_cap',
+    ]);
+    expect(gateway.fetch).not.toHaveBeenCalled();
+  });
+
   it('retries an unparseable output once, then records invalid_output', async () => {
     const auditId = await fixtures.audit(tenant, { configuration });
     await analysed(tenant, auditId, ANSWER);

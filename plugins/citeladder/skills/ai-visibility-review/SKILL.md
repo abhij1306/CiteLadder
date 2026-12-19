@@ -21,7 +21,7 @@ and the next fix, from what the answers actually say.
   `read_content_differentiation` (an owned page against the pages that win),
   `read_perception` (tone) and `read_fact_checks` (stated facts, where
   enabled).
-- `render_visibility` to show the interactive view, where supported.
+- `render_visibility` to show a compact card, where supported.
 
 ## What good looks like
 

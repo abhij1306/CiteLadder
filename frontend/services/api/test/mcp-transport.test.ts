@@ -120,9 +120,12 @@ describe('hosted MCP transport', () => {
       );
       const listed = listing.tools as Record<string, unknown>[];
       expect(listed.find((tool) => tool.name === 'list_projects')).not.toHaveProperty('_meta');
-      expect(listed.find((tool) => tool.name === 'open_analytics')?._meta).toEqual({
-        ui: { resourceUri: 'ui://citeladder/analytics/v1' },
-      });
+      expect(listed.filter((tool) => tool._meta).map((tool) => [tool.name, tool._meta])).toEqual(
+        ['render_visibility', 'render_site_health'].map((name) => [
+          name,
+          { ui: { resourceUri: 'ui://citeladder/analytics/v1' } },
+        ]),
+      );
       expect(
         (
           await rpc(

@@ -73,6 +73,12 @@
       "default": 900.0,
       "minimum": 0
     },
+    "concurrency": {
+      "env": ["ANALYTICS_CONCURRENCY"],
+      "type": "int",
+      "default": 3,
+      "exclusive_minimum": 0
+    },
     "lease_reclaim_batch_size": {
       "env": ["ANALYTICS_LEASE_RECLAIM_BATCH_SIZE"],
       "type": "int",

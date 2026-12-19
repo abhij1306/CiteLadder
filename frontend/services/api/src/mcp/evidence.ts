@@ -263,6 +263,12 @@ export async function seedQueriesRead({ db, scope }: ProjectRead): Promise<Evide
   };
 }
 
+const runSummary = <Run extends { call_plan: unknown; frozen_scope: unknown }>({
+  call_plan: _plan,
+  frozen_scope: _scope,
+  ...run
+}: Run) => run;
+
 export async function searchIntelligence({ db, scope }: ProjectRead): Promise<Evidence> {
   const result = await readiness(db, {
     workspace: new WorkspaceScope(scope.workspaceId),
@@ -278,7 +284,7 @@ export async function searchIntelligence({ db, scope }: ProjectRead): Promise<Ev
     connected: result.connected,
     owned_targets: result.owned_targets,
     competitors: result.competitors,
-    latest_run: result.latest_run,
+    latest_run: result.latest_run && runSummary(result.latest_run),
     datasets,
     artifact_refs: datasets.map((row) => reference('search_dataset', row.id)),
   };

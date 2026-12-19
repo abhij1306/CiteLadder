@@ -14,27 +14,42 @@ export const searchTools = {
   read_demand: projectTool({
     title: 'Read search demand',
     description:
-      "Read the latest search-demand snapshot: the opportunities CiteLadder found in the project's own Search Console data for one window, such as queries in striking distance of page one, pages competing for the same query, click-through below the site's norm and rising or falling queries. It returns the window (pass it to read_query_evidence for the query rows behind it), the signal count by type, each detector's state, coverage (whether search data and query evidence were observed) and the change in signal count against the previous snapshot, which is not a cause. unavailable no_demand_snapshot means no snapshot was built yet, usually because Search Console is not connected or still importing; read_integration_status says which. The signals become Actions: use read_actions for the prioritized work. Keyword volumes from research live in read_search_intelligence.",
+      "Read the latest search-demand snapshot: the opportunities found in the project's own Search Console data, such as queries in striking distance of page one or rising and falling queries. The signals become Actions: use read_actions for the work.",
+    notes: [
+      'Pass the returned window to read_query_evidence for the query rows behind it.',
+      'The change in signal count against the previous snapshot is not a cause.',
+      'Keyword volumes from research live in read_search_intelligence.',
+    ],
     schema: z.strictObject(project),
     read: demandSnapshot,
   }),
   read_integration_status: projectTool({
     title: 'Read connected data',
     description:
-      'Read which data sources (Search Console, GA4, server logs) are connected to the project and how far their import has got, to explain why a traffic or search read is unavailable. It returns the overall stage (not_connected, connected, importing, core_data_ready, analysis_ready or import_failed), the backfill state and the date data is imported through, whether performance and demand snapshots exist, and each connection with its provider, property and last sync. Read it when another read returns unavailable or not_connected, before reading that again. Connecting a source happens in CiteLadder, not through this tool.',
+      'Read which data sources (Search Console, GA4, server logs) are connected and how far their import has got. Read it when another read returns unavailable or not_connected, before reading that again.',
+    notes: [
+      'Stages: not_connected, connected, importing, core_data_ready, analysis_ready or import_failed.',
+      'Connecting a source happens in CiteLadder, not through this tool.',
+    ],
     schema: z.strictObject(project),
     read: integrationStatus,
   }),
   read_search_intelligence: projectTool({
     title: 'Read keyword and backlink research',
     description:
-      "List the keyword, competitor and backlink research datasets saved for this project, and whether the research provider is connected. Each dataset has its id, kind, target domain, market (location and language), status and whether its totals are aggregates rather than individual links, plus the project's owned targets, tracked competitors and latest research run. Pass a dataset id to read_search_dataset for its rows. unavailable with no datasets means no research was run yet; this tool never starts research, which happens in CiteLadder. For the project's own Search Console queries use read_query_evidence instead. view runs lists research runs with status, newest first, including runs awaiting confirmation.",
+      "List the keyword, competitor and backlink research datasets saved for this project; pass a dataset id to read_search_dataset for its rows. For the project's own Search Console queries use read_query_evidence instead.",
+    notes: [
+      'unavailable with no datasets means no research was run yet; this tool never starts research, which happens in CiteLadder.',
+      'Some datasets hold provider aggregates rather than individual links.',
+    ],
     schema: z.strictObject({
       ...project,
       view: z
         .enum(['datasets', 'runs'])
         .default('datasets')
-        .describe('datasets (the default) or runs, paged.'),
+        .describe(
+          'datasets (the default); runs lists research runs with status, newest first, including runs awaiting confirmation, paged.',
+        ),
       ...page,
     }),
     read: (read, args) =>
@@ -43,7 +58,12 @@ export const searchTools = {
   read_rank_tracking: projectTool({
     title: 'Read rank tracking',
     description:
-      "Read the project's tracked keywords and their Google checks. Each keyword has its market, device and latest and previous check: the best organic position and URL of the brand's site, tracked competitors' positions, and whether an AI Overview was shown and cited the brand. A keyword never checked is not_run, a failed check is failed, and an observed check with position null means the site was not in the results checked; none of these is position zero. It also returns a summary (tracked, ranked, in the top positions, AI Overview citations, average position of ranked keywords) and the daily average position trend. Pass keyword_id for one keyword's checks from the last year, newest first and at most 400. This tool never runs a check; checks run in CiteLadder on the schedule or when someone starts one. unavailable no_tracked_keywords means no keyword is tracked yet. For keyword research estimates use read_search_intelligence instead.",
+      "Read the project's tracked keywords and their Google checks: the site's best organic position and URL, competitors' positions and whether an AI Overview cited the brand. Pass keyword_id for one keyword's checks.",
+    notes: [
+      'A keyword never checked is not_run, a failed check is failed, and an observed check with position null means the site was not in the results checked; none of these is position zero.',
+      'This tool never runs a check. keyword_id returns checks from the last year, newest first, at most 400.',
+      'For keyword research estimates use read_search_intelligence.',
+    ],
     schema: z.strictObject({
       ...project,
       keyword_id: optional(
@@ -56,7 +76,12 @@ export const searchTools = {
   read_search_dataset: projectTool({
     title: 'Read a research dataset',
     description:
-      "Read the rows of one saved keyword or backlink research dataset, after read_search_intelligence has named it. Use it for keyword volumes, rankings, competitor keywords or referring domains; use read_search_intelligence to choose the dataset and read_query_evidence for the project's own Search Console queries. It returns the dataset (kind, target, market, saved row count) and a page of rows (50 by default; pass next_cursor for more, with the same sort), each with a citeladder:// id for fetch. Columns depend on the dataset kind. Referring-domain and page totals are provider aggregates, not individual links: never report them as a link list. Rows are as saved at research time and are never refreshed by this read.",
+      'Read the rows of one saved keyword or backlink research dataset, after read_search_intelligence has named it: keyword volumes, rankings, competitor keywords or referring domains. Columns depend on the dataset kind.',
+    notes: [
+      'Referring-domain and page totals are provider aggregates, not individual links: never report them as a link list.',
+      'Rows are as saved at research time and are never refreshed by this read.',
+      'Each row has a citeladder:// id for fetch; keep the same sort when paging.',
+    ],
     schema: z.strictObject({
       ...project,
       dataset_id: uuid.describe(

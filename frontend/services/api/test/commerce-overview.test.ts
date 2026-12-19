@@ -544,6 +544,8 @@ describe('Shopping overview read', () => {
     expect(await shelf(bare)).toEqual({
       state: 'unavailable',
       reason: 'no_product_catalog',
+      meaning:
+        'The project has no product catalog; for a brand that sells no products, use read_visibility_overview for brand mentions instead.',
       business_applicability: 'unknown',
       artifact_refs: [],
     });

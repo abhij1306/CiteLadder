@@ -184,6 +184,26 @@ export async function queryEvidence(
   }
 }
 
+function qualityByDataset(
+  quality: Record<string, readonly { flags: readonly string[]; excluded_hosts: number }[]>,
+) {
+  return Object.fromEntries(
+    Object.entries(quality).map(([dataset, days]) => {
+      const flagged: Record<string, number> = {};
+      for (const day of days)
+        for (const flag of day.flags) flagged[flag] = (flagged[flag] ?? 0) + 1;
+      return [
+        dataset,
+        {
+          days: days.length,
+          days_by_flag: flagged,
+          excluded_hosts: days.reduce((total, day) => total + day.excluded_hosts, 0),
+        },
+      ];
+    }),
+  );
+}
+
 export async function referrals({ db, scope }: ProjectRead, args: Window): Promise<Evidence> {
   const projection = await readAiReferrals(db, {
     ...scope,
@@ -210,7 +230,7 @@ export async function referrals({ db, scope }: ProjectRead, args: Window): Promi
       .slice(0, mcpPolicy.referral_landing_pages)
       .map(({ url_hash: _hash, ...page }) => page),
     landing_page_count: result.landing_pages.length,
-    analytics_quality: result.analytics_quality,
+    analytics_quality: qualityByDataset(result.analytics_quality),
     channel_comparison: result.channel_comparison,
     unattributed_landing: result.unattributed_landing,
     snapshot_id: projection.snapshotId,

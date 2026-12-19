@@ -17,6 +17,7 @@ type Enqueue = {
   maxAttempts?: number;
   idempotencyKey?: string;
   availableAt?: Date;
+  priority?: number;
 };
 
 function defaultTaskMaxAttempts(): number {
@@ -42,7 +43,7 @@ export async function enqueueTask(
       payload: JSON.stringify(task.payload),
       idempotency_key: task.idempotencyKey ?? taskKey(task.kind, task.keyParts),
       status: policy.task_queue.statuses.queued,
-      priority: 0,
+      priority: task.priority ?? 0,
       randomized_position: 0,
       available_at: task.availableAt ?? now,
       attempt_count: 0,

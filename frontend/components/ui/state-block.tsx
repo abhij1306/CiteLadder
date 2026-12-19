@@ -10,7 +10,11 @@ import {
 
 import { Button, ButtonEmphasis, ButtonLead, PROMOTE } from '@/components/ui/button';
 import { usePageEmptyOfferRegister } from '@/components/ui/masthead-actions';
-import { Notice, readErrorProps, type RetryableRead } from '@/components/ui/notice';
+import {
+  ReadFailureNotice,
+  readErrorProps,
+  type RetryableRead,
+} from '@/components/ui/notice-message';
 import { Section, useOnPage } from '@/components/ui/section';
 import { ShapeSkeleton, type LoadingShape } from '@/components/ui/skeleton-block';
 import { StateHeadingLevelContext, type HeadingLevel } from '@/components/ui/state-heading-level';
@@ -267,7 +271,7 @@ function BlockBody({
       );
     case 'error':
       return (
-        <Notice
+        <ReadFailureNotice
           kind="read"
           error={props.error}
           fallback={props.fallback}

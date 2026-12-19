@@ -57,6 +57,7 @@ it('filters by a topic of this project only, and tells an unasked topic apart fr
     expect(await read(name, { topic_id: own })).toEqual({
       state: 'unavailable',
       reason: 'no_completed_run',
+      meaning: 'No run has finished yet.',
       artifact_refs: [],
     });
   const auditId = await fixtures.audit(tenant);
@@ -70,6 +71,7 @@ it('filters by a topic of this project only, and tells an unasked topic apart fr
     expect(await read(name, { topic_id: own })).toEqual({
       state: 'unavailable',
       reason: 'topic_not_measured',
+      meaning: 'The run asked no prompt in that topic.',
       artifact_refs: [],
     });
   await db

@@ -114,6 +114,7 @@ export class AnalyticsWorker {
   readonly #signal?: AbortSignal;
   readonly #kindNames: readonly string[];
   readonly #suspects?: Suspects;
+  readonly #concurrency: number;
 
   constructor(
     db: Database,
@@ -126,6 +127,7 @@ export class AnalyticsWorker {
       kinds?: readonly string[];
       suspects?: Suspects;
       leaseDb?: Database;
+      concurrency?: number;
     } = {},
   ) {
     if (
@@ -147,6 +149,7 @@ export class AnalyticsWorker {
     this.#executors = options.executors ?? EXECUTORS;
     this.#scope = options.taskScope;
     this.#signal = options.signal;
+    this.#concurrency = options.concurrency ?? 1;
     this.owner = options.owner ?? `analytics-worker-ts-${randomBytes(6).toString('hex')}`;
   }
 
@@ -162,8 +165,18 @@ export class AnalyticsWorker {
       kinds: this.#kinds(),
       scope: this.#scope,
       suspects: this.#suspects,
+      limit: this.#concurrency,
     });
-    for (const row of rows) await this.#execute(row);
+    const serial = Map.groupBy(rows, (row) =>
+      ANALYTICS_KINDS[row.task_kind]?.parallelPerProject
+        ? row.id
+        : `${row.workspace_id}:${row.project_id ?? ''}`,
+    );
+    await Promise.all(
+      [...serial.values()].map(async (group) => {
+        for (const row of group) await this.#execute(row); // NOSONAR
+      }),
+    );
     return rows.length;
   }
 

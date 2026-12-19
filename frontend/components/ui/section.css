@@ -123,6 +123,12 @@
 [data-bleed] .table-frame tr > :last-child:not([data-tile-cell]) {
   padding-inline-end: var(--spacing-panel-inset);
 }
+[data-bleed] .table-frame tr > :last-child:is(.cell-indent, .cell-indent-2) {
+  padding-inline-end: calc(var(--spacing-panel-inset) + var(--cell-indent));
+}
+:is(.cell-indent, .cell-indent-2) .table-frame {
+  --cell-indent: 0px;
+}
 
 [data-app-grid='pair'] > :last-child:nth-child(odd) {
   grid-column: 1 / -1;
