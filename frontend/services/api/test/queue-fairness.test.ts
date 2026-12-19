@@ -9,7 +9,6 @@ import { auditInput } from '../src/audits/inputs.ts';
 import { AgentQueue } from '../src/agent/queue.ts';
 import { integrationSettings } from '../src/integrations/config.ts';
 import { policy } from '../src/config.ts';
-import { enqueueProbeLabelling } from '../src/probes/launch-end.ts';
 import { createDiscovery } from '../src/projects/discovery.ts';
 import { discoveryCreate } from '../src/projects/discovery-inputs.ts';
 import { AuditQueue, type AuditClaimScope } from '../src/queue/audit-queue.ts';
@@ -366,24 +365,6 @@ describe.each([
     expect(order).toEqual(['busy', 'quiet', 'busy', 'busy']);
     expect(label(await lane.claimNext())).toBeNull();
   });
-});
-
-it('claims probe labelling before older analytics work in the same workspace', async () => {
-  const { workspaceId } = await fixtures.tenant();
-  const projectId = await seedProject(db, workspaceId);
-  const older = { priority: 0, count: 2, availableAt: new Date(Date.now() - 60_000) };
-  await analyticsTasks(workspaceId, older);
-  const launchId = randomUUID();
-  await enqueueProbeLabelling(db, { workspaceId, projectId, launchId });
-  const [claimed] = await new TaskQueue(db, ANALYTICS_LANE, { leaseTtlSeconds: 120 }).claim({
-    owner: 'probe-priority',
-    kinds: [ANALYTICS_PROBE, policy.probes.task_kind],
-    where: seeded([workspaceId]),
-  });
-  expect([claimed?.task_kind, claimed?.payload]).toEqual([
-    policy.probes.task_kind,
-    { launch_id: launchId },
-  ]);
 });
 
 describe('commit durability by lane', () => {

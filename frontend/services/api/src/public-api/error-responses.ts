@@ -51,19 +51,8 @@ const ERRORS = {
   '403': {
     name: 'Forbidden',
     applies: always,
-    description:
-      'The trial or plan of the workspace has ended, the plan does not include API access, or the scope of the key or the role of its creator does not allow the operation.',
+    description: 'The scope of the key or the role of its creator does not allow the operation.',
     examples: {
-      subscription_lapsed: {
-        code: 'subscription_lapsed',
-        message: 'Your plan has ended. Contact support to restore access.',
-        retryable: false,
-      },
-      api_access_not_in_plan: {
-        code: 'api_access_not_in_plan',
-        message: "API access is not included in this workspace's plan",
-        retryable: false,
-      },
       missing_scope: {
         code: 'workspace_role_forbidden',
         message: 'This API key does not hold the audits:run scope',
