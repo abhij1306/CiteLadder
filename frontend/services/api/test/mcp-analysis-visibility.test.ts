@@ -75,6 +75,7 @@ it('charts citation share over runs, keeping a source absent from a bucket a rea
   expect(await series()).toEqual({
     state: 'unavailable',
     reason: 'no_completed_run',
+    meaning: 'No run has finished yet.',
     artifact_refs: [],
   });
   const february = await measuredRun(tenant, '2026-02-01T00:00:00Z', metrics(2));

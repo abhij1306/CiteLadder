@@ -222,6 +222,7 @@ export function factVerification(
     const [capped, facts] = await Promise.all([
       overCap(db, 'fact_verifications', {
         workspaceId: task.workspace_id,
+        task,
         auditId: subject.audit_id,
         called: CALLED,
         perAudit: settings.max_verifications_per_audit,

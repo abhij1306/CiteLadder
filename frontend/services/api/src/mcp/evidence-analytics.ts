@@ -1,7 +1,6 @@
 import {
   analyticsAppPath,
   type AnalyticsSelection,
-  type McpVisibilityResults,
   type McpVisibilitySources,
 } from '@citeladder/contracts/mcp-app';
 import { visibilitySchema } from '@citeladder/contracts/visibility';
@@ -393,7 +392,7 @@ export async function visibilityResults(
     items,
     pagination: pagination(items, page.next_cursor ?? null, page.total ?? 0),
     artifact_refs: items.map((item) => reference('visibility_result', item.task_id)),
-  } satisfies McpVisibilityResults & Evidence;
+  };
 }
 
 export async function visibilitySources(
@@ -515,9 +514,6 @@ export async function renderAnalytics(
     surface: 'citeladder_analytics',
     selection: resolved,
     evidence,
-    links: {
-      application: appLink(origin, analyticsAppPath(view), scope.projectId),
-      onboarding: `${origin}/onboarding`,
-    },
+    links: { application: appLink(origin, analyticsAppPath(view), scope.projectId) },
   };
 }

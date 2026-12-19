@@ -1,6 +1,7 @@
 import { sql } from 'kysely';
 import type { z } from 'zod';
 
+import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { createModelGateway, gatewaySettings, type ModelGateway } from '../models/gateway.ts';
 import { ModelError } from '../models/http.ts';
@@ -74,6 +75,7 @@ export async function overCap(
   table: 'answer_perceptions' | 'fact_verifications',
   input: {
     workspaceId: string;
+    task: { id: string; task_kind: string };
     auditId: string;
     called: readonly string[];
     perAudit: number;
@@ -85,7 +87,14 @@ export async function overCap(
     .select((eb) => eb.fn.countAll<string>().as('count'))
     .where('workspace_id', '=', input.workspaceId)
     .where('outcome', 'in', input.called);
-  const [audit, day] = await Promise.all([
+  const inFlight = db
+    .selectFrom('analytics_tasks')
+    .select((eb) => eb.fn.countAll<string>().as('count'))
+    .where('workspace_id', '=', input.workspaceId)
+    .where('task_kind', '=', input.task.task_kind)
+    .where('status', '=', policy.task_queue.statuses.running)
+    .where('id', '<>', input.task.id);
+  const [audit, day, peers] = await Promise.all([
     counted.where('audit_id', '=', input.auditId).executeTakeFirstOrThrow(),
     counted
       .where(
@@ -94,8 +103,12 @@ export async function overCap(
         sql<Date>`date_trunc('day', now() at time zone 'utc') at time zone 'utc'`,
       )
       .executeTakeFirstOrThrow(),
+    inFlight.executeTakeFirstOrThrow(),
   ]);
-  return Number(audit.count) >= input.perAudit || Number(day.count) >= input.perDay;
+  const reserved = Number(peers.count);
+  return (
+    Number(audit.count) + reserved >= input.perAudit || Number(day.count) + reserved >= input.perDay
+  );
 }
 
 export function outcomeColumns(

@@ -108,7 +108,7 @@ it('reads what changed between crawls, as a summary and a list, only for its own
   });
 });
 
-it('reads AEO readiness and architecture apart from not measured, refusing another project’s snapshot', async () => {
+it('reads AEO readiness, architecture and titled top issues apart from not measured, refusing another project’s snapshot', async () => {
   const seed = await fixtures.crawl();
   const read = reader(seed);
   const snapshot = await fixtures.snapshot(seed, 'complete');
@@ -139,9 +139,22 @@ it('reads AEO readiness and architecture apart from not measured, refusing anoth
         dimensions: [],
         limitations: [],
       }),
+      top_issues: JSON.stringify([{ rule_id: 'technical.indexable', affected_pages: 3 }]),
     })
     .where('id', '=', snapshot)
     .execute();
+  expect((await read('read_site_health', { snapshot_id: snapshot })).top_issues).toEqual([
+    { rule_id: 'technical.indexable', affected_pages: 3, title: 'Page blocked from indexing' },
+  ]);
+  await db
+    .updateTable('site_health_snapshots')
+    .set({ top_issues: JSON.stringify([{ rule: 'renamed' }]) })
+    .where('id', '=', snapshot)
+    .execute();
+  expect(await read('read_site_health', { snapshot_id: snapshot })).toMatchObject({
+    state: 'available',
+    top_issues: null,
+  });
   expect(
     await read('read_site_health', { view: 'aeo_readiness', snapshot_id: snapshot }),
   ).toMatchObject({
@@ -205,6 +218,7 @@ it('reads robots.txt history newest first, apart from never observed', async () 
   expect(await read('read_ai_crawlability', { view: 'history' })).toEqual({
     state: 'unavailable',
     reason: 'robots_not_observed',
+    meaning: 'No robots.txt observation is recorded for this crawl.',
     artifact_refs: [],
   });
   await db.transaction().execute(async (trx) => {

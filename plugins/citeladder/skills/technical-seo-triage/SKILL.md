@@ -17,7 +17,7 @@ affect, each with a fix an engineer can implement.
   representative sample of 3–5 pages is enough to plan a fix.
 - `read_ai_crawlability` and `read_crawl_logs` for AI bot access and observed
   visits; `read_actions` for work CiteLadder already ranks.
-- `render_site_health` to show the interactive view, where supported.
+- `render_site_health` to show a compact card, where supported.
 
 ## What good looks like
 

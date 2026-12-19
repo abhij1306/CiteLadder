@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vp build -c vite.config.ts && pnpm --dir ../.. exec vp fmt --write packages/mcp-app/dist/analytics.html"
+    "build": "vp build -c vite.config.ts"
   },
   "dependencies": {
     "@citeladder/contracts": "workspace:*",

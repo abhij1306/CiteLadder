@@ -20,7 +20,7 @@ const logger = getLogger('api.errors');
 const INTERNAL_ERROR_MESSAGE = 'An unexpected error occurred';
 const INTERNAL_ERROR_CODE = asApiErrorCode(policy.errors.internal_error_code);
 
-type Envelope = {
+export type ErrorEnvelope = {
   error: {
     code: ApiErrorCode;
     message: string;
@@ -45,8 +45,8 @@ function errorEnvelope(input: {
   requestId: string;
   retryable: boolean;
   details?: Record<string, unknown> | null;
-}): Envelope {
-  const error: Envelope['error'] = {
+}): ErrorEnvelope {
+  const error: ErrorEnvelope['error'] = {
     code: input.code,
     message: input.message,
     request_id: input.requestId,

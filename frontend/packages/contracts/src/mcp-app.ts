@@ -1,9 +1,5 @@
 import { z } from 'zod';
-import { actionItemSchema } from './actions.ts';
-import {
-  visibilityExecutionEvidenceSchema,
-  visibilitySourcesSchema,
-} from './visibility-evidence.ts';
+import { visibilitySourcesSchema } from './visibility-evidence.ts';
 
 export const analyticsSelectionSchema = z.strictObject({
   project_id: z.uuid().describe('A project id that list_projects returned.'),
@@ -94,90 +90,35 @@ const applicationUrl = z.url().refine((value) => {
 
 export const analyticsResultSchema = z.object({
   surface: z.literal('citeladder_analytics'),
-  selection: analyticsSelectionSchema.nullable(),
+  selection: analyticsSelectionSchema,
   evidence: z.record(z.string(), z.json()),
-  links: z.object({ application: applicationUrl, onboarding: applicationUrl }),
+  links: z.object({ application: applicationUrl }),
 });
 export type AnalyticsResult = z.infer<typeof analyticsResultSchema>;
-
-const nextCursor = z.object({ next_cursor: z.string().nullable() });
 
 export const mcpUnavailableSchema = z.object({
   state: z.literal('unavailable'),
   reason: z.string(),
 });
 
-export const mcpProjectsSchema = z.object({
-  projects: z.array(z.object({ id: z.uuid(), name: z.string(), workspace_name: z.string() })),
-  pagination: nextCursor,
-});
-
 export const mcpVisibilitySourcesSchema = z.object({
   state: z.literal('available'),
   items: z.array(
-    visibilitySourcesSchema.shape.items.element.pick({
-      key: true,
-      responses: true,
-      annotations: true,
-      citation_rate: true,
-      citation_share: true,
-    }),
+    visibilitySourcesSchema.shape.items.element.pick({ key: true, annotations: true }),
   ),
-  coverage: z.object({ responses: z.number(), prompts: z.number(), citations: z.number() }),
-  pagination: nextCursor,
 });
 export type McpVisibilitySources = z.input<typeof mcpVisibilitySourcesSchema>;
 
-const mcpVisibilityResultSchema = visibilityExecutionEvidenceSchema
-  .pick({ task_id: true, prompt_text: true, logical_engine: true, completed_at: true })
-  .extend({ record_uri: z.string() });
-export type McpVisibilityResult = z.infer<typeof mcpVisibilityResultSchema>;
-
-export const mcpVisibilityResultsSchema = z.object({
-  state: z.literal('available'),
-  items: z.array(mcpVisibilityResultSchema),
-});
-export type McpVisibilityResults = z.input<typeof mcpVisibilityResultsSchema>;
-
-export const mcpFetchedRecordSchema = z.object({ text: z.string() });
-
 export const mcpSiteSnapshotSchema = z.object({
   state: z.literal('available'),
-  snapshot_id: z.string(),
-  crawl_id: z.string(),
   observed_at: z.string(),
   scores: z.object({
     web_fundamentals: z.number().nullable(),
     aeo_readiness: z.number().nullable(),
     aeo_measurement_coverage: z.number().nullable(),
   }),
-  coverage: z.object({ selected_urls: z.number(), analyzed_urls: z.number() }),
-  measurement_states: z.record(z.string(), z.string()),
-  versions: z.record(z.string(), z.string().nullable()),
+  top_issues: z
+    .array(z.looseObject({ rule_id: z.string(), title: z.string(), affected_pages: z.number() }))
+    .nullable(),
 });
 export type McpSiteSnapshot = z.input<typeof mcpSiteSnapshotSchema>;
-
-export const mcpSitePagesSchema = z.object({
-  items: z.array(
-    z.object({ site_url_id: z.string(), url: z.string(), title: z.string().nullable() }),
-  ),
-});
-export type McpSitePages = z.input<typeof mcpSitePagesSchema>;
-export type McpSitePage = z.infer<typeof mcpSitePagesSchema>['items'][number];
-
-export const mcpActionsSchema = z.discriminatedUnion('state', [
-  z.object({
-    state: z.literal('available'),
-    items: z.array(
-      actionItemSchema.pick({
-        id: true,
-        target_label: true,
-        target_url: true,
-        approach: true,
-        status: true,
-      }),
-    ),
-  }),
-  mcpUnavailableSchema,
-]);
-export type McpActions = z.infer<typeof mcpActionsSchema>;

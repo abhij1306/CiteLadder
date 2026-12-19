@@ -76,15 +76,20 @@ export async function runnerOwners(
   const projections = auditProjections(db);
   const analyticsSettings = loadWorkerSettings(env);
   const analyticsOwner = `runner-analytics:${randomUUID()}`;
-  const analytics = (kinds: readonly string[], suspects: Suspects) =>
+  const analytics = (kinds: readonly string[], suspects: Suspects, concurrency = 1) =>
     new AnalyticsWorker(db, analyticsSettings, {
       owner: analyticsOwner,
       kinds,
       suspects,
       signal,
       leaseDb,
+      concurrency,
     });
-  const compute = analytics(ANALYTICS_COMPUTE_KINDS, 'exclude');
+  const compute = analytics(
+    ANALYTICS_COMPUTE_KINDS,
+    'exclude',
+    Math.min(analyticsSettings.concurrency, slots),
+  );
   const fetching = analytics(ANALYTICS_WEB_FETCH_KINDS, 'exclude');
   const analyticsSuspects = analytics(ANALYTICS_KIND_NAMES, 'only');
   const discovery = new DiscoveryWorker(db, { env });

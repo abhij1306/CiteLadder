@@ -326,6 +326,7 @@ export function answerPerception(
     });
     const capped = await overCap(db, 'answer_perceptions', {
       workspaceId: task.workspace_id,
+      task,
       auditId: subject.audit_id,
       called: CALLED,
       perAudit: settings.max_classifications_per_audit,

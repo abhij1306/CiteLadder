@@ -14,7 +14,6 @@
     "lib/api/client.test.ts": 3,
     "lib/config/config.test.ts": 1,
     "lib/marketing-content/content.test.ts": 1,
-    "packages/mcp-app/src/analytics.test.tsx": 1,
     "services/api/test/a3-pages.test.ts": 2,
     "services/api/test/agent-owner-adapters.test.ts": 1,
     "services/api/test/audit-result-persistence.test.ts": 1,

@@ -3,6 +3,7 @@ import { analytics } from './connected-data.ts';
 import { resolveSpec, type SettingSource } from './settings.ts';
 
 export type WorkerSettings = {
+  concurrency: number;
   leaseReclaimBatchSize: number;
   drainBudgetSeconds: number;
   leaseTtlSeconds: number;
@@ -18,6 +19,7 @@ export function loadWorkerSettings(source: SettingSource = process.env): WorkerS
   const specs = analytics.worker_settings;
   const setting = <K extends keyof typeof specs>(name: K) => resolveSpec(name, specs[name], source);
   const settings: WorkerSettings = {
+    concurrency: setting('concurrency'),
     leaseReclaimBatchSize: setting('lease_reclaim_batch_size'),
     drainBudgetSeconds: setting('drain_budget_seconds'),
     leaseTtlSeconds: setting('lease_ttl_seconds'),

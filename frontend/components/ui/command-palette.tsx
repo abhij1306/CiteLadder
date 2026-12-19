@@ -6,10 +6,8 @@ import { BrandMark } from '@/components/ui/brand-mark';
 import { Kbd } from '@/components/ui/kbd';
 import { Search, type IconGlyph } from '@/lib/icons';
 import { useProjectContext } from '@/lib/project/project-context';
-import {
-  scopedNavigationDestination,
-  useSelectProject,
-} from '@/lib/navigation/project-destination';
+import { scopedNavigationDestination } from '@/lib/navigation/project-destination';
+import { useSelectProject } from '@/lib/navigation/project-switch';
 import { PALETTE_LAUNCHER } from '@/components/ui/command-palette-launcher';
 import { OverlayShell } from '@/components/ui/overlay-shell';
 import { returnTargetFor } from '@/components/ui/return-focus';

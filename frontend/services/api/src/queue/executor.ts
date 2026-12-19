@@ -25,6 +25,7 @@ export type AnalyticsKind = {
   leaseTtlSeconds?: number;
   maxRuntimeSeconds?: number;
   fetchesWeb?: true;
+  parallelPerProject?: true;
 };
 export type AnalyticsKinds = Readonly<Record<string, AnalyticsKind>>;
 

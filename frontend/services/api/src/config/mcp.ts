@@ -34,6 +34,8 @@ export const mcp = {
     page_text_heading_chars: 200,
     page_text_url_suggestions: 5,
     max_document_bytes: 256000,
+    tool_description_max_chars: 250,
+    tool_list_max_bytes: 60000,
     answer_excerpt_chars: 400,
     insight_pattern_paths: 10,
     referral_landing_pages: 20,

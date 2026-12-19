@@ -25,8 +25,16 @@ export const crawl_id = optional(
   uuid.describe('A crawl id that read_site_health returned; omit for the latest crawl.'),
 );
 export const project = { project_id: uuid.describe('A project id that list_projects returned.') };
+const engineNames: readonly string[] = logicalEngines;
 export const engine = optional(
-  z.enum(logicalEngines).describe('Read one engine only; omit for every engine.'),
+  z
+    .string()
+    .refine((value) => engineNames.includes(value), {
+      error: `Unknown engine; use one of ${logicalEngines.join(', ')}`,
+    })
+    .describe(
+      'Read one engine only, by the id results name it with, such as chatgpt or google_ai_overview; omit for every engine.',
+    ),
 );
 export const cohort = z
   .enum(['core', 'comparison', 'all'])
@@ -93,6 +101,7 @@ type Context = {
 export type Definition<S extends z.ZodObject> = {
   title: string;
   description: string;
+  notes?: readonly string[];
   schema: S;
   read: (context: Context, args: z.output<S>) => Promise<Evidence>;
 };
@@ -100,6 +109,7 @@ export const tool = <S extends z.ZodObject>(definition: Definition<S>) => defini
 type ProjectDefinition<S extends z.ZodObject<{ project_id: typeof uuid }>> = {
   title: string;
   description: string;
+  notes?: readonly string[];
   schema: S;
   read: (read: ProjectRead, args: z.output<S>) => Promise<Evidence>;
 };
