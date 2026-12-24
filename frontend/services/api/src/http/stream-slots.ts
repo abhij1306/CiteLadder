@@ -8,6 +8,7 @@ import type { Context } from 'hono';
 
 import { findWorkspaceMember } from '../auth/workspace.ts';
 import type { ServiceConfig } from '../config.ts';
+import { eventStreamCapacity } from '../config/execution.ts';
 import type { AppEnv } from '../context.ts';
 import type { Database } from '../db/database.ts';
 import { ApiError } from '../errors.ts';
@@ -21,10 +22,16 @@ const openStreams = new Map<string, number>();
 
 function acquire(userId: string, limits: StreamLimits): () => void {
   const open = openStreams.get(userId) ?? 0;
-  if (open >= limits.sse_streams_per_user)
-    throw new ApiError(429, 'Too many open event streams for this user', {
+  const refuse = (message: string) => {
+    throw new ApiError(429, message, {
       headers: { 'retry-after': String(limits.active_job_retry_after_seconds) },
     });
+  };
+  if (open >= limits.sse_streams_per_user) refuse('Too many open event streams for this user');
+  const total = [...openStreams.values()].reduce((sum, streams) => sum + streams, 0);
+  const reserved = open ? eventStreamCapacity.reservedForNewUsers : 0;
+  if (total >= eventStreamCapacity.streams - reserved)
+    refuse('Too many open event streams on this server; the page keeps updating without one');
   openStreams.set(userId, open + 1);
   let held = true;
   return () => {

@@ -199,7 +199,13 @@ export class AgentFixtures extends VisibilityFixtures {
   }
   async claimed(
     scope: Scope,
-    options: { skillId?: string; message?: string; chatId?: string; mentionIds?: string[] } = {},
+    options: {
+      skillId?: string;
+      message?: string;
+      chatId?: string;
+      mentionIds?: string[];
+      connectorsOff?: string[];
+    } = {},
   ) {
     const run = await this.store().enqueue(scope, {
       message: options.message ?? 'Please help.',

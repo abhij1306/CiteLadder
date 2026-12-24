@@ -1,11 +1,9 @@
-import type { ReactNode } from 'react';
-
 import { BrandMark, type BrandMarkPlacement } from '@/components/ui/brand-mark';
 import { Inline } from '@/components/ui/layout';
 import { Text } from '@/components/ui/typography';
 import { EngineGlyph, EngineShapes } from '@/components/ui/engine-glyph';
 import type { EngineKey } from '@/components/ui/engine-svg';
-import { useEngineCatalog } from '@/lib/providers/engines';
+import { useEngineCatalog, type EngineCatalog } from '@/lib/providers/engines';
 
 export type { EngineKey } from '@/components/ui/engine-svg';
 
@@ -20,12 +18,9 @@ function engineMarkKey(engine: string): EngineKey | null {
   return null;
 }
 
-export function EngineBrandMark({
-  engine,
-  placement = 'inline',
-}: Readonly<{ engine: string; placement?: 'inline' | 'row' }>) {
+export function EngineBrandMark({ engine }: Readonly<{ engine: string }>) {
   const key = engineMarkKey(engine);
-  return key ? <GlyphMark glyph={key} placement={placement} /> : null;
+  return key ? <GlyphMark glyph={key} /> : null;
 }
 
 export function GlyphMark({
@@ -39,8 +34,19 @@ export function GlyphMark({
   );
 }
 
-export function engineOptionMark(engine: string): ReactNode {
-  return engineMarkKey(engine) ? <EngineBrandMark engine={engine} /> : undefined;
+export function engineOption<T extends string>(
+  engine: T,
+  catalog: EngineCatalog,
+  among: readonly string[] = catalog.order,
+) {
+  const markKey = engineMarkKey(engine) ?? undefined;
+  return {
+    value: engine,
+    label: catalog.label(engine),
+    mark: markKey && <EngineBrandMark engine={engine} />,
+    markKey,
+    detail: catalog.provider({ key: engine, among }) ?? undefined,
+  };
 }
 
 export function EngineMark({
@@ -55,9 +61,11 @@ export function EngineMark({
   return <EngineGlyph engine={engine} brand={brand} size={placement} flow="item" />;
 }
 
-export function EngineName({ engine }: Readonly<{ engine: string }>) {
+type NamedEngine = Readonly<{ engine: string; among: readonly string[] }>;
+
+export function EngineName({ engine, among }: NamedEngine) {
   const catalog = useEngineCatalog();
-  const provider = catalog.provider(engine);
+  const provider = catalog.provider({ key: engine, among });
   return (
     <>
       {catalog.label(engine)}
@@ -66,12 +74,16 @@ export function EngineName({ engine }: Readonly<{ engine: string }>) {
   );
 }
 
-export function EngineLabel({ engine }: Readonly<{ engine: string }>) {
+export function EngineLabel({ engine, among }: NamedEngine) {
   return (
-    <Inline as="span" inline>
-      <EngineBrandMark engine={engine} />
+    <Inline as="span" inline align="start">
+      {engineMarkKey(engine) ? (
+        <span className="inline-flex h-lh shrink-0 items-center">
+          <EngineBrandMark engine={engine} />
+        </span>
+      ) : null}
       <span>
-        <EngineName engine={engine} />
+        <EngineName engine={engine} among={among} />
       </span>
     </Inline>
   );

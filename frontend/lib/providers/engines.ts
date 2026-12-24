@@ -12,10 +12,10 @@ import type {
 
 import { TRANSPORT_LABELS } from './catalog';
 
-type EngineCatalog = {
+export type EngineCatalog = {
   order: readonly LogicalEngine[];
   label: (key: string) => string;
-  provider: (key: string) => string | null;
+  provider: (engine: Readonly<{ key: string; among: readonly string[] }>) => string | null;
   surfaceKind: (key: string) => SurfaceKind | null;
   isObserved: (key: string) => boolean;
   isSearchSurface: (key: string) => boolean;
@@ -27,14 +27,12 @@ export function engineCatalog(catalog: ProviderCatalog | undefined): EngineCatal
   const byKey = new Map<string, (typeof engines)[number]>(
     engines.map((engine) => [engine.logical_engine, engine]),
   );
-  const named = new Map<string, number>();
-  for (const engine of engines) named.set(engine.label, (named.get(engine.label) ?? 0) + 1);
   const transport = (key: string) => byKey.get(key)?.routes[0]?.transport_provider ?? null;
-  const provider = (key: string) => {
-    const engine = byKey.get(key);
+  const provider: EngineCatalog['provider'] = ({ key, among }) => {
+    const label = byKey.get(key)?.label;
     const via = transport(key);
-    if (!engine || !via || (named.get(engine.label) ?? 0) < 2) return null;
-    return TRANSPORT_LABELS[via];
+    const shared = among.some((other) => other !== key && byKey.get(other)?.label === label);
+    return label && via && shared ? TRANSPORT_LABELS[via] : null;
   };
   const surfaceKind = (key: string) => byKey.get(key)?.routes[0]?.surface_kind ?? null;
   const isObserved = (key: string) => {

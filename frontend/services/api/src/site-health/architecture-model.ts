@@ -44,7 +44,6 @@ function kindRow(kind: string, members: ArchitecturePage[]) {
   return {
     page_kind: kind,
     page_count: members.length,
-    indexable_count: members.filter((page) => page.indexable === true).length,
     orphan_count: members.filter((page) => page.kind !== 'homepage' && page.inbound === 0).length,
     site_url_ids: members.map((page) => page.id),
   };

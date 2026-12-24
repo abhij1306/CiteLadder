@@ -32,14 +32,16 @@ type Response = {
   transport_model: string;
   brand_mentioned: boolean;
   owned_domain_cited: boolean;
+  sources_unresolved?: boolean;
   avg_position: number | null;
   score: unknown;
 };
 type Task = { status: string; logical_engine: string; transport_model: string };
 
-export function answerStates(
-  responses: readonly Pick<Response, 'brand_mentioned' | 'owned_domain_cited'>[],
-): AnswerStates | null {
+type Answered = Pick<Response, 'brand_mentioned' | 'owned_domain_cited' | 'sources_unresolved'>;
+
+export function answerStates(answers: readonly Answered[]): AnswerStates | null {
+  const responses = answers.filter((row) => !row.sources_unresolved);
   if (responses.length === 0) return null;
   const count = (mentioned: boolean, cited: boolean) =>
     responses.filter((row) => row.brand_mentioned === mentioned && row.owned_domain_cited === cited)
@@ -67,11 +69,15 @@ export function poolStates(
 }
 
 export function countRates(
-  counts: Pick<Counts, 'responses' | 'brand_responses' | 'owned_citation_responses'>,
+  counts: Pick<
+    Counts,
+    'responses' | 'brand_responses' | 'citation_responses' | 'owned_citation_responses'
+  >,
 ) {
   const rates = answerRates({
     answers: counts.responses,
     mentioned: counts.brand_responses,
+    sourced: counts.citation_responses,
     cited: counts.owned_citation_responses,
   });
   return {
@@ -81,7 +87,7 @@ export function countRates(
 }
 
 export function outcomeCounts(
-  responses: readonly Pick<Response, 'brand_mentioned' | 'owned_domain_cited'>[],
+  responses: readonly Answered[],
   tasks: readonly Pick<Task, 'status'>[],
 ): Counts {
   const answered = answerCounts(responses);
@@ -93,6 +99,7 @@ export function outcomeCounts(
     not_run: tasks.filter((task) => task.status !== SUCCEEDED && task.status !== FAILED).length,
     brand_responses: answered.mentioned,
     owned_citation_responses: answered.cited,
+    citation_responses: answered.sourced,
     entity_presences: null,
   };
 }

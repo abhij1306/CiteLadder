@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import { subjectXactLock } from '../db/advisory-lock.ts';
 import { inTransaction, type Database } from '../db/database.ts';
 import { notFound } from '../errors.ts';
+import { shortenedAtWord } from '../shortened-text.ts';
 import { acceptForAgent } from '../opportunities/action-decisions.ts';
 import { authorize } from './access.ts';
 import {
@@ -31,7 +32,8 @@ import {
   type Manifest,
 } from './context.ts';
 import { active, endInterrupted, terminal } from './queue.ts';
-import { appendMessage, appendRecoveryReply, getChat } from './messages.ts';
+import { appendMessage, appendRecoveryReply, getChat, requireChatRoom } from './messages.ts';
+import { memberConnectorsOff } from './connector-choices.ts';
 import { requestedPageUrl } from './page-url.ts';
 import { fetchesPage } from './skills.ts';
 import type { WorkflowCatalog } from './workflows.ts';
@@ -201,6 +203,7 @@ export class AgentStore {
       ? await getChat(trx, scope, input.chatId, true)
       : await this.createChat(trx, scope, input);
     await this.requireOpenTurn(trx, chat);
+    await requireChatRoom(trx, chat, input);
     const refs = chatRefs(chat);
     if (!sameRefs(refs, context.refs)) throw new AgentError('agent_run_active');
     const choice = await turnChoice(trx, scope, chat, input.choice ?? {});
@@ -315,7 +318,12 @@ export class AgentStore {
         pinned_skill_id: turn.pinnedSkillId,
         model: turn.choice.model,
         reasoning_effort: turn.choice.effort,
-        ...(turn.connectorsOff ? { connectors_off: JSON.stringify(turn.connectorsOff) } : {}),
+        ...(turn.connectorsOff && {
+          connectors_off: memberConnectorsOff(chat, {
+            userId: scope.userId,
+            off: turn.connectorsOff,
+          }),
+        }),
         last_activity_at: now,
         updated_at: now,
       })
@@ -518,6 +526,7 @@ export class AgentStore {
     if (input.actionId) await acceptForAgent(db, scope, input.actionId, scope.userId);
     const now = new Date();
     const choice = newChatChoice(input.choice ?? {});
+    const off = input.connectorsOff ?? [];
     return db
       .insertInto('agent_chats')
       .values({
@@ -525,13 +534,13 @@ export class AgentStore {
         workspace_id: scope.workspaceId,
         project_id: scope.projectId,
         created_by_user_id: scope.userId,
-        title: input.message.slice(0, agentPolicy.chat_title_max_chars),
+        title: shortenedAtWord(input.message, agentPolicy.chat_title_max_chars),
         action_id: input.actionId ?? null,
         context_refs: input.refs ?? {},
         pinned_skill_id: input.skillId ?? null,
         model: choice.model,
         reasoning_effort: choice.effort,
-        connectors_off: JSON.stringify(input.connectorsOff ?? []),
+        connectors_off: memberConnectorsOff({ connectors_off: off }, { userId: scope.userId, off }),
         turn_count: 0,
         created_at: now,
         updated_at: now,

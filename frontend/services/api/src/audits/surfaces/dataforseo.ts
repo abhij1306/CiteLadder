@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { record } from '../../db/json.ts';
 import { failureFacts, getLogger } from '../../logging.ts';
 import { ProviderError } from '../../providers/errors.ts';
-import { ownedAuditTask, type AuditTask } from '../../queue/audit-queue.ts';
+import type { AuditTask } from '../../queue/audit-queue.ts';
 import {
   createDataforseoClient,
   searchPayload,
@@ -14,15 +14,12 @@ import {
 import { reconcilePage } from '../../search-surfaces/reconciliation.ts';
 import { isSearchSurface } from '../../search-surfaces/locations.ts';
 import { providerPolicy } from '../../providers/config.ts';
-import {
-  pauseExecutionCredential,
-  pauseUnavailableAccount,
-  type ExecutionContext,
-} from '../execution-context.ts';
+import type { ExecutionContext } from '../execution-context.ts';
 import { readFrozenSearchRequest } from '../frozen-configuration.ts';
 import { commitSubmissionIntent } from '../submission-intent.ts';
 import { persistSurfaceExchange, releaseRefusedSubmission } from '../surface-persistence.ts';
-import type { PhaseDeps, SurfaceAdapter, TaskFailure } from './adapter.ts';
+import type { DispatchState, PhaseDeps, SurfaceAdapter, TaskFailure } from './adapter.ts';
+import { pauseRefused } from './refusals.ts';
 
 const logger = getLogger('workers.audit');
 const reconciliationState = z.object({
@@ -31,11 +28,6 @@ const reconciliationState = z.object({
   upper: z.string(),
 });
 type DataforseoClient = ReturnType<typeof createDataforseoClient>;
-const REFUSAL_PAUSES = new Map([
-  ['auth_failure', pauseExecutionCredential],
-  [searchPolicy.constants.error_account_unavailable, pauseUnavailableAccount],
-]);
-
 type Exchange = 'none' | 'unpaid' | 'paid';
 
 export type ObservedSurface = Pick<SurfaceAdapter, 'capacity' | 'recoveryDeadline'> & {
@@ -59,6 +51,12 @@ function observedEngine(task: AuditTask): SearchEngine {
   if (!isSearchSurface(task.logical_engine))
     throw new ProviderError(providerPolicy.errors.invalid_surface);
   return task.logical_engine;
+}
+function pendingDelay(engine: SearchEngine): number {
+  const c = searchPolicy.constants;
+  return engine in searchPolicy.serp.request_settings
+    ? c.standard_queue_poll_interval_seconds
+    : c.poll_interval_seconds;
 }
 function frozenField<T>(value: T | undefined, field: string): T {
   if (value === undefined) throw new Error(`Frozen search request has no ${field}`);
@@ -86,24 +84,6 @@ export function frozenSurfaceRequest(
 }
 export const frozenRequestSettings = (frozen: ReturnType<typeof readFrozenSearchRequest>) =>
   frozenField(frozen.request_settings, 'request_settings');
-
-export async function pauseRefused(
-  deps: PhaseDeps,
-  error: ProviderError,
-  context: ExecutionContext,
-) {
-  const pause = REFUSAL_PAUSES.get(error.code);
-  if (!pause) return;
-  await deps.db.transaction().execute(async (trx) => {
-    if (await ownedAuditTask(trx, context.task, deps.owner))
-      await pause(trx, context, deps.runtime, deps.now());
-  });
-  logger.info('provider_connection_paused', {
-    task_id: context.task.id,
-    connection_id: context.connectionId,
-    error_code: error.code,
-  });
-}
 
 async function failObserved(
   surface: ObservedSurface,
@@ -158,7 +138,7 @@ async function poll(
     await persistSurfaceExchange(deps.db, {
       claimed: task,
       owner: deps.owner,
-      exchange: { kind: 'still_pending', delaySeconds: c.poll_interval_seconds },
+      exchange: { kind: 'still_pending', delaySeconds: pendingDelay(observedEngine(task)) },
       at: deps.now(),
     });
 }
@@ -193,12 +173,14 @@ async function pollFailed(
 async function submit(
   surface: ObservedSurface,
   deps: PhaseDeps,
-  context: ExecutionContext,
+  { context, state }: { context: ExecutionContext; state: DispatchState },
   client: DataforseoClient,
 ) {
   const engine = observedEngine(context.task),
     c = searchPolicy.constants;
+  state.handed = false;
   const intent = await commitSubmissionIntent(deps.db, context, deps.owner, deps.now());
+  state.handed = true;
   if (!intent) return;
   if (!intent.fresh) {
     await reconcile(surface, deps, { ...context, task: intent.task }, client);
@@ -232,7 +214,7 @@ async function submit(
         taskId: submission.taskId,
         chargeMicrousd: submission.chargeMicrousd,
         raw: submission.envelope,
-        delaySeconds: c.first_poll_delay_seconds,
+        delaySeconds: Math.max(c.first_poll_delay_seconds, pendingDelay(engine)),
       },
       at: deps.now(),
     });
@@ -378,7 +360,7 @@ export function observedAdapter(surface: ObservedSurface): SurfaceAdapter {
   return {
     capacity: surface.capacity,
     recoveryDeadline: surface.recoveryDeadline,
-    async dispatch(deps, { context, signal }) {
+    async dispatch(deps, { context, state, signal }) {
       const task = context.task;
       const client = createDataforseoClient(
         { secret: context.secret, base_url: context.endpoint },
@@ -389,7 +371,7 @@ export function observedAdapter(surface: ObservedSurface): SurfaceAdapter {
       );
       if (task.provider_task_id) await poll(surface, deps, context, client, task.provider_task_id);
       else if (task.provider_submission_ref) await reconcile(surface, deps, context, client);
-      else await submit(surface, deps, context, client);
+      else await submit(surface, deps, { context, state }, client);
     },
     async fail(deps, { task, context, failure }) {
       if (failure.kind === 'internal') return;

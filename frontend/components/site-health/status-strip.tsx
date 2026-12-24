@@ -34,12 +34,14 @@ import { ClampText } from '@/components/ui/clamp-text';
  */
 export function StatusStrip({
   crawl,
+  selected = false,
   phase,
   cancelPending,
   startPending,
   onRerun,
 }: Readonly<{
   crawl: SiteCrawl | null;
+  selected?: boolean;
   phase: SiteHealthPhase;
   cancelPending: boolean;
   onRerun?: () => void;
@@ -49,6 +51,7 @@ export function StatusStrip({
     <div className="grid empty:hidden" data-testid="status-strip">
       <StripContent
         crawl={crawl}
+        selected={selected}
         phase={phase}
         cancelPending={cancelPending}
         startPending={startPending}
@@ -60,12 +63,14 @@ export function StatusStrip({
 
 function StripContent({
   crawl,
+  selected,
   phase,
   cancelPending,
   startPending,
   onRerun,
 }: Readonly<{
   crawl: SiteCrawl | null;
+  selected?: boolean;
   phase: SiteHealthPhase;
   cancelPending: boolean;
   startPending: boolean;
@@ -89,8 +94,9 @@ function StripContent({
     return <AnalysisStrip crawl={crawl} cancelPending={cancelPending} />;
   }
 
-  if (phase === 'terminal') return <TerminalNotice crawl={crawl} onRerun={onRerun} />;
-  return <DashboardNotice crawl={crawl} />;
+  if (phase === 'terminal')
+    return <TerminalNotice crawl={crawl} selected={selected} onRerun={onRerun} />;
+  return <DashboardNotice crawl={crawl} selected={selected} />;
 }
 
 function terminalMessage(
@@ -102,9 +108,21 @@ function terminalMessage(
   return 'This crawl ended before it produced results. Run a new crawl to try again.';
 }
 
-function TerminalNotice({ crawl, onRerun }: Readonly<{ crawl: SiteCrawl; onRerun?: () => void }>) {
+function useCrawlName(crawl: SiteCrawl, selected?: boolean) {
+  const timeZone = useDisplayTimeZone();
+  const ranAt = crawl.completed_at ?? crawl.started_at ?? crawl.created_at;
+  return `${selected ? 'Selected' : 'Latest'} crawl · ${formatDisplayTimestamp(ranAt, timeZone)}`;
+}
+
+function TerminalNotice({
+  crawl,
+  selected,
+  onRerun,
+}: Readonly<{ crawl: SiteCrawl; selected?: boolean; onRerun?: () => void }>) {
+  const name = useCrawlName(crawl, selected);
   const failure = crawl.status === 'failed' ? crawlFailureCopy(crawl) : null;
-  const message = terminalMessage(crawl.status, failure);
+  const outcome = terminalMessage(crawl.status, failure);
+  const message = selected ? `${name}. ${outcome}` : outcome;
   if (failure)
     return (
       <Notice
@@ -122,12 +140,17 @@ function TerminalNotice({ crawl, onRerun }: Readonly<{ crawl: SiteCrawl; onRerun
   return <CrawlRunNotice crawl={crawl} message={message} />;
 }
 
-function DashboardNotice({ crawl }: Readonly<{ crawl: SiteCrawl }>) {
-  const timeZone = useDisplayTimeZone();
+function DashboardNotice({ crawl, selected }: Readonly<{ crawl: SiteCrawl; selected?: boolean }>) {
+  const narration = useCrawlName(crawl, selected);
   const notice = dashboardRunNotice(crawl);
-  const ranAt = crawl.completed_at ?? crawl.started_at ?? crawl.created_at;
-  if (notice) return <CrawlRunNotice crawl={crawl} message={notice.message} tone={notice.tone} />;
-  const narration = `Latest crawl · ${formatDisplayTimestamp(ranAt, timeZone)}`;
+  if (notice)
+    return (
+      <CrawlRunNotice
+        crawl={crawl}
+        message={selected ? `${narration}. ${notice.message}` : notice.message}
+        tone={notice.tone}
+      />
+    );
   return (
     <PageTabEnd fallback={<ProgressRow crawl={crawl} narration={narration} counts={[]} />}>
       <Inline as="span">

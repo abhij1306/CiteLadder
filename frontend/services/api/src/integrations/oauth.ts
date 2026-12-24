@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
-import { SignJWT, jwtVerify } from 'jose';
+import { SignJWT, jwtVerify, type JWTPayload } from 'jose';
 import { z } from 'zod';
 import type { Database } from '../db/database.ts';
 import { IntegrationClient, IntegrationError } from './client.ts';
@@ -186,36 +186,39 @@ export async function startOAuth(
   return { url: authorize.toString(), nonce, maxAge: secrets.stateTtl };
 }
 
-export async function completeOAuth(
-  db: Database,
-  input: {
-    provider: string;
-    code: string;
-    state: string;
-    nonce: string;
-  },
-) {
-  if (!providerKnown(input.provider) || !input.nonce)
-    throw new IntegrationError('oauth_state_invalid', 'Invalid OAuth state');
-  const verified = await jwtVerify(input.state, key, { algorithms: ['HS256'] }).catch(() => null);
-  const claims = verified?.payload;
+type OAuthReturn = Readonly<{
+  provider: string;
+  state: string;
+  nonce: string;
+  signedInUserId: string | null;
+}>;
+
+function returnOwner(input: OAuthReturn, claims: JWTPayload | undefined) {
   if (
+    !input.nonce ||
     claims?.sub !== 'oauth-state' ||
     claims.provider !== input.provider ||
     claims.session_nonce !== input.nonce ||
     typeof claims.jti !== 'string' ||
     typeof claims.workspace_id !== 'string' ||
-    typeof claims.user_id !== 'string'
+    typeof claims.user_id !== 'string' ||
+    claims.user_id !== input.signedInUserId
   ) {
     throw new IntegrationError('oauth_state_invalid', 'Invalid OAuth state');
   }
-  const workspaceId = claims.workspace_id;
-  const userId = claims.user_id;
+  return { jti: claims.jti, workspaceId: claims.workspace_id, userId: claims.user_id };
+}
+
+export async function completeOAuth(db: Database, input: OAuthReturn & Readonly<{ code: string }>) {
+  if (!providerKnown(input.provider))
+    throw new IntegrationError('oauth_state_invalid', 'Invalid OAuth state');
+  const verified = await jwtVerify(input.state, key, { algorithms: ['HS256'] }).catch(() => null);
+  const { jti, workspaceId, userId } = returnOwner(input, verified?.payload);
   const now = new Date();
   const consumed = await db
     .updateTable('integration_oauth_states')
     .set({ consumed_at: now })
-    .where('jti', '=', claims.jti)
+    .where('jti', '=', jti)
     .where('provider', '=', input.provider)
     .where('workspace_id', '=', workspaceId)
     .where('user_id', '=', userId)

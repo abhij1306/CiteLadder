@@ -3,7 +3,7 @@ import { auditPolicy } from '../audits/config.ts';
 import { canonicalPage } from '../page-identity.ts';
 import { AMOUNT_CHARACTERS, localizedPrice } from './projection-facts.ts';
 import { onlyOf } from '../lists.ts';
-import { domainMatches } from '../analysis/domains.ts';
+import { domainIn } from '../analysis/domains.ts';
 import { stripTrailing } from '../text-order.ts';
 import { failureFacts, getLogger } from '../logging.ts';
 import { fitsIndexKey } from '../db/index-key.ts';
@@ -11,7 +11,12 @@ import { sourcePatterns } from '../config/source-patterns.ts';
 import { policy } from '../config.ts';
 
 export const shelfPolicy = auditPolicy.commerce_shelf;
-export const boundedText = (text: string, limit: number) => [...text].slice(0, limit).join('');
+export const boundedText = (text: string, limit: number) =>
+  Array.from(text.slice(0, limit * 2))
+    .slice(0, limit)
+    .join('')
+    .toWellFormed()
+    .replaceAll('\0', '');
 type RecommendationSpan = {
   text: string;
   rank: number | null;
@@ -59,7 +64,7 @@ function recommendationSpans(answer: string): RecommendationSpan[] {
   }));
 }
 
-export const productSchema = z.object({
+const productSchema = z.object({
   id: z.uuid(),
   canonical_url: z.string(),
   name: z.string(),
@@ -70,11 +75,22 @@ export const productSchema = z.object({
   page_urls: z.array(z.string()).default([]),
   attributes: z.record(z.string(), z.unknown()).default({}),
 });
-export const competitorSchema = z.object({
+const competitorSchema = z.object({
   id: z.uuid(),
   canonical_url: z.string(),
   product_name: z.string(),
   brand_name: z.string(),
+});
+export const revisionProductSchema = productSchema.extend({ category_ids: z.array(z.uuid()) });
+export const revisionCompetitorsSchema = z.array(
+  competitorSchema.extend({
+    target_kind: z.enum(['product', 'category']).nullable(),
+    target_id: z.uuid().nullable(),
+  }),
+);
+export const revisionIdentitySchema = z.object({
+  products: z.array(revisionProductSchema),
+  approved_competitors: revisionCompetitorsSchema,
 });
 export const frozenTargetSchema = z.object({
   kind: z.enum(['product', 'category']),
@@ -105,19 +121,6 @@ export type ShelfMatch =
   | { product: null; competitor: FrozenShelfTarget['approved_competitors'][number]; confidence: 1 }
   | { product: null; competitor: null; confidence: 0 };
 export const NO_MATCH: ShelfMatch = { product: null, competitor: null, confidence: 0 };
-
-export function matchPageUrl(url: string, target: ShelfCatalog): ShelfMatch {
-  const page = canonicalPage(url);
-  if (!page) return NO_MATCH;
-  const product = target.products.find((row) =>
-    [row.canonical_url, ...row.page_urls].some((url) => canonicalPage(url) === page),
-  );
-  if (product) return { product, competitor: null, confidence: 1, twins: [] };
-  const competitor = target.approved_competitors.find(
-    (row) => canonicalPage(row.canonical_url) === page,
-  );
-  return competitor ? { product: null, competitor, confidence: 1 } : NO_MATCH;
-}
 
 const resolvedRecommendationSchema = z.object({
   span: z.number().int().nonnegative(),
@@ -297,10 +300,9 @@ const nonSellerHosts = [
   ...shelfPolicy.non_pdp_hosts,
   ...sourcePatterns.SOURCE_CLASS_DOMAIN_TABLES.flatMap(([, domains]) => domains),
 ];
-export const nonSellerHost = (hostname: string) =>
-  nonSellerHosts.some((domain) => domainMatches(hostname, domain));
+export const nonSellerHost = (hostname: string) => domainIn(hostname, nonSellerHosts);
 const retailerHost = (hostname: string) =>
-  policy.commerce.marketplaces.retailer_domains.some((domain) => domainMatches(hostname, domain));
+  domainIn(hostname, policy.commerce.marketplaces.retailer_domains);
 const sellerPath = (pathname: string) =>
   shelfPolicy.seller_paths.some((token) => pathname.toLowerCase().includes(token));
 export function sellerMerchant(
@@ -318,7 +320,7 @@ export function sellerMerchant(
   const seller =
     retailerHost(parsed.hostname) ||
     sellerPath(parsed.pathname) ||
-    evidence.sellerHosts.some((domain) => domainMatches(parsed.hostname, domain));
+    domainIn(parsed.hostname, evidence.sellerHosts);
   return seller ? { url: trimmed, domain: parsed.hostname.toLowerCase() } : NO_MERCHANT;
 }
 export function resolvedCompetitorUrl(
@@ -336,9 +338,8 @@ export function competitorPageUrl(url: string, ownedHosts: string[]): string | n
   const canonical = canonicalPage(url);
   if (!canonical || !fitsIndexKey(canonical)) return null;
   const parsed = new URL(canonical);
-  const within = (domains: readonly string[]) =>
-    domains.some((domain) => domainMatches(parsed.hostname, domain));
-  if (within(shelfPolicy.non_pdp_hosts) || within(ownedHosts)) return null;
+  if (domainIn(parsed.hostname, shelfPolicy.non_pdp_hosts)) return null;
+  if (domainIn(parsed.hostname, ownedHosts)) return null;
   if (shelfPolicy.excluded_paths.some((token) => parsed.pathname.toLowerCase().includes(token)))
     return null;
   return canonical;

@@ -76,7 +76,14 @@ export const promptImport = promptImportRequestSchema.extend({
   prompts: z.array(importRow).max(P.import_max_rows),
 });
 export const promptCheck = promptCheckRequestSchema.extend({
-  prompts: promptCheckRequestSchema.shape.prompts.max(P.import_max_rows),
+  prompts: z
+    .array(
+      promptCheckRequestSchema.shape.prompts.element.extend({
+        text: importRow.shape.text,
+        topic: importRow.shape.topic,
+      }),
+    )
+    .max(P.import_max_rows),
 });
 
 function normalizeIntent(value: string): string {
@@ -171,14 +178,6 @@ export async function topicText(
 
 function setScope(set: { workspace_id: string; project_id: string }): ProjectScope {
   return { workspaceId: set.workspace_id, projectId: set.project_id };
-}
-
-export async function listPrompts(
-  db: Database,
-  workspaceId: string,
-  promptSetId: string,
-): Promise<PromptView[]> {
-  return (await readPromptSet(db, workspaceId, promptSetId)).prompts;
 }
 
 export async function createPrompt(
@@ -363,9 +362,9 @@ export async function importPrompts(
   scope: RecordScope,
   promptSetId: string,
   input: z.infer<typeof promptImport>,
-): Promise<PromptSetView> {
+): Promise<PromptRow[]> {
   const { workspaceId } = scope;
-  await inTransaction(db, async (trx) => {
+  return inTransaction(db, async (trx) => {
     const set = await scopedPromptSet(trx, workspaceId, promptSetId, scope.projectId);
     await acquireProjectLock(trx, set.project_id);
     await acquirePromptSetLock(trx, set.id);
@@ -375,7 +374,7 @@ export async function importPrompts(
       const hash = row.text ? promptTextHash(row.text) : '';
       if (hash && !byHash.has(hash)) byHash.set(hash, row);
     }
-    if (byHash.size === 0) return;
+    if (byHash.size === 0) return [];
     const existing = await trx
       .selectFrom('prompts')
       .select('normalized_text_hash')
@@ -383,7 +382,7 @@ export async function importPrompts(
       .where('normalized_text_hash', 'in', [...byHash.keys()])
       .execute();
     for (const { normalized_text_hash: hash } of existing) byHash.delete(hash);
-    if (byHash.size === 0) return;
+    if (byHash.size === 0) return [];
     // A refusal from the insert rolls these topics back with it.
     const topics = await resolveTopicsByName(
       trx,
@@ -391,7 +390,7 @@ export async function importPrompts(
       [...byHash.values()].map((row) => row.topic),
     );
     const filing = await brandFiling(trx, setScope(set));
-    await insertPrompts(
+    const inserted = await insertPrompts(
       trx,
       set,
       [...byHash.values()].map((row) => ({
@@ -406,8 +405,8 @@ export async function importPrompts(
       })),
       { origin: 'imported', onDuplicate: 'skip' },
     );
+    return inserted.filter((row) => row !== null);
   });
-  return readPromptSet(db, workspaceId, promptSetId);
 }
 
 export async function checkPrompts(

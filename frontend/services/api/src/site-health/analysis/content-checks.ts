@@ -1,3 +1,4 @@
+import { policy } from '../../config.ts';
 import { normalizeDomain } from '../../analysis/domains.ts';
 import { DAY_MS } from '../../calendar-days.ts';
 import { compareText } from '../../text-order.ts';
@@ -298,6 +299,10 @@ const productSignals = (facts: Facts) => ({
   schema: record(record(facts.structured_data).product),
   commerce: record(facts.commerce),
 });
+const CURRENCY_MARKERS = [
+  '¥',
+  ...policy.commerce.price_markers.flatMap(([marker]) => (marker ? [marker.toUpperCase()] : [])),
+];
 const QUOTE_ACTIONS = ['request a quote', 'get a quote', 'request pricing'];
 function quoteLed(facts: Facts) {
   const phrases = [
@@ -314,9 +319,11 @@ function quoteLed(facts: Facts) {
 function productAnswerFacts(facts: Facts, contract: CompositeContract): CheckResult {
   const { entity, schema, commerce } = productSignals(facts);
   const price = Boolean(entity.has_primary_price) || list(schema.price).length > 0;
+  const shownPrice = text(commerce.visible_price).toUpperCase();
   const currency =
+    Boolean(entity.has_primary_price) ||
     list(schema.price_currency).length > 0 ||
-    [...'$€£¥'].some((symbol) => text(commerce.visible_price).includes(symbol));
+    CURRENCY_MARKERS.some((marker) => shownPrice.includes(marker));
   const quote = quoteLed(facts);
   const publicSale = Boolean(entity.has_purchase_control) && !quote;
   const availability = [
@@ -326,7 +333,7 @@ function productAnswerFacts(facts: Facts, contract: CompositeContract): CheckRes
     ]),
   ];
   const identity = list(record(facts.headings).h1_texts).length > 0 || list(schema.name).length > 0;
-  const offer = quote || (publicSale && price && currency);
+  const offer = quote || (price && currency);
   const variants = Boolean(entity.has_variant_control) || list(schema.variants).length > 0;
   const traits = new Set(textList(facts.page_traits));
   const atoms = [

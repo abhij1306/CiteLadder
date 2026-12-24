@@ -20,8 +20,13 @@ export function nextCadenceOccurrence(step: CadenceStep, anchor: Date, after: Da
   return next;
 }
 
+const DATE_TIME_LENGTH = '0000-00-00T00:00:00.000Z'.length;
 export const dayStart = (day: string) => new Date(`${day}T00:00:00Z`);
-export const utcDay = (date: Date) => date.toISOString().slice(0, 10);
+export function utcDay(date: Date): string {
+  const text = date.toISOString();
+  if (text.length !== DATE_TIME_LENGTH) throw new RangeError('Day outside years 0000 to 9999');
+  return text.slice(0, 10);
+}
 
 export function addDays(day: string, days: number): string {
   return utcDay(new Date(dayStart(day).getTime() + days * DAY_MS));

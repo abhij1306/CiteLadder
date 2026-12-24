@@ -41,6 +41,7 @@ import {
 import type { RouteContract } from '../openapi/routes.ts';
 import { apiKeyAuth } from '../public-api/auth.ts';
 import { withIdempotency } from '../public-api/idempotency.ts';
+import { interpretingFor } from '../site-health/analysis/off-thread.ts';
 
 type RouteContext = { c: Context<AppEnv>; db: Database; config: ServiceConfig };
 
@@ -232,8 +233,10 @@ export function defineRoute<
         path: c.req.param(),
         search: new URL(c.req.url).search,
       });
-      if (route.raw) return route.handle({ c, db, config }, params);
-      const body = await route.handle({ c, db, config }, params);
+      const inWorkspace = <T>(run: () => T) =>
+        scoped ? interpretingFor(c.get('workspace').workspaceId, run) : run();
+      if (route.raw) return inWorkspace(() => route.handle({ c, db, config }, params));
+      const body = await inWorkspace(() => route.handle({ c, db, config }, params));
       if (config.appEnv === 'test')
         assertResponseContract(route.response, body, `${method.toUpperCase()} ${route.path}`);
       return c.json(body, status as ContentfulStatusCode);
@@ -245,7 +248,7 @@ export function defineRoute<
     if (byProject) membership = projectMembership;
     else if (activeProject) membership = activeProjectMembership(capability);
     else if (route.authorize === 'workspace-path') membership = pathWorkspaceMembership(capability);
-    else if (scoped) membership = activeWorkspaceMembership(capability);
+    else if (scoped) membership = activeWorkspaceMembership(route.params, capability);
     app.on(
       [method.toUpperCase()],
       [pattern],
@@ -340,10 +343,13 @@ function publicOperation(
   return { contract, register };
 }
 
-const sameSiteWrite: MiddlewareHandler<AppEnv> = async (c, next) => {
+export function fromAnotherSite(c: Context<AppEnv>): boolean {
   const site = c.req.header('sec-fetch-site');
-  if (site === 'cross-site' || site === 'same-site')
-    throw new ApiError(403, 'Cross-site requests are not accepted');
+  return site === 'cross-site' || site === 'same-site';
+}
+
+const sameSiteWrite: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (fromAnotherSite(c)) throw new ApiError(403, 'Cross-site requests are not accepted');
   await next();
 };
 

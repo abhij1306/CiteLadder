@@ -1,4 +1,5 @@
 import { AeoReadinessPanel } from '@/components/site-health/aeo-readiness-panel';
+import { CrawlRunNotice } from '@/components/site-health/crawl-status-badge';
 import { ReportPage } from '@/components/templates/report-page';
 import { Button } from '@/components/ui/button';
 import { readErrorProps } from '@/components/ui/notice';
@@ -48,13 +49,20 @@ export function AeoReadinessScreen() {
         />
       </ReportPage>
     );
+  const last = dashboard.data?.last_result ?? null;
   return (
     <ReportPage>
+      {last ? (
+        <CrawlRunNotice
+          crawl={crawl}
+          message="Crawl in progress. AEO readiness shows the last completed crawl until it ends."
+        />
+      ) : null}
       <AeoReadinessPanel
         workspaceId={workspaceId}
         projectId={projectId}
-        crawlId={crawl.id}
-        summary={dashboard.data?.score_summary ?? crawl.score_summary ?? null}
+        crawlId={last?.crawl_id ?? crawl.id}
+        summary={(last ?? dashboard.data)?.score_summary ?? null}
       />
     </ReportPage>
   );

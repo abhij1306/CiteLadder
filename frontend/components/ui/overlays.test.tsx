@@ -256,9 +256,7 @@ describe('Menu', () => {
       <Menu>
         <MenuTrigger>Actions</MenuTrigger>
         <MenuContent>
-          <MenuItem onSelect={onRename} shortcut="R">
-            Rename
-          </MenuItem>
+          <MenuItem onSelect={onRename}>Rename</MenuItem>
           <MenuSeparator />
           <MenuItem danger onSelect={onDelete}>
             Delete
@@ -268,7 +266,7 @@ describe('Menu', () => {
     );
     screen.getByRole('button', { name: 'Actions' }).focus();
     await user.keyboard('{Enter}');
-    expect(screen.getByRole('menuitem', { name: /Rename/ })).toHaveTextContent('RenameR');
+    expect(screen.getByRole('menuitem', { name: 'Rename' })).toHaveFocus();
     await user.keyboard('{ArrowDown}{Enter}');
     expect(onDelete).toHaveBeenCalledTimes(1);
     expect(onRename).not.toHaveBeenCalled();

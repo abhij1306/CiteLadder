@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { AuditSchedules } from '@/components/runs/audit-schedules';
 import {
   FirstRunAction,
@@ -16,7 +17,7 @@ import { useProjectScope } from '@/lib/project/active-project-scope';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
 import { MastheadPrimary } from '@/components/ui/masthead-actions';
 import { ACTIVE_AUDIT_STATUSES, statusCount } from '@/lib/runs/status';
-import { readErrorProps, type RetryableRead } from '@/components/ui/notice';
+import { readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
 
 type StatusFilter = 'all' | 'completed' | 'partial' | 'running' | 'failed';
@@ -122,7 +123,7 @@ function RunsContent({
   canRun,
   promptsReady,
 }: Readonly<{
-  read: RetryableRead;
+  read: ReturnType<typeof useRunsPage>['query'];
   runCount: number;
   audits: readonly Audit[];
   table: RunsTablePage;
@@ -131,7 +132,7 @@ function RunsContent({
   canRun: boolean;
   promptsReady: boolean;
 }>) {
-  if (read.error) {
+  if (isUnread(read)) {
     return (
       <StateBlock
         kind="error"
@@ -143,22 +144,28 @@ function RunsContent({
   }
   if (runCount === 0) {
     return (
-      <StateBlock
-        kind="empty"
-        icon={Play}
-        heading="No runs yet"
-        description={canRun && !promptsReady ? 'Add prompts to start.' : undefined}
-        action={canRun ? <FirstRunAction /> : undefined}
-      />
+      <>
+        <StaleNotice read={read} subject="the runs" />
+        <StateBlock
+          kind="empty"
+          icon={Play}
+          heading="No runs yet"
+          description={canRun && !promptsReady ? 'Add prompts to start.' : undefined}
+          action={canRun ? <FirstRunAction /> : undefined}
+        />
+      </>
     );
   }
 
   return (
-    <RunsTable
-      audits={audits}
-      table={table}
-      emptyHeading={`No ${filterLabel.toLowerCase()} runs`}
-      status={anyActive ? <Spinner label="Updating live" showLabel /> : null}
-    />
+    <>
+      <StaleNotice read={read} subject="the runs" />
+      <RunsTable
+        audits={audits}
+        table={table}
+        emptyHeading={`No ${filterLabel.toLowerCase()} runs`}
+        status={anyActive ? <Spinner label="Updating live" showLabel /> : null}
+      />
+    </>
   );
 }

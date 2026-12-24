@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { PROMPT_GENERATION_REQUEST_TIMEOUT_MS } from '@/lib/config/operational';
 
 import { apiClient, type ApiRequestOptions } from './client';
+import { expecting, scoped } from './request';
 import { refreshPromptLibrary } from './prompts';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
@@ -17,50 +18,38 @@ import type {
   TopicCreateRequest,
   TopicUpdateRequest,
 } from '@citeladder/contracts/prompt-requests';
-import { strictValidate } from '@citeladder/contracts/validation';
-import type { SeedQueries, Topic, TopicPreview } from '@citeladder/contracts';
+import type { Topic } from '@citeladder/contracts';
 import { afterMutation } from './mutation-callbacks';
 
 const topicListSchema = z.array(topicSchema);
 
 const topicsApi = {
-  list: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<Topic[]>(`/projects/${projectId}/topics`, options);
-    return strictValidate(topicListSchema, res, 'topics.list');
-  },
-  create: async (projectId: string, input: TopicCreateRequest, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<Topic>(`/projects/${projectId}/topics`, input, options);
-    return strictValidate(topicSchema, res, 'topics.create');
-  },
-  update: async (topicId: string, input: TopicUpdateRequest, options?: ApiRequestOptions) => {
-    const res = await apiClient.patch<Topic>(`/topics/${topicId}`, input, options);
-    return strictValidate(topicSchema, res, 'topics.update');
-  },
+  list: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(topicListSchema, 'topics.list').get(`/projects/${projectId}/topics`, options),
+  create: async (projectId: string, input: TopicCreateRequest, options?: ApiRequestOptions) =>
+    expecting(topicSchema, 'topics.create').post(`/projects/${projectId}/topics`, input, options),
+  update: async (topicId: string, input: TopicUpdateRequest, options?: ApiRequestOptions) =>
+    expecting(topicSchema, 'topics.update').patch(`/topics/${topicId}`, input, options),
   remove: (topicId: string, options?: ApiRequestOptions) =>
     apiClient.delete<void>(`/topics/${topicId}`, options),
-  preview: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<TopicPreview>(
+  preview: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(topicPreviewResponseSchema, 'topics.preview').post(
       `/projects/${projectId}/topics/preview`,
       undefined,
       { timeoutMs: PROMPT_GENERATION_REQUEST_TIMEOUT_MS, ...options },
-    );
-    return strictValidate(topicPreviewResponseSchema, res, 'topics.preview');
-  },
-  confirm: async (projectId: string, input: TopicConfirmRequest, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<Topic[]>(
+    ),
+  confirm: async (projectId: string, input: TopicConfirmRequest, options?: ApiRequestOptions) =>
+    expecting(topicListSchema, 'topics.confirm').post(
       `/projects/${projectId}/topics/confirm`,
       input,
       options,
-    );
-    return strictValidate(topicListSchema, res, 'topics.confirm');
-  },
-  seedQueries: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<SeedQueries>(`/projects/${projectId}/seed-queries`, options);
-    return strictValidate(seedQueriesResponseSchema, res, 'topics.seedQueries');
-  },
+    ),
+  seedQueries: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(seedQueriesResponseSchema, 'topics.seedQueries').get(
+      `/projects/${projectId}/seed-queries`,
+      options,
+    ),
 };
-
-const scoped = (scope: ProjectScope) => ({ workspaceId: scope.workspaceId });
 
 export const topicsQueries = {
   list: (scope: ProjectScope) =>

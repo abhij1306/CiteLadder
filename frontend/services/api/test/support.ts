@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { SignJWT, jwtVerify } from 'jose';
+import { onTestFinished, vi } from 'vitest';
 
 import { authorize, type Authorized, type Permission } from '../src/commands/permission.ts';
 import { loadConfig, type ServiceConfig } from '../src/config.ts';
@@ -47,6 +48,29 @@ export function testDatabase(config: ServiceConfig = testConfig()): Database {
   return createDatabase(config);
 }
 
+export function failingInserts(db: Database, table: string, error: Error): Database {
+  return db.withPlugin({
+    transformQuery: ({ node }) => {
+      if (node.kind === 'InsertQueryNode' && JSON.stringify(node.into).includes(`"${table}"`))
+        throw error;
+      return node;
+    },
+    transformResult: ({ result }) => Promise.resolve(result),
+  });
+}
+
+export const requestOutside = () =>
+  fetch('http://127.0.0.1:65500/').then(
+    () => {},
+    () => {},
+  );
+
+export const timingOutInserts = (db: Database, table: string) =>
+  failingInserts(db, table, databaseFault('57014'));
+
+export const databaseFault = (code: string) =>
+  Object.assign(new Error('database unavailable'), { code });
+
 /** The test database URL, for fixtures and schema tests that open their own connection. */
 export function ownerDatabaseUrl(): string {
   return testConfig().databaseUrl;
@@ -79,6 +103,13 @@ export function sessionToken(claims: Record<string, unknown>, key = TEST_SESSION
     .setProtectedHeader({ alg: 'HS256' })
     .setExpirationTime('1h')
     .sign(new TextEncoder().encode(key));
+}
+
+export function holdClock(at: Date = new Date()): void {
+  vi.useFakeTimers({ toFake: ['Date'], now: at });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
 }
 
 export class Fixtures {

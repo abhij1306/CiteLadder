@@ -2,6 +2,7 @@
   "provider": "nimble",
   "provider_version": "nimble-map-v2",
   "endpoint": "https://sdk.nimbleway.com/v2/map",
+  "max_response_bytes": 33554432,
   "domain_filter": "domain",
   "extract": {
     "provider_version": "nimble-extract-v2",
@@ -11,7 +12,10 @@
     "driver": "auto",
     "formats": ["html", "headers"],
     "max_urls": 1000,
-    "result_concurrency": 8
+    "result_concurrency": 3,
+    "control_max_bytes": 4194304,
+    "envelope_ratio": 1.5,
+    "retained_max_bytes": 67108864
   },
   "settings": {
     "nimble_api_key": {

@@ -66,7 +66,6 @@ function ProjectDeletionControls() {
   return (
     <>
       <SettingsGroup title="Delete project">
-        <Notice kind="mutation" error={deleteMutation.error} act="delete the project" />
         {activeProject ? (
           <SettingRows>
             <SettingRow
@@ -98,8 +97,13 @@ function ProjectDeletionControls() {
             : null
         }
         pending={deleteMutation.isPending}
-        onCancel={() => setConfirmOpen(false)}
-      />
+        onCancel={() => {
+          deleteMutation.reset();
+          setConfirmOpen(false);
+        }}
+      >
+        <Notice kind="mutation" error={deleteMutation.error} act="delete the project" />
+      </ConfirmDialog>
     </>
   );
 }

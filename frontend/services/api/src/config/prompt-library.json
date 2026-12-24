@@ -16,6 +16,7 @@
     "intent_max_chars": 64,
     "persona_max_chars": 120,
     "topic_name_max_chars": 255,
+    "topics_per_project_max": 500,
     "import_max_rows": 500,
     "create_batch_max": 50,
     "bulk_prompts_max": 500,

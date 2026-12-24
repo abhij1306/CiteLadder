@@ -10,6 +10,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { Icon, LineMark } from '@/components/ui/icon';
 import { Pressable, ROW_FACE } from '@/components/ui/pressable';
+import { SectionBleed } from '@/components/ui/section';
 import { ProjectLink } from '@/components/ui/project-link';
 import { Spinner } from '@/components/ui/spinner';
 import { ClampText } from '@/components/ui/clamp-text';
@@ -111,7 +112,11 @@ export function OptionRow({
 }
 
 export function DisclosureList({ children }: Readonly<{ children: ReactNode }>) {
-  return <ul className="divide-rule grid min-w-0 divide-y">{children}</ul>;
+  return (
+    <SectionBleed as="ul" rows>
+      {children}
+    </SectionBleed>
+  );
 }
 
 export function DisclosureRow({
@@ -126,29 +131,31 @@ export function DisclosureRow({
   const [open, setOpen] = useState(false);
   const panelId = useId();
   return (
-    <li className="grid min-w-0">
-      <Pressable
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen(!open)}
-        look="disclosure"
-      >
-        <span className="phone:flex-wrap phone:gap-y-1 phone:py-2 flex min-w-0 flex-1 items-center gap-3">
-          <ClampText phoneWrap text="label" box="phone-row">
-            {title}
-          </ClampText>
-          <span className={cn(textRoleClass('caption'), 'flex shrink-0 items-center gap-3')}>
-            {meta}
+    <li data-flush-row="">
+      <div className="px-panel-inset grid min-w-0">
+        <Pressable
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen(!open)}
+          look="disclosure"
+        >
+          <span className="phone:flex-wrap phone:gap-y-1 phone:py-2 flex min-w-0 flex-1 items-center justify-between gap-3">
+            <ClampText phoneWrap text="label" box="phone-row">
+              {title}
+            </ClampText>
+            <span className={cn(textRoleClass('caption'), 'flex shrink-0 items-center gap-3')}>
+              {meta}
+            </span>
           </span>
-        </span>
-        <Icon icon={ChevronDown} tone="ink-2" flip={open} />
-      </Pressable>
-      <div
-        id={panelId}
-        hidden={!open}
-        className="bg-well rounded-control mb-2 grid min-w-0 gap-3 px-4 py-3"
-      >
-        {open ? children : null}
+          <Icon icon={ChevronDown} tone="ink-2" flip={open} />
+        </Pressable>
+        <div
+          id={panelId}
+          hidden={!open}
+          className="bg-well rounded-control mb-2 grid min-w-0 gap-3 px-4 py-3"
+        >
+          {open ? children : null}
+        </div>
       </div>
     </li>
   );
@@ -283,7 +290,7 @@ export function ItemRow({
         <div
           className={cn(
             textRoleClass('caption'),
-            'phone:col-start-2 flex min-h-5 min-w-0 items-center gap-2',
+            "phone:col-start-2 before:text-label flex min-h-5 min-w-0 items-center gap-2 before:invisible before:-me-2 before:w-0 before:content-['0']",
           )}
         >
           {status}
@@ -319,28 +326,30 @@ export function LinkListRow({
           <Icon icon={icon} tone="ink-2" />
         </LineMark>
         <span className={cn(textRoleClass('plain'), 'flex min-w-0 flex-1 flex-col gap-0.5')}>
-          <ProjectLink
-            href={href}
-            aria-label={linkLabel}
-            aria-describedby={end ? `${detailId} ${detailId}-end` : detailId}
-            look="row-title"
-          >
-            {label}
-          </ProjectLink>
+          <span className="flex min-w-0 items-start justify-between gap-3">
+            <ProjectLink
+              href={href}
+              aria-label={linkLabel}
+              aria-describedby={end ? `${detailId} ${detailId}-end` : detailId}
+              look="row-title"
+            >
+              {label}
+            </ProjectLink>
+            {end ? (
+              <LineMark>
+                <span
+                  id={`${detailId}-end`}
+                  className={cn(textRoleClass('caption'), 'shrink-0 whitespace-nowrap')}
+                >
+                  {end}
+                </span>
+              </LineMark>
+            ) : null}
+          </span>
           <span id={detailId} className="text-ink-2 phone:sr-only line-clamp-2 min-w-0">
             {description}
           </span>
         </span>
-        {end ? (
-          <LineMark>
-            <span
-              id={`${detailId}-end`}
-              className={cn(textRoleClass('caption'), 'shrink-0 whitespace-nowrap')}
-            >
-              {end}
-            </span>
-          </LineMark>
-        ) : null}
         <LineMark>
           <Icon icon={ChevronRight} tone="ink-2" />
         </LineMark>

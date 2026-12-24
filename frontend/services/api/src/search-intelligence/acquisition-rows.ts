@@ -1,15 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type { Selectable } from 'kysely';
 import { SEARCH_DATASET_KINDS } from '@citeladder/contracts/search-intelligence';
-import type { SearchIntelligenceDatasets, SearchIntelligenceRuns } from '../generated/db-schema.ts';
+import type { SearchIntelligenceDatasets } from '../generated/db-schema.ts';
 import { record, strings } from '../db/json.ts';
 import type { ProviderError } from '../providers/errors.ts';
 import { scalarText } from '../text-order.ts';
-import type { ResearchPlan } from './acquisition-state.ts';
+import type { RunState as Run } from './acquisition-reads.ts';
+import type { ResearchPlan } from './plan.ts';
 import { INT4_MAX, type normalizeResponse } from './normalization.ts';
 import { datasetKind, isBacklinkKind, si, type DatasetKind } from './requests.ts';
 
-type Run = Selectable<SearchIntelligenceRuns>;
 type Dataset = Selectable<SearchIntelligenceDatasets>;
 
 function datasetCoverage(o: {

@@ -1,6 +1,8 @@
 import type { Context } from 'hono';
 import { z } from 'zod';
+import { policy } from '../config.ts';
 import { ApiError } from '../errors.ts';
+import { holdsMoreValuesThan } from './json-values.ts';
 import { RequestValidationError, type ValidationEntry } from './params.ts';
 import { parseRequestDate } from './datetimes.ts';
 
@@ -83,6 +85,9 @@ export async function readOptionalBody<T extends z.ZodType>(
     ]);
   }
   if (value === null) return null;
+  const { request_body_max_values: maxValues, validation_errors_max: maxErrors } = policy.api;
+  if (holdsMoreValuesThan(value, maxValues))
+    throw new ApiError(413, `Request body holds more than ${maxValues} values`);
   const dates = datesOf(schema);
   const isDate = (key: string) => dates.has(key);
   if (value && typeof value === 'object' && !Array.isArray(value))
@@ -94,9 +99,10 @@ export async function readOptionalBody<T extends z.ZodType>(
     );
   const result = schema.safeParse(value);
   if (result.success) return result.data;
-  const errors: ValidationEntry[] = result.error.issues.flatMap((issue) => {
+  const { issues } = result.error;
+  const errors: ValidationEntry[] = issues.slice(0, maxErrors).flatMap((issue) => {
     if (issue.code === 'unrecognized_keys')
-      return issue.keys.map((key) => ({
+      return issue.keys.slice(0, maxErrors).map((key) => ({
         loc: [...issue.path.map(String), key],
         message: issue.message,
         type: 'extra_forbidden',
@@ -111,5 +117,9 @@ export async function readOptionalBody<T extends z.ZodType>(
     const type = issueType(issue, at, isDate(String(issue.path[0])));
     return [{ loc: issue.path.map(String), message: issue.message, type }];
   });
-  throw new RequestValidationError(errors);
+  const total = issues.reduce(
+    (sum, issue) => sum + (issue.code === 'unrecognized_keys' ? issue.keys.length : 1),
+    0,
+  );
+  throw new RequestValidationError(errors, total);
 }

@@ -22,13 +22,11 @@ export function LogoMark({
   size,
   variant = 'brand',
   wordmark = true,
-  alt = '',
   className,
 }: Readonly<{
   size?: number;
   variant?: BrandLogoVariant;
   wordmark?: boolean;
-  alt?: string;
   className?: string;
 }>) {
   const resolvedSize = size ?? BRAND_LOGO_SIZES[variant];
@@ -37,9 +35,7 @@ export function LogoMark({
   return (
     <span // NOSONAR
       className={cn('text-ink inline-flex shrink-0 items-center select-none', className)}
-      aria-hidden={alt ? undefined : 'true'}
-      aria-label={alt || undefined}
-      role={alt ? 'img' : undefined}
+      aria-hidden="true"
     >
       <svg
         viewBox={`0 0 ${viewWidth} 100`}

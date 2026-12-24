@@ -7,7 +7,7 @@ import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { notFound } from '../errors.ts';
 import { createModelGateway, type ModelGateway } from '../models/gateway.ts';
-import { topicProposalInput } from './generation-context.ts';
+import { generationFeature, topicProposalInput } from './generation-context.ts';
 import { generationInvalid, generationSetting } from './generation-input.ts';
 import { proposeTopics } from './topic-proposals.ts';
 
@@ -38,7 +38,8 @@ export async function previewTopics(
   if (!input.offerings.length)
     throw generationInvalid('Add at least one offering before proposing topics');
   const meter = (dependencies.meter ?? meterFor)(db, workspaceId);
-  const gateway = meter.gateway(dependencies.gateway(), 'prompt_generation');
+  const feature = await generationFeature(db, { workspaceId, projectId });
+  const gateway = meter.gateway(dependencies.gateway(), feature);
   if (!dependencies.unlimited)
     await spendBudget(db, budget('agent_provider_call', process.env), workspaceId, {
       amount: policy.prompts.generation.topic_calls,

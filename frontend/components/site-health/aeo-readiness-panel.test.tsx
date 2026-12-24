@@ -4,6 +4,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vite-plus/
 
 import { mswServer } from '@/test/msw-server';
 import { renderWithProviders } from '@/test/render';
+import { makeProject } from '@/test/fixtures/project';
+import { makeSiteCrawl } from '@/test/fixtures/site-health';
+import { AeoReadinessScreen } from './aeo-readiness-screen';
 import { AeoReadinessPanel as ScopedAeoReadinessPanel } from './aeo-readiness-panel';
 
 const WORKSPACE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -188,6 +191,47 @@ describe('AEO readiness', () => {
       within(failing).getByRole('link', { name: 'Answer is not stated first' }),
     ).toHaveAttribute('href', '/issues?rule=rule.answerability.0');
     expect(within(table).queryByRole('button')).toBeNull();
+  });
+
+  it('keeps the last completed crawl while a new one runs', async () => {
+    stubReadiness();
+    const reads: (string | null)[] = [];
+    mswServer.use(
+      http.get(`/api/v1/projects/${PROJECT}/site-health/aeo-readiness`, ({ request }) => {
+        reads.push(new URL(request.url).searchParams.get('crawl_id'));
+      }),
+      http.get(`/api/v1/projects/${PROJECT}/site-health`, () =>
+        HttpResponse.json({
+          project_id: PROJECT,
+          crawl: makeSiteCrawl({
+            id: ANALYSIS,
+            workspace_id: WORKSPACE,
+            project_id: PROJECT,
+            status: 'running',
+            completed_at: null,
+          }),
+          score_summary: null,
+          phase: 'analyzing',
+          snapshot_id: null,
+          quota: { used: 1, limit: 50 },
+          root_errors: [],
+          last_result: {
+            crawl_id: CRAWL,
+            completed_at: '2026-12-01T00:00:00Z',
+            score_summary: null,
+          },
+        }),
+      ),
+      http.get(`/api/v1/site-crawls/${ANALYSIS}/events`, () => HttpResponse.json([])),
+    );
+    renderWithProviders(<AeoReadinessScreen />, {
+      projectSelection: {
+        activeProject: makeProject({ id: PROJECT, workspace_id: WORKSPACE }),
+      },
+    });
+    expect(await screen.findByRole('table', { name: 'Dimensions' })).toBeVisible();
+    expect(screen.getByText(/^Crawl in progress/u)).toBeVisible();
+    expect(new Set(reads)).toEqual(new Set([CRAWL]));
   });
 
   it('shows the persisted empty state rather than an empty grid', async () => {

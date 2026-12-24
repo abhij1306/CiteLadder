@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { auditRuntime } from '../audits/config.ts';
-import { estimateAudit } from '../audits/estimate.ts';
 import { auditLaunchDraft, auditLaunchInput } from '../audits/inputs.ts';
 import { createRepairAudit, repairInput } from '../audits/repair.ts';
 import { scheduleCreate, scheduleUpdate } from '../audits/schedule-inputs.ts';
@@ -15,16 +14,26 @@ import {
 import { notFound } from '../errors.ts';
 import {
   changeKind,
+  comparedRows,
   countOf,
+  given,
   MEMBER_RUN,
   PERMANENT,
   plural,
   ROW_COUNT,
+  rowsOf,
+  words,
   type PreviewContext,
 } from './kind.ts';
-import { promptSetName } from './prompt-kinds.ts';
+import {
+  cadenceText,
+  launchEstimate,
+  marketNames,
+  scheduleRows,
+  scheduleSpend,
+} from './audit-preview.ts';
+import { promptSetName, promptTexts } from './prompt-kinds.ts';
 
-type LaunchRequest = z.output<typeof auditLaunchDraft>;
 const RUNS = { label: 'Open Runs', path: '/runs' };
 
 async function projectAudit(
@@ -46,19 +55,18 @@ async function projectAudit(
 const scheduleOf = (context: PreviewContext, id: string) =>
   readSchedule(context.db, { workspaceId: context.workspaceId, projectId: context.projectId }, id);
 
-function estimate(context: PreviewContext, request: LaunchRequest) {
-  return estimateAudit(
-    context.db,
-    context.workspaceId,
-    {
-      prompt_set_id: request.prompt_set_id ?? null,
-      prompt_ids: request.prompt_ids,
-      engines: request.engines,
-      repetitions: request.repetitions ?? null,
-      market_ids: request.market_ids,
-      project_id: context.projectId,
-    },
-    auditRuntime(context.config.settings),
+async function chosenAnswers(context: PreviewContext, taskIds: readonly string[]) {
+  if (!taskIds.length) return [];
+  const tasks = await context.db
+    .selectFrom('audit_tasks')
+    .select(['logical_engine', 'prompt_text', 'repetition'])
+    .where('workspace_id', '=', context.workspaceId)
+    .where('project_id', '=', context.projectId)
+    .where('id', 'in', taskIds)
+    .orderBy('randomized_position')
+    .execute();
+  return tasks.map(
+    (task) => `${task.logical_engine}, repetition ${task.repetition + 1}: ${task.prompt_text}`,
   );
 }
 
@@ -85,7 +93,7 @@ export const auditKinds = {
     draft: {
       schema: z.strictObject({ request: auditLaunchDraft }),
       async complete(context, draft) {
-        const estimated = await estimate(context, draft.request);
+        const estimated = await launchEstimate(context, draft.request);
         return { request: { ...draft.request, max_attempts: estimated.maximum_attempt_count } };
       },
     },
@@ -103,16 +111,27 @@ export const auditKinds = {
       };
     },
     async preview(context, payload) {
-      const estimated = await estimate(context, payload.request);
+      const { request } = payload;
+      const setId = request.prompt_ids.length ? null : request.prompt_set_id;
+      const estimated = await launchEstimate(context, request);
+      const markets = await marketNames(context, request.market_ids);
       return {
         title:
           estimated.market_count === 1
             ? 'Launch an audit'
             : `Launch ${estimated.market_count} audits, one per market`,
         rows: [
+          ...given('Prompt set', setId && (await promptSetName(context, setId))),
           { label: 'Prompts', value: String(estimated.prompt_count) },
-          { label: 'Engines', value: payload.request.engines.join(', ') },
+          ...rowsOf('Prompt', await promptTexts(context, request.prompt_ids)),
+          ...(request.audit_scope === 'brand'
+            ? []
+            : [{ label: 'Type', value: 'Commerce prompts' }]),
+          { label: 'Engines', value: request.engines.join(', ') },
+          { label: 'Markets', value: markets.join(', ') },
+          ...given('Benchmark mode', request.benchmark_mode && words(request.benchmark_mode)),
           { label: 'Repetitions', value: String(estimated.repetition_count) },
+          ...given('Order seed', request.random_seed),
           { label: 'Answers', value: String(estimated.execution_count) },
         ],
         spend: `Up to ${plural(estimated.execution_count, 'prompt run')}, in at most ${plural(payload.request.max_attempts, 'provider attempt')}`,
@@ -164,15 +183,9 @@ export const auditKinds = {
     async preview(context, payload) {
       const { schedule } = payload;
       return {
-        title: `Create a ${schedule.cadence.replaceAll('_', ' ')} audit schedule`,
-        rows: [
-          { label: 'Prompt set', value: await promptSetName(context, schedule.prompt_set_id) },
-          { label: 'Engines', value: schedule.engines.join(', ') },
-          { label: 'Markets', value: String(schedule.market_ids.length) },
-          { label: 'Timezone', value: schedule.timezone },
-          { label: 'First run', value: schedule.next_run_at ?? 'Right away' },
-        ],
-        spend: 'Each scheduled run spends one prompt run per recorded answer',
+        title: 'Create an audit schedule',
+        rows: await scheduleRows(context, schedule),
+        spend: await scheduleSpend(context, schedule),
         opens: null,
       };
     },
@@ -206,6 +219,13 @@ export const auditKinds = {
         rows: [
           { label: 'Audit started', value: audit.created_at.toISOString().slice(0, 16) },
           { label: 'Status', value: audit.status },
+          ...given('Provider', payload.filter.provider),
+          ...given('Engine', payload.filter.engine),
+          ...rowsOf(
+            'Prompt',
+            payload.filter.prompt_id ? await promptTexts(context, [payload.filter.prompt_id]) : [],
+          ),
+          ...rowsOf('Failed answer', await chosenAnswers(context, payload.filter.task_ids ?? [])),
         ],
         spend: await repairSpend(context, await rehearse()),
         opens: RUNS,
@@ -229,17 +249,14 @@ export const auditKinds = {
     },
     async preview(context, payload) {
       const schedule = await scheduleOf(context, payload.schedule_id);
+      const after = { ...schedule, ...payload.changes };
       return {
         title: 'Change an audit schedule',
-        rows: [
-          { label: 'Prompt set', value: await promptSetName(context, schedule.prompt_set_id) },
-          { label: 'Now', value: schedule.cadence.replaceAll('_', ' ') },
-          ...Object.entries(payload.changes).map(([field, value]) => ({
-            label: field.replaceAll('_', ' '),
-            value: JSON.stringify(value),
-          })),
-        ],
-        spend: null,
+        rows: comparedRows({
+          now: await scheduleRows(context, schedule),
+          after: await scheduleRows(context, after),
+        }),
+        spend: await scheduleSpend(context, after),
         opens: null,
       };
     },
@@ -267,7 +284,7 @@ export const auditKinds = {
         title: 'Delete an audit schedule',
         rows: [
           { label: 'Prompt set', value: await promptSetName(context, schedule.prompt_set_id) },
-          { label: 'Cadence', value: schedule.cadence.replaceAll('_', ' ') },
+          { label: 'Cadence', value: cadenceText(schedule) },
           { label: 'Audits it ran', value: `${ran}, kept` },
           PERMANENT,
         ],

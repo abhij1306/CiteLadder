@@ -11,6 +11,7 @@ import { domain, emptyUsage, envelopeSchema, kind, pending, text } from './paylo
 import { onlyOf } from '../lists.ts';
 import {
   cardRating,
+  reviewCount,
   NO_RATING,
   RATING_SCALE,
   type ObservedRating,
@@ -182,7 +183,7 @@ const productCardSchema = z.object({
     if (!parsed.success) return NO_RATING;
     const { value: score, votes_count: votes, rating_max: max } = parsed.data;
     const rating = cardRating(max ? (score / max) * RATING_SCALE : score);
-    return rating === null ? NO_RATING : { rating, reviews: votes ?? null };
+    return rating === null ? NO_RATING : { rating, reviews: reviewCount(votes ?? null) };
   }),
 });
 export type ShoppingResult = {

@@ -1,8 +1,10 @@
-:root:not([data-public-surface]) [data-fact-list='ruled'] {
+:root:not([data-public-surface]) [data-fact-list='ruled'],
+[data-fact-list='detail'] {
   container-type: inline-size;
 }
 @container (max-width: 24rem) {
-  :root:not([data-public-surface]) [data-fact-list='ruled'] > div {
+  :root:not([data-public-surface]) [data-fact-list='ruled'] > div,
+  [data-fact-list='detail'] > div {
     grid-template-columns: minmax(0, 1fr);
     row-gap: var(--spacing);
   }

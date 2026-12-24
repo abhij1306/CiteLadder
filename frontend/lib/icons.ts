@@ -48,7 +48,6 @@ export {
   IconArrowsMaximize as Maximize2,
   IconSpeakerphone as Megaphone,
   IconMessage as MessageSquare,
-  IconMessageOff as MessageSquareOff,
   IconMessagePlus as MessageSquarePlus,
   IconQuote as MessageSquareQuote,
   IconMessage as MessageSquareText,

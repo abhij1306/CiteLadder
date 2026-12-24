@@ -9,6 +9,7 @@ import { askedWholeSet } from '../audits/frozen-configuration.ts';
 import { type EntityPolicy, namesEntity } from './aliases.ts';
 import { frozenComparisonKey } from './comparison.ts';
 import type { ScoringConfig } from './scoring.ts';
+import { frozenSettings } from '../audits/audit-row.ts';
 
 const UNREPORTED_STATES = new Set(['unavailable', 'count_only']);
 
@@ -82,7 +83,7 @@ async function previousRunId(db: Database, audit: Selectable<Audits>) {
   const rows = await db
     .selectFrom('audit_fanout_terms as t')
     .innerJoin('audits as a', 'a.id', 't.audit_id')
-    .select(['t.audit_id', 'a.configuration'])
+    .select(['t.audit_id', frozenSettings('a.configuration')])
     .where('t.workspace_id', '=', audit.workspace_id)
     .where('a.workspace_id', '=', audit.workspace_id)
     .where('t.project_id', '=', audit.project_id)

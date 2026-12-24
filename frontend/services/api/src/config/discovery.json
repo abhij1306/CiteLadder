@@ -190,6 +190,7 @@
     "identity_conflict_confidence_ceiling": 0.75,
     "brand_competitor_suggestion_version": "brand-competitor-suggestion-v1",
     "competitor_trade_query_max_chars": 120,
+    "keenable_response_max_bytes": 4000000,
     "keenable_research_version": "keenable-research-v1",
     "discovery_progress_total_steps": 4,
     "discovery_confirm_max_domains": 50,

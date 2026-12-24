@@ -1,3 +1,4 @@
+import { isUnread } from '@/components/ui/retained-read';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -38,7 +39,7 @@ export function SelectedPropertyMark({
         {' '}
       </Text>
     );
-  if (mappings.isError) return <Absence state="unavailable" label="Property unavailable" />;
+  if (isUnread(mappings)) return <Absence state="unavailable" label="Property unavailable" />;
   const selected = activeMappingFor(mappings.data, activeProject?.id ?? null)?.property_ref ?? '';
   if (!selected) return <ConnectionState look="warning">No property selected</ConnectionState>;
   return <ClampText text="caption-mono">{selected}</ClampText>;

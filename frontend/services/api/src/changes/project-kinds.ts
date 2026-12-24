@@ -1,6 +1,7 @@
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { projectMarketCreateSchema } from '@citeladder/contracts/markets';
+import { entityKey } from '../analysis/entity-matching.ts';
 import { suggestionRows } from '../analysis/observed-competitors.ts';
 import {
   acceptSuggestion,
@@ -19,24 +20,33 @@ import {
   changeKind,
   countOf,
   MEMBER_WRITE,
+  nowAfter,
   PERMANENT,
   ROW_COUNT,
   rowsOf,
-  shownValue,
+  words,
   type PreviewContext,
 } from './kind.ts';
 
 const scopeOf = ({ workspaceId, projectId }: PreviewContext) => ({ workspaceId, projectId });
 
-async function competitorName(context: PreviewContext, competitorId: string) {
+async function competitorOf(context: PreviewContext, competitorId: string) {
   const competitors = await listCompetitors(context.db, scopeOf(context));
-  return competitors.find((row) => row.id === competitorId)?.name ?? '';
+  return competitors.find((row) => row.id === competitorId);
 }
 
-const replaced = (label: string, values: readonly string[] | undefined) => {
-  if (values === undefined) return [];
-  return values.length ? rowsOf(label, values) : [{ label, value: 'None: all are removed' }];
-};
+const replaced = (
+  label: string,
+  { now, after }: Readonly<{ now: readonly string[]; after: readonly string[] | undefined }>,
+) =>
+  after === undefined
+    ? []
+    : nowAfter(label, { now, after: after.length ? after : 'None: all are removed' });
+
+const matchingText = (
+  entity: Readonly<{ mode: string; context_terms?: string[]; exclusion_phrases?: string[] }>,
+) =>
+  `${words(entity.mode)}; context ${entity.context_terms?.join(', ') || 'none'}; excluding ${entity.exclusion_phrases?.join(', ') || 'none'}`;
 
 const projectEdit = projectUpdate
   .omit({ competitors: true })
@@ -62,6 +72,15 @@ export const projectKinds = {
         .where('id', '=', context.projectId)
         .executeTakeFirstOrThrow();
       const current: Record<string, unknown> = row;
+      const now = await readProject(context.db, scopeOf(context));
+      const matching = new Map(
+        [{ name: now.brand_name, matching: now.brand.matching }, ...now.competitors].flatMap(
+          (entity) =>
+            entity.matching
+              ? [[entityKey(entity.name), matchingText(entity.matching)] as const]
+              : [],
+        ),
+      );
       const { brand, owned_domains: owned, unintended_domains: unintended, ...details } = payload;
       const { entity_matching: entities, ...scalars } = details;
       return {
@@ -69,19 +88,17 @@ export const projectKinds = {
         rows: [
           ...Object.entries(scalars)
             .filter(([, value]) => value !== undefined)
-            .map(([field, value]) => ({
-              label: field.replaceAll('_', ' '),
-              value: `${shownValue(current[field])} → ${shownValue(value)}`,
-            })),
-          ...replaced('Also called', brand?.aliases),
-          ...replaced('Owned domain', owned),
-          ...replaced('Unintended domain', unintended),
-          ...replaced(
-            'Entity matching',
-            entities?.map(
-              (entity) =>
-                `${entity.name} (${entity.mode}; context ${entity.context_terms.join(', ') || 'none'}; excluding ${entity.exclusion_phrases.join(', ') || 'none'})`,
+            .flatMap(([field, value]) =>
+              nowAfter(words(field), { now: current[field], after: value }),
             ),
+          ...replaced('Also called', { now: now.brand.aliases, after: brand?.aliases }),
+          ...replaced('Owned domains', { now: now.owned_domains, after: owned }),
+          ...replaced('Unintended domains', { now: now.unintended_domains, after: unintended }),
+          ...(entities ?? []).flatMap((entity) =>
+            nowAfter(`Matching ${entity.name}`, {
+              now: matching.get(entityKey(entity.name)),
+              after: matchingText(entity),
+            }),
           ),
         ],
         spend: null,
@@ -137,13 +154,15 @@ export const projectKinds = {
         .select(['name', 'domain'])
         .where('id', '=', payload.suggestion_id)
         .executeTakeFirst();
-      const name = suggestion?.domain ?? suggestion?.name ?? 'the suggestion';
       return {
         title:
           payload.decision === 'accept'
             ? 'Track a suggested competitor'
             : 'Hide a competitor suggestion',
-        rows: [{ label: 'Competitor', value: name }],
+        rows: [
+          { label: 'Competitor', value: suggestion?.name ?? 'the suggestion' },
+          ...rowsOf('Domain', suggestion?.domain ? [suggestion.domain] : []),
+        ],
         spend: null,
         opens: null,
       };
@@ -158,13 +177,14 @@ export const projectKinds = {
       return { summary: `Updated the competitor ${competitor.name}.` };
     },
     async preview(context, payload) {
+      const now = await competitorOf(context, payload.competitor_id);
       return {
         title: 'Update a competitor',
         rows: [
-          { label: 'Competitor', value: await competitorName(context, payload.competitor_id) },
-          ...rowsOf('Name', payload.name ? [payload.name] : []),
-          ...replaced('Also called', payload.aliases),
-          ...replaced('Domain', payload.domains),
+          { label: 'Competitor', value: now?.name ?? '' },
+          ...(payload.name ? nowAfter('Name', { now: now?.name, after: payload.name }) : []),
+          ...replaced('Also called', { now: now?.aliases ?? [], after: payload.aliases }),
+          ...replaced('Domains', { now: now?.domains ?? [], after: payload.domains }),
         ],
         spend: null,
         opens: null,
@@ -183,7 +203,10 @@ export const projectKinds = {
       return {
         title: 'Stop tracking a competitor',
         rows: [
-          { label: 'Competitor', value: await competitorName(context, payload.competitor_id) },
+          {
+            label: 'Competitor',
+            value: (await competitorOf(context, payload.competitor_id))?.name ?? '',
+          },
           PERMANENT,
         ],
         spend: null,

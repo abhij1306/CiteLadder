@@ -30,14 +30,16 @@ import {
   CrawlSourceRows,
   SourceMenu,
   StallDetail,
+  TokenNote,
   diagnosticsText,
   setupLabel,
   type CrawlSource,
   type SourceHandlers,
 } from './crawl-source-rows';
 import { StatusMark } from '@/components/ui/status-mark';
-import { Inline } from '@/components/ui/layout';
+import { Inline, Stack } from '@/components/ui/layout';
 import { Notice, readErrorProps } from '@/components/ui/notice';
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
 
 const SOURCE_COLUMNS: readonly DataTableColumn[] = [
@@ -54,17 +56,17 @@ export function CrawlLogConnections({
   onOpenChange,
   headerWhenEmpty = true,
   dialogOnly = false,
-  table,
+  renderTable,
 }: Readonly<{
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   headerWhenEmpty?: boolean;
   dialogOnly?: boolean;
-  table?: SourceTable;
+  renderTable?: SourceTable;
 }> = {}) {
   const { activeProject } = useProjectContext(),
     canManage = useWorkspaceCapability('manage_credentials');
-  if (!activeProject) return table ? table({ rows: null, extras: null }) : null;
+  if (!activeProject) return renderTable ? renderTable({ rows: null, extras: null }) : null;
   return (
     <Connections
       key={activeProject.workspace_id + activeProject.id}
@@ -76,19 +78,19 @@ export function CrawlLogConnections({
       onOpenChange={onOpenChange}
       headerWhenEmpty={headerWhenEmpty}
       dialogOnly={dialogOnly}
-      table={table}
+      renderTable={renderTable}
     />
   );
 }
 function Connections({
   headerWhenEmpty,
   dialogOnly,
-  table,
+  renderTable,
   ...input
 }: CrawlConnectionInput & {
   headerWhenEmpty: boolean;
   dialogOnly: boolean;
-  table: SourceTable | undefined;
+  renderTable: SourceTable | undefined;
 }) {
   const model = useCrawlConnections(input);
   const { sources, canManage, open, setOpen, setIssued, mutation } = model;
@@ -108,7 +110,7 @@ function Connections({
   const body = (
     <>
       <SourcesRead model={model} />
-      {!table && items.length ? (
+      {!renderTable && items.length ? (
         <SourceDiagnostics items={items} canManage={canManage} {...handlers} />
       ) : null}
       {sources.data ? (
@@ -138,8 +140,8 @@ function Connections({
       {dialog}
     </>
   );
-  if (table)
-    return table({
+  if (renderTable)
+    return renderTable({
       rows: <CrawlSourceRows items={items} canManage={canManage} {...handlers} />,
       extras: body,
     });
@@ -184,7 +186,7 @@ function SetupDialog({ model }: Readonly<{ model: CrawlModel }>) {
 
 function SourcesRead({ model }: Readonly<{ model: CrawlModel }>) {
   const { sources } = model;
-  if (sources.isError)
+  if (isUnread(sources))
     return (
       <StateBlock
         kind="error"
@@ -194,7 +196,12 @@ function SourcesRead({ model }: Readonly<{ model: CrawlModel }>) {
       />
     );
   if (!sources.data) return null;
-  return <CrawlLogAvailabilityNotice availability={sources.data.availability} />;
+  return (
+    <>
+      <StaleNotice read={sources} subject="the crawl log sources" />
+      <CrawlLogAvailabilityNotice availability={sources.data.availability} />
+    </>
+  );
 }
 
 function ConnectionsHead({
@@ -236,13 +243,13 @@ function revokeRequest(
 function setupState(sources: ReturnType<typeof useCrawlConnections>['sources']) {
   const availability = sources.data?.availability;
   return {
-    setupAvailable: !sources.isError && availability === 'available',
+    setupAvailable: !isUnread(sources) && availability === 'available',
     unavailable: availability !== undefined && availability !== 'available',
   };
 }
 function SetupAvailability({ model }: Readonly<{ model: ReturnType<typeof useCrawlConnections> }>) {
   const { sources, mutation } = model;
-  if (sources.isError)
+  if (isUnread(sources))
     return (
       <Notice
         kind="read"
@@ -272,15 +279,18 @@ function SourceDiagnostics({
       {items.map((s) => (
         <TableRow key={s.id}>
           <TableCell>
-            <TableCellLines
-              primary={s.host}
-              secondary={
-                <>
-                  <Joined parts={[setupLabel(s.setup), words(s.connection), words(s.state)]} />
-                  <StallDetail source={s} />
-                </>
-              }
-            />
+            <Stack as="span" gap="tight" box="shrink">
+              <TableCellLines
+                primary={s.host}
+                secondary={
+                  <>
+                    <Joined parts={[setupLabel(s.setup), words(s.connection), words(s.state)]} />
+                    <StallDetail source={s} />
+                  </>
+                }
+              />
+              <TokenNote source={s} />
+            </Stack>
           </TableCell>
           <TableCell>
             <TableCellLines

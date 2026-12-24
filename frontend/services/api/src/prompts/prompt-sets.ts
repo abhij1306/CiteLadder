@@ -37,7 +37,8 @@ export async function scopedPromptSet(
     .innerJoin('projects', 'projects.id', 'prompt_sets.project_id')
     .selectAll('prompt_sets')
     .where('prompt_sets.id', '=', promptSetId)
-    .where('projects.workspace_id', '=', workspaceId);
+    .where('projects.workspace_id', '=', workspaceId)
+    .where('projects.deletion_requested_at', 'is', null);
   const row = await (
     projectId === null ? query : query.where('projects.id', '=', projectId)
   ).executeTakeFirst();
@@ -81,7 +82,8 @@ export async function listPromptSets(
     .selectFrom('prompt_sets')
     .innerJoin('projects', 'projects.id', 'prompt_sets.project_id')
     .selectAll('prompt_sets')
-    .where('projects.workspace_id', '=', workspaceId);
+    .where('projects.workspace_id', '=', workspaceId)
+    .where('projects.deletion_requested_at', 'is', null);
   if (projectId !== null) query = query.where('prompt_sets.project_id', '=', projectId);
   const sets = await query
     .orderBy('prompt_sets.created_at', 'desc')
@@ -124,6 +126,7 @@ export async function createPromptSet(
     .select('id')
     .where('id', '=', input.project_id)
     .where('workspace_id', '=', workspaceId)
+    .where('deletion_requested_at', 'is', null)
     .executeTakeFirst();
   if (project === undefined) throw notFound('Project');
   const now = new Date();

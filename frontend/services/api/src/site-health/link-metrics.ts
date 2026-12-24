@@ -1,13 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { sql } from 'kysely';
-import { readFactsOnce } from './facts-sql.ts';
-import type { Database } from '../db/database.ts';
+import { sql, type RawBuilder } from 'kysely';
+import { anchorListsSql, rowsWithFacts } from './facts-sql.ts';
+import { readWithoutRowLoops, type Database } from '../db/database.ts';
 import { record } from '../db/json.ts';
 import { policy } from '../config.ts';
 import type { SiteTask } from '../queue/task-queue.ts';
 import { computeOffThread } from '../workers/compute-thread.ts';
 import { enqueueCrawlTasks } from './admission-writes.ts';
+import { persistPageFacts } from './issue-catalog.ts';
 import { LinkCompactor, type CompactLinks } from './link-compact.ts';
+import { InventoryReads } from './reads/inventory-reads.ts';
 import { decodedLinkMetrics, encodedLinkMetrics } from './link-graph.ts';
 import {
   heldBySlot,
@@ -27,19 +29,14 @@ const currentAnalyses = (db: Database, crawl: Crawl) =>
     .where('analysis.is_current', '=', true)
     .where('analysis.analyzer_version', '=', crawl.analyzer_version);
 
-const linkFacts = readFactsOnce(
-  'artifact.normalized_facts',
-  (facts) => sql`jsonb_strip_nulls(jsonb_build_object(
-    'links', jsonb_build_object(
-      'anchors', ${facts}->'links'->'anchors',
-      'unrendered_anchors', ${facts}->'links'->'unrendered_anchors'),
-    'robots', jsonb_build_object('nofollow', ${facts}->'robots'->'nofollow'),
-    'title', ${facts}->'title',
-    'headings', jsonb_build_object('h1_texts', ${facts}->'headings'->'h1_texts')))`,
-);
+const linkFacts = (facts: RawBuilder<unknown>) => sql`jsonb_strip_nulls(jsonb_build_object(
+  'links', ${anchorListsSql(facts)},
+  'robots', jsonb_build_object('nofollow', ${facts}->'robots'->'nofollow'),
+  'title', ${facts}->'title',
+  'headings', jsonb_build_object('h1_texts', ${facts}->'headings'->'h1_texts')))`;
 
-async function linkPages(db: Database, crawl: Crawl): Promise<CompactLinks & { links: number }> {
-  const observations = await db
+function pageObservations(db: Database, crawl: Crawl) {
+  return db
     .selectFrom('site_url_observations')
     .select(['site_url_id', 'observed_url', 'final_url'])
     .where('workspace_id', '=', crawl.workspace_id)
@@ -47,6 +44,14 @@ async function linkPages(db: Database, crawl: Crawl): Promise<CompactLinks & { l
     .where('crawl_id', '=', crawl.id)
     .where('site_url_id', 'in', currentAnalyses(db, crawl).select('analysis.site_url_id'))
     .execute();
+}
+
+async function linkPages(
+  db: Database,
+  crawl: Crawl,
+  signal: AbortSignal,
+): Promise<CompactLinks & { links: number }> {
+  const observations = await readWithoutRowLoops(db, (trx) => pageObservations(trx, crawl));
   const aliases = new Map<string, Set<string>>();
   for (const row of observations) {
     const values = aliases.get(row.site_url_id) ?? new Set<string>();
@@ -54,43 +59,36 @@ async function linkPages(db: Database, crawl: Crawl): Promise<CompactLinks & { l
     aliases.set(row.site_url_id, values);
   }
   const compactor = new LinkCompactor();
-  let after: string | null = null;
-  for (;;) {
-    const rows = await pageBatch(db, crawl, after); // NOSONAR
-    for (const row of rows)
-      compactor.add({
+  const rows = await readWithoutRowLoops(db, (trx) => currentPages(trx, crawl));
+  for await (const { row, facts } of rowsWithFacts(db, {
+    workspaceId: crawl.workspace_id,
+    rows,
+    build: linkFacts,
+  }))
+    await compactor.add(
+      {
         id: row.id,
         url: row.normalized_url,
         finalUrl: row.final_url || row.normalized_url,
-        artifactId: row.artifactId,
-        facts: record(row.facts),
+        artifactId: row.artifact_id,
+        facts: record(facts),
         aliases: [...(aliases.get(row.id) ?? [])],
-      });
-    const last = rows.at(-1);
-    if (!last || rows.length < policy.site_health.link_metrics.read_batch_pages) break;
-    after = last.id;
-  }
+      },
+      signal,
+    );
   return { ...compactor.result(), links: compactor.links };
 }
-function pageBatch(db: Database, crawl: Crawl, after: string | null) {
+function currentPages(db: Database, crawl: Crawl) {
   return currentAnalyses(db, crawl)
     .innerJoin('site_urls as url', 'url.id', 'analysis.site_url_id')
     .innerJoin('site_fetch_artifacts as artifact', 'artifact.id', 'analysis.artifact_id')
-    .select([
-      'url.id',
-      'url.normalized_url',
-      'artifact.id as artifactId',
-      'artifact.final_url',
-      linkFacts.as('facts'),
-    ])
+    .select(['url.id', 'url.normalized_url', 'artifact.id as artifact_id', 'artifact.final_url'])
     .where('url.workspace_id', '=', crawl.workspace_id)
     .where('url.project_id', '=', crawl.project_id)
     .where('artifact.workspace_id', '=', crawl.workspace_id)
     .where('artifact.crawl_id', '=', crawl.id)
     .where('artifact.extractor_version', '=', crawl.extractor_version)
-    .$if(after !== null, (query) => query.where('url.id', '>', after ?? ''))
     .orderBy('url.id')
-    .limit(policy.site_health.link_metrics.read_batch_pages)
     .execute();
 }
 async function enqueueArchitecture(db: Database, crawl: Crawl) {
@@ -132,7 +130,7 @@ function* batches<T>(rows: Iterable<T>, size: (row: T) => number) {
   }
   if (current.length) yield current;
 }
-function* storedRows(crawl: Crawl, encoded: Uint8Array) {
+function* storedRows(crawl: Crawl, encoded: Uint8Array[]) {
   for (const metric of decodedLinkMetrics(encoded))
     yield {
       ...metric,
@@ -145,7 +143,7 @@ function* storedRows(crawl: Crawl, encoded: Uint8Array) {
       created_at: new Date(),
     };
 }
-async function persistLinkMetrics(db: Database, crawl: Crawl, encoded: Uint8Array) {
+async function persistLinkMetrics(db: Database, crawl: Crawl, encoded: Uint8Array[]) {
   const rows = storedRows(crawl, encoded);
   const size = (row: ReturnType<typeof storedRows> extends Iterable<infer T> ? T : never) =>
     row.anchor_diagnostics.length +
@@ -162,23 +160,29 @@ async function persistLinkMetrics(db: Database, crawl: Crawl, encoded: Uint8Arra
       .execute();
     inserted += written.length;
   }
+  await persistPageFacts(db, crawl);
   await enqueueArchitecture(db, crawl);
   return inserted;
 }
+const graphs = new InventoryReads(policy.site_health.link_metrics.graphs_in_memory);
 export async function runLinkMetrics(ctx: SiteTaskContext, claimed: SiteTask) {
+  await graphs.run(claimed.workspace_id, () => measureLinks(ctx, claimed), ctx.signal);
+}
+async function measureLinks(ctx: SiteTaskContext, claimed: SiteTask) {
   ctx.signal.throwIfAborted();
   const scope = await loadScope(ctx.db, claimed);
   if (!scope || !heldBySlot(scope.task, claimed, ctx.owner)) return;
-  const { links: count, ...links } = await linkPages(ctx.db, scope.crawl);
+  const { links: count, ...links } = await linkPages(ctx.db, scope.crawl, ctx.signal);
   const homeUrl = scope.crawl.root_url;
   const { memoryMb, offThreadAnchors } = ctx.settings.linkMetrics;
+  const { timeoutMs } = ctx.settings.compute;
   const encoded =
     count < offThreadAnchors
       ? encodedLinkMetrics(links, homeUrl)
-      : await computeOffThread<Uint8Array>(
+      : await computeOffThread<Uint8Array[]>(
           new URL('./link-metrics-thread.ts', import.meta.url),
           { links, homeUrl },
-          { memoryMb, signal: ctx.signal },
+          { memoryMb, timeoutMs, signal: ctx.signal },
         );
   await runInTransaction(ctx, claimed, (trx, crawl) => persistLinkMetrics(trx, crawl, encoded));
 }

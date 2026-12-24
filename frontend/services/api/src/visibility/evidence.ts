@@ -5,6 +5,7 @@ import type { z } from 'zod';
 
 import { executionFrozenProvenance } from '../analysis/provenance.ts';
 import { fanoutState, selectEvents } from '../analysis/fanout.ts';
+import { citedDomain, citedSourceClass, hidesSources } from '../analysis/unresolved-sources.ts';
 import type { Database } from '../db/database.ts';
 import { wireUtcOf, wireUtcOrNull, utcText, utcTextOf } from '../db/timestamps.ts';
 import { fromEpochMicros, type ParsedDatetime } from '../http/datetimes.ts';
@@ -50,7 +51,8 @@ export function applyFilters(base: Scope, filters: EvidenceFilters): Scope {
   if (filters.outcome === 'uncited') {
     statement = statement
       .where('ra.brand_mentioned', '=', true)
-      .where('ra.owned_domain_cited', '=', false);
+      .where('ra.owned_domain_cited', '=', false)
+      .where(({ not }) => not(hidesSources('ra.id')));
   }
   if (filters.competitor) {
     const competitor = filters.competitor;
@@ -68,7 +70,7 @@ export function applyFilters(base: Scope, filters: EvidenceFilters): Scope {
       let citation = selectFrom('citations as cited')
         .select('cited.id')
         .whereRef('cited.analysis_id', '=', 'ra.id');
-      if (filters.domain) citation = citation.where('cited.domain', '=', filters.domain);
+      if (filters.domain) citation = citation.where(citedDomain('cited'), '=', filters.domain);
       if (filters.url) citation = citation.where('cited.url', '=', filters.url);
       return exists(citation);
     });
@@ -163,7 +165,6 @@ export async function getVisibilityEvidence(
     url: options.url,
   };
   const matched = statement
-    .leftJoin('raw_response_artifacts as artifact', 'artifact.id', 'ra.artifact_id')
     .select([
       sql<number>`count(*) over ()::int`.as('total'),
       'ra.id as analysis_id',
@@ -178,15 +179,10 @@ export async function getVisibilityEvidence(
       'ra.search_used',
       'ra.search_query_count',
       utcTextOf(sql.ref('ra.created_at')).as('created_at'),
-      'task.search_events as task_events',
-      'task.provider_metadata',
-      'task.request_snapshot',
-      'task.provider_route_snapshot',
       'snapshot.id as prompt_snapshot_id',
       'snapshot.prompt_id',
       'snapshot.text as prompt_text',
       utcText(sql.ref('audit.completed_at')).as('completed_at'),
-      'artifact.search_events as artifact_events',
     ])
     .as('matched');
   let page = db.selectFrom(matched).selectAll();
@@ -204,7 +200,17 @@ export async function getVisibilityEvidence(
   const truncated = rows.length > options.limit;
   const shown = rows.slice(0, options.limit);
   const ids = shown.map((row) => row.analysis_id);
-  const [mentions, citations, configurations] = await Promise.all([
+  const [tasks, artifactEvents, mentions, citations, configurations] = await Promise.all([
+    taskRecords(
+      db,
+      selection.workspaceId,
+      shown.map((row) => row.task_id),
+    ),
+    searchEventsByArtifact(
+      db,
+      selection.workspaceId,
+      shown.map((row) => row.artifact_id),
+    ),
     brandIdentities(db, selection).then((identities) =>
       mentionsByAnalysis(db, { workspaceId: selection.workspaceId, analysisIds: ids, identities }),
     ),
@@ -220,13 +226,17 @@ export async function getVisibilityEvidence(
   const last = shown.at(-1);
   return {
     items: shown.map((row) => {
-      const { events, source } = selectEvents(row.artifact_events, row.task_events);
+      const task = tasks.get(row.task_id);
+      const { events, source } = selectEvents(
+        artifactEvents.get(row.artifact_id),
+        task?.search_events,
+      );
       const searchQueryCount = row.search_query_count ?? 0;
       const { queryTextAvailable, state } = fanoutState({
         events,
         searchUsed: Boolean(row.search_used),
         searchQueryCount,
-        providerMetadata: row.provider_metadata,
+        providerMetadata: { fanout_availability: task?.fanout_availability },
       });
       return {
         audit_id: row.audit_id,
@@ -243,8 +253,8 @@ export async function getVisibilityEvidence(
         transport_provider: row.transport_provider,
         transport_model: row.transport_model,
         retrieval_enabled: executionFrozenProvenance({
-          requestSnapshot: row.request_snapshot,
-          routeSnapshot: row.provider_route_snapshot,
+          requestSnapshot: task?.request_snapshot,
+          routeSnapshot: task?.provider_route_snapshot,
           auditConfiguration: configurations.get(row.audit_id),
         }),
         search_used: Boolean(row.search_used),
@@ -268,6 +278,38 @@ export async function getVisibilityEvidence(
       .map(([id, label]) => ({ id, label }))
       .sort((left, right) => compareText(left.label, right.label)),
   };
+}
+
+async function taskRecords(db: Database, workspaceId: string, taskIds: readonly string[]) {
+  if (taskIds.length === 0) return new Map<string, never>();
+  const rows = await db
+    .selectFrom('audit_tasks')
+    .select([
+      'id',
+      'search_events',
+      'request_snapshot',
+      'provider_route_snapshot',
+      sql<string | null>`provider_metadata->>'fanout_availability'`.as('fanout_availability'),
+    ])
+    .where('workspace_id', '=', workspaceId)
+    .where('id', 'in', [...taskIds])
+    .execute();
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+async function searchEventsByArtifact(
+  db: Database,
+  workspaceId: string,
+  artifactIds: readonly string[],
+) {
+  if (artifactIds.length === 0) return new Map<string, never>();
+  const rows = await db
+    .selectFrom('raw_response_artifacts')
+    .select(['id', 'search_events'])
+    .where('workspace_id', '=', workspaceId)
+    .where('id', 'in', [...artifactIds])
+    .execute();
+  return new Map(rows.map((row) => [row.id, row.search_events]));
 }
 
 type Mention = EvidenceItem['mentions'][number];
@@ -352,9 +394,9 @@ async function citationsByAnalysis(
       'ordinal',
       'url',
       'title',
-      'domain',
+      citedDomain('citations').as('domain'),
       'classification',
-      'source_class',
+      citedSourceClass('citations').as('source_class'),
       'source_origin',
       'source_taxonomy_version',
       'is_owned',

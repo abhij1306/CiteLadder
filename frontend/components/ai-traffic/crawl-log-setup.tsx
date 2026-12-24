@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import {
   collectionPointLabel,
   COLLECTION_POINTS,
@@ -10,6 +11,7 @@ import {
   CRAWL_INGEST_ORIGIN,
   FIREHOSE_BUFFER_INTERVAL,
 } from '@/lib/config/crawl-logs';
+import { isAbortError } from '@/lib/api/errors';
 import { Joined } from '@/components/ui/joined';
 import { Button } from '@/components/ui/button';
 import { FilePicker } from '@/components/ui/file-picker';
@@ -214,19 +216,61 @@ export function CrawlLogSetupSubmit({
   );
 }
 
+function UploadEnded({ error, resume }: Readonly<{ error: Error; resume?: ReactNode }>) {
+  return isAbortError(error) ? (
+    <Notice tone="info" action={resume}>
+      Upload stopped.
+    </Notice>
+  ) : (
+    <Notice kind="mutation" error={error} act="upload the log file" recovery={resume} />
+  );
+}
+
+function UploadStatus({ model }: Readonly<{ model: ReturnType<typeof useCrawlConnections> }>) {
+  const { upload, stopUpload, progress, processing } = model;
+  return (
+    <>
+      {upload.isPending ? (
+        <Button variant="secondary" box="fit" onClick={stopUpload}>
+          Stop upload
+        </Button>
+      ) : null}
+      {progress ? (
+        <Text as="output" variant="description">
+          <Joined
+            parts={[
+              `${progress.scanned} lines scanned`,
+              `${progress.matched} recognized crawler requests sent.`,
+              progress.waiting && upload.isPending
+                ? 'CiteLadder is busy; the upload continues shortly.'
+                : null,
+            ]}
+          />
+        </Text>
+      ) : null}
+      {upload.isSuccess ? (
+        <Notice tone={processing === 'processed' ? 'positive' : 'info'}>
+          {UPLOAD_PROCESSING_COPY[processing ?? 'processed']}
+        </Notice>
+      ) : null}
+      {upload.isError ? (
+        <UploadEnded
+          error={upload.error}
+          resume={
+            progress ? (
+              <Button variant="secondary" onClick={() => upload.mutate(progress.uploadId)}>
+                Resume upload
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : null}
+    </>
+  );
+}
+
 function UploadForm({ model }: Readonly<{ model: ReturnType<typeof useCrawlConnections> }>) {
-  const {
-    sources,
-    sourceId,
-    setSourceId,
-    file,
-    setFile,
-    resume,
-    setResume,
-    upload,
-    progress,
-    processing,
-  } = model;
+  const { sources, sourceId, setSourceId, file, setFile, resume, setResume, upload } = model;
   const uploadSources = (sources.data?.items ?? []).filter(
     (s) => s.kind === 'upload' && s.status === 'active',
   );
@@ -266,35 +310,7 @@ function UploadForm({ model }: Readonly<{ model: ReturnType<typeof useCrawlConne
       >
         Upload recognized requests
       </Button>
-      {progress ? (
-        <Text as="output" variant="description">
-          <Joined
-            parts={[
-              `${progress.scanned} lines scanned`,
-              `${progress.matched} recognized crawler requests sent.`,
-            ]}
-          />
-        </Text>
-      ) : null}
-      {upload.isSuccess ? (
-        <Notice tone={processing === 'processed' ? 'positive' : 'info'}>
-          {UPLOAD_PROCESSING_COPY[processing ?? 'processed']}
-        </Notice>
-      ) : null}
-      {upload.isError ? (
-        <Notice
-          kind="mutation"
-          error={upload.error}
-          act="upload the log file"
-          recovery={
-            progress ? (
-              <Button variant="secondary" onClick={() => upload.mutate(progress.uploadId)}>
-                Resume upload
-              </Button>
-            ) : undefined
-          }
-        />
-      ) : null}
+      <UploadStatus model={model} />
     </Stack>
   );
 }

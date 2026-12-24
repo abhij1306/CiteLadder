@@ -3,26 +3,12 @@ import { useMutation } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 
 import { AnalyzePageDialog } from '@/components/agent/analyze-page-dialog';
-import {
-  GROUP_BY_OPTIONS,
-  STATUS_OPTIONS,
-  type StatusChoice,
-} from '@/components/agent/use-action-filters';
+import { STATUS_OPTIONS, type StatusChoice } from '@/components/agent/use-action-filters';
 import type { ActionsView } from '@/components/agent/use-actions-page';
 import { Button } from '@/components/ui/button';
 import { FilterChoice, type FilterBarProps } from '@/components/ui/filter-bar';
-import { FilterTrigger } from '@/components/ui/filter-chip';
 import { Icon } from '@/components/ui/icon';
-import { Inline } from '@/components/ui/layout';
-import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuLabel,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuTrigger,
-} from '@/components/ui/menu';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu';
 import { CountPlaceholder } from '@/components/ui/skeleton-block';
 import { useToast } from '@/components/ui/toast';
 import { Check, ChevronDown, Plus } from '@/lib/icons';
@@ -41,58 +27,32 @@ export function actionsToolbar({
   view,
   newCount,
   create = true,
+  mayWrite,
 }: Readonly<{
   scope: ProjectScope;
   view: ActionsView;
   newCount: number | undefined;
   create?: boolean;
+  mayWrite: boolean;
 }>): FilterBarProps {
   return {
     view: (
-      <Inline wrap>
-        <FilterChoice<StatusChoice>
-          label="Status"
-          value={view.status}
-          defaultValue="all"
-          options={STATUS_OPTIONS}
-          onChange={view.setStatus}
-        />
-        <GroupByMenu view={view} />
-      </Inline>
+      <FilterChoice<StatusChoice>
+        label="Status"
+        value={view.status}
+        defaultValue="all"
+        options={STATUS_OPTIONS}
+        onChange={view.setStatus}
+      />
     ),
     filters: view.definitions,
-    actions: (
+    actions: mayWrite ? (
       <>
         {create ? <CreateMenu /> : null}
         <AcceptAll scope={scope} view={view} newCount={newCount} />
       </>
-    ),
+    ) : undefined,
   };
-}
-
-function GroupByMenu({ view }: Readonly<{ view: ActionsView }>) {
-  const current = GROUP_BY_OPTIONS.find((option) => option.value === view.groupBy);
-  return (
-    <Menu>
-      <MenuTrigger asChild>
-        <FilterTrigger label="Group by" value={current?.label} active={view.groupBy !== 'goal'} />
-      </MenuTrigger>
-      <MenuContent>
-        <MenuLabel>Group by</MenuLabel>
-        <MenuRadioGroup value={view.groupBy}>
-          {GROUP_BY_OPTIONS.map((option) => (
-            <MenuRadioItem
-              key={option.value}
-              value={option.value}
-              onSelect={() => view.setGroupBy(option.value)}
-            >
-              {option.label}
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
-      </MenuContent>
-    </Menu>
-  );
 }
 
 export function CreateMenu() {

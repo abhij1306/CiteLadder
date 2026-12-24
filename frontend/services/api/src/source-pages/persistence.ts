@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
+import { jsonbText } from '../db/json.ts';
 import type { QueueTask } from '../queue/task-queue.ts';
 import { acquireProjectLock } from '../prompts/locks.ts';
 import type { SourceScope } from './admission.ts';
@@ -110,8 +111,8 @@ export function recordInspection(db: Database, task: QueueTask, input: Inspectio
         outcome: fetch.outcome,
         outcome_reason: reason,
         content_hash: extracted?.content_hash ?? null,
-        page_facts: extracted ? JSON.stringify(extracted.facts) : null,
-        evidence_passages: assessment ? JSON.stringify(assessment.passages) : null,
+        page_facts: extracted ? jsonbText(extracted.facts) : null,
+        evidence_passages: assessment ? jsonbText(assessment.passages) : null,
         extracted_chars: extracted?.extracted_chars ?? 0,
         extractor_version: policy.source_pages.extractor_version,
         inspector_version: policy.source_pages.inspector_version,

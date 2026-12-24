@@ -169,6 +169,33 @@ describe('AllFiltersMenu', () => {
     expect(screen.getByTestId('selection')).toHaveTextContent('chatgpt every');
   });
 
+  it('leaves the search field alone on a touch screen, so no keyboard covers the list', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(pointer: coarse)',
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const user = userEvent.setup();
+    render(<Page />);
+    screen.getByRole('button', { name: 'All filters' }).focus();
+    await user.keyboard('{Enter}{ArrowDown}{ArrowDown}{ArrowRight}');
+    expect(screen.getByRole('menuitemradio', { name: 'Prompt number 11' })).toBeVisible();
+    expect(screen.getByRole('searchbox', { name: 'Search prompt' })).not.toHaveFocus();
+  });
+
+  it('on a phone opens a searchable filter on its options, not its search field', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 639px)' || query === '(pointer: coarse)',
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const user = userEvent.setup();
+    render(<Page />);
+    await user.click(screen.getByRole('button', { name: 'All filters' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Prompt: Every prompt' }));
+    expect(screen.getByRole('menuitemradio', { name: 'Every prompt' })).toHaveFocus();
+  });
+
   it('draws nothing for a page with no filters', () => {
     render(
       <>
@@ -180,7 +207,7 @@ describe('AllFiltersMenu', () => {
   });
 });
 
-const base = { gap: 8, trailing: 0, menu: 90, menuAlways: false, values: [] };
+const base = { gap: 8, trailing: 0, menu: 90, menuAlways: false };
 
 describe('keptFilterCount', () => {
   it.each([
@@ -202,13 +229,7 @@ describe('keptFilterCount', () => {
     expect(keptFilterCount({ ...base, ...input })).toBe(kept);
   });
 
-  it('charges a folded filter its value chip only while it stays folded', () => {
-    const fit = { ...base, widths: [100, 100, 100], values: [0, 0, 100], trailing: 60 };
-    expect(keptFilterCount({ ...fit, available: 384 })).toBe(3);
-    expect(keptFilterCount({ ...fit, available: 383 })).toBe(1);
-  });
-
-  it('reserves an always-present menu and the trailing chips before keeping a chip', () => {
+  it('reserves an always-present menu and a trailing chip before keeping a chip', () => {
     const widths = [100, 100];
     expect(keptFilterCount({ ...base, widths, available: 208 })).toBe(2);
     expect(keptFilterCount({ ...base, widths, available: 208, menuAlways: true })).toBe(1);

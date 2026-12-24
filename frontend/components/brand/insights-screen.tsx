@@ -4,6 +4,7 @@ import { PerformanceMatrix } from '@/components/brand/performance-matrix';
 import { TopRankings } from '@/components/brand/top-rankings';
 import { ReportPage } from '@/components/templates/report-page';
 import { SectionStack } from '@/components/ui/section';
+import { PageShape, SkeletonFrame } from '@/components/ui/skeleton-block';
 import { ActiveRunBanner } from '@/components/visibility/active-run-banner';
 import { EngineComparison } from '@/components/visibility/engine-comparison';
 import { SelectionGate } from '@/components/visibility/selection-gate';
@@ -41,7 +42,7 @@ export function InsightsScreen() {
         <SelectionPageStateBlock state={state} queries={queries} page="brand" />
       ) : (
         <>
-          <SelectionGate query={queries.visibilityQuery}>
+          <SelectionGate query={queries.visibilityQuery} pending={<InsightsPending />}>
             {(selected) => (
               <SectionStack aria-busy={queries.visibilityQuery.isFetching}>
                 <InsightsLede selected={selected} />
@@ -82,5 +83,15 @@ export function InsightsScreen() {
         </>
       )}
     </ReportPage>
+  );
+}
+
+function InsightsPending() {
+  return (
+    <SkeletonFrame label="Loading the selected measurement…" variant="insights" layout="section">
+      <PageShape shape={{ kind: 'figures', count: 5, sub: true, titled: true }} />
+      <PageShape shape={{ kind: 'chart' }} />
+      <PageShape shape={{ kind: 'table', toolbar: true }} />
+    </SkeletonFrame>
   );
 }

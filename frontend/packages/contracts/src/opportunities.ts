@@ -192,16 +192,10 @@ export const commandCenterSchema = responseObject({
   stale: z.boolean(),
 });
 
-export const opportunityOrderResponseSchema = responseObject({
-  version: z.number().int(),
-  ordered_opportunity_ids: z.array(uuid()),
-});
-
 export const opportunityOrderUpdateRequestSchema = z.strictObject({
   ordered_opportunity_ids: z.array(z.uuid()),
   expected_version: z.int().min(0),
 });
-export type OpportunityOrderUpdateRequest = z.input<typeof opportunityOrderUpdateRequestSchema>;
 
 export const sourceClassSchema = z.enum([
   'brand_owned',

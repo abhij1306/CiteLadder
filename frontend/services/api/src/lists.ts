@@ -84,3 +84,16 @@ export async function chunked<T>(
 ): Promise<T[]> {
   return (await Promise.all(chunksOf(ids, ID_CHUNK).map(read))).flat();
 }
+
+export function remembered<Value>(limit: number, compute: (key: string) => Value) {
+  const kept = new Map<string, Value>();
+  return (key: string): Value => {
+    const known = kept.get(key);
+    if (known !== undefined) return known;
+    const value = compute(key);
+    const oldest = kept.keys().next();
+    if (kept.size >= limit && !oldest.done) kept.delete(oldest.value);
+    kept.set(key, value);
+    return value;
+  };
+}

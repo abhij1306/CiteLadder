@@ -4,7 +4,10 @@ import { asApiErrorCode } from '@citeladder/contracts/error-codes';
 import { inTransaction, type Database } from '../db/database.ts';
 import { strings } from '../db/json.ts';
 import { ApiError, notFound } from '../errors.ts';
+import { budget, spendBudget } from '../abuse/usage.ts';
+import type { SettingSource } from '../config/settings.ts';
 import { resolveSite } from '../projects/site-resolution.ts';
+import { controlledFetcher } from '../web-evidence/acquisition.ts';
 import { fetchWebsite, type WebsiteFetcher } from '../safe-fetch.ts';
 import {
   preferencesBody,
@@ -23,10 +26,11 @@ import {
   type RequestOptions,
 } from './requests.ts';
 import type { Scope } from './reads.ts';
+import { plannedPages, type ResearchPlan } from './plan.ts';
 import { runView } from './views.ts';
 import { SEARCH_DATASET_KINDS } from '@citeladder/contracts/search-intelligence';
 import { reviewConnection } from './credentials.ts';
-import { connectionPoolIdentity } from '../providers/dataforseo-identity.ts';
+import { connectionPoolIdentity } from '../providers/credential-identity.ts';
 
 const error = (code: string, message: string) =>
   new ApiError(422, message, { code: asApiErrorCode(code) });
@@ -38,7 +42,7 @@ function existing(db: Database, scope: Scope, key: string) {
     .where('idempotency_key', '=', key)
     .executeTakeFirst();
 }
-async function savedProject(db: Database, scope: Scope) {
+export async function savedProject(db: Database, scope: Scope) {
   const project = await scope.workspace
     .selectFrom(db, 'projects')
     .selectAll()
@@ -114,7 +118,7 @@ function assertSavedTargetsUnchanged(current: SavedProject, saved: Map<string, C
     if (!same) throw error('target_changed', 'Competitors changed; review again');
   }
 }
-function pickOwnedTarget(current: SavedProject, ownedTargetId: Review['owned_target_id']) {
+export function pickOwnedTarget(current: SavedProject, ownedTargetId: Review['owned_target_id']) {
   let target: SavedProject['targets'][number] | undefined;
   if (ownedTargetId) target = current.targets.find((item) => item.identity === ownedTargetId);
   else if (current.targets.length === 1) target = current.targets[0];
@@ -153,7 +157,7 @@ function assertSupportedMarket(payload: Review, location: number | null, languag
   )
     throw error('unsupported_market', 'Select a supported Labs location and language');
 }
-function datasetDepth(selection: Review['datasets'][number]) {
+export function datasetDepth(selection: Review['datasets'][number]) {
   if (selection.kind === 'backlink_history') return si.history_max_observations;
   if (SEARCH_DATASET_KINDS[selection.kind].fixedDepth) return 1;
   return selection.depth;
@@ -190,9 +194,10 @@ async function planDatasets(
   },
 ) {
   const { payload, target, resolved, researchScope, location, language, reuse, at } = c;
-  const plan: Record<string, unknown>[] = [],
+  const plan: ResearchPlan[] = [],
     reused: Record<string, unknown>[] = [];
   let total = 0,
+    calls = 0,
     plannedRows = 0;
   for (const [index, selection] of payload.datasets.entries()) {
     const compare = ['missing_keywords', 'shared_keywords'].includes(selection.kind);
@@ -230,27 +235,51 @@ async function planDatasets(
     const quote = quoteDataset(selection.kind, depth);
     total += quote.costMicrousd;
     plannedRows += depth;
-    for (let page = 0; page < quote.calls; page++) {
-      const pageRows = Math.min(depth - page * si.page_size, si.page_size);
-      const request = buildRequest({ ...o, limit: pageRows, offset: page * si.page_size });
-      plan.push({
-        dataset_key: `${index}:${hash}`,
-        dataset_kind: selection.kind,
-        research_scope: researchScope,
-        scope_hash: hash,
-        target: datasetTarget,
-        comparison: counterpart,
-        requested_rows: depth,
-        endpoint: request.endpoint,
-        request: request.payload,
-        page,
-        estimated_cost_usd: String(pageEstimateMicrousd(selection.kind, pageRows) / 1e6),
-      });
-    }
+    calls += quote.calls;
+    plan.push({
+      dataset_key: `${index}:${hash}`,
+      dataset_kind: selection.kind,
+      research_scope: researchScope,
+      scope_hash: hash,
+      target: datasetTarget,
+      comparison: counterpart,
+      requested_rows: depth,
+      endpoint: first.endpoint,
+      request: first.payload,
+      page: 0,
+      estimated_cost_usd: String(pageEstimateMicrousd(selection.kind, o.limit) / 1e6),
+    });
   }
-  return { plan, reused, total, plannedRows };
+  if (calls > si.max_run_requests)
+    throw new ApiError(
+      422,
+      `This analysis needs ${calls} requests and one analysis can make ${si.max_run_requests}. Lower the number of results or split it into several analyses.`,
+    );
+  return { plan: plannedPages(plan), reused, total, plannedRows };
 }
 
+export function reviewTerms(project: SavedProject['project'], payload: Review) {
+  const saved = preferencesBody.parse(project.search_intelligence_preferences);
+  return preferencesBody.parse({
+    research_scope: payload.research_scope ?? saved.research_scope,
+    owned_target_id: payload.owned_target_id,
+    competitor_ids: [...new Set(payload.datasets.flatMap((item) => item.competitor_id ?? []))],
+    location_code: payload.location_code || project.serp_location_code || null,
+    language_code:
+      payload.language_code.trim().toLowerCase() ||
+      project.serp_language_code ||
+      project.language_code,
+    reuse_recent: payload.reuse_recent && !['refresh', 'increase_depth'].includes(payload.action),
+    depths: {
+      ...saved.depths,
+      ...Object.fromEntries(
+        payload.datasets
+          .filter((item) => Object.hasOwn(si.default_depths, item.kind))
+          .map((item) => [item.kind, item.depth]),
+      ),
+    },
+  });
+}
 export async function createReview(
   db: Database,
   scope: Scope,
@@ -261,6 +290,7 @@ export async function createReview(
   options: {
     now?: Date;
     resolve?: typeof resolveCompetitor;
+    env?: SettingSource;
   } = {},
 ) {
   const prior = await existing(db, scope, key);
@@ -271,12 +301,20 @@ export async function createReview(
     initial.project.search_intelligence_preferences,
   ).research_scope;
   const researchScope = payload.research_scope ?? savedScope;
-  const reuse = payload.reuse_recent && !['refresh', 'increase_depth'].includes(payload.action);
   assertSupportedScope(researchScope, payload);
   const saved = new Map<string, CanonicalTarget>();
   for (const item of payload.datasets)
     if (item.competitor_id) saved.set(item.competitor_id, comparison(initial, item.competitor_id));
-  const resolve = options.resolve ?? resolveCompetitor;
+  const resolve =
+    options.resolve ??
+    ((target: CanonicalTarget) => resolveCompetitor(target, controlledFetcher(db)));
+  if (researchScope === 'exact_host' && saved.size && !options.resolve)
+    await spendBudget(
+      db,
+      budget('competitor_host_check', options.env ?? process.env),
+      scope.workspace.workspaceId,
+      { amount: saved.size },
+    );
   const resolved = new Map(
     researchScope === 'exact_host'
       ? await Promise.all(
@@ -304,11 +342,8 @@ export async function createReview(
       encryptionKey,
     );
     const at = options.now ?? new Date();
-    const location = payload.location_code || current.project.serp_location_code || null;
-    const language =
-      payload.language_code.trim().toLowerCase() ||
-      current.project.serp_language_code ||
-      current.project.language_code;
+    const terms = { ...reviewTerms(current.project, payload), research_scope: researchScope };
+    const { location_code: location, language_code: language, reuse_recent: reuse } = terms;
     assertSupportedMarket(payload, location, language);
     const { plan, reused, total, plannedRows } = await planDatasets(trx, scope, {
       payload,
@@ -369,24 +404,7 @@ export async function createReview(
     if (payload.save_as_defaults)
       await trx
         .updateTable('projects')
-        .set({
-          search_intelligence_preferences: preferencesBody.parse({
-            research_scope: researchScope,
-            owned_target_id: payload.owned_target_id,
-            competitor_ids: [...saved.keys()],
-            location_code: location,
-            language_code: language,
-            reuse_recent: reuse,
-            depths: {
-              ...preferencesBody.parse(current.project.search_intelligence_preferences).depths,
-              ...Object.fromEntries(
-                payload.datasets
-                  .filter((item) => Object.hasOwn(si.default_depths, item.kind))
-                  .map((item) => [item.kind, item.depth]),
-              ),
-            },
-          }),
-        })
+        .set({ search_intelligence_preferences: terms })
         .where('workspace_id', '=', scope.workspace.workspaceId)
         .where('id', '=', scope.projectId)
         .execute();

@@ -48,9 +48,9 @@ export function CompetitorSources({ focus }: Readonly<{ focus: CompetitorFocus }
           <TableCell numeric>{source.answers}</TableCell>
           <TableCell>
             {source.answers_naming_you > 0 ? (
-              <Tag>You’re cited too</Tag>
+              <Tag>You’re named too</Tag>
             ) : (
-              <StatusMark tone="warning">Not citing you</StatusMark>
+              <StatusMark tone="warning">Not naming you</StatusMark>
             )}
           </TableCell>
         </TableRow>

@@ -5,9 +5,9 @@ import {
   projectNoteSchema,
   type ProjectNoteInput,
 } from '@citeladder/contracts/project-notes';
-import { strictValidate } from '@citeladder/contracts/validation';
 
 import { apiClient } from './client';
+import { expecting } from './request';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
 import { afterMutation } from './mutation-callbacks';
@@ -19,11 +19,10 @@ export const projectNoteQueries = {
     queryOptions({
       queryKey: queryKeys.projectNotes.list(scope),
       queryFn: async ({ signal }) =>
-        strictValidate(
-          projectNoteListSchema,
-          await apiClient.get(notesPath(scope), { signal, workspaceId: scope.workspaceId }),
-          'project-notes',
-        ),
+        expecting(projectNoteListSchema, 'project-notes').get(notesPath(scope), {
+          signal,
+          workspaceId: scope.workspaceId,
+        }),
     }),
 };
 
@@ -34,13 +33,9 @@ export const projectNoteMutations = {
   create: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: async (input: ProjectNoteInput) =>
-        strictValidate(
-          projectNoteSchema,
-          await apiClient.post<unknown>(notesPath(scope), input, {
-            workspaceId: scope.workspaceId,
-          }),
-          'project-notes.create',
-        ),
+        expecting(projectNoteSchema, 'project-notes.create').post(notesPath(scope), input, {
+          workspaceId: scope.workspaceId,
+        }),
       onSuccess: afterMutation(({ client }) => refreshNotes(client)),
     }),
   delete: (scope: ProjectScope) =>

@@ -1,7 +1,6 @@
 import { analyticsAppPath } from '@citeladder/contracts/mcp-app';
 import type { Database } from '../db/database.ts';
 import { listMarkets } from '../projects/markets.ts';
-import { currentInstructions } from '../agent/instructions.ts';
 import { readBrandMemory } from '../projects/brand-profile.ts';
 import { readBusinessMap } from '../projects/business-map.ts';
 import { listThemes } from '../projects/themes.ts';
@@ -40,17 +39,12 @@ const sections: Record<string, (read: ProjectRead) => Promise<Evidence>> = {
 export const overviewSections: [string, ...string[]] = ['profile', ...Object.keys(sections)];
 
 async function brandProfile({ db, scope }: ProjectRead) {
-  const [memory, themes, instructions] = await Promise.all([
-    readBrandMemory(db, scope),
-    listThemes(db, scope),
-    currentInstructions(db, scope),
-  ]);
+  const [memory, themes] = await Promise.all([readBrandMemory(db, scope), listThemes(db, scope)]);
   return {
     profile: memory
       ? { ...memory, business_map: await readBusinessMap(db, scope) }
       : unavailable('no_brand_profile'),
     themes: themes.map(({ id, name }) => ({ id, name })),
-    agent_instructions: instructions,
   };
 }
 

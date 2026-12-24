@@ -2,6 +2,7 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 import { parseContentGapEvidence } from '@citeladder/contracts/opportunity-evidence';
 import { policy } from '../../config.ts';
+import { hidesSources } from '../../analysis/unresolved-sources.ts';
 import type { Database } from '../../db/database.ts';
 import { record } from '../../db/json.ts';
 import { parseUuid } from '../../http/uuid.ts';
@@ -164,11 +165,14 @@ async function citedInRun(ctx: ReadContext, auditId: string, check: Check) {
         .on('c.workspace_id', '=', d.workspace_id)
         .on('c.is_owned', '=', true),
     )
-    .select(['ra.id', 'c.url', 'c.canonical_url'])
+    .select(['ra.id', 'c.url', 'c.canonical_url', hidesSources('ra.id').as('hidden')])
     .where('snapshot.prompt_id', 'in', check.prompt_ids)
     .execute();
   if (!rows.length) return 'no_answers' as const;
-  return new Set(rows.flatMap((row) => (row.url ? [canonical(row.canonical_url ?? row.url)] : [])));
+  return {
+    urls: rows.flatMap((row) => (row.url ? [canonical(row.canonical_url ?? row.url)] : [])),
+    hidden: rows.some((row) => row.hidden),
+  };
 }
 
 function isVisibilityRun(ctx: ReadContext, auditId: string) {
@@ -205,8 +209,9 @@ export const ownedUrlCitedCheck: CheckModule<'owned_url_cited'> = {
     const { expectation } = check;
     const met =
       expectation.target === 'page'
-        ? cited.has(expectation.url)
-        : [...cited].some((url) => !expectation.baseline_urls.includes(url));
+        ? cited.urls.includes(expectation.url)
+        : cited.urls.some((url) => !expectation.baseline_urls.includes(url));
+    if (!met && cited.hidden) return outcome(ctx.reading, 'unavailable', 'sources_unresolved');
     return outcome(ctx.reading, met ? 'met' : 'unmet');
   },
   subject: (check) => (check.expectation.target === 'page' ? check.expectation.url : null),

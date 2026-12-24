@@ -46,7 +46,7 @@ export async function probeHttpOrigin(ctx: ProbeContext, origin: string) {
   const url = httpOriginUrl(origin);
   if (!url) return httpOriginFacts(null, { kind: 'error', code: '' });
   const { acquirer, settings } = ctx.fetcher;
-  const robots = await acquirer.robots(new URL(url).origin);
+  const robots = await acquirer.robots(new URL(url).origin, ctx.signal);
   if (robots.failure) return httpOriginFacts(url, { kind: 'error', code: robots.failure });
   const startedAt = performance.now();
   try {

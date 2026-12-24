@@ -1,10 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { createHash, randomUUID } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { sql } from 'kysely';
-import { createApp } from '../src/app.ts';
-import { TEST_SESSION_COOKIE, testConfig, testDatabase, sessionToken } from './support.ts';
-import { VisibilityFixtures, type Tenant } from './visibility-fixtures.ts';
+import { TEST_SESSION_COOKIE, sessionToken, holdClock } from './support.ts';
+import { body, crawlLogHarness, event, scope } from './crawl-log-fixtures.ts';
 import { crawlLogs } from '../src/config/crawl-logs.ts';
 import { createSource, mutateSource } from '../src/crawl-logs/sources.ts';
 import { ingest, decodedBody } from '../src/crawl-logs/ingest.ts';
@@ -17,6 +16,7 @@ import {
   crawlLogTick,
 } from '../src/crawl-logs/maintenance.ts';
 import { crawlers } from '../src/config/crawlers.ts';
+import { setLogSink } from '../src/logging.ts';
 import { crawlSummary, activityPage, crawlerPage } from '../src/crawl-logs/reads.ts';
 import { pagesRead } from '../src/ai-traffic/pages.ts';
 import { dispatchTool } from '../src/mcp/tools.ts';
@@ -27,25 +27,10 @@ import {
   parseLogLine,
   UnsupportedLogFormat,
 } from '@citeladder/contracts/crawl-log-format';
+import { markProjectDeleted } from '../src/projects/service.ts';
 
-const config = testConfig(),
-  db = testDatabase(config),
-  fixtures = new VisibilityFixtures(db),
-  app = createApp(config, db);
-const original = { ...crawlLogs };
+const { db, fixtures, app, original, now, setup, send } = crawlLogHarness();
 const snapshotIds: string[] = [];
-const now = new Date();
-const scope = (t: Tenant) => ({ workspaceId: t.workspaceId, projectId: t.projectId });
-const event = (changes: Record<string, unknown> = {}) => ({
-  timestamp: now.toISOString(),
-  host: 'acme.example',
-  path: '/products/guide.pdf?secret=drop#fragment',
-  method: 'GET',
-  status: 200,
-  user_agent: 'GPTBot/1.0 private-agent',
-  client_ip: '192.0.2.2',
-  ...changes,
-});
 const ipRangeRefreshIds = async () =>
   (
     await db
@@ -68,34 +53,6 @@ async function tick(at: Date, inspect?: () => Promise<void>) {
     if (added.length) await db.deleteFrom('analytics_tasks').where('id', 'in', added).execute();
   }
 }
-async function setup(
-  kind: 'custom' | 'upload' | 'cloudflare_worker' | 'cloudflare_logpush' = 'custom',
-) {
-  const tenant = await fixtures.tenant();
-  const result = await createSource(db, scope(tenant), tenant.userId, {
-    setup: kind,
-    origin: 'https://acme.example',
-    format: 'ndjson',
-  });
-  const source = await db
-    .selectFrom('crawl_log_sources')
-    .selectAll()
-    .where('id', '=', result.id)
-    .executeTakeFirstOrThrow();
-  return { tenant, source, token: result.token! };
-}
-const body = (...rows: Record<string, unknown>[]) =>
-  Buffer.from(rows.map((r) => JSON.stringify(r)).join('\n'));
-const send = (id: string, token: string, payload: Buffer, key = randomUUID()) =>
-  app.request('/v1/crawl-logs/ingest/' + id, {
-    method: 'POST',
-    headers: {
-      authorization: 'Bearer ' + token,
-      'content-type': 'application/x-ndjson',
-      'idempotency-key': key,
-    },
-    body: new Uint8Array(payload),
-  });
 beforeAll(() => {
   crawlLogs.ingestion_enabled = true;
 });
@@ -189,9 +146,14 @@ describe('CloudFront v2 preset', () => {
     expect(
       parseLogLine(JSON.stringify(cloudfront({ 'sc-status': '-' })), 'ndjson', preset),
     ).toBeNull();
-    expect(() =>
-      parseLogLine(JSON.stringify(cloudfront({ 'cs(User-Agent)': '-' })), 'ndjson', preset),
-    ).toThrow(UnsupportedLogFormat);
+    expect(
+      parseLogLine(JSON.stringify(cloudfront({ 'cs(User-Agent)': '-' })), 'ndjson', preset)
+        ?.user_agent,
+    ).toBe('');
+    const { 'cs(User-Agent)': _, ...unselected } = cloudfront();
+    expect(() => parseLogLine(JSON.stringify(unselected), 'ndjson', preset)).toThrow(
+      UnsupportedLogFormat,
+    );
   });
   it('refuses a calendar-impossible fallback date instead of moving it to another day', () => {
     const line = (date: string) =>
@@ -404,8 +366,8 @@ describe('sanitized durable admission', () => {
         event({ path: '/repeat' }),
         event({ path: '/repeat' }),
       );
-    const first = await send(source.id, token, payload, key),
-      second = await send(source.id, token, payload, key);
+    const first = await send(source.id, token, payload, { key }),
+      second = await send(source.id, token, payload, { key });
     expect(first.status).toBe(202);
     expect(second.status).toBe(202);
     expect(await second.json()).toEqual(await first.json());
@@ -422,7 +384,7 @@ describe('sanitized durable admission', () => {
   it('answers a retried key from its stored receipt without decoding the new body', async () => {
     const { source, token } = await setup();
     const key = randomUUID();
-    const accepted = await send(source.id, token, body(event()), key);
+    const accepted = await send(source.id, token, body(event()), { key });
     expect(accepted.status).toBe(202);
     const retried = await app.request('/v1/crawl-logs/ingest/' + source.id, {
       method: 'POST',
@@ -463,18 +425,36 @@ describe('sanitized durable admission', () => {
         .execute(),
     ).toHaveLength(0);
   });
+  it('stores nothing more for a deleted project, from its token or a batch already admitted', async () => {
+    const { tenant, source, token } = await setup();
+    expect((await send(source.id, token, body(event()))).status).toBe(202);
+    await markProjectDeleted(db, scope(tenant), new Date());
+    const refused = await send(source.id, token, body(event({ request_id: randomUUID() })));
+    expect(refused.status).toBe(409);
+    const admitted = ingest(db, source, Buffer.from(body(event({ request_id: randomUUID() }))), {
+      key: 'already-admitted',
+    });
+    await expect(admitted).rejects.toMatchObject({ status: 404 });
+    const batches = await db
+      .selectFrom('crawl_log_batches')
+      .select('id')
+      .where('source_id', '=', source.id)
+      .execute();
+    expect(batches).toHaveLength(1);
+  });
   it('limits batches with Retry-After and rejects gzip bombs over HTTP', async () => {
+    holdClock();
     const a = await setup();
     const old = crawlLogs.batches_per_source_per_hour;
     crawlLogs.batches_per_source_per_hour = 1;
     try {
       const key = randomUUID();
-      const accepted = await send(a.source.id, a.token, Buffer.alloc(0), key);
+      const accepted = await send(a.source.id, a.token, Buffer.alloc(0), { key });
       expect(accepted.status).toBe(202);
       const refused = await send(a.source.id, a.token, Buffer.alloc(0));
       expect(refused.status).toBe(429);
       expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0);
-      const replay = await send(a.source.id, a.token, Buffer.alloc(0), key);
+      const replay = await send(a.source.id, a.token, Buffer.alloc(0), { key });
       expect(replay.status).toBe(202);
       const receiptId = async (response: Response) =>
         ((await response.json()) as { id: string }).id;
@@ -1220,6 +1200,7 @@ describe('bounded maintenance', () => {
     });
   });
   it('refuses a project over its daily received bytes until the next reporting day', async () => {
+    holdClock();
     const { tenant, source, token } = await setup();
     const old = crawlLogs.received_bytes_per_project_per_day;
     const payload = body(event());
@@ -1237,7 +1218,7 @@ describe('bounded maintenance', () => {
         .select(['status', 'bytes_received', 'lines_received'])
         .where('workspace_id', '=', tenant.workspaceId)
         .where('source_id', '=', source.id)
-        .orderBy('received_at')
+        .orderBy('status')
         .execute();
       expect(receipts).toEqual([
         { status: 'accepted', bytes_received: payload.length, lines_received: 1 },
@@ -1341,17 +1322,30 @@ describe('bounded maintenance', () => {
       .where('workspace_id', '=', tenant.workspaceId)
       .executeTakeFirstOrThrow();
     const task = { ...row, payload: { bot_id: 'openai_gptbot' } };
+    const lines: string[] = [];
+    const sink = setLogSink((line) => lines.push(line));
+    onTestFinished(() => void setLogSink(sink));
     for (const success of [true, false]) {
       const execute = botIpRangeRefresh(async () => ({
         url: 'https://openai.com/gptbot.json',
         status: success ? 200 : 503,
         contentType: 'application/json',
-        body: Buffer.from(JSON.stringify({ prefixes: [{ ipv4Prefix: '192.0.2.0/24' }] })),
+        body: Buffer.from(
+          JSON.stringify({ prefixes: [{ ipv4Prefix: '192.0.2.0/24' }, { prefix: 'renamed' }] }),
+        ),
       }));
       const result = await execute(task, { db, maxAttempts: 3, checkCancelled: async () => {} });
       if (!result) throw new Error('Snapshot settlement absent');
       await db.transaction().execute(result.persist);
     }
+    expect(lines.map((line) => JSON.parse(line))).toContainEqual(
+      expect.objectContaining({
+        event: 'provider_entries_unreadable',
+        source: 'openai_gptbot',
+        unreadable: 1,
+        received: 2,
+      }),
+    );
     const snapshots = await db
       .selectFrom('bot_ip_range_snapshots')
       .selectAll()

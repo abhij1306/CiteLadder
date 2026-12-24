@@ -4,6 +4,7 @@ import type { CrawlLogSources } from '../generated/db-schema.ts';
 import type { Executor } from '../queue/executor.ts';
 import { crawlLogs } from '../config/crawl-logs.ts';
 import { record } from '../db/json.ts';
+import { projectLive } from '../projects/live.ts';
 import { ApiError } from '../errors.ts';
 import {
   defaultPubSubReader,
@@ -46,18 +47,42 @@ async function admitted(admit: Promise<unknown>) {
     throw error;
   }
 }
+type PulledBatch = { messages: [PulledMessage, ...PulledMessage[]]; lines: string[] };
+
+const joinedBytes = (line: string | null) => (line === null ? 0 : Buffer.byteLength(line) + 1);
+
+function storableLine(message: PulledMessage) {
+  const line = gcpLogLine(message.data);
+  return joinedBytes(line) > crawlLogs.max_line_bytes + 1 ? null : line;
+}
+
+function batchesWithinLimit(messages: readonly PulledMessage[]) {
+  const batches: PulledBatch[] = [];
+  let bytes = 0;
+  for (const message of messages) {
+    const line = storableLine(message);
+    const size = joinedBytes(line);
+    const lines = line === null ? [] : [line];
+    const current = batches.at(-1);
+    if (current && bytes + size <= crawlLogs.max_batch_bytes) {
+      current.messages.push(message);
+      current.lines.push(...lines);
+      bytes += size;
+    } else {
+      batches.push({ messages: [message], lines });
+      bytes = size;
+    }
+  }
+  return batches;
+}
+
 async function admitBatch(
   db: Database,
   source: Source,
   subscription: string,
   reader: PubSubReader,
-  messages: readonly [PulledMessage, ...PulledMessage[]],
+  { messages, lines }: PulledBatch,
 ) {
-  const lines: string[] = [];
-  for (const message of messages) {
-    const line = gcpLogLine(message.data);
-    if (line) lines.push(line);
-  }
   const last = messages.at(-1) ?? messages[0];
   const admit = ingest(db, source, Buffer.from(lines.join('\n')), {
     key: `pull:${source.id}:${messages[0].messageId}:${last.messageId}`,
@@ -99,6 +124,7 @@ export async function enqueueDuePulls(
     .where('kind', '=', 'pull')
     .where('status', '=', 'active')
     .where('verified_at', 'is not', null)
+    .where(projectLive('crawl_log_sources.project_id'))
     .where((eb) =>
       eb.or([
         eb.and([
@@ -184,12 +210,12 @@ async function drain(input: {
     await input.checkCancelled('crawl-log-pull');
     const messages = await pullOnce(db, reader, source, subscription);
     if (!messages) return;
-    const [head, ...rest] = messages;
-    if (!head) {
+    if (!messages.length) {
       const empty = ingest(db, source, Buffer.alloc(0), { key: input.drainKey, drained: true });
       if (await admitted(empty)) await touch(db, source, 'last_drained_at');
       return;
     }
-    if (!(await admitBatch(db, source, subscription, reader, [head, ...rest]))) return;
+    for (const batch of batchesWithinLimit(messages))
+      if (!(await admitBatch(db, source, subscription, reader, batch))) return; // NOSONAR
   }
 }

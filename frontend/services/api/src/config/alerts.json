@@ -9,6 +9,7 @@
   "crawler_error_status_from": 400,
   "max_names_listed": 5,
   "error_max_chars": 240,
+  "name_max_chars": 80,
   "slack": {
     "origin": "https://hooks.slack.com",
     "path_prefix": "/services/",

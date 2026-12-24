@@ -8,6 +8,8 @@ import {
   type EventTail,
   type SubjectState,
 } from '../src/http/event-stream.ts';
+import { ApiError } from '../src/errors.ts';
+import { slottedEventStream } from '../src/http/stream-slots.ts';
 import { RequestValidationError } from '../src/http/params.ts';
 
 const ID = '018f4f6e-1c2d-7a3b-8c4d-5e6f7a8b9c0d';
@@ -53,6 +55,43 @@ async function collect(tail: EventTail) {
   for await (const frame of eventFrames(tail, new AbortController().signal)) frames.push(frame);
   return frames;
 }
+
+describe('event stream slots', () => {
+  it('keeps room for users without a stream and frees a slot when a stream ends', () => {
+    const limits = {
+      sse_streams_per_user: 3,
+      active_job_retry_after_seconds: 60,
+      sse_access_recheck_seconds: 30,
+    };
+    const ending = new AbortController();
+    const open = (userId: string) => {
+      try {
+        slottedEventStream({
+          userId,
+          limits,
+          stillAuthorized: async () => true,
+          signal: ending.signal,
+          open: () => new ReadableStream<Uint8Array>(),
+        });
+        return 200;
+      } catch (error) {
+        return error instanceof ApiError ? error.status : error;
+      }
+    };
+    const statuses = (users: string[]) => users.map(open);
+    try {
+      expect(statuses(['a', 'a', 'a', 'a', 'b', 'b', 'b', 'c', 'c', 'c', 'd', 'd'])).toEqual([
+        200, 200, 200, 429, 200, 200, 200, 200, 200, 200, 200, 429,
+      ]);
+      expect(statuses(['e', 'f', 'g', 'h', 'i', 'j', 'k'])).toEqual([
+        200, 200, 200, 200, 200, 200, 429,
+      ]);
+    } finally {
+      ending.abort();
+    }
+    expect(open('k')).toBe(200);
+  });
+});
 
 describe('event stream resume cursor', () => {
   it('reads the header first, then the query, accepting any UUID spelling', () => {

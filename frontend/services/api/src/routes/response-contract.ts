@@ -1,6 +1,10 @@
+import { channel } from 'node:diagnostics_channel';
+
 import type { z } from 'zod';
 
 import { isRecord } from '../db/json.ts';
+
+export const testedAnswers = channel('citeladder:tested-answers');
 
 function undeclared(wire: unknown, parsed: unknown, path: string): string[] {
   if (Array.isArray(wire))
@@ -23,4 +27,5 @@ export function assertResponseContract(schema: z.ZodType, body: unknown, route: 
   const leaked = undeclared(wire, result.data, '$');
   if (leaked.length)
     throw new Error(`The response of ${route} carries undeclared fields: ${leaked.join(', ')}`);
+  testedAnswers.publish({ route, body: wire });
 }

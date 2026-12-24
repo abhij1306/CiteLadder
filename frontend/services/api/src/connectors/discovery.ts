@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import type { ConnectorConfig } from '../config/agent-connectors.ts';
-import { connectorJson, connectorUrl, ConnectorError, type ConnectorFetch } from './http.ts';
+import {
+  connectorJson,
+  connectorUrl,
+  ConnectorError,
+  outageCode,
+  type ConnectorFetch,
+} from './http.ts';
 
 const resourceMetadata = z.object({
   resource: z.string(),
@@ -42,6 +48,8 @@ async function firstDocument<T>(
 ): Promise<T> {
   for (const url of urls) {
     const { status, body } = await connectorJson(io, { connector, url, method: 'GET' }); // NOSONAR
+    const outage = outageCode(status);
+    if (outage) throw new ConnectorError(outage, `Connector metadata answered ${status}`);
     const parsed = schema.safeParse(body);
     if (status === 200 && parsed.success) return parsed.data;
   }

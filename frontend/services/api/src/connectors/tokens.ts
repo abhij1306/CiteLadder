@@ -10,7 +10,7 @@ import {
 import { resolveSettingSpec } from '../config/settings.ts';
 import type { Database } from '../db/database.ts';
 import { integrationSecrets } from '../integrations/config.ts';
-import { connectorJson, ConnectorError, type ConnectorFetch } from './http.ts';
+import { connectorJson, ConnectorError, outageCode, type ConnectorFetch } from './http.ts';
 import type { CachedTool } from './tools.ts';
 
 const tokenResponse = z.object({
@@ -110,7 +110,10 @@ export async function requestTokens(
   }
   if (tokenError.safeParse(body).data?.error === 'invalid_grant')
     throw new ConnectorError('connector_reauth', 'The connector refused the grant');
-  throw new ConnectorError('connector_unavailable', `Token endpoint answered ${status}`);
+  throw new ConnectorError(
+    outageCode(status) ?? 'connector_unavailable',
+    `Token endpoint answered ${status}`,
+  );
 }
 
 export async function revokeTokens(

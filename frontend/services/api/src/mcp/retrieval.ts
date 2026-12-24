@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import type { Database } from '../db/database.ts';
 import { jsonObject, strings } from '../db/json.ts';
-import { currentIssueFilter } from '../site-health/reads/page-rows.ts';
+import { currentIssueFilter } from '../site-health/reads/shown-issues.ts';
 import type { DB } from '../generated/db-schema.ts';
 import { parseUuid } from '../http/uuid.ts';
 import { getAction } from '../opportunities/actions.ts';
@@ -128,6 +128,7 @@ const records = {
     'top_inbound',
     'top_outbound',
     'anchor_diagnostics',
+    'anchor_diagnostic_counts',
     'extractor_version',
     'formula_version',
     'created_at',
@@ -217,7 +218,6 @@ const records = {
     'project_id',
     'status',
     'action',
-    'frozen_scope',
     'pricing_version',
     'planned_calls',
     'completed_calls',

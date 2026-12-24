@@ -4,6 +4,7 @@ import {
   isDataError,
   isForeignKeyViolation,
   isRetryableContention,
+  isTransientDatabaseError,
   isUniqueViolation,
 } from '../src/db/errors.ts';
 
@@ -19,6 +20,35 @@ describe('PostgreSQL error classification', () => {
     ['23505', false],
   ])('classifies SQLSTATE %s as retryable contention: %s', (code, expected) => {
     expect(isRetryableContention(failure(code))).toBe(expected);
+  });
+
+  it.each([
+    ['57014', true],
+    ['55P03', true],
+    ['57P01', true],
+    ['57P02', true],
+    ['57P03', true],
+    ['53200', true],
+    ['53300', true],
+    ['08006', true],
+    ['ECONNREFUSED', true],
+    ['EHOSTUNREACH', true],
+    ['23505', false],
+    ['42703', false],
+    ['53100', false],
+    ['28P01', false],
+  ])('classifies %s as a failure that passes on its own: %s', (code, expected) => {
+    expect(isTransientDatabaseError(failure(code))).toBe(expected);
+  });
+
+  it.each([
+    ['timeout expired', true],
+    ['Connection terminated unexpectedly', true],
+    ['There was an error establishing an SSL connection', true],
+    ['timeout exceeded when trying to connect', true],
+    ['the trial has expired', false],
+  ])('classifies a driver failure "%s": %s', (message, expected) => {
+    expect(isTransientDatabaseError(new Error(message))).toBe(expected);
   });
 
   it('reads only a string SQLSTATE on an object', () => {

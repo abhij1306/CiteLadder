@@ -596,13 +596,14 @@ export interface AnswerUntrackedNames {
 }
 
 export interface ApiIdempotency {
-  api_key_id: string;
+  api_key_id: string | null;
   created_at: Timestamp;
   id: string;
   idempotency_key: string;
   request_hash: string;
   response_body: Json | null;
   status_code: number | null;
+  user_id: string | null;
   workspace_id: string;
 }
 
@@ -741,6 +742,7 @@ export interface AuditSchedules {
   audit_scope: string;
   benchmark_mode: string | null;
   cadence: string;
+  confirmed_answers: number | null;
   created_at: Timestamp;
   enabled: boolean;
   engines: Json;
@@ -1212,6 +1214,15 @@ export interface CommerceCsvImports {
   source_ref: string;
   unchanged_count: number;
   updated_count: number;
+  workspace_id: string;
+}
+
+export interface CommerceFrozenProducts {
+  content_hash: string;
+  created_at: Timestamp;
+  id: string;
+  products: Json;
+  project_id: string;
   workspace_id: string;
 }
 
@@ -2357,6 +2368,7 @@ export interface ProviderAttempts {
   artifact_id: string | null;
   attempt_number: number;
   audit_id: string;
+  cost_microusd: Int8 | null;
   created_at: Timestamp;
   error_code: string;
   error_detail: string;
@@ -2367,6 +2379,7 @@ export interface ProviderAttempts {
   task_id: string;
   transport_model: string;
   transport_provider: string;
+  usage: Json | null;
   workspace_id: string;
 }
 
@@ -3100,6 +3113,17 @@ export interface SiteIssueCatalogs {
   crawl_id: string;
   created_at: Timestamp;
   items: Json;
+  page_aeo_checks_run: number[] | null;
+  page_aeo_checks_total: number[] | null;
+  page_analysis_ids: string[] | null;
+  page_facts_at: Timestamp | null;
+  page_inbound_counts: number[] | null;
+  page_issue_counts: number[] | null;
+  page_main_content_inbound_counts: number[] | null;
+  page_observed: boolean[] | null;
+  page_robots_excluded: boolean[] | null;
+  page_site_url_ids: string[] | null;
+  page_statuses: string[] | null;
   project_id: string;
   reference_snippets: Generated<Json>;
   rule_catalog_version: string;
@@ -3234,6 +3258,7 @@ export interface SitePageAnalyses {
 }
 
 export interface SitePageLinkMetrics {
+  anchor_diagnostic_counts: Json | null;
   anchor_diagnostics: Json | null;
   authority_rank: number;
   authority_share: number;
@@ -3663,6 +3688,7 @@ export interface DB {
   commerce_competitor_attempts: CommerceCompetitorAttempts;
   commerce_competitor_candidates: CommerceCompetitorCandidates;
   commerce_csv_imports: CommerceCsvImports;
+  commerce_frozen_products: CommerceFrozenProducts;
   commerce_match_passes: CommerceMatchPasses;
   commerce_observation_citations: CommerceObservationCitations;
   commerce_product_categories: CommerceProductCategories;

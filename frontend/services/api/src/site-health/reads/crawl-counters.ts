@@ -5,6 +5,7 @@ import type { z } from 'zod';
 import type { Database } from '../../db/database.ts';
 import { firstOf } from '../../lists.ts';
 import { failedAs } from '../task-outcome.ts';
+import { cappedUrlList } from '../url-list.ts';
 import { countDisclosure, isTerminal, type Crawl } from './crawl.ts';
 
 type Counters = z.input<typeof crawlCountersSchema>;
@@ -138,7 +139,8 @@ export async function taskCounters(db: Database, crawl: Crawl): Promise<TaskCoun
   return {
     discovered: countDisclosure(crawl)
       ? Math.max(
-          crawl.admitted_url_count - firstOf(excluded.rows, 'the excluded URL count').count,
+          (cappedUrlList(crawl)?.found ?? crawl.admitted_url_count) -
+            firstOf(excluded.rows, 'the excluded URL count').count,
           0,
         )
       : null,

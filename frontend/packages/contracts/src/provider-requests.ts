@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import { logicalEngineSchema, transportProviderSchema } from './providers.ts';
 
+const secret = () => z.string().max(4096);
+
 const endpoint = () =>
   z
     .string()
@@ -40,9 +42,9 @@ const routes = () =>
 export const providerConnectionCreateRequestSchema = z.object({
   label: z.string().max(255).default(''),
   transport_provider: transportProviderSchema,
-  api_key: z.string().default(''),
+  api_key: secret().default(''),
   api_login: z.string().max(255).default(''),
-  api_password: z.string().default(''),
+  api_password: secret().default(''),
   base_url: endpoint().default(''),
   active: z.boolean().default(true),
   routes: routes().default([]),
@@ -51,9 +53,9 @@ export type ProviderConnectionCreateRequest = z.input<typeof providerConnectionC
 
 export const providerConnectionUpdateRequestSchema = z.object({
   label: z.string().max(255).nullish(),
-  api_key: z.string().nullish(),
+  api_key: secret().nullish(),
   api_login: z.string().max(255).nullish(),
-  api_password: z.string().nullish(),
+  api_password: secret().nullish(),
   base_url: endpoint().nullish(),
   active: z.boolean().nullish(),
   routes: routes().nullish(),

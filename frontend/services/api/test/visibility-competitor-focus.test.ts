@@ -87,7 +87,7 @@ describe('GET /visibility/competitors/{name}', () => {
       answers: 3,
       sources: [
         { domain: 'g2.example', answers: 2, answers_naming_you: 1 },
-        { domain: 'review.example', answers: 1, answers_naming_you: 1 },
+        { domain: 'review.example', answers: 1, answers_naming_you: 0 },
       ],
       sources_total: 2,
       named_instead: [
@@ -136,11 +136,11 @@ describe('GET /visibility/competitors/{name}', () => {
     }
   });
 
-  it('reads only the answers in the selected frozen topic', async () => {
+  it('reads only the answers in the selected topic, and names it as the run froze it', async () => {
     const topic = randomUUID();
     await db
       .updateTable('audit_prompt_snapshots')
-      .set({ topic_id: topic, topic_name: 'Pricing' })
+      .set({ topic_id: topic, topic_name: 'Costs' })
       .where('audit_id', '=', auditId)
       .where('text', '=', 'cheap crm')
       .execute();
@@ -151,7 +151,7 @@ describe('GET /visibility/competitors/{name}', () => {
     expect([body.answers, body.sources, body.named_instead]).toEqual([
       1,
       [],
-      [{ prompt_id: null, prompt: 'cheap crm', topic: 'Pricing', engines: 1, engines_answered: 2 }],
+      [{ prompt_id: null, prompt: 'cheap crm', topic: 'Costs', engines: 1, engines_answered: 2 }],
     ]);
   });
 

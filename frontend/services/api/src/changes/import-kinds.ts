@@ -1,20 +1,21 @@
 import { z } from 'zod';
 import { catalogImportRequestSchema } from '@citeladder/contracts/commerce-requests';
+import {
+  activeProductLimit,
+  CATALOG_FILE_TOO_LARGE,
+  CATALOG_FULL,
+} from '../commerce/catalog-full.ts';
+import { catalogItemsAsync } from '../commerce/catalog-read.ts';
 import { applyImport, stageImport } from '../commerce/import.ts';
-import { importPrompts, PROMPTS_WRITE } from '../commands/prompts.ts';
+import { importNewPrompts, PROMPTS_WRITE } from '../commands/prompts.ts';
 import { policy } from '../config.ts';
-import type { Database } from '../db/database.ts';
 import { ApiError } from '../errors.ts';
 import { brandFactImport, importBrandFacts } from '../projects/brand-facts.ts';
 import { unmatchedPrompts } from '../prompts/binding.ts';
 import { promptImport } from '../prompts/prompts.ts';
-import { changeKind, MEMBER_RUN, MEMBER_WRITE, plural, rowsOf } from './kind.ts';
-import { promptSetName } from './prompt-kinds.ts';
-
-type Scope = Readonly<{ workspaceId: string; projectId: string }>;
-
-const EXAMPLES = 3;
-const NOTES = 5;
+import { changeKind, MEMBER_RUN, MEMBER_WRITE, plural, rowsOf, words } from './kind.ts';
+import { ChangedProducts, importedRows, importOutcomes } from './catalog-preview.ts';
+import { describedPrompt, promptSetName } from './prompt-kinds.ts';
 
 const promptsPayload = z.strictObject({
   prompt_set_id: z.uuid(),
@@ -25,7 +26,7 @@ const [csvSource, merchantSource] = catalogImportRequestSchema.options;
 const catalogPayload = z
   .discriminatedUnion('source', [csvSource, merchantSource])
   .refine((body) => Buffer.byteLength(body.content, 'utf8') <= policy.commerce.import_max_bytes, {
-    message: 'The file exceeds the byte limit',
+    message: CATALOG_FILE_TOO_LARGE,
     path: ['content'],
   });
 
@@ -33,28 +34,18 @@ function nothingImported(): never {
   throw new ApiError(422, 'Every row is already there or invalid, so nothing would be imported');
 }
 
-function promptIds(trx: Database, scope: Scope, promptSetId: string) {
-  return trx
-    .selectFrom('prompts')
-    .innerJoin('prompt_sets', 'prompt_sets.id', 'prompts.prompt_set_id')
-    .select(['prompts.id', 'prompts.text'])
-    .where('prompt_sets.workspace_id', '=', scope.workspaceId)
-    .where('prompt_sets.project_id', '=', scope.projectId)
-    .where('prompts.prompt_set_id', '=', promptSetId)
-    .execute();
+function catalogFull(): never {
+  throw new ApiError(
+    422,
+    `The catalog is full at ${activeProductLimit()}, so nothing would be imported`,
+  );
 }
 
-async function productNames(trx: Database, scope: Scope, ids: readonly string[]) {
-  if (!ids.length) return [];
-  const rows = await trx
-    .selectFrom('commerce_products')
-    .select('name')
-    .where('workspace_id', '=', scope.workspaceId)
-    .where('project_id', '=', scope.projectId)
-    .where('id', 'in', ids)
-    .orderBy('name')
-    .execute();
-  return rows.map((row) => row.name);
+function tooManyChanges(): never {
+  throw new ApiError(
+    422,
+    'This file changes more products or variants than one card can show. Split it into smaller files, or import it on the Products page',
+  );
 }
 
 const countRow = (label: string, count: number) =>
@@ -67,20 +58,14 @@ export const importKinds = {
       'import prompts the person gave in a file or pasted text into a prompt set; rows already tracked are skipped',
     payload: promptsPayload,
     async execute(trx, _config, actor, change, payload) {
-      const scoped = { workspaceId: actor.workspaceId, projectId: change.projectId };
-      const before = new Set(
-        (await promptIds(trx, scoped, payload.prompt_set_id)).map((row) => row.id),
-      );
       const body = { prompts: payload.prompts };
-      await importPrompts(trx, actor, change.projectId, payload.prompt_set_id, {
+      const imported = await importNewPrompts(trx, actor, {
+        projectId: change.projectId,
+        promptSetId: payload.prompt_set_id,
         bytes: Buffer.byteLength(JSON.stringify(body), 'utf8'),
         read: () => Promise.resolve(body),
       });
-      const after = await promptIds(trx, scoped, payload.prompt_set_id);
-      const added = new Set(after.filter((row) => !before.has(row.id)).map((row) => row.text));
-      const created = [...new Set(payload.prompts.map((row) => row.text))].filter((text) =>
-        added.has(text),
-      );
+      const created = imported.map((row) => row.text);
       const empty = payload.prompts.filter((row) => !row.text).length;
       return {
         summary: `Imported ${plural(created.length, 'prompt')}.`,
@@ -97,9 +82,11 @@ export const importKinds = {
       );
       const { created, empty, skipped } = await rehearse();
       if (!created.length) nothingImported();
+      const given = new Map(payload.prompts.toReversed().map((row) => [row.text, row]));
+      const shown = (text: string) => describedPrompt(given.get(text) ?? { text });
       const flagged = created
         .filter((text) => unmatched.has(text))
-        .map((text) => ({ label: 'Prompt', value: text, flagged: true }));
+        .map((text) => ({ label: 'Prompt', value: shown(text), flagged: true }));
       return {
         title: `Import ${plural(created.length, 'prompt')}`,
         rows: [
@@ -108,7 +95,7 @@ export const importKinds = {
           ...countRow('Skipped, already tracked or repeated', skipped),
           ...countRow('Skipped, no prompt text', empty),
           ...flagged,
-          ...rowsOf('Example', created.filter((text) => !unmatched.has(text)).slice(0, EXAMPLES)),
+          ...rowsOf('Prompt', created.filter((text) => !unmatched.has(text)).map(shown)),
         ],
         spend: null,
         opens: null,
@@ -135,13 +122,16 @@ export const importKinds = {
         invalid: rows.flatMap((row) =>
           row.kind === 'invalid' ? [`Row ${row.index + 1}: ${row.message}`] : [],
         ),
-        examples: rows.flatMap((row) =>
-          row.kind === 'created' ? [payload.rows[row.index]?.statement ?? ''] : [],
-        ),
+        facts: rows.flatMap((row) => {
+          const fact = row.kind === 'created' ? payload.rows[row.index] : undefined;
+          if (!fact) return [];
+          const source = fact.source_url ? `; source: ${fact.source_url}` : '';
+          return [`${fact.statement} (${words(fact.topic.toLowerCase())}${source})`];
+        }),
       };
     },
     async preview(_context, payload, rehearse) {
-      const { created, duplicates, invalid, examples } = await rehearse();
+      const { created, duplicates, invalid, facts } = await rehearse();
       if (!created) nothingImported();
       return {
         title: `Import ${plural(created, 'fact')} as drafts`,
@@ -149,8 +139,8 @@ export const importKinds = {
           { label: 'Rows given', value: String(payload.rows.length) },
           ...countRow('Skipped, already a fact', duplicates),
           ...countRow('Rejected', invalid.length),
-          ...rowsOf('Rejected row', invalid.slice(0, NOTES)),
-          ...rowsOf('Example', examples.slice(0, EXAMPLES)),
+          ...rowsOf('Rejected row', invalid),
+          ...rowsOf('Fact', facts),
         ],
         spend: null,
         opens: null,
@@ -162,46 +152,61 @@ export const importKinds = {
     purpose:
       'import products into the catalog from a CSV you write in the catalog template columns (title, brand, description, price, currency, link, image_link, category, sku, gtin; title and brand required), or a Merchant Center feed the person gave as is',
     payload: catalogPayload,
+    readAhead: async ({ source, content }) => ({
+      catalog: await catalogItemsAsync({ format: source, content }),
+    }),
     async execute(trx, _config, actor, change, payload) {
+      const { catalog } = change;
+      if (!catalog) throw new Error('The catalog must be read before its import');
       const scope = { workspaceId: actor.workspaceId, projectId: change.projectId };
       const staged = await stageImport(trx, scope, {
         format: payload.source,
         content: payload.content,
         label: payload.filename,
+        items: catalog.outlines,
       });
       if (staged.result)
         throw new ApiError(409, 'This exact file was already imported into the catalog');
-      const result = await applyImport(trx, scope, staged.import_id, []);
-      const written = result.row_outcomes.filter(
-        (row) => row.status === 'created' || row.status === 'updated',
+      const changed = new ChangedProducts();
+      const result = await applyImport(
+        trx,
+        scope,
+        { importId: staged.import_id, format: payload.source, catalog },
+        [],
+        changed,
       );
       return {
         summary: `Imported the catalog: ${result.created} new, ${result.updated} updated, ${result.rejected} rejected.`,
         result,
-        examples: await productNames(
-          trx,
-          scope,
-          written.slice(0, EXAMPLES).flatMap((row) => (row.product_id ? [row.product_id] : [])),
-        ),
+        categoriesLeftOut: staged.categories_left_out ?? 0,
+        changed,
       };
     },
-    async preview(_context, payload, rehearse) {
-      const { result, examples } = await rehearse();
-      if (!result.created && !result.updated) nothingImported();
-      const rejected = result.row_outcomes.filter((row) => row.status === 'rejected');
+    async preview(context, payload, rehearse) {
+      const { result, categoriesLeftOut, changed } = await rehearse();
+      const outcomes = await importOutcomes(context.db, context, result.import_id);
+      if (!result.created && !result.updated) {
+        if (outcomes.some((row) => row.error_code === CATALOG_FULL)) catalogFull();
+        nothingImported();
+      }
+      if (changed.tooMany) tooManyChanges();
       return {
         title: `Import ${plural(result.created + result.updated, 'product')} into the catalog`,
         rows: [
           { label: 'File', value: payload.filename },
+          { label: 'Format', value: words(payload.source) },
           ...countRow('New', result.created),
           ...countRow('Updated', result.updated),
           ...countRow('Unchanged', result.unchanged),
           ...countRow('Rejected', result.rejected),
+          ...countRow('Smallest categories left out, the project is full', categoriesLeftOut),
           ...rowsOf(
             'Rejected row',
-            rejected.slice(0, NOTES).map((row) => `Row ${row.row_number}: ${row.detail}`),
+            outcomes
+              .filter((row) => row.status === 'rejected')
+              .map((row) => `Row ${row.row_number}: ${row.detail}`),
           ),
-          ...rowsOf('Example', examples),
+          ...(await importedRows(context.db, context, { changed, outcomes })),
         ],
         spend: null,
         opens: null,

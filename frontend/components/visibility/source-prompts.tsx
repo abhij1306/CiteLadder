@@ -59,6 +59,8 @@ export function SourcePrompts({
   });
 
   const answerDialog = useAnswerDialog();
+  const items = query.data?.items ?? [];
+  const asked = items.map((item) => item.logical_engine);
 
   return (
     <>
@@ -70,8 +72,13 @@ export function SourcePrompts({
         busy={{ active: query.isFetching, label: 'Updating prompts' }}
         footer={query.data?.truncated ? `Newest ${EVIDENCE_LIMIT} shown` : null}
       >
-        {(query.data?.items ?? []).map((item) => (
-          <PromptRow key={item.analysis_id} item={item} onOpenAnswer={answerDialog.open} />
+        {items.map((item) => (
+          <PromptRow
+            key={item.analysis_id}
+            item={item}
+            asked={asked}
+            onOpenAnswer={answerDialog.open}
+          />
         ))}
       </DataTable>
       {answerDialog.dialog}
@@ -105,9 +112,11 @@ function promptsState(query: UseQueryResult<VisibilityEvidenceResponse, unknown>
 
 function PromptRow({
   item,
+  asked,
   onOpenAnswer,
 }: Readonly<{
   item: VisibilityExecutionEvidence;
+  asked: readonly string[];
   onOpenAnswer: (subject: EvidenceSubject) => void;
 }>) {
   const engines = useEngineCatalog();
@@ -118,7 +127,10 @@ function PromptRow({
           <EngineBrandMark engine={item.logical_engine} />
           <TableCellLines
             primary={item.prompt_text || 'Untitled prompt'}
-            secondary={[engines.label(item.logical_engine), engines.provider(item.logical_engine)]}
+            secondary={[
+              engines.label(item.logical_engine),
+              engines.provider({ key: item.logical_engine, among: asked }),
+            ]}
           />
         </Inline>
       </TableCell>

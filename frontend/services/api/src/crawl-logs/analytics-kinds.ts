@@ -10,7 +10,11 @@ import { crawlLogRollupRefresh } from './rollup.ts';
 
 export const crawlLogKinds = {
   crawl_log_rollup_refresh: { run: crawlLogRollupRefresh },
-  crawl_log_pull: { run: crawlLogPull(), leaseTtlSeconds: crawlLogs.pull_lease_ttl_seconds },
+  crawl_log_pull: {
+    run: crawlLogPull(),
+    leaseTtlSeconds: crawlLogs.pull_lease_ttl_seconds,
+    waitsOnProvider: true,
+  },
   bot_ip_range_refresh: { run: botIpRangeRefresh() },
   bot_request_retention_sweep: { run: botRequestRetentionSweep },
   crawl_log_upload_abandon_sweep: { run: crawlLogUploadAbandonSweep },

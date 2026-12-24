@@ -11,7 +11,7 @@ import {
 import { parseUuid } from '../../http/uuid.ts';
 import { loadCrawl, pageAuditsSql } from './crawl.ts';
 import type { Paging } from './issues.ts';
-import { shownIssueFilter } from './page-rows.ts';
+import { shownIssueFilter } from './shown-issues.ts';
 import { siteLevelRuleOf } from './rules.ts';
 import { requireAdmitted } from './pages.ts';
 import { ruleTitle, type IssueRow } from './rules.ts';

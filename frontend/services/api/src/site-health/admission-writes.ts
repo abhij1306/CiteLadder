@@ -5,6 +5,7 @@ import { policy } from '../config.ts';
 import { resolveSettingSpec } from '../config/settings.ts';
 import type { Database } from '../db/database.ts';
 import { timeOrderedId } from '../db/ids.ts';
+import { firstOf } from '../lists.ts';
 import type { Candidate } from './frontier.ts';
 import type { Crawl } from './site-task.ts';
 
@@ -321,6 +322,67 @@ export async function insertSitemapEntries(trx: Database, crawl: Crawl, entries:
       .onConflict((conflict) => conflict.columns(['crawl_id', 'site_url_id']).doNothing())
       .execute();
   }
+}
+
+type ListSlice = { scanned: number; last: string | null; removed: number };
+
+export function listedUrlDeletion(
+  target: { id: string; workspace_id: string; after: string | null; newer: string[] },
+  batch: number,
+) {
+  const inCrawl = (alias: string) => {
+    const row = sql.ref(alias);
+    return sql`${row}.workspace_id = ${target.workspace_id}::uuid
+      and ${row}.crawl_id = ${target.id}::uuid`;
+  };
+  const past = target.after ? sql`and o.site_url_id > ${target.after}::uuid` : sql``;
+  return sql<ListSlice>`
+    with slice as materialized (
+      select o.ctid as row_id, o.site_url_id, o.workspace_id, o.project_id, o.value_kind,
+        o.source_kind in ('sitemap', 'map') and o.source_artifact_id is null as listed
+      from site_url_observations o
+      where o.crawl_id = ${target.id}::uuid ${past}
+      order by o.site_url_id
+      limit ${batch}
+    ), listed as materialized (
+      -- Scalar lookups stay one index probe per row; an EXISTS may be planned as a full scan.
+      -- The workspace is checked here, so the reads and deletes can only use the crawl's own keys.
+      -- The deletes go by row location: by key, a table last vacuumed while empty is planned as a
+      -- read of the whole crawl per batch. A crawl's rows sit in one partition, so ctid is unique.
+      select s.row_id, (select e.ctid from site_sitemap_entries e
+          where e.crawl_id = ${target.id}::uuid and e.site_url_id = s.site_url_id limit 1) as entry_id
+      from slice s
+      where s.listed and s.workspace_id = ${target.workspace_id}::uuid
+        and (select true from monitored_site_urls m
+          where m.workspace_id = ${target.workspace_id}::uuid and m.project_id = s.project_id
+            and m.site_url_id = s.site_url_id limit 1) is null
+        and (select true from site_crawl_tasks t
+          where ${inCrawl('t')} and t.site_url_id = s.site_url_id limit 1) is null
+        and (select true from site_page_analyses a
+          where ${inCrawl('a')} and a.site_url_id = s.site_url_id limit 1) is null
+        -- The latest crawl's merged reads take a URL's newest row, so that row stays.
+        and (select true from site_url_observations n
+          where n.crawl_id = any(${target.newer}::uuid[]) and n.site_url_id = s.site_url_id
+            and (n.value_kind <> '' or s.value_kind = '') limit 1)
+    ), entries as (
+      delete from site_sitemap_entries e using listed l
+      where e.crawl_id = ${target.id}::uuid and e.ctid = l.entry_id
+    ), gone as (
+      delete from site_url_observations o using listed l
+      where o.crawl_id = ${target.id}::uuid and o.ctid = l.row_id
+      returning o.site_url_id
+    )
+    select (select count(*)::int from slice) as scanned,
+      (select site_url_id from slice order by site_url_id desc limit 1) as last,
+      (select count(*)::int from gone) as removed`;
+}
+
+export async function deleteListedUrls(
+  trx: Database,
+  ...input: Parameters<typeof listedUrlDeletion>
+) {
+  const { rows } = await listedUrlDeletion(...input).execute(trx);
+  return firstOf(rows, 'the URL list slice');
 }
 
 export type CrawlTaskSeed = {

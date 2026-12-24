@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 
 import { ReportPage } from '@/components/templates/report-page';
@@ -7,8 +8,10 @@ import { ProjectLink } from '@/components/ui/project-link';
 import { AppGrid } from '@/components/ui/app-grid';
 import { AreaChart } from '@/components/ui/area-chart';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+import { ClampText } from '@/components/ui/clamp-text';
 import { DisplayTime } from '@/components/ui/display-time';
-import { TableCell, TableCellLines, TableRow } from '@/components/ui/table';
+import { TableCell, TableRow, YouTag } from '@/components/ui/table';
+import { Inline } from '@/components/ui/layout';
 import { FilterChoice } from '@/components/ui/filter-bar';
 import { TextLink } from '@/components/ui/text-link';
 import { Delta } from '@/components/ui/delta';
@@ -39,6 +42,7 @@ import { SectionContent, TitledSection } from '@/components/ui/section';
 import { FigureStrip, type FigureSegment } from '@/components/ui/figure-strip';
 import { wholePercentAxis } from '@/lib/visibility/dashboard';
 
+import { CatalogLeftOutNotice } from './catalog-left-out-notice';
 import { CountBars } from './count-bars';
 import { meanValue, rateValue } from './product-values';
 import { QuietLink } from '@/components/ui/actions';
@@ -157,10 +161,10 @@ function RankingTable({
         ? overview.brands.map((row) => (
             <TableRow key={row.brand} highlight={row.owned}>
               <TableCell>
-                <TableCellLines
-                  primary={row.brand}
-                  secondary={row.owned ? 'Your brand' : undefined}
-                />
+                <Inline as="span">
+                  <ClampText>{row.brand}</ClampText>
+                  {row.owned ? <YouTag /> : null}
+                </Inline>
               </TableCell>
               <MetricCells row={row} />
               <TableCell>{rateValue(row.share_of_shelf)}</TableCell>
@@ -228,7 +232,7 @@ function ProductList({
 
 function BrandTrend({ trend }: Readonly<{ trend: Overview['trend'] }>) {
   const you = trend.brands.find((brand) => brand.owned) ?? trend.brands[0];
-  if (!you) return null;
+  if (!you || !trend.days.length) return null;
   const percents = (brand: Overview['trend']['brands'][number]) =>
     brand.visibility.map((share) => share * 100);
   const lead = percents(you);
@@ -265,13 +269,22 @@ function brandFigures(overview: Overview): FigureSegment[] {
     missingState: 'not_measured',
   });
   return [
-    figure('visibility', 'Brand visibility', share(own?.visibility)),
+    {
+      ...figure('visibility', 'Brand visibility', share(own?.visibility)),
+      sub: measuredOn(overview),
+    },
     figure('share', 'Share of shelf', share(own?.share_of_shelf)),
     figure('win', 'Win rate', share(own?.win_rate)),
     figure('position', 'Position', own?.position == null ? null : formatMean(own.position)),
     shoppingRate(overview.shopping),
     { key: 'answers', label: 'Answers', value: formatCount(overview.executions) },
   ];
+}
+
+function measuredOn({ executions, brand_executions: measured }: Overview) {
+  return measured === undefined || measured === executions
+    ? undefined
+    : `Measured on ${formatCount(measured)} of ${pluralCount(executions, 'answer')}`;
 }
 
 const share = (value: number | null | undefined) => (value == null ? null : formatPercent(value));
@@ -358,7 +371,7 @@ export function OverviewSections({
         shape={{ kind: 'figures', count: 6 }}
       />
     );
-  if (query.isError)
+  if (isUnread(query))
     return (
       <StateBlock
         kind="error"
@@ -372,9 +385,12 @@ export function OverviewSections({
   const shelf = overview.category ? (
     <CategoryShelf shelf={overview.category_shelf} categoryId={overview.category} />
   ) : null;
+  const leftOut = overview.catalog_left_out ? <CatalogLeftOutNotice run="The latest run" /> : null;
   if (overview.executions === 0)
     return (
       <>
+        <StaleNotice read={query} subject="the Commerce overview" />
+        {leftOut}
         {shelf}
         <StateBlock
           kind="empty"
@@ -393,6 +409,8 @@ export function OverviewSections({
     );
   return (
     <>
+      <StaleNotice read={query} subject="the Commerce overview" />
+      {leftOut}
       {shelf}
       <FigureStrip label="Your brand in shopping answers" segments={brandFigures(overview)} />
       <AppGrid layout="pair">

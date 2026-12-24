@@ -6,12 +6,7 @@ import {
   performanceTablePageSchema,
   performanceRangeTaskSchema,
 } from '@citeladder/contracts/performance';
-import {
-  demandSnapshot,
-  queryPageResponse,
-  classificationResponse,
-  recomputeResponse,
-} from '../src/routes/demand-contracts.ts';
+import { demandSnapshot } from '../src/routes/demand-contracts.ts';
 import type { Database } from '../src/db/database.ts';
 import { createApp } from '../src/app.ts';
 import { policy } from '../src/config.ts';
@@ -20,14 +15,9 @@ import { enqueue, seedImport, seedProject, type ImportSeed } from './referral-fi
 import { TEST_SESSION_COOKIE, Fixtures, sessionToken, testConfig } from './support.ts';
 
 type ResponseBody = z.infer<typeof performanceDashboardSchema> &
-  Omit<z.infer<typeof performanceTablePageSchema>, 'items'> &
+  z.infer<typeof performanceTablePageSchema> &
   z.infer<typeof performanceRangeTaskSchema> &
-  Required<z.infer<typeof demandSnapshot>> &
-  Omit<z.infer<typeof queryPageResponse>, 'items'> &
-  z.infer<typeof classificationResponse> &
-  z.infer<typeof recomputeResponse> & {
-    items: (z.infer<typeof performanceTablePageSchema>['items'][number] &
-      z.infer<typeof queryPageResponse>['items'][number])[];
+  Required<z.infer<typeof demandSnapshot>> & {
     error: { code: string; details: { errors: { loc: string[]; type: string }[] } };
   };
 

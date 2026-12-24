@@ -7,12 +7,12 @@ import {
   RailList,
   RailRank,
   RailSection,
-  YouMark,
 } from '@/components/ui/answer-chat';
 import { BrandMark } from '@/components/ui/brand-mark';
 import { Notice, readErrorProps, type RetryableRead } from '@/components/ui/notice';
 import { Skeleton } from '@/components/ui/skeleton';
 import { FactList } from '@/components/ui/facts';
+import { YouTag } from '@/components/ui/table';
 import { Text } from '@/components/ui/typography';
 import type { ExecutionEvidence, VisibilityExecutionEvidence } from '@citeladder/contracts';
 import { visibilityQueries } from '@/lib/api/visibility-queries';
@@ -46,7 +46,7 @@ export function BrandsRail({ brands }: Readonly<{ brands: readonly AnswerBrand[]
                 <Text variant="body" box="shrink" wrap="truncate">
                   {brand.name}
                 </Text>
-                {brand.you ? <YouMark /> : null}
+                {brand.you ? <YouTag /> : null}
               </RailLine>
             </RailItem>
           ))}

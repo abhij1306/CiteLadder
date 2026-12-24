@@ -13,9 +13,11 @@ import type {
   AgentOutputSuggestionEvents,
   AgentOutputSuggestions,
 } from '../generated/db-schema.ts';
-import { bodyChanges, mapSpan, overlaps, quoteOf, type Span } from './anchors.ts';
+import { policy } from '../config.ts';
+import { bodyChanges, mapSpan, overlaps, quoteOf, type DiffBudget, type Span } from './anchors.ts';
 import { ruleGuidance } from './content-rules.ts';
 
+const p = policy.content_optimization.suggestions;
 export type Anchor = z.infer<typeof agentSuggestionAnchorSchema>;
 export type Dependency = z.infer<typeof agentSuggestionDependencySchema>;
 export type StaleReason = z.infer<typeof agentSuggestionStaleReasonSchema>;
@@ -69,6 +71,7 @@ export class RevisionChain {
   readonly latest: RevisionText;
   private readonly index: Map<string, number>;
   private readonly steps = new Map<number, ReturnType<typeof bodyChanges>>();
+  private readonly budget: DiffBudget = { cells: p.chain_diff_max_cells };
   constructor(revisions: readonly RevisionText[]) {
     const latest = revisions.at(-1);
     if (!latest) throw new TypeError('A page document has at least one revision');
@@ -80,10 +83,14 @@ export class RevisionChain {
     const at = this.index.get(id);
     return at === undefined ? null : (this.revisions[at] ?? null);
   }
+  judges(suggestion: Suggestion) {
+    const placed = placedRevision(suggestion);
+    return !this.budget.spent && (!placed || this.index.has(placed.revisionId));
+  }
   private step(at: number) {
     let changes = this.steps.get(at);
     if (!changes) {
-      changes = bodyChanges(this.revisions[at - 1]!.body, this.revisions[at]!.body);
+      changes = bodyChanges(this.revisions[at - 1]!.body, this.revisions[at]!.body, this.budget);
       this.steps.set(at, changes);
     }
     return changes;
@@ -215,12 +222,19 @@ export async function loadSuggestions(
     .orderBy('suggestion_id')
     .orderBy('sequence')
     .execute();
+  const bySuggestion = Map.groupBy(events, (event) => event.suggestion_id);
   return rows.map((row) => ({
     row,
     anchor: agentSuggestionAnchorSchema.parse(row.anchor),
     dependsOn: dependencies.parse(row.depends_on),
-    events: events.filter((event) => event.suggestion_id === row.id),
+    events: bySuggestion.get(row.id) ?? [],
   }));
+}
+
+function placedRevision(suggestion: Suggestion) {
+  const status = statusOf(suggestion);
+  if (status === 'stale') return null;
+  return lastPlaced(suggestion, status === 'applied' ? ['applied'] : ['open', 'reverted']);
 }
 
 export async function loadChain(
@@ -230,31 +244,32 @@ export async function loadChain(
   suggestions: readonly Suggestion[],
 ) {
   const referenced = new Set(
-    suggestions.flatMap((suggestion) =>
-      suggestion.events.flatMap((event) => (event.revision_id ? [event.revision_id] : [])),
-    ),
+    suggestions.flatMap((suggestion) => placedRevision(suggestion)?.revisionId ?? []),
   );
-  const numbers = referenced.size
+  const placed = referenced.size
     ? await db
         .selectFrom('agent_output_revisions')
-        .select('number')
+        .select(['id', 'number', 'body', 'fields'])
         .where('workspace_id', '=', workspaceId)
         .where('output_id', '=', outputId)
         .where('id', 'in', [...referenced])
+        .orderBy('number', 'desc')
+        .limit(p.chain_revisions_max)
         .execute()
     : [];
-  const oldest = Math.min(...numbers.map((row) => row.number));
-  let query = db
+  const rows = await db
     .selectFrom('agent_output_revisions')
     .select(['id', 'number', 'body', 'fields'])
     .where('workspace_id', '=', workspaceId)
-    .where('output_id', '=', outputId);
-  query = Number.isFinite(oldest)
-    ? query.where('number', '>=', oldest).orderBy('number')
-    : query.orderBy('number', 'desc').limit(1);
-  const rows = await query.execute();
+    .where('output_id', '=', outputId)
+    .$if(placed.length > 0, (query) => query.where('number', '>=', placed.at(-1)?.number ?? 0))
+    .orderBy('number', 'desc')
+    .limit(placed.length ? p.chain_revisions_max : 1)
+    .execute();
+  const recent = new Set(rows.map((row) => row.id));
+  const earlier = placed.filter((row) => !recent.has(row.id));
   return new RevisionChain(
-    rows
+    [...rows, ...earlier]
       .map((row) => ({ ...row, fields: fieldsSchema.parse(row.fields) }))
       .toSorted((left, right) => left.number - right.number),
   );
@@ -305,7 +320,7 @@ export async function recheckOpen(db: Database, owner: Owner, outputId: string, 
   let staled = 0;
   for (const suggestion of suggestions) {
     const located = locate(suggestion, chain);
-    if (located.ok) continue;
+    if (located.ok || !chain.judges(suggestion)) continue;
     await /* NOSONAR */ appendEvent(db, owner, suggestion, {
       status: 'stale',
       by,

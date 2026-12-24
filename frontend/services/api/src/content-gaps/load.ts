@@ -1,6 +1,8 @@
 import { sql } from 'kysely';
 
 import { policy } from '../config.ts';
+import { isGoogleRedirect } from '../analysis/domains.ts';
+import { citedDomain, citedSourceClass } from '../analysis/unresolved-sources.ts';
 import type { Database } from '../db/database.ts';
 import { storedInstant, utcTextOf } from '../db/timestamps.ts';
 import { hash } from '../crypto-text.ts';
@@ -151,6 +153,8 @@ function commonTitle(titles: string[]): string {
   );
 }
 
+const hidden = (row: { url: string; domain: string }) => !row.domain && isGoogleRedirect(row.url);
+
 const isGapSource = (row: { classification: string; source_class: string | null }) =>
   widen<readonly string[]>(p.gap_sources.classifications).includes(row.classification) ||
   (row.source_class !== null &&
@@ -192,9 +196,9 @@ function citationRows(db: Database, scope: Scope, auditIds: string[]) {
         'c.canonical_url',
         'c.url_hash',
         'c.title',
-        'c.domain',
+        citedDomain('c').as('domain'),
         'c.classification',
-        'c.source_class',
+        citedSourceClass('c').as('source_class'),
         'c.matched_competitor',
         'c.is_owned',
         'c.is_unintended',
@@ -296,7 +300,7 @@ export async function loadAngleInputs(
   ]);
   const rows = await citationRows(db, scope, ids);
   const external = externalUrls(
-    rows.filter((row) => !row.is_owned && !row.is_unintended && isGapSource(row)),
+    rows.filter((row) => !row.is_owned && !row.is_unintended && !hidden(row) && isGapSource(row)),
   );
   const limitations: Limitation[] = [];
   const prompts = new Map(rows.map((row) => [row.prompt_id, row.topic_id]));

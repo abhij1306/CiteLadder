@@ -10,9 +10,11 @@ import {
   persistExecutionSuccess,
   appendProviderAttempt,
   retryDelay,
+  recordDiscardedCall,
   type DeriveExecution,
 } from './result-persistence.ts';
 import { type AuditRuntime } from './config.ts';
+import { submissionUsage } from './attempt-usage.ts';
 import { fitsIndexKey } from '../db/index-key.ts';
 
 async function appendObservation(db: Database, task: AuditTask, result: OverviewResult, at: Date) {
@@ -203,12 +205,16 @@ export function persistSurfaceExchange(
   const write = exchangeWrite(exchange);
   return db.transaction().execute(async (trx) => {
     const locked = await ownedAuditTask(trx, claimed, owner);
-    if (!locked) return false;
+    if (!locked) {
+      if (write.chargeMicrousd !== null)
+        await recordDiscardedCall(trx, claimed, {
+          usage: { provider_cost_microusd: write.chargeMicrousd },
+          at,
+        });
+      return false;
+    }
     const metadata = { ...record(locked.task.provider_metadata), ...write.metadata };
-    if (
-      write.chargeMicrousd !== null &&
-      typeof metadata.provider_submission_cost_microusd !== 'number'
-    )
+    if (write.chargeMicrousd !== null && !submissionUsage(metadata))
       metadata.provider_submission_cost_microusd = write.chargeMicrousd;
     const task = await trx
       .updateTable('audit_tasks')

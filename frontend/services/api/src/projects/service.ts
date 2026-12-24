@@ -24,7 +24,7 @@ import { ApiError, notFound } from '../errors.ts';
 import type { Projects } from '../generated/db-schema.ts';
 import { promptSetView } from '../prompts/views.ts';
 import { acquireProjectLock } from '../prompts/locks.ts';
-import { cleanList, type ProjectCreate, type ProjectUpdate } from './inputs.ts';
+import { cleanList, domainsToSave, type ProjectCreate, type ProjectUpdate } from './inputs.ts';
 import { brandLogoUrl, competitorLogoUrl } from './logos.ts';
 import { saveCompetitorList } from './competitors.ts';
 import {
@@ -33,7 +33,7 @@ import {
 } from '../commands/competitors.ts';
 import type { ProjectScope } from './brand-profile.ts';
 import type { ProjectRowTable } from '../config/projects.ts';
-import { firstOf } from '../lists.ts';
+import { chunksOf, firstOf } from '../lists.ts';
 import { searchContext } from '../search-surfaces/locations.ts';
 
 export type ProjectView = z.input<typeof projectSchema>;
@@ -51,6 +51,27 @@ async function projectRow(db: Database, scope: ProjectScope) {
   return row;
 }
 
+function catalogBrandSample(db: Database, workspaceId: string, projectIds: string[]) {
+  return db
+    .selectFrom('projects')
+    .innerJoinLateral(
+      (eb) =>
+        eb
+          .selectFrom('commerce_products')
+          .select('commerce_products.brand')
+          .whereRef('commerce_products.project_id', '=', 'projects.id')
+          .where('commerce_products.workspace_id', '=', workspaceId)
+          .where('commerce_products.brand', '!=', '')
+          .limit(policy.audits.analysis.alias_suggestion_products_max)
+          .as('product'),
+      (join) => join.onTrue(),
+    )
+    .select(['projects.id as project_id', 'product.brand'])
+    .where('projects.workspace_id', '=', workspaceId)
+    .where('projects.id', 'in', projectIds)
+    .execute();
+}
+
 async function views(
   db: Database,
   workspaceId: string,
@@ -58,7 +79,7 @@ async function views(
 ): Promise<ProjectView[]> {
   if (!rows.length) return [];
   const ids = rows.map((row) => row.id);
-  const [brands, aliases, competitors, owned, unintended, profiles, sets, prompts] =
+  const [brands, aliases, competitors, owned, unintended, profiles, sets, prompts, catalogBrands] =
     await Promise.all([
       db
         .selectFrom('brands')
@@ -117,6 +138,7 @@ async function views(
         .orderBy('prompts.created_at')
         .orderBy('prompts.id')
         .execute(),
+      catalogBrandSample(db, workspaceId, ids),
     ]);
   return rows.map((row) => {
     const brand = brands.find((item) => item.project_id === row.id);
@@ -154,6 +176,9 @@ async function views(
           brandName,
           aliases: brandAliases,
           domains: [row.website_url, ...ownedDomains],
+          written: catalogBrands.flatMap((item) =>
+            item.project_id === row.id ? [item.brand] : [],
+          ),
         }),
         logo_url: brand?.logo_asset_id ? brandLogoUrl(row.id) : null,
         matching: matching[entityKey(brandName)],
@@ -369,15 +394,16 @@ async function saveCollections(
     ['unintended_domains', input.unintended_domains],
   ] as const) {
     if (values !== undefined)
-      await saveDomainList(db, table, { workspaceId, projectId }, cleanList(values), now); // NOSONAR
+      await saveDomainList(db, table, { workspaceId, projectId }, values, now); // NOSONAR
   }
 }
 
+const DOMAIN_INSERT_ROWS = 1000;
 async function saveDomainList(
   db: Database,
   table: 'owned_domains' | 'unintended_domains',
   { workspaceId, projectId }: ProjectScope,
-  domains: readonly string[],
+  values: readonly string[],
   now: Date,
 ) {
   const stored = await db
@@ -386,9 +412,15 @@ async function saveDomainList(
     .where('workspace_id', '=', workspaceId)
     .where('project_id', '=', projectId)
     .execute();
+  const domains = domainsToSave({
+    label: table === 'owned_domains' ? 'Owned domains' : 'Unintended domains',
+    submitted: values,
+    stored: stored.length,
+  });
   const submitted = new Map(domains.map((domain) => [domain.toLowerCase(), domain]));
   const kept = new Set<string>();
   const removed: string[] = [];
+  const renamed: { id: string; domain: string }[] = [];
   for (const row of stored) {
     const key = row.domain.toLowerCase();
     const domain = kept.has(key) ? undefined : submitted.get(key);
@@ -397,15 +429,20 @@ async function saveDomainList(
       continue;
     }
     kept.add(key);
-    if (domain !== row.domain)
-      await db.updateTable(table).set({ domain }).where('id', '=', row.id).execute(); // NOSONAR
+    if (domain !== row.domain) renamed.push({ id: row.id, domain });
   }
+  if (renamed.length)
+    await sql`update ${sql.table(table)} as stored set domain = submitted.domain
+      from unnest(${renamed.map((row) => row.id)}::uuid[], ${renamed.map((row) => row.domain)}::text[])
+        as submitted(id, domain)
+      where stored.id = submitted.id and stored.workspace_id = ${workspaceId}
+        and stored.project_id = ${projectId}`.execute(db);
   if (removed.length)
     await db
       .deleteFrom(table)
       .where('workspace_id', '=', workspaceId)
       .where('project_id', '=', projectId)
-      .where('id', 'in', removed)
+      .where(sql<boolean>`id = any(${removed}::uuid[])`)
       .execute();
   const added = [...submitted]
     .filter(([key]) => !kept.has(key))
@@ -416,7 +453,8 @@ async function saveDomainList(
       domain,
       created_at: now,
     }));
-  if (added.length) await db.insertInto(table).values(added).execute();
+  for (const rows of chunksOf(added, DOMAIN_INSERT_ROWS))
+    await db.insertInto(table).values(rows).execute(); // NOSONAR
 }
 
 export async function createProject(

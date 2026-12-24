@@ -49,8 +49,8 @@ describe('CrawlHistory', () => {
       ]),
     ).toEqual([
       [`/site?tab=pages&site_page=${SINGLE}_${PAGE}`, true],
-      ['/site?tab=pages', true],
-      ['/site?tab=pages', false],
+      [`/site?tab=pages&crawl_id=${PAIR}`, true],
+      [`/site?tab=pages&crawl_id=${SITE}`, false],
     ]);
   });
 });

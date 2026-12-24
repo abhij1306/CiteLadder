@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 
 import { EngineFrame, type EngineKey } from '@/components/ui/engine-svg';
 import { brandInitials } from '@/lib/brand/initials';
+import { knownDarkLogo, readDarkLogo } from '@/lib/brand/logo-ink';
 import { brandMarkSources } from '@/lib/brand/mark-sources';
 import { cn } from '@/lib/utils';
 
@@ -51,6 +52,7 @@ export type LogoSource = Readonly<{
   websiteUrl?: string | null;
   entity?: 'brand' | 'site';
   initials?: boolean;
+  onFailed?: () => void;
 }>;
 
 type GlyphSource = Readonly<{ kind: 'glyph'; glyph: EngineKey; children: ReactNode }>;
@@ -89,11 +91,19 @@ function MarkFrame({
   );
 }
 
+export function hasMark(source: LogoSource, placement: BrandMarkPlacement): boolean {
+  if (source.initials ?? true) return true;
+  return brandMarkSources({ ...source, pixels: PLACEMENT[placement].pixels }).some(
+    (src) => !recentlyFailed(src),
+  );
+}
+
 function LogoImage({
-  source: { name, logoUrl, websiteUrl, entity = 'brand', initials = true },
+  source: { name, logoUrl, websiteUrl, entity = 'brand', initials = true, onFailed },
   placement,
 }: Readonly<{ source: LogoSource; placement: BrandMarkPlacement }>) {
   const [failedHere, setFailedHere] = useState<readonly string[]>([]);
+  const [darkSource, setDarkSource] = useState<string | null>(null);
   const spec = PLACEMENT[placement];
   const src = brandMarkSources({ logoUrl, websiteUrl, pixels: spec.pixels }).find(
     (candidate) => !failedHere.includes(candidate) && !recentlyFailed(candidate),
@@ -107,6 +117,7 @@ function LogoImage({
           key={src}
           src={src}
           alt=""
+          data-logo-ink={darkSource === src || knownDarkLogo(src) ? 'dark' : undefined}
           width={spec.pixels}
           height={spec.pixels}
           decoding={loadedSources.has(src) ? 'sync' : 'async'}
@@ -115,10 +126,14 @@ function LogoImage({
             spec.image,
             placement !== 'header' && 'rounded-mark',
           )}
-          onLoad={() => loadedSources.add(src)}
+          onLoad={(event) => {
+            loadedSources.add(src);
+            if (readDarkLogo(event.currentTarget, src)) setDarkSource(src);
+          }}
           onError={() => {
             failedSources.set(src, Date.now());
             setFailedHere((current) => [...current, src]);
+            onFailed?.();
           }}
         />
       </MarkFrame>

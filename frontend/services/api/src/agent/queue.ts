@@ -1,8 +1,10 @@
 import { sql } from 'kysely';
 import type { Database } from '../db/database.ts';
 import { policy } from '../config.ts';
+import { interactiveCapacity } from '../config/execution.ts';
 import { AGENT_LANE, fenceLease, TaskQueue } from '../queue/task-queue.ts';
-import { AgentError, type Lease, type Run } from './contracts.ts';
+import { AgentError, type Json, type Lease, type Run } from './contracts.ts';
+import type { StartedWrite } from './context.ts';
 import { appendRecoveryReply } from './messages.ts';
 
 const { statuses, claimable, active, terminal } = policy.task_queue;
@@ -17,6 +19,18 @@ export async function lockRun(db: Database, lease: Lease): Promise<Run> {
   if (run?.cancelled_at !== null) throw new AgentError('lease');
   return run;
 }
+export function recordWriteStart(db: Database, run: Run, write: StartedWrite) {
+  return db
+    .updateTable('agent_runs')
+    .set({
+      context_manifest: sql<Json>`jsonb_set(context_manifest, '{started_writes}',
+        coalesce(context_manifest -> 'started_writes', '[]'::jsonb) || ${JSON.stringify([write])}::jsonb)`,
+    })
+    .where('id', '=', run.id)
+    .where('workspace_id', '=', run.workspace_id)
+    .execute();
+}
+
 export async function terminalize(
   db: Database,
   lease: Lease,
@@ -103,6 +117,22 @@ export class AgentQueue {
       .executeTakeFirst();
     if (!row) throw new AgentError('lease');
     return { runId: run.id, workspaceId: run.workspace_id, owner, attempt: row.attempt_count };
+  }
+  async keepWaiting(run: Pick<Run, 'id' | 'workspace_id'>): Promise<boolean> {
+    const row = await this.db
+      .updateTable('agent_runs')
+      .set({ available_at: sql<Date>`clock_timestamp()` })
+      .where('id', '=', run.id)
+      .where('workspace_id', '=', run.workspace_id)
+      .where('status', 'in', claimable)
+      .where(
+        'created_at',
+        '>',
+        sql<Date>`clock_timestamp() - ${interactiveCapacity.queuedTurnMaxSeconds} * interval '1 second'`,
+      )
+      .returning('id')
+      .executeTakeFirst();
+    return row !== undefined;
   }
   heartbeat(lease: Lease) {
     return this.#runs.heartbeat(lease.runId, lease.owner, lease.workspaceId, lease.attempt);

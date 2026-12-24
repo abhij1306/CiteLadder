@@ -9,7 +9,8 @@ import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { acquireProjectLock } from '../prompts/locks.ts';
 import type { ProjectScope } from './brand-profile.ts';
-import { pageIconsAsync } from '../site-health/analysis/off-thread.ts';
+import { pageEvidenceAsync } from '../site-health/analysis/off-thread.ts';
+import { controlledFetcher } from '../web-evidence/acquisition.ts';
 import { fetchWebsite, websiteIdentity, type WebsiteFetcher } from '../safe-fetch.ts';
 import { readProject } from './service.ts';
 import { failureFacts, getLogger } from '../logging.ts';
@@ -49,7 +50,7 @@ async function fetchLogo(url: string, fetcher: WebsiteFetcher, signal: AbortSign
     });
     if (page.status >= 200 && page.status < 300) {
       base = page.url;
-      icons = await abortable(() => pageIconsAsync(page.body, base), signal);
+      ({ icons } = await abortable(() => pageEvidenceAsync(page.body, base), signal));
     }
   } catch (error) {
     logLogoFetchFailure('homepage', error, homepageAt);
@@ -180,12 +181,13 @@ export async function refreshLogos(db: Database, scope: ProjectScope, fetcher = 
     }
   });
   const signal = AbortSignal.timeout(cfg.refresh_timeout_seconds * 1000);
+  const controlled = controlledFetcher(db, fetcher);
   for (let offset = 0; offset < missing.length; offset += cfg.fetch_concurrency) {
     if (signal.aborted) break;
     const outcomes = await Promise.all(
       missing
         .slice(offset, offset + cfg.fetch_concurrency)
-        .map(async (target) => ({ target, logo: await fetchLogo(target.url, fetcher, signal) })),
+        .map(async (target) => ({ target, logo: await fetchLogo(target.url, controlled, signal) })),
     );
     await db.transaction().execute(async (trx) => {
       await acquireProjectLock(trx, scope.projectId);

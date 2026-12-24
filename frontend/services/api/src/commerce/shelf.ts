@@ -1,3 +1,4 @@
+import { AUDIT_ROW } from '../audits/audit-row.ts';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { sql, type Selectable } from 'kysely';
@@ -13,23 +14,23 @@ import { auditPolicy } from '../audits/config.ts';
 import { createModelGateway, gatewaySettings } from '../models/gateway.ts';
 import { budget, spendBudget } from '../abuse/usage.ts';
 import { meterFor, type Meter } from '../models/metering.ts';
-import { findOrCreateCandidate, type Candidate } from './competitor-identity.ts';
+import { chunksOf } from '../lists.ts';
+import { findOrCreateCandidate, KnownCandidates, type Candidate } from './competitor-identity.ts';
 import { answerProductCards } from './answer-cards.ts';
 import { cardSeller, NO_RATING, observedRating } from './card-facts.ts';
 import {
   holderFields,
-  insertObservation,
+  insertObservations,
   recordCard,
   type Pass,
   type PassContext,
   type StoredAnswer,
   type Versions,
 } from './shelf-records.ts';
-import { loadRevision, type ShelfTargetRef } from './catalog-revisions.ts';
+import { frozenTarget, matchingCatalog, type ShelfTargetRef } from './catalog-revisions.ts';
 import { ownedHosts } from './discovery-validation.ts';
 import {
   boundedText,
-  frozenTargetSchema,
   NO_MATCH,
   observedPrice,
   prepareRecommendations,
@@ -106,7 +107,7 @@ function meteredResolver(
 
 async function observedCandidate(
   db: Database,
-  ctx: PassContext,
+  ctx: Pass,
   { span, resolved }: PreparedRecommendation,
   matched: ShelfMatch,
   evidence: { answerText: string; sourceUrls: string[] },
@@ -171,12 +172,12 @@ function lineFacts(
     observed_review_count: rating.reviews,
   };
 }
-async function recordObservation(
+async function recordObservations(
   db: Database,
   pass: Pass,
   { span, resolved, model, outcome, shared }: PreparedRecommendation,
   evidence: {
-    matched: ShelfMatch;
+    holders: readonly ShelfMatch[];
     candidate: Candidate | null;
     mention: string;
     title: string;
@@ -186,38 +187,36 @@ async function recordObservation(
     citations: { id: string; url: string }[];
   },
 ) {
-  const { matched, candidate, mention, title, artifactId, citations } = evidence;
-  const id = await insertObservation(db, pass, {
+  const { holders, candidate, mention, title, artifactId, citations } = evidence;
+  const ids = await insertObservations(db, pass, {
     artifactId,
-    slot: {
+    slots: holders.map((matched) => ({
       ...holderFields(matched, candidate, {
         title: resolved?.title ?? '',
         brand: resolved?.brand ?? '',
         mention,
       }),
       observed_title: boundedText(title, 512),
-      ...lineFacts(pass, { span, resolved, shared }, evidence),
+      ...lineFacts(pass, { span, resolved, shared }, { ...evidence, matched }),
       model_version: model,
       resolver_outcome: outcome,
       resolver_template_version: model ? pass.versions.resolver : null,
       rank: span.rank,
       order_observable: span.orderObservable,
       surface_kind: 'recommendation',
-    },
+    })),
   });
   const linked = citations.filter((citation) => citation.url && span.text.includes(citation.url));
-  if (linked.length)
-    await db
-      .insertInto('commerce_observation_citations')
-      .values(
-        linked.map((citation) => ({
-          id: randomUUID(),
-          workspace_id: pass.workspaceId,
-          observation_id: id,
-          citation_id: citation.id,
-        })),
-      )
-      .execute();
+  const rows = linked.flatMap((citation) =>
+    ids.map((id) => ({
+      id: randomUUID(),
+      workspace_id: pass.workspaceId,
+      observation_id: id,
+      citation_id: citation.id,
+    })),
+  );
+  for (const batch of chunksOf(rows, shelfPolicy.write_rows))
+    await db.insertInto('commerce_observation_citations').values(batch).execute(); // NOSONAR
 }
 
 function brandMention(
@@ -271,17 +270,16 @@ async function recordItem(
   if (!pass.target && !named) return;
   const title =
     item.resolved?.title ?? matched.product?.name ?? matched.competitor?.product_name ?? mention;
-  for (const holder of creditedHolders(matched))
-    await /* NOSONAR */ recordObservation(trx, pass, item, {
-      matched: holder,
-      candidate,
-      mention,
-      title,
-      artifactId: answer.artifactId,
-      answerText: answer.answerText,
-      sourceUrls,
-      citations,
-    });
+  await recordObservations(trx, pass, item, {
+    holders: creditedHolders(matched),
+    candidate,
+    mention,
+    title,
+    artifactId: answer.artifactId,
+    answerText: answer.answerText,
+    sourceUrls,
+    citations,
+  });
 }
 
 async function recordPass(
@@ -321,7 +319,7 @@ async function recordPass(
     .returning('id')
     .executeTakeFirst();
   if (!inserted) return false;
-  const pass: Pass = { ...ctx, passId: inserted.id };
+  const pass: Pass = { ...ctx, passId: inserted.id, candidates: new KnownCandidates() };
   if (prepared.extraction)
     await trx
       .insertInto('commerce_answer_extractions')
@@ -432,29 +430,23 @@ async function liveContext(
   const target = await promptTarget(db, audit, task.prompt_snapshot_id);
   if (target) {
     const frozen = record(config.commerce_measurement);
-    const values = Array.isArray(frozen.targets) ? frozen.targets : [];
-    const parsed = frozenTargetSchema.safeParse(
-      values.find((value) => {
-        const row = record(value);
-        return row.kind === target.target_kind && row.id === target.target_id;
-      }),
-    );
-    if (!parsed.success) return null;
+    const shelf = await frozenTarget(db, { ...scope, auditId: audit.id }, target);
+    if (!shelf) return null;
     return {
       ...base,
       target,
-      catalog: parsed.data,
+      catalog: shelf,
       versions: frozenVersions(frozen),
       owned: await ownedHosts(db, scope),
     };
   }
   if (!revisionId) return null;
-  const revision = await loadRevision(db, scope, revisionId);
-  if (!revision) return null;
+  const catalog = await matchingCatalog(db, scope, revisionId);
+  if (!catalog) return null;
   return {
     ...base,
     target: null,
-    catalog: revision.identity,
+    catalog,
     versions: frozenVersions(record(config.commerce_catalog)),
     owned: await ownedHosts(db, scope),
   };
@@ -468,7 +460,7 @@ export async function prepareShelfExecution(
 ): Promise<DeriveExecution> {
   const audit = await db
     .selectFrom('audits')
-    .selectAll()
+    .select(AUDIT_ROW)
     .where('workspace_id', '=', task.workspace_id)
     .where('id', '=', task.audit_id)
     .executeTakeFirstOrThrow();

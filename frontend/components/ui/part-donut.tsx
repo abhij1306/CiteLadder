@@ -20,6 +20,7 @@ export type Part = Readonly<{
   value: number;
   you?: boolean;
   other?: boolean;
+  detail?: string;
   identity?: string;
   status?: PartStatus;
 }>;
@@ -37,6 +38,7 @@ const WELL = 'var(--color-well)';
 
 type Row = Readonly<{
   label: string;
+  detail?: string;
   value: number;
   ink: { part: string; color: string; fill: string } | null;
   share: number;
@@ -52,7 +54,6 @@ export function PartDonut({
   total,
   totalLabel,
   remainderLabel = 'Unclassified',
-  format = formatCount,
   label,
   layout = 'side',
 }: Readonly<{
@@ -60,7 +61,6 @@ export function PartDonut({
   total?: number;
   totalLabel?: string;
   remainderLabel?: string;
-  format?: (value: number) => string;
   label: string;
   layout?: 'side' | 'stacked';
 }>) {
@@ -76,7 +76,13 @@ export function PartDonut({
     let tone: SeriesTone = part.you ? 'you' : placed;
     if (!part.you && !part.other) tone = known?.get(part.identity ?? part.label) ?? placed;
     const ink = partInk(part.status, tone);
-    return { label: part.label, value: part.value, ink, share: whole ? part.value / whole : 0 };
+    return {
+      label: part.label,
+      detail: part.detail,
+      value: part.value,
+      ink,
+      share: whole ? part.value / whole : 0,
+    };
   });
   if (remainder > 0)
     rows.push({ label: remainderLabel, value: remainder, ink: null, share: remainder / whole });
@@ -89,13 +95,13 @@ export function PartDonut({
       )}
     >
       <ChartTable
-        label={totalLabel ? `${label}: ${format(whole)} ${totalLabel}` : label}
+        label={totalLabel ? `${label}: ${formatCount(whole)} ${totalLabel}` : label}
         columns={['Share', 'Value']}
         rows={rows.map((row) => ({
           name: row.label,
-          values: [chartPercent(row.value, whole), format(row.value)],
+          values: [chartPercent(row.value, whole), formatCount(row.value)],
         }))}
-        notes={[]}
+        notes={rows.flatMap((row) => (row.detail ? [`${row.label}: ${row.detail}`] : []))}
       />
       <div aria-hidden className={cn('relative shrink-0', stacked ? 'w-52' : 'w-36')}>
         <DonutRing
@@ -108,30 +114,44 @@ export function PartDonut({
         />
         {totalLabel ? (
           <span className="absolute inset-0 flex flex-col items-center justify-center text-center">
-            <span className={textRoleClass('figure')}>{format(whole)}</span>
+            <span className={textRoleClass('figure')}>{formatCount(whole)}</span>
             <span className={textRoleClass('caption')}>{totalLabel}</span>
           </span>
         ) : null}
       </div>
       {stacked ? (
-        <StackedKey rows={rows} format={format} />
+        <StackedKey rows={rows} />
       ) : (
         <ul aria-hidden className="flex min-w-fit flex-1 flex-col gap-2">
           {rows.map((row) => (
             <li
               key={row.label}
-              className={cn(textRoleClass('plain'), 'flex min-w-0 items-center gap-2')}
+              className={cn(textRoleClass('plain'), 'flex min-w-0 items-start gap-2')}
             >
-              <span
-                data-part={row.ink?.part ?? 'remainder'}
-                className={cn('rounded-full size-2 shrink-0', row.ink?.fill ?? 'bg-well')}
-              />
-              <span className="text-ink flex-1 whitespace-nowrap">{row.label}</span>
+              <span className="flex h-lh shrink-0 items-center">
+                <span
+                  data-part={row.ink?.part ?? 'remainder'}
+                  className={cn('rounded-full size-2', row.ink?.fill ?? 'bg-well')}
+                />
+              </span>
+              <span className="text-ink flex-1 whitespace-nowrap">
+                {row.label}
+                {row.detail ? (
+                  <span
+                    className={cn(
+                      textRoleClass('caption'),
+                      'block w-0 min-w-full whitespace-normal',
+                    )}
+                  >
+                    {row.detail}
+                  </span>
+                ) : null}
+              </span>
               <span className="text-ink shrink-0 tabular-nums">
                 {chartPercent(row.value, whole)}
               </span>
               <span className="text-ink-2 w-10 shrink-0 text-right tabular-nums">
-                {format(row.value)}
+                {formatCount(row.value)}
               </span>
             </li>
           ))}
@@ -141,10 +161,7 @@ export function PartDonut({
   );
 }
 
-function StackedKey({
-  rows,
-  format,
-}: Readonly<{ rows: readonly Row[]; format: (value: number) => string }>) {
+function StackedKey({ rows }: Readonly<{ rows: readonly Row[] }>) {
   return (
     <ul aria-hidden className="flex flex-wrap justify-center gap-x-4 gap-y-1">
       {rows.map((row) => (
@@ -154,7 +171,7 @@ function StackedKey({
             className={cn('rounded-full size-2 shrink-0', row.ink?.fill ?? 'bg-well')}
           />
           {row.label}
-          <span className="text-ink font-emphasis tabular-nums">{format(row.value)}</span>
+          <span className="text-ink font-emphasis tabular-nums">{formatCount(row.value)}</span>
         </li>
       ))}
     </ul>

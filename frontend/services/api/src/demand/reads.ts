@@ -387,20 +387,3 @@ export async function queryEvidencePage(
         : null,
   };
 }
-
-export async function queryEvidenceSummary(db: Database, scope: DemandScope) {
-  const snapshot = await requiredQuerySnapshot(db, scope);
-  const counts = await new WorkspaceScope(scope.workspaceId)
-    .selectFrom(db, 'query_evidence_rows')
-    .select(['resolution_outcome', sql<string>`count(*)`.as('count')])
-    .where('project_id', '=', scope.projectId)
-    .where('snapshot_id', '=', snapshot.id)
-    .groupBy('resolution_outcome')
-    .execute();
-  return {
-    snapshot,
-    counts_by_resolution: Object.fromEntries(
-      counts.map((r) => [r.resolution_outcome, Number(r.count)]),
-    ),
-  };
-}

@@ -64,6 +64,9 @@ export function issueGroupId(crawlId: string, ruleId: string) {
   return uuidV5(crawlId, `site-issue-group:${ruleId}`);
 }
 
+export const catalogRuleOf = (crawlId: string, groupId: string) =>
+  [...RULES.keys()].find((ruleId) => issueGroupId(crawlId, ruleId) === groupId);
+
 const sitewideLinkRules: readonly string[] = [
   'technical.sitewide_broken_link',
   'technical.sitewide_link_redirect',

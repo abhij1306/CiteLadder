@@ -21,8 +21,9 @@ import {
   LOGO_GLYPH_STROKE,
   LOGO_GLYPHS,
 } from '@citeladder/contracts/brand-logo';
-import { create as parseFont } from 'fontkit';
+import { create as parseFont, type Font } from 'fontkit';
 
+import { remembered } from '../lists.ts';
 import { oklchToHex } from './oklch.ts';
 
 const TOKENS = {
@@ -97,7 +98,7 @@ const SOURCES: readonly Source[] = [
   },
 ];
 
-type FontFile = { family: Family; weight: Weight; bytes: Buffer; characters: ReadonlySet<number> };
+type FontFile = { family: Family; weight: Weight; parsed: Font; characters: ReadonlySet<number> };
 type Face = { name: string; characters: ReadonlySet<number> };
 export type FaceChain = readonly [Face, ...Face[]];
 
@@ -121,7 +122,7 @@ async function sourceFiles(source: Source): Promise<FontFile[]> {
       return {
         family: source.family,
         weight: name.includes('-500-') ? 500 : 400,
-        bytes,
+        parsed,
         characters: new Set(
           source.only
             ? parsed.characterSet.filter((code) => source.only?.has(code))
@@ -207,12 +208,25 @@ export function brandPalette(): Promise<Palette> {
   return tokens;
 }
 
+const LAYOUTS_KEPT = 64;
+
+function rememberedLayouts(font: Font): Font {
+  const shaped = remembered(LAYOUTS_KEPT, (text) => font.layout(text, TEXT_FEATURES));
+  const layout = (text: string, features?: string[] | Record<string, boolean>) => {
+    if (features !== TEXT_FEATURES) return font.layout(text, features);
+    const run = shaped(text);
+    const positions = run.positions.map((position) => ({ ...position }));
+    return Object.assign(Object.create(run), { positions });
+  };
+  return Object.assign(Object.create(font), { layout });
+}
+
 export async function registerFaces(
   document: PDFKit.PDFDocument,
 ): Promise<Record<Style, FaceChain>> {
   const files = (await localFonts()).map((file, index) => {
     const name = `face-${index}`;
-    document.registerFont(name, file.bytes);
+    Reflect.apply(document.registerFont, document, [name, rememberedLayouts(file.parsed)]);
     return { ...file, name };
   });
   const chain = (style: Style): FaceChain => {

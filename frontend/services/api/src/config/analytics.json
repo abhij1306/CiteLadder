@@ -58,7 +58,7 @@
     "poll_interval_seconds": {
       "env": ["ANALYTICS_POLL_INTERVAL_SECONDS"],
       "type": "float",
-      "default": 1.0,
+      "default": 5.0,
       "exclusive_minimum": 0
     },
     "retry_delay_seconds": {

@@ -10,7 +10,7 @@ export const SYNC_RUN_STATES = {
   leased: { label: 'Starting', badge: 'queued', active: true },
   running: { label: 'Running', badge: 'running', active: true },
   retry_wait: { label: 'Retrying', badge: 'running', active: true },
-  succeeded: { label: 'Succeeded', badge: 'completed', active: false },
+  succeeded: { label: 'Completed', badge: 'completed', active: false },
   failed: { label: 'Failed', badge: 'failed', active: false },
   cancelled: { label: 'Cancelled', badge: 'cancelled', active: false },
 } as const satisfies JobStates<SyncRunStatus, RunStatusValue>;

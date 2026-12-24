@@ -23,12 +23,11 @@ const TRUE_VALUES = new Set(['1', 'on', 't', 'true', 'y', 'yes']);
 const FALSE_VALUES = new Set(['0', 'off', 'f', 'false', 'n', 'no']);
 
 function envValue(spec: SettingSpec, env: Env): string | undefined {
-  const byLowerName = new Map(
-    Object.entries(env).map(([name, value]) => [name.toLowerCase(), value]),
-  );
+  const present = Object.keys(env);
   for (const name of spec.env) {
-    const value = byLowerName.get(name.toLowerCase());
-    if (value !== undefined) return value;
+    const lowerName = name.toLowerCase();
+    const found = present.findLast((candidate) => candidate.toLowerCase() === lowerName);
+    if (found !== undefined && env[found] !== undefined) return env[found];
   }
   return undefined;
 }

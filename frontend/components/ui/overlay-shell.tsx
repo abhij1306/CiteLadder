@@ -2,6 +2,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import type { ComponentProps, ReactNode } from 'react';
 
 import { ButtonEmphasis, ButtonLead, IconButton } from '@/components/ui/button';
+import { OneRefreshNotice } from '@/components/ui/retained-read';
 import { SHEET_FACE } from '@/components/ui/slip';
 import { X } from '@/lib/icons-shell';
 import { cn } from '@/lib/utils';
@@ -86,7 +87,7 @@ export function OverlayShell({
                 className,
               )}
             >
-              {children}
+              <OneRefreshNotice>{children}</OneRefreshNotice>
             </DialogPrimitive.Content>
           </ButtonLead>
         </ButtonEmphasis>

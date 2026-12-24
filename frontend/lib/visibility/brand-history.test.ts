@@ -35,6 +35,27 @@ describe('measurement history', () => {
     expect(day).toMatchObject({ label: 'Nov 1', dateLabel: 'Nov 1, 2026' });
     expect(instant).toMatchObject({ label: 'Oct 31', dateLabel: 'Oct 31, 2026' });
   });
+  it('names a run by when it started, with the time when two runs share a day', () => {
+    const run = (created: string, completed: string) => ({
+      ...point(0.5, 'panel-a', completed),
+      audit_id: '11111111-1111-4111-8111-111111111111',
+      created_at: created,
+    });
+    const points = toChartPoints({
+      points: [
+        run('2026-12-07T23:50:00Z', '2026-12-08T00:10:00Z'),
+        run('2026-12-09T08:00:00Z', '2026-12-09T08:20:00Z'),
+        run('2026-12-09T17:02:00Z', '2026-12-09T17:30:00Z'),
+      ],
+      metric: 'sov',
+    });
+    expect(points.map((item) => [item.label, item.dateLabel])).toEqual([
+      ['Dec 7', 'Dec 7, 2026'],
+      ['Dec 9, 08:00 AM', 'Dec 9, 2026, 08:00 AM'],
+      ['Dec 9, 05:02 PM', 'Dec 9, 2026, 05:02 PM'],
+    ]);
+    expect(points[0]!.timestamp).toBe(Date.parse('2026-12-07T23:50:00Z'));
+  });
   it('preserves precision and elapsed time', () => {
     const points = toChartPoints({
       points: [point(0.201), point(0.204, 'panel-a', '2026-07-04T00:00:00Z')],

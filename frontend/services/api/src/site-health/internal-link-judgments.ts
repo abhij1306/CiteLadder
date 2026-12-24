@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { sql } from 'kysely';
+import { sql, type RawBuilder } from 'kysely';
 import { z } from 'zod';
 
 import { policy } from '../config.ts';
 import { memberCan } from '../auth/workspace.ts';
 import type { Database } from '../db/database.ts';
-import { record } from '../db/json.ts';
 import { failureFacts, getLogger } from '../logging.ts';
 import { createJevClient, type JevClient } from '../models/jev.ts';
 import { meterFor } from '../models/metering.ts';
@@ -46,12 +45,25 @@ async function lockedRun(db: Database, task: QueueTask, terminal = false) {
   if (!id) throw new Error('Internal link judgment missing run');
   return db
     .selectFrom('site_internal_link_runs')
-    .selectAll()
+    .select(['id', 'workspace_id', 'project_id', 'state', 'actor_id', 'policy_version'])
     .where('id', '=', id)
     .where('workspace_id', '=', task.workspace_id)
     .where('project_id', '=', task.project_id)
     .forUpdate()
     .executeTakeFirst();
+}
+
+type LockedRun = NonNullable<Awaited<ReturnType<typeof lockedRun>>>;
+
+async function manifestValue(db: Database, run: LockedRun, value: RawBuilder<unknown>) {
+  const row = await db
+    .selectFrom('site_internal_link_runs')
+    .select(value.as('value'))
+    .where('id', '=', run.id)
+    .where('workspace_id', '=', run.workspace_id)
+    .where('project_id', '=', run.project_id)
+    .executeTakeFirstOrThrow();
+  return row.value;
 }
 
 async function appendOutcomes(
@@ -96,8 +108,10 @@ async function publish(db: Database, task: QueueTask, revision: string, terminal
 function prepare(db: Database, task: QueueTask, client: JevClient | null) {
   return db.transaction().execute(async (trx) => {
     const run = await lockedRun(trx, task);
-    if (!run || run.state === 'cancelled') return [];
-    const requests = requestSchema.array().parse(record(run.manifest).requests);
+    if (!run || run.state === 'cancelled') return null;
+    const requests = requestSchema
+      .array()
+      .parse(await manifestValue(trx, run, sql`manifest -> 'requests'`));
     const permitted = await memberCan(trx, run.workspace_id, run.actor_id, 'run');
     let reason = client ? '' : 'provider_unconfigured';
     if (!permitted) reason = 'permission_unavailable';
@@ -133,30 +147,43 @@ function prepare(db: Database, task: QueueTask, client: JevClient | null) {
         );
         continue;
       }
-      await trx
-        .insertInto('site_internal_link_events')
-        .values(
-          open.map(({ id }) => ({
-            id: randomUUID(),
-            workspace_id: run.workspace_id,
-            project_id: run.project_id,
-            run_id: run.id,
-            candidate_id: id,
-            kind: 'dispatch',
-            created_at: new Date(),
-            evidence: JSON.stringify({
-              request_id: request.id,
-              model: client!.model,
-              policy_version: run.policy_version,
-            }),
-          })),
-        )
-        .execute();
       sendable.push({ ...request, candidates: open });
     }
     await appendOutcomes(trx, run, closed);
     return sendable;
   });
+}
+
+async function recordDispatch(
+  db: Database,
+  run: LockedRun,
+  { requests, model }: { requests: LinkRequest[]; model: string },
+) {
+  const values = requests.flatMap((request) =>
+    request.candidates.map(({ id }) => ({
+      id: randomUUID(),
+      workspace_id: run.workspace_id,
+      project_id: run.project_id,
+      run_id: run.id,
+      candidate_id: id,
+      kind: 'dispatch',
+      created_at: new Date(),
+      evidence: JSON.stringify({
+        request_id: request.id,
+        model,
+        policy_version: run.policy_version,
+      }),
+    })),
+  );
+  if (!values.length) return [];
+  const recorded = await db
+    .insertInto('site_internal_link_events')
+    .values(values)
+    .onConflict((oc) => oc.columns(['run_id', 'candidate_id', 'kind']).doNothing())
+    .returning('candidate_id')
+    .execute();
+  const own = new Set(recorded.map((row) => row.candidate_id));
+  return requests.filter((request) => request.candidates.every(({ id }) => own.has(id)));
 }
 
 async function judge(
@@ -205,7 +232,11 @@ export async function compensateInternalLinks(
   await db.transaction().execute(async (trx) => {
     const run = await lockedRun(trx, task, true);
     if (!run) return;
-    const candidates = z.array(z.object({ id: z.uuid() })).parse(record(run.manifest).candidates);
+    const candidates = z
+      .array(z.uuid())
+      .parse(
+        await manifestValue(trx, run, sql`jsonb_path_query_array(manifest, '$.candidates[*].id')`),
+      );
     const events = await trx
       .selectFrom('site_internal_link_events')
       .select(['candidate_id', 'kind'])
@@ -221,8 +252,8 @@ export async function compensateInternalLinks(
       trx,
       run,
       candidates
-        .filter((c) => !finished.has(c.id))
-        .map(({ id }) => ({
+        .filter((id) => !finished.has(id))
+        .map((id) => ({
           id,
           evidence: { state: dispatched.has(id) ? 'uncertain' : 'unavailable', reason },
         })),
@@ -240,39 +271,66 @@ export function internalLinkJudge(
     const raw = clientFactory();
     // Recorded, not charged.
     const client = raw && meterFor(db, task.workspace_id).jev(raw, 'internal_link_judge');
-    const requests = await prepare(db, task, client);
+    const waiting = await prepare(db, task, client);
+    if (!waiting) return;
     const controller = new AbortController();
     const deadline = setTimeout(() => controller.abort(), settings.job_deadline_seconds * 1000);
+    const lastStart =
+      performance.now() + (settings.job_deadline_seconds - settings.judge_finish_seconds) * 1000;
     const pending = new Set<Promise<Outcome[]>>();
-    for (const request of requests) {
-      const call = judge(client!, request, controller.signal);
-      pending.add(call);
-    }
     let buffer: Outcome[] = [];
     let written = 0;
     let published = 0;
+    let started = false;
+    const settle = async () => {
+      return db.transaction().execute(async (trx) => {
+        const run = await lockedRun(trx, task);
+        if (!run) return null;
+        await appendOutcomes(trx, run, buffer);
+        if (run.state === 'cancelled') waiting.length = 0;
+        const inTime = !started || performance.now() < lastStart;
+        if (inTime && waiting.length)
+          return recordDispatch(trx, run, {
+            requests: waiting.splice(0, settings.judge_concurrency - pending.size),
+            model: client!.model,
+          });
+        if (waiting.length && !pending.size)
+          await enqueueTask(trx, {
+            workspaceId: run.workspace_id,
+            projectId: run.project_id,
+            kind: task.task_kind,
+            payload: { run_id: run.id },
+            keyParts: [run.id, task.id],
+            maxAttempts: task.max_attempts,
+          });
+        return [];
+      });
+    };
+    const unfinished = () =>
+      pending.size > 0 ||
+      buffer.length > 0 ||
+      (waiting.length > 0 && performance.now() < lastStart);
     try {
-      while (pending.size) {
-        const { call, outcomes } = await Promise.race(
-          [...pending].map(async (call) => ({ call, outcomes: await call })),
-        );
-        pending.delete(call);
-        buffer.push(...outcomes);
-        if (pending.size && buffer.length < settings.outcome_batch) continue;
-        const owned = await db.transaction().execute(async (trx) => {
-          const run = await lockedRun(trx, task);
-          if (!run) return false;
-          await appendOutcomes(trx, run, buffer);
-          return true;
-        });
-        if (!owned) return;
+      do {
+        const next = await settle(); // NOSONAR
+        if (!next) return;
+        started = true;
         written += buffer.length;
         buffer = [];
+        for (const request of next) pending.add(judge(client!, request, controller.signal));
         if (written - published >= settings.publish_every) {
           published = written;
           await publish(db, task, String(written));
         }
-      }
+        while (pending.size && buffer.length < settings.outcome_batch) {
+          const { call, outcomes } = await Promise.race(
+            // NOSONAR
+            [...pending].map(async (call) => ({ call, outcomes: await call })),
+          );
+          pending.delete(call);
+          buffer.push(...outcomes);
+        }
+      } while (unfinished());
       await publish(db, task, 'complete');
     } finally {
       clearTimeout(deadline);

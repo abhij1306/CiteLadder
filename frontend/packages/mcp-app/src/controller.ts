@@ -1,15 +1,11 @@
-import { z } from 'zod';
-import {
-  analyticsResultSchema,
-  analyticsSelectionSchema,
-  type AnalyticsResult,
-  type AnalyticsSelection,
-} from '@citeladder/contracts/mcp-app';
+import type { AnalyticsSelection } from '@citeladder/contracts/mcp-app';
 import { appPolicy } from './config';
+import { readResult, readSelection, type PanelResult } from './evidence';
+import { attempt, isRecord } from './read';
 
 export type AppState =
   | { kind: 'loading' }
-  | { kind: 'shown'; result: AnalyticsResult }
+  | { kind: 'shown'; result: PanelResult }
   | { kind: 'failed'; message: string };
 
 const UNAVAILABLE =
@@ -17,35 +13,36 @@ const UNAVAILABLE =
 const TOO_LARGE = 'This evidence is too large to show here. Open it in CiteLadder instead.';
 const DISCONNECTED = 'Connect your CiteLadder account to see this evidence.';
 
-class ResultSizeError extends Error {}
-
-function bounded(value: unknown): unknown {
-  if (new TextEncoder().encode(JSON.stringify(value)).byteLength > appPolicy.maxResultBytes)
-    throw new ResultSizeError('Result exceeds the display limit');
-  return value;
+function byteSize(value: unknown) {
+  try {
+    return new TextEncoder().encode(JSON.stringify(value)).byteLength;
+  } catch {
+    return null;
+  }
 }
+
+const SERVER_RESOLVED = new Set(['audit_id', 'snapshot_id', 'from_at', 'to_at']);
 
 function matches(requested: Partial<AnalyticsSelection>, resolved: AnalyticsSelection) {
   const actual = new Map(Object.entries(resolved));
   return Object.entries(requested).every(([key, expected]) => {
-    if ((key === 'audit_id' || key === 'snapshot_id') && expected == null) return true;
+    if (SERVER_RESOLVED.has(key) && expected == null) return true;
     return (actual.get(key) ?? null) === (expected ?? null);
   });
 }
 
 function requestedSelection(input: unknown, toolName?: string): Partial<AnalyticsSelection> | null {
-  const args = z.record(z.string(), z.unknown()).safeParse(input);
-  const parsed = analyticsSelectionSchema.safeParse(
-    toolName === 'render_site_health' && args.success
-      ? { ...args.data, view: 'site_health' }
-      : input,
+  const named = isRecord(input);
+  const parsed = attempt(
+    readSelection,
+    toolName === 'render_site_health' && named ? { ...input, view: 'site_health' } : input,
   );
-  if (!parsed.success) return null;
-  if (!toolName && args.success && args.data.view === undefined) {
-    const { view: _view, ...selection } = parsed.data;
+  if (!parsed) return null;
+  if (!toolName && named && input.view === undefined) {
+    const { view: _view, ...selection } = parsed;
     return selection;
   }
-  return parsed.data;
+  return parsed;
 }
 
 export function createController() {
@@ -76,15 +73,11 @@ export function createController() {
     },
     receive: (value: unknown) => {
       if (!accepting) return;
-      let result: AnalyticsResult;
-      try {
-        result = analyticsResultSchema.parse(bounded(value));
-        if (requested && !matches(requested, result.selection))
-          throw new Error('Result does not match the requested selection');
-      } catch (error) {
-        fail(error instanceof ResultSizeError ? TOO_LARGE : UNAVAILABLE);
-        return;
-      }
+      const size = byteSize(value);
+      if (size === null) return fail(UNAVAILABLE);
+      if (size > appPolicy.maxResultBytes) return fail(TOO_LARGE);
+      const result = attempt(readResult, value);
+      if (!result || (requested && !matches(requested, result.selection))) return fail(UNAVAILABLE);
       accepting = false;
       set({ kind: 'shown', result });
     },

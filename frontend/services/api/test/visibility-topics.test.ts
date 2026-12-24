@@ -276,6 +276,7 @@ describe('topic dimension', () => {
       tasks: [],
       config: scoringConfig(audit.configuration),
       engines: [],
+      unresolved: new Set<string>(),
       snapshots: await db
         .selectFrom('audit_prompt_snapshots')
         .selectAll()

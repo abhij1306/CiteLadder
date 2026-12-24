@@ -20,6 +20,13 @@ export const measurementCountsSchema = responseObject({
     .int()
     .nullable()
     .describe(`Answers that cited the project's own site. ${UNKNOWN}`),
+  citation_responses: z
+    .number()
+    .int()
+    .optional()
+    .describe(
+      'Answers whose cited sites could be read: the denominator of the citation rates. Engines whose links mostly hide the site are left out; 0 means not measured.',
+    ),
   entity_presences: z
     .number()
     .int()
@@ -93,6 +100,8 @@ export const visibilityEngineSchema = responseObject({
   counts: measurementCountsSchema.optional(),
   ...winCountsSchema.shape,
 });
+
+export const SENTIMENT_MIN_CLASSIFIED = 20;
 
 export const netSentimentSchema = responseObject({
   mentions: z.number().int().describe('Answers that named the business.'),
@@ -169,7 +178,7 @@ export const visibilityComparisonSchema = responseObject({
   status: z
     .string()
     .describe(
-      '`comparable`, `matched_subset`, `partial_coverage`, `coverage_unavailable`, `no_observations`, `changed_context`, `identity_unavailable`, `no_baseline` or `baseline_pending`.',
+      '`comparable`, `matched_subset`, `partial_coverage`, `coverage_unavailable`, `no_observations`, `changed_context`, `identity_unavailable`, `too_many_runs`, `no_baseline` or `baseline_pending`.',
     ),
   baseline_audit_id: uuid().nullable(),
   baseline_audit_ids: z.array(uuid()),
@@ -335,8 +344,10 @@ export const promptMetricItemSchema = responseObject({
 
 export const promptHistoryPointSchema = responseObject({
   audit_id: uuid(),
+  created_at: z.string().optional().describe('When the run was launched.'),
   completed_at: z.string(),
   prompt_text: z.string(),
+  engines: z.array(z.string()).optional().describe('The engines the run asked.'),
   counts: measurementCountsSchema,
   mention_rate: MENTION_RATE,
   owned_citation_rate: OWNED_RATE,

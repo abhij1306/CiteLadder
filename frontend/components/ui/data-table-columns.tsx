@@ -17,6 +17,7 @@ const COLUMN_WIDTH = {
   metric: { kind: 'steps', steps: 16 },
   status: { kind: 'steps', steps: 20 },
   category: { kind: 'steps', steps: 24 },
+  phrase: { kind: 'steps', steps: 36 },
   date: { kind: 'steps', steps: 24 },
   stamp: { kind: 'steps', steps: 24 },
   name: { kind: 'steps', steps: 24 },
@@ -183,6 +184,8 @@ export function columnLayout({
     rules.push(
       `:where(${cell(position, 'tbody > tr:not([data-table-state])')}) { ${roleDeclarations(KIND[columnKind(column)].text).join('; ')}; }`,
     );
+    if (alignOf(column) === 'end')
+      rules.push(`${cell(position)} > [data-skeleton-block] { margin-inline-start: auto; }`);
     if (KIND[columnKind(column)].tabular)
       rules.push(
         `${cell(position, 'tbody > tr:not([data-table-state])')} { font-variant-numeric: tabular-nums; }`,
@@ -308,6 +311,7 @@ function ColumnHead({
     return (
       <HintedTableHead
         label={column.label}
+        sublabel={column.sublabel}
         hint={column.hint}
         numeric={numeric}
         desktopOnly={column.desktopOnly}

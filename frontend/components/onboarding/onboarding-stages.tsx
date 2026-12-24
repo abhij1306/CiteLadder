@@ -396,7 +396,7 @@ function FailureRecovery({
 }
 
 function failureMessage(code: string): string {
-  if (code === 'ai_credits_exhausted') return 'Out of AI credits.';
+  if (code === 'platform_spend_paused') return 'Research is paused for today. Try again tomorrow.';
   if (code === 'invalid_url') return 'The website address is invalid.';
   if (SITE_FAILURES.has(code)) return 'We could not open this website.';
   return 'Research did not finish.';

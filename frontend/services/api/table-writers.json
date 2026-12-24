@@ -109,7 +109,7 @@
     "claim_verdict_overrides": ["src/perception/verdict-overrides.ts"],
     "claim_verdicts": ["src/perception/fact-verification.ts"],
     "commerce_answer_extractions": ["src/commerce/shelf.ts"],
-    "commerce_catalog_revisions": ["src/commerce/catalog-revisions.ts"],
+    "commerce_catalog_revisions": ["src/commerce/catalog-freeze.ts"],
     "commerce_categories": ["src/commerce/catalog-store.ts", "src/commerce/projection.ts"],
     "commerce_competitor_attempts": ["src/commerce/discovery.ts"],
     "commerce_competitor_candidates": [
@@ -118,18 +118,19 @@
       "src/commerce/discovery.ts"
     ],
     "commerce_csv_imports": ["src/commerce/import.ts"],
+    "commerce_frozen_products": ["src/commerce/frozen-products.ts"],
     "commerce_match_passes": ["src/commerce/shelf.ts"],
     "commerce_observation_citations": ["src/commerce/shelf.ts"],
     "commerce_product_categories": [
       "src/commerce/catalog-store.ts",
       "src/commerce/edits.ts",
-      "src/commerce/import.ts"
+      "src/commerce/import-writes.ts"
     ],
     "commerce_product_observations": ["src/commerce/catalog-store.ts"],
     "commerce_products": [
       "src/commerce/catalog-store.ts",
       "src/commerce/edits.ts",
-      "src/commerce/import.ts",
+      "src/commerce/import-writes.ts",
       "src/commerce/projection.ts"
     ],
     "commerce_prompt_targets": ["src/commerce/buyer-prompts.ts", "src/commerce/decisions.ts"],
@@ -351,6 +352,7 @@
     "workspaces": ["src/auth/local.ts"]
   },
   "dynamic_writers": [
+    "src/db/scoped-rows.ts",
     "src/projects/service.ts",
     "src/queue/audit-queue.ts",
     "src/queue/recovery.ts",

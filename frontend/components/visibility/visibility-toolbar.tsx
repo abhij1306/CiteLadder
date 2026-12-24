@@ -1,13 +1,17 @@
 import { LaunchAuditButton } from '@/components/runs/launch-audit-button';
-import { choiceFilter, type FilterDefinition } from '@/components/ui/all-filters';
+import {
+  choiceFilter,
+  type FilterDefinition,
+  type MeasuredEngines,
+} from '@/components/ui/all-filters';
 import { IconButton } from '@/components/ui/button';
-import { engineOptionMark } from '@/components/ui/engine-mark';
+import { engineOption } from '@/components/ui/engine-mark';
 import { MastheadPrimary } from '@/components/ui/masthead-actions';
 import { Tooltip } from '@/components/ui/tooltip';
 import { CircleHelp } from '@/lib/icons';
 import type { LogicalEngine } from '@citeladder/contracts';
 import type { ProjectMarket } from '@citeladder/contracts/markets';
-import { useEngineCatalog } from '@/lib/providers/engines';
+import { useEngineCatalog, type EngineCatalog } from '@/lib/providers/engines';
 import { isEvidenceTab, type PromptOption, type VisibilityView } from '@/lib/visibility/dashboard';
 import type { RunPicker } from '@/lib/visibility/use-visibility-runs';
 import { ANSWER_OUTCOMES } from '@/lib/config/visibility';
@@ -36,6 +40,7 @@ type ToolbarProps = Readonly<{
   onSelectMeasurement: (runId: string | null) => void;
   engine: EngineFilter;
   onChangeEngine: (engine: EngineFilter) => void;
+  measuredEngines: MeasuredEngines;
   promptOptions: PromptOption[];
   promptId: string | null;
   onChangePrompt: (promptId: string | null) => void;
@@ -131,7 +136,7 @@ function placement(view: VisibilityView): Readonly<{
   if (view === 'perception')
     return { row: ['measurement', 'engine', 'market', 'cohort'], inFilters: [] };
   if (view === 'competitors' || view === 'competitor')
-    return { row: ['measurement', 'engine', 'market', 'topic', 'cohort'], inFilters: tail };
+    return { row: ['measurement', 'engine', 'market', 'cohort', 'topic'], inFilters: tail };
   return { row: ['measurement', 'engine', 'cohort', 'topic'], inFilters: ['market', ...tail] };
 }
 
@@ -183,7 +188,7 @@ function measurementFilter({
     id: 'measurement',
     label: 'Measurement',
     icon: 'period',
-    windowLabel: latest ? `Latest run · ${latest.label}` : undefined,
+    windowLabel: latest ? `Latest run · ${latest.label}` : 'Latest run',
     value: pooled ? `${PERIOD}${range}` : (selectedRunId ?? LATEST),
     defaultValue: LATEST,
     valueLabel: pooled ? undefined : (selected?.label ?? missingRunLabel),
@@ -209,15 +214,10 @@ function measurementFilter({
 }
 
 function engineFilter(
-  { engine, onChangeEngine }: ToolbarProps,
-  catalog: ReturnType<typeof useEngineCatalog>,
+  { engine, onChangeEngine, measuredEngines }: ToolbarProps,
+  catalog: EngineCatalog,
 ): FilterDefinition {
-  const option = (key: LogicalEngine) => ({
-    value: key,
-    label: catalog.label(key),
-    mark: engineOptionMark(key),
-    detail: catalog.provider(key) ?? undefined,
-  });
+  const option = (key: LogicalEngine) => engineOption(key, catalog);
   const asked = catalog.order.filter((key) => !catalog.isSearchSurface(key));
   const observed = catalog.order.filter((key) => catalog.isSearchSurface(key));
   return choiceFilter<EngineFilter>({
@@ -232,6 +232,7 @@ function engineFilter(
       { label: 'Answer engines', options: asked.map(option) },
       ...(observed.length ? [{ label: 'Observed surfaces', options: observed.map(option) }] : []),
     ],
+    measured: measuredEngines,
     onChange: onChangeEngine,
   });
 }

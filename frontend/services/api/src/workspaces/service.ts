@@ -43,7 +43,7 @@ export async function lockAuthorizedWorkspace(
     .selectFrom('workspaces')
     .selectAll()
     .where('id', '=', workspaceId)
-    .forUpdate()
+    .forNoKeyUpdate()
     .executeTakeFirst();
   if (!workspace) throw notFound('Workspace');
   (await resolveWorkspaceMember(db, userId, workspaceId)).require(capability);

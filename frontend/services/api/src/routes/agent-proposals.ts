@@ -32,17 +32,18 @@ function decisionRoute(decision: 'confirm' | 'dismiss') {
     async handle({ db, config, c }, { path }) {
       const workspaceId = c.get('workspace').workspaceId;
       const input = await readOptionalBody(c, body);
+      const viewer = { workspaceId, userId: c.get('user').id };
       const { store } = await agentBindings(db);
       await mapped(() =>
         decideCard(db, config, {
-          scope: { workspaceId, userId: c.get('user').id },
+          scope: viewer,
           ref: { chatId: path.chat_id, messageId: path.message_id, index: path.index },
           decision,
           alwaysAllow: decision === 'confirm' && input?.always_allow === true,
           queue: (trx, scope, turn) => store.enqueueWith(trx, scope, turn),
         }),
       );
-      return readChat(db, { workspaceId }, path.chat_id);
+      return readChat(db, viewer, path.chat_id);
     },
   });
 }

@@ -13,7 +13,8 @@ import { partitionQuality, selectedPartition } from '../src/integrations/partiti
 import { getAiReferrals } from '../src/analytics/ai-referrals.ts';
 import { referrals as referralsRead } from '../src/mcp/evidence-traffic.ts';
 import { pagesRead } from '../src/ai-traffic/pages.ts';
-import { referralEvidence, referralExtras } from '../src/referrals/landing.ts';
+import { projectReferralDays } from '../src/referrals/days.ts';
+import { referralExtras } from '../src/referrals/extras.ts';
 import { policy } from '../src/config.ts';
 
 const db = testDatabase(),
@@ -30,7 +31,7 @@ beforeEach(async () => {
 
 it('falls back from a legacy landing contract and flags wholly incompatible evidence', async () => {
   const current = await imported('ga4_landing_daily');
-  const retained = await row(current, ['/guide', 'chatgpt.com', 'referral', 'example.test', day], {
+  await row(current, ['/guide', 'chatgpt.com', 'referral', 'example.test', day], {
     sessions: 4,
     keyEvents: 1,
   });
@@ -45,8 +46,10 @@ it('falls back from a legacy landing contract and flags wholly incompatible evid
       .execute(),
   );
   const scope = { workspaceId: t.workspaceId, projectId: t.projectId, start: day, end: day };
-  const evidence = await referralEvidence(db, scope);
-  expect(evidence.rows.map((r) => r.id)).toEqual([retained]);
+  const evidence = await projectReferralDays(db, scope, context.checkCancelled);
+  expect(evidence.days.map((d) => [d.rows, [...d.artifactIds]])).toEqual([
+    [1, [current.artifactId]],
+  ]);
   expect(evidence.quality.ga4_landing_daily?.[0]).toMatchObject({
     revision: 0,
     flags: expect.arrayContaining(['extract_contract_mismatch', 'partition_fallback']),
@@ -58,8 +61,8 @@ it('falls back from a legacy landing contract and flags wholly incompatible evid
       .where('id', '=', current.artifactId)
       .execute(),
   );
-  const unavailable = await referralEvidence(db, scope);
-  expect(unavailable.rows).toEqual([]);
+  const unavailable = await projectReferralDays(db, scope, context.checkCancelled);
+  expect(unavailable.days.map((d) => d.rows)).toEqual([0]);
   expect(unavailable.quality.ga4_landing_daily?.[0]).toMatchObject({
     revision: null,
     flags: expect.arrayContaining(['extract_contract_mismatch', 'unavailable']),
@@ -69,43 +72,48 @@ it('falls back from a legacy landing contract and flags wholly incompatible evid
 
 it('joins mixed-case owned hosts and bounds deduplicated snapshot provenance without losing rollup IDs', async () => {
   const importedLanding = await imported('ga4_landing_daily');
-  const metricId = await row(
-    importedLanding,
-    ['/guide?token=removed', 'chatgpt.com', 'referral', 'ExAmPlE.TeSt', day],
-    { sessions: 4, keyEvents: 1 },
-  );
+  const metricIds = [
+    await row(
+      importedLanding,
+      ['/guide?token=removed', 'chatgpt.com', 'referral', 'ExAmPlE.TeSt', day],
+      { sessions: 4, keyEvents: 1 },
+    ),
+    await row(importedLanding, ['/guide', 'chatgpt.com', 'referral', 'example.test', day], {
+      sessions: 2,
+    }),
+  ];
   const sourceMedium = await imported('ga4_source_medium_daily');
   await row(sourceMedium, ['chatgpt.com', 'referral', day], { sessions: 4 });
   await classify(sourceMedium);
-  const evidence = await referralEvidence(db, {
-    workspaceId: t.workspaceId,
-    projectId: t.projectId,
-    start: day,
-    end: day,
-  });
-  const extras = referralExtras(evidence, day, day);
-  expect(extras.landing[0]).toMatchObject({
-    canonical_url: 'https://example.test/guide',
-    sessions: 4,
-    source_metric_row_ids: [metricId],
-  });
-  const metric = evidence.rows.find((r) => r.id === metricId)!;
-  const rows = Array.from({ length: policy.traffic.TRAFFIC_PROVENANCE_ID_LIMIT + 1 }, () => ({
-    ...metric,
-    id: randomUUID(),
-    source_artifact_id: randomUUID(),
-  }));
-  const bounded = referralExtras({ ...evidence, rows: [...rows, rows[0]!] }, day, day);
-  expect(bounded.source_metric_row_count).toBe(rows.length + 1);
-  expect(bounded.source_artifact_ids).toHaveLength(policy.traffic.TRAFFIC_PROVENANCE_ID_LIMIT);
-  expect(new Set(bounded.source_artifact_ids).size).toBe(bounded.source_artifact_ids.length);
+  const projected = await projectReferralDays(
+    db,
+    { workspaceId: t.workspaceId, projectId: t.projectId, start: day, end: day },
+    context.checkCancelled,
+  );
+  expect(await landings()).toEqual([
+    {
+      canonical_url: 'https://example.test/guide',
+      sessions: 6,
+      source_metric_row_ids: metricIds.toSorted(),
+    },
+  ]);
+  const limit = policy.traffic.TRAFFIC_PROVENANCE_ID_LIMIT;
+  for (let i = 0; i < limit; i++) projected.days[0]!.artifactIds.add(randomUUID());
+  const bounded = referralExtras(projected, day, day);
+  expect(bounded.source_metric_row_count).toBe(3);
+  expect(new Set(bounded.source_artifact_ids).size).toBe(limit);
   expect(bounded).not.toHaveProperty('source_metric_row_ids');
-  expect(bounded.landing[0]?.source_metric_row_ids).toHaveLength(rows.length + 1);
 });
 afterAll(async () => {
   await fixtures.cleanup();
   await db.destroy();
 });
+const landings = () =>
+  db
+    .selectFrom('ai_referral_landing_daily')
+    .select(['canonical_url', 'sessions', 'source_metric_row_ids'])
+    .where('project_id', '=', t.projectId)
+    .execute();
 async function imported(dataset: string, previous?: ImportSeed, revision = 0) {
   const provider = dataset.split('_')[0]!,
     base = providers.get(provider);

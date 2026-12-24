@@ -8,6 +8,7 @@ import { fitsIndexKey } from '../db/index-key.ts';
 import { groupBy } from '../lists.ts';
 import { requireProject } from '../queue/executor.ts';
 import type { QueueTask } from '../queue/task-queue.ts';
+import { generationStart, type LastSynced } from './last-synced.ts';
 import type { Projection } from './projection.ts';
 import type { TargetWindow } from './snapshot-plan.ts';
 
@@ -64,6 +65,40 @@ export async function markStale(db: Database, owner: Owner, windows: readonly Wi
       .where('granularity', '=', window.granularity)
       .where('stale_since', 'is', null)
       .execute();
+}
+
+export const WINDOW_TOO_LARGE = 'performance_window_too_large';
+
+export async function markOversized(
+  db: Database,
+  owner: Owner,
+  window: Readonly<{
+    start: string;
+    end: string;
+    presets: readonly number[];
+    lastSynced: LastSynced | null;
+  }>,
+) {
+  const { start, end, presets, lastSynced } = window;
+  const generation =
+    lastSynced?.window[0] === start && lastSynced.window[1] === end
+      ? sql<boolean>`preset_window_days is null
+          and window_start = ${generationStart(lastSynced.earliest)}`
+      : sql<boolean>`false`;
+  await db
+    .updateTable('traffic_snapshots')
+    .set({
+      coverage: sql`coalesce(coverage, '{}'::jsonb)
+        || jsonb_build_object('oversized_window', ${JSON.stringify({ start, end })}::jsonb)`,
+    })
+    .where('workspace_id', '=', owner.workspaceId)
+    .where('project_id', '=', owner.projectId)
+    .where('window_end', '<=', sql<Date>`${end}::date`)
+    .where(
+      sql<boolean>`((window_start = ${start}::date and window_end = ${end}::date)
+        or preset_window_days = any(${[...presets]}::integer[]) or (${generation}))`,
+    )
+    .execute();
 }
 
 export async function persist(

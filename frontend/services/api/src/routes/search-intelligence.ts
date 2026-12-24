@@ -1,7 +1,6 @@
 import {
   searchDatasetPageSchema,
   searchDatasetSchema,
-  searchPreferencesSchema,
   searchReadinessSchema,
   searchRunSchema,
 } from '@citeladder/contracts/search-intelligence';
@@ -15,16 +14,10 @@ import { resolveSettingSpec } from '../config/settings.ts';
 import { ApiError } from '../errors.ts';
 import { createReview } from '../search-intelligence/reviews.ts';
 import { deriveCitationMatches } from '../search-intelligence/citations.ts';
-import {
-  datasetPage,
-  getRun,
-  listRuns,
-  readiness,
-  type Scope,
-} from '../search-intelligence/reads.ts';
-import { cancelRun, confirmRun, savePreferences } from '../search-intelligence/runs.ts';
-import { defineGetRoute, definePostRoute, definePutRoute } from './define.ts';
-import { preferencesBody, reviewBody } from './search-intelligence-contracts.ts';
+import { datasetPage, listRuns, readiness, type Scope } from '../search-intelligence/reads.ts';
+import { cancelRun, confirmRun } from '../search-intelligence/runs.ts';
+import { defineGetRoute, definePostRoute } from './define.ts';
+import { reviewBody } from './search-intelligence-contracts.ts';
 import { searchCitationMatchRequestSchema } from '@citeladder/contracts/search-intelligence-requests';
 
 const family = 'search-intelligence';
@@ -81,19 +74,6 @@ export const searchIntelligenceRoutes = [
       return readiness(db, scopeOf(c, path.project_id));
     },
   }),
-  definePutRoute({
-    family,
-    authorize: 'active-project',
-    path: `${root}/preferences`,
-    capability: 'write',
-    params: { path: projectPath, query: {} },
-    body: preferencesBody,
-    response: searchPreferencesSchema,
-    async handle({ c, db }, { path }) {
-      const preferences = await readBody(c, preferencesBody);
-      return savePreferences(db, scopeOf(c, path.project_id), preferences);
-    },
-  }),
   definePostRoute({
     family,
     authorize: 'active-project',
@@ -134,18 +114,7 @@ export const searchIntelligenceRoutes = [
       return listRuns(db, scopeOf(c, path.project_id), {
         offset: query.offset,
         limit: query.limit,
-        awaitingConfirmation: false,
       });
-    },
-  }),
-  defineGetRoute({
-    family,
-    authorize,
-    path: `${root}/runs/{run_id}`,
-    params: { path: runPath, query: {} },
-    response: searchRunSchema,
-    async handle({ c, db }, { path }) {
-      return getRun(db, scopeOf(c, path.project_id), path.run_id);
     },
   }),
   defineGetRoute({

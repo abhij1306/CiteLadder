@@ -291,6 +291,7 @@ export function siteAndActionCases(db: Database, fixtures: SiteFixtures) {
             rule_id: 'site_link_near_orphan',
             opportunity_type: 'site',
             severity: 'medium',
+            title: key === 'a' ? 'First finding' : 'Second finding',
             target_key: `https://example.test/${key}`,
           }),
         );

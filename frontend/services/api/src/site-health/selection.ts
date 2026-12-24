@@ -14,6 +14,7 @@ async function lockControlScope(db: Database, workspaceId: string, projectId: st
     .select('id')
     .where('workspace_id', '=', workspaceId)
     .where('id', '=', projectId)
+    .where('deletion_requested_at', 'is', null)
     .forNoKeyUpdate()
     .executeTakeFirst();
   if (!project) throw notFound('Project');
@@ -60,6 +61,7 @@ export async function trackedPage(
     .select('website_url')
     .where('workspace_id', '=', scope.workspaceId)
     .where('id', '=', scope.projectId)
+    .where('deletion_requested_at', 'is', null)
     .executeTakeFirst();
   if (!project) throw notFound('Project');
   let hash: string;
@@ -85,6 +87,28 @@ export async function trackedPage(
   return page ?? notTracked();
 }
 
+export async function pageRerun(
+  db: Database,
+  workspaceId: string,
+  { crawlId, siteUrlId }: Readonly<{ crawlId: string; siteUrlId: string }>,
+) {
+  const row = await db
+    .selectFrom('site_crawl_tasks as task')
+    .innerJoin('site_crawls as crawl', 'crawl.id', 'task.crawl_id')
+    .select(['task.id', 'crawl.analysis_status'])
+    .where('task.workspace_id', '=', workspaceId)
+    .where('task.crawl_id', '=', crawlId)
+    .where('task.site_url_id', '=', siteUrlId)
+    .where('task.task_kind', '=', 'analyze')
+    .executeTakeFirstOrThrow();
+  return {
+    crawl_id: crawlId,
+    site_url_id: siteUrlId,
+    task_id: row.id,
+    analysis_status: row.analysis_status,
+  };
+}
+
 export async function rerunPage(
   db: Database,
   workspaceId: string,
@@ -94,20 +118,7 @@ export async function rerunPage(
   const crawl = await rerunTrackedPages(db, workspaceId, projectId, (tracked) =>
     tracked.includes(siteUrlId) ? [siteUrlId] : notTracked(),
   );
-  const task = await db
-    .selectFrom('site_crawl_tasks')
-    .select('id')
-    .where('workspace_id', '=', workspaceId)
-    .where('crawl_id', '=', crawl.id)
-    .where('site_url_id', '=', siteUrlId)
-    .where('task_kind', '=', 'analyze')
-    .executeTakeFirstOrThrow();
-  return {
-    crawl_id: crawl.id,
-    site_url_id: siteUrlId,
-    task_id: task.id,
-    analysis_status: crawl.analysis_status,
-  };
+  return pageRerun(db, workspaceId, { crawlId: crawl.id, siteUrlId });
 }
 
 export async function rerunTrackedPages(

@@ -45,6 +45,7 @@ function renderRow({
       onSelectMeasurement={vi.fn()}
       engine="all"
       onChangeEngine={vi.fn()}
+      measuredEngines={null}
       promptOptions={[]}
       promptId={null}
       onChangePrompt={vi.fn()}
@@ -122,8 +123,8 @@ describe('useVisibilityFilterMenu', () => {
       'Measurement: Last 30 days',
       'Engines: All engines',
       'Market: United States',
-      'Topic: All topics',
       'Prompts: Unbranded',
+      'Topic: All topics',
       'Group by: Per run',
     ]);
     expect(screen.queryByRole('button', { name: /^All filters/ })).toBeNull();
@@ -178,8 +179,8 @@ describe('useVisibilityFilterMenu', () => {
       'Measurement: Latest run',
       'Engines: All engines',
       'Market: United States',
-      'Topic: All topics',
       'Prompts: All prompts',
+      'Topic: All topics',
     ]);
     expect(screen.queryByRole('button', { name: /^All filters/ })).toBeNull();
   });
@@ -193,7 +194,7 @@ describe('useVisibilityFilterMenu', () => {
       onChangeOutcome: vi.fn(),
     });
     expect(screen.getByRole('button', { name: 'All filters (1)' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Remove Prompt filter' })).toBeVisible();
+    expect(screen.getByText('Latest run · Best CRM?')).toBeVisible();
     expect(await filtersMenu()).toEqual(['Prompt: Best CRM?', 'Prompt outcome: All prompts']);
   });
 
@@ -250,5 +251,29 @@ describe('VisibilityActions', () => {
       '/faq',
     );
     expect(screen.queryByRole('button', { name: /export/iu })).toBeNull();
+  });
+});
+
+describe('the engine chip', () => {
+  const marks = () =>
+    screen.getByRole('button', { name: /^Engines/ }).querySelectorAll('[data-brand-mark]').length;
+
+  it('draws one mark per measured engine brand, not the whole catalogue', () => {
+    const first = renderRow({ selectionMode: 'run', measuredEngines: ['claude', 'gemini'] });
+    expect(marks()).toBe(2);
+    first.unmount();
+
+    const twice = renderRow({
+      selectionMode: 'run',
+      measuredEngines: ['chatgpt', 'chatgpt_search', 'claude'],
+    });
+    expect(marks()).toBe(2);
+    twice.unmount();
+
+    for (const unread of [[], null, 'loading'] as const) {
+      const row = renderRow({ selectionMode: 'run', measuredEngines: unread });
+      expect(marks()).toBe(0);
+      row.unmount();
+    }
   });
 });

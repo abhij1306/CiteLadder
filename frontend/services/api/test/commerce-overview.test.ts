@@ -3,15 +3,20 @@ import type {
   CommerceMarketplaces,
   CommerceShoppingOverview,
 } from '@citeladder/contracts/commerce-suite';
-import { sql } from 'kysely';
+import { CompiledQuery, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../src/app.ts';
 import { auditRuntime } from '../src/audits/config.ts';
+import { marketplacesSql } from '../src/commerce/marketplaces.ts';
+import { shoppingOverview } from '../src/commerce/overview.ts';
+import { productList } from '../src/commerce/product-context.ts';
+import { shelfPolicy } from '../src/commerce/shelf-parsing.ts';
 import { dispatchTool } from '../src/mcp/tools.ts';
 import { importCatalog } from './commerce-support.ts';
 import { auditTenant } from './audit-fixtures.ts';
 import { addCompetitor, recordAnswer } from './commerce-answer-fixtures.ts';
+import { recordStatements } from './statement-log.ts';
 import { TEST_SESSION_COOKIE, asOwner, sessionToken, testConfig, testDatabase } from './support.ts';
 import { VisibilityFixtures } from './visibility-fixtures.ts';
 
@@ -233,6 +238,85 @@ describe('Shopping overview read', () => {
     ]);
   });
 
+  it('leaves answers read before brand names were recorded out of brand visibility', async () => {
+    const mixed = await auditTenant(db, fixtures);
+    await importCatalog(
+      db,
+      { workspaceId: mixed.workspaceId, projectId: mixed.projectId },
+      CATALOG,
+    );
+    await addCompetitor(db, mixed, 'Rival Pacer');
+    const older = await answer(mixed, 'Most runners should get a gait analysis first.');
+    await answer(mixed, '1. Acme Road Runner for daily miles');
+    const readBy = (parser: string) =>
+      asOwner((owner) =>
+        owner
+          .updateTable('commerce_match_passes')
+          .set({ parser_version: parser })
+          .where('task_id', '=', older)
+          .execute(),
+      );
+    const seen = async (query = '') => {
+      const { body } = await read(mixed, query);
+      return [
+        body.executions,
+        body.brand_executions,
+        body.brands.find((row) => row.owned)?.visibility,
+        body.trend.days.reduce((sum, day) => sum + day.executions, 0),
+        body.products.find((row) => row.name === 'Acme Road Runner')?.visibility,
+      ];
+    };
+    expect(await seen()).toEqual([2, 2, 0.5, 2, 0.5]);
+    await readBy('commerce-recommendation-parser-4');
+    expect(await seen()).toEqual([2, 1, 1, 1, 0.5]);
+    expect(await seen(`category=${await categoryId(mixed, 'Road')}`)).toEqual([2, 2, 0.5, 2, 0.5]);
+    await asOwner((owner) =>
+      owner
+        .updateTable('commerce_match_passes')
+        .set({ parser_version: 'commerce-recommendation-parser-4' })
+        .where('workspace_id', '=', mixed.workspaceId)
+        .execute(),
+    );
+    expect(await seen()).toEqual([2, 0, null, 0, 0.5]);
+  });
+
+  it('orders brands named equally often by their shelf slots, before cutting the list', async () => {
+    const tenant = await auditTenant(db, fixtures);
+    const { workspaceId, projectId } = tenant;
+    await importCatalog(db, { workspaceId, projectId }, CATALOG);
+    const mentioned = [...'ABCDEFGHIJ'].map((letter) => `${letter}brand`);
+    const resolver = {
+      model: 'fixture',
+      resolve: async () => ({
+        recommendations: [
+          ...mentioned.map((brand, span) => ({
+            span,
+            kind: 'brand' as const,
+            title: brand,
+            brand,
+          })),
+          { span: mentioned.length, title: 'Clifton', brand: 'Zbrand' },
+        ],
+      }),
+    };
+    const lines = [
+      ...mentioned.map((brand) => `${brand} is worth a look`),
+      'Zbrand Clifton for runs',
+    ];
+    const { taskId } = await recordAnswer(
+      db,
+      tenant,
+      lines.map((line, index) => `${index + 1}. ${line}`).join('\n'),
+      { runtime, worker: 'overview-worker', resolver },
+    );
+    tasks.push(taskId);
+    const { body } = await read(tenant);
+    const rivals = ['Zbrand', ...mentioned.slice(0, 9)];
+    expect(body.brands.filter((row) => !row.owned).map((row) => row.brand)).toEqual(rivals);
+    const trend = body.trend.brands.filter((row) => !row.owned).map((row) => row.brand);
+    expect(trend).toContain('Zbrand');
+  });
+
   it('ranks every brand and competitor product an answer names, with your products under your brand', async () => {
     const named = await auditTenant(db, fixtures);
     await importCatalog(
@@ -262,8 +346,8 @@ describe('Shopping overview read', () => {
       body.brands.map((row) => [row.brand, row.owned, row.appearances, row.position, row.slots]),
     ).toEqual([
       ['Acme Corp', true, 1, 2, 1],
-      ['Brooks', false, 1, 3, 0],
       ['Hoka', false, 1, 1, 1],
+      ['Brooks', false, 1, 3, 0],
     ]);
     expect(body.products.map((row) => [row.name, row.kind, row.appearances])).toContainEqual([
       'Clifton',
@@ -436,6 +520,22 @@ describe('Shopping overview read', () => {
     expect((await read(empty, 'window=14')).status).toBe(422);
   });
 
+  it('says that the latest run went without the catalog, until a run has it again', async () => {
+    const tenant = await auditTenant(db, fixtures);
+    const reason = async () => (await read(tenant)).body.catalog_left_out;
+    const run = (configuration: Record<string, string>, minutes: number) =>
+      fixtures.audit(tenant, {
+        configuration,
+        completedAt: new Date(Date.now() - minutes * 60_000),
+      });
+    await run({}, 30);
+    expect(await reason()).toBeUndefined();
+    await run({ catalog_left_out: 'too_large' }, 20);
+    expect(await reason()).toBe('too_large');
+    await run({}, 10);
+    expect(await reason()).toBeUndefined();
+  });
+
   it('compares visibility with the previous comparable window, never inventing a zero', async () => {
     const d = await auditTenant(db, fixtures);
     await importCatalog(db, { workspaceId: d.workspaceId, projectId: d.projectId }, CATALOG);
@@ -477,6 +577,34 @@ describe('Shopping overview read', () => {
         ['Acme Trail Climber', 0],
       ],
     });
+    const matchedBy = (version: string) =>
+      asOwner((owner) =>
+        owner
+          .updateTable('commerce_match_passes')
+          .set({ matcher_version: `commerce-recommendation-matcher-${version}` })
+          .where(
+            'task_id',
+            'in',
+            earlier.map((row) => row.taskId),
+          )
+          .execute(),
+      );
+    const status = async () => (await read(d)).body.comparison.status;
+    const most = shelfPolicy.credited_products_max;
+    try {
+      await matchedBy('3');
+      expect(await status()).toBe('comparable');
+      shelfPolicy.credited_products_max = 1;
+      expect(await status()).toBe('changed_context');
+      await matchedBy('4');
+      expect(await status()).toBe('comparable');
+      await matchedBy('2');
+      shelfPolicy.credited_products_max = most;
+      expect(await status()).toBe('changed_context');
+    } finally {
+      shelfPolicy.credited_products_max = most;
+      await matchedBy('4');
+    }
     expect(changes((await read(d, 'window=7')).body)).toEqual({
       comparison: { status: 'no_baseline', previous_executions: 0 },
       brands: [['Acme Corp', null]],
@@ -583,5 +711,83 @@ describe('Marketplaces read', () => {
     expect(theirs.body).toMatchObject({ executions: 1, prompts_in_top: 0, merchants: [] });
     expect(theirs.body.prompts[0]).toMatchObject({ ranks: [], leader: { brand: 'Acme' } });
     expect((await marketplaces(t, foreign.workspaceId)).status).toBe(404);
+  });
+
+  it('reads each answer of the window once even when the planner has only nested loops to offer', async () => {
+    const old = await answer(t, '1. Acme Road Runner for daily miles');
+    const longAgo = new Date(Date.now() - 90 * 86_400_000);
+    await db
+      .updateTable('audit_tasks')
+      .set({ completed_at: longAgo })
+      .where('id', '=', old)
+      .execute();
+    await asOwner((owner) =>
+      owner
+        .updateTable('commerce_match_passes')
+        .set({ created_at: longAgo })
+        .where('task_id', '=', old)
+        .execute(),
+    );
+    const { recording, statements } = recordStatements(db);
+    const loopsOf = async <T>(read: () => Promise<T>) => {
+      statements.length = 0;
+      const result = await read();
+      const plans = await db.transaction().execute(async (trx) => {
+        await sql`set local enable_hashjoin = off`.execute(trx);
+        await sql`set local enable_mergejoin = off`.execute(trx);
+        await sql`set local jit = off`.execute(trx);
+        const explained: unknown[] = [];
+        for (const { sql: text, parameters } of statements) {
+          const explain = CompiledQuery.raw(`explain (analyze, format json) ${text}`, [
+            ...parameters,
+          ]);
+          explained.push((await trx.executeQuery(explain)).rows); // NOSONAR
+        }
+        return explained;
+      });
+      const scans = [
+        ...JSON.stringify(plans).matchAll(
+          /"(?:CTE|Relation) Name":"(passes|scoped_passes|competitor_holders|observed|slots|holders|rivals|asked|audit_tasks)".*?"Actual Rows":(\d+),"Actual Loops":(\d+)/gu,
+        ),
+      ].map(([, name, rows, loops]) => ({ name, rows: Number(rows), loops: Number(loops) }));
+      return {
+        result,
+        names: scans.map(({ name }) => name),
+        mostPasses: Math.max(
+          ...scans.filter(({ name }) => name === 'passes').map(({ rows }) => rows),
+        ),
+        repeated: scans.filter(({ loops }) => loops > 1),
+      };
+    };
+
+    const placed = await loopsOf(() => marketplacesSql(t, { windowDays: 30 }).execute(recording));
+    expect(placed.names).toContain('observed');
+    expect(placed.repeated).toEqual([]);
+    const overview = await loopsOf(() =>
+      shoppingOverview(recording, t, { windowDays: 30, category: null }),
+    );
+    expect(overview.names).toContain('holders');
+    expect(overview.mostPasses).toBe(3);
+    expect(overview.repeated).toEqual([]);
+    const products = await loopsOf(() =>
+      productList(recording, t, {
+        source: 'all',
+        category: null,
+        windowDays: 30,
+        engine: null,
+        promptSet: null,
+        q: null,
+        sort: 'visibility',
+        cursor: null,
+        limit: 25,
+      }),
+    );
+    expect(products.names).toContain('rivals');
+    expect(products.mostPasses).toBe(3);
+    const shown = products.result.items.length;
+    const beyondOncePerShownProduct = products.repeated.filter(
+      ({ name, loops }) => loops > shown || !['observed', 'slots'].includes(name!),
+    );
+    expect(beyondOncePerShownProduct).toEqual([]);
   });
 });

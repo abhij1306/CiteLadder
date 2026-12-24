@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../src/app.ts';
+import { policy } from '../src/config.ts';
+import { interactiveCapacity, workTurnCapacity } from '../src/config/execution.ts';
+import { interactiveSlots } from '../src/http/interactive-slots.ts';
+import { heavyWorkTurns } from '../src/http/work-turns.ts';
 import { pdfText } from './pdf-text.ts';
 import { prompt as trackedPrompt, promptSet } from './prompt-fixtures.ts';
 import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
@@ -112,6 +116,35 @@ describe('Overview PDF', () => {
     const opened = await app.request(link, { headers: await cookieOnly() });
     expect(opened.status).toBe(200);
     expect(opened.headers.get('content-type')).toBe('application/pdf');
+  });
+
+  it('draws large reports in turns, apart from the slots that other work needs', async () => {
+    const tenant = await consumerProject();
+    const report = async () => {
+      const link = `/api/v1/projects/${tenant.projectId}/overview/report.pdf`;
+      return (await app.request(link, { headers: await headers(tenant) })).status;
+    };
+    const limits = policy.projects.overview_report_render;
+    const inline = limits.off_thread_min_bytes;
+    const slots = Array.from({ length: interactiveCapacity.slotsPerHolder }, () =>
+      interactiveSlots.acquire({ workspaceId: tenant.workspaceId, userId: tenant.userId }),
+    );
+    const drawing = Promise.withResolvers<void>();
+    const { perHolder, waiting } = workTurnCapacity.heavyWork;
+    const earlier = Array.from({ length: perHolder + waiting }, () =>
+      heavyWorkTurns.run(tenant.workspaceId, () => drawing.promise),
+    );
+    try {
+      limits.off_thread_min_bytes = 0;
+      expect(await report()).toBe(429);
+      drawing.resolve();
+      await Promise.all(earlier);
+      expect(await report()).toBe(200);
+    } finally {
+      drawing.resolve();
+      limits.off_thread_min_bytes = inline;
+      for (const slot of slots) slot.release();
+    }
   });
 
   it('reads a first run in plain words, naming engines, targets and competitors', async () => {

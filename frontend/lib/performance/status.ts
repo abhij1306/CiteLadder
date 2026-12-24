@@ -9,10 +9,13 @@ export const RANGE_TASK_STATES = {
   leased: { label: 'Starting', badge: 'queued', active: true },
   running: { label: 'Running', badge: 'running', active: true },
   retry_wait: { label: 'Retrying', badge: 'running', active: true },
-  succeeded: { label: 'Succeeded', badge: 'completed', active: false },
+  succeeded: { label: 'Completed', badge: 'completed', active: false },
   failed: { label: 'Failed', badge: 'failed', active: false },
   cancelled: { label: 'Cancelled', badge: 'cancelled', active: false },
 } as const satisfies JobStates<PerformanceRangeTaskStatus, RunStatusValue>;
+
+export const RANGE_TOO_LARGE =
+  'This range has too many distinct pages and queries to total. Choose a shorter range.';
 
 export const pollRangeTask = (status: PerformanceRangeTaskStatus | undefined) =>
   status === undefined

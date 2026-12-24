@@ -17,7 +17,6 @@ export function DateField({
   id,
   'aria-describedby': describedBy,
   'aria-invalid': ariaInvalid,
-  invalid = false,
   disabled = false,
 }: Readonly<{
   value: string;
@@ -27,13 +26,11 @@ export function DateField({
   id: string;
   'aria-describedby'?: string;
   'aria-invalid'?: boolean;
-  invalid?: boolean;
   disabled?: boolean;
 }>) {
   const [open, setOpen] = useState(false);
   const labelId = fieldLabelId(id);
   const openId = useId();
-  const isInvalid = invalid || ariaInvalid === true;
   return (
     <div
       data-disabled={disabled || undefined}
@@ -49,7 +46,7 @@ export function DateField({
         inputMode="numeric"
         placeholder="YYYY-MM-DD"
         aria-describedby={describedBy}
-        aria-invalid={isInvalid || undefined}
+        aria-invalid={ariaInvalid || undefined}
         disabled={disabled}
         value={value}
         onChange={(event) => onChange(event.target.value)}

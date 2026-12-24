@@ -2,11 +2,13 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 import type { Actor } from '../auth/actor.ts';
 import { authorize, permission, type Authorized, type Permission } from '../commands/permission.ts';
+import type { HeldCatalog } from '../commerce/held-catalog.ts';
 import type { ServiceConfig } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { operatorTransaction } from '../db/operator-transaction.ts';
 
-export type PreparedChange = Readonly<{ id: string; projectId: string }>;
+export type ReadAhead = Readonly<{ catalog?: HeldCatalog }>;
+export type PreparedChange = Readonly<{ id: string; projectId: string }> & ReadAhead;
 type ChangeResult = Readonly<{ summary: string }> & Record<string, unknown>;
 export const changePreviewSchema = z.strictObject({
   title: z.string(),
@@ -17,6 +19,7 @@ export const changePreviewSchema = z.strictObject({
   opens: z.strictObject({ label: z.string(), path: z.string() }).nullable(),
 });
 export type ChangePreview = z.infer<typeof changePreviewSchema>;
+export type PreviewRow = ChangePreview['rows'][number];
 export type PreviewContext = Readonly<{
   db: Database;
   config: ServiceConfig;
@@ -62,7 +65,9 @@ export function changeKind<
   ) => Promise<ChangePreview>;
   draft?: Draft<S, D>;
   live?: Check<S, P>;
+  readAhead?: (payload: z.output<S>) => Promise<ReadAhead>;
 }) {
+  const { readAhead } = entry;
   return {
     permission: entry.permission,
     payload: entry.payload,
@@ -70,6 +75,7 @@ export function changeKind<
     proposal: entry.draft?.schema ?? entry.payload,
     live: entry.live !== undefined,
     execute: entry.execute,
+    readAhead: readAhead && ((stored: unknown) => readAhead(entry.payload.parse(stored))),
     async rehearse<T>(
       db: Database,
       config: ServiceConfig,
@@ -91,11 +97,12 @@ export function changeKind<
         ? await entry.draft.complete(context, entry.draft.schema.parse(proposed))
         : proposed;
       const payload = entry.payload.parse(input);
+      const ready = { ...change, ...(await readAhead?.(payload)) };
       const preview = await operatorTransaction(context.db, false, async (trx) => {
         let rehearsal: Promise<R> | undefined;
         const rehearse = () => {
           if (entry.live) return Promise.reject(new Error('A live change kind never rehearses'));
-          rehearsal ??= entry.execute(trx, context.config, authorized, change, payload);
+          rehearsal ??= entry.execute(trx, context.config, authorized, ready, payload);
           return rehearsal;
         };
         const shown = await entry.preview({ ...context, db: trx }, payload, rehearse);
@@ -143,6 +150,46 @@ export function shownValue(value: unknown): string {
   if (value === null || value === undefined || value === '') return 'empty';
   if (Array.isArray(value)) return value.map(shownItem).join(', ') || 'none';
   return shownItem(value) || 'empty';
+}
+
+export const minuteOf = (at: Date | string) =>
+  `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+export const words = (name: string) => name.replaceAll('_', ' ');
+export const given = (label: string, value: unknown): PreviewRow[] => {
+  const absent = value === null || value === undefined || value === '';
+  return absent || (Array.isArray(value) && !value.length)
+    ? []
+    : [{ label, value: shownValue(value) }];
+};
+export const nowAfter = (
+  label: string,
+  change: Readonly<{ now: unknown; after: unknown }>,
+): PreviewRow[] => [
+  { label: `${label}, now`, value: shownValue(change.now) },
+  { label: `${label}, after`, value: shownValue(change.after) },
+];
+type RowChange = Readonly<{ now: readonly PreviewRow[]; after: readonly PreviewRow[] }>;
+export function comparedRows(rows: RowChange): PreviewRow[] {
+  const now = new Map(rows.now.map((row) => [row.label, row.value]));
+  const after = new Set(rows.after.map((row) => row.label));
+  return [
+    ...rows.after.flatMap((row) => {
+      const before = now.get(row.label);
+      return before === row.value ? [row] : nowAfter(row.label, { now: before, after: row.value });
+    }),
+    ...rows.now
+      .filter((row) => !after.has(row.label))
+      .flatMap((row) => nowAfter(row.label, { now: row.value, after: undefined })),
+  ];
+}
+export function changedRows(rows: RowChange): PreviewRow[] {
+  const now = new Map(rows.now.map((row) => [row.label, row.value]));
+  const after = new Map(rows.after.map((row) => [row.label, row.value]));
+  return [...new Set([...after.keys(), ...now.keys()])].flatMap((label) =>
+    now.get(label) === after.get(label)
+      ? []
+      : nowAfter(label, { now: now.get(label), after: after.get(label) }),
+  );
 }
 
 export const MEMBER_WRITE = permission({ capability: 'write' });

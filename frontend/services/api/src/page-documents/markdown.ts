@@ -13,11 +13,16 @@ import {
   attribute,
   document,
   elements,
+  MarkupLimitError,
+  NOT_READ,
+  openingText,
   textContent,
   visibleText,
   type HtmlElement,
   type HtmlNode,
 } from '../web-evidence/html.ts';
+import { nestedSilentRuns } from './silent-runs.ts';
+import { writtenTableCells } from './table-size.ts';
 
 const limits = policy.content_optimization.page_document;
 type ParentNode = DefaultTreeAdapterTypes.ParentNode;
@@ -26,7 +31,7 @@ type ChildNode = DefaultTreeAdapterTypes.ChildNode;
 export type PageReading =
   | { kind: 'document'; title: string; body: string; fields: PageFields }
   | { kind: 'no_content' }
-  | { kind: 'too_long'; chars: number };
+  | { kind: 'too_long' };
 
 const URL_ATTRIBUTES = new Set(['href', 'src']);
 const isElement = (node: HtmlNode): node is HtmlElement => 'tagName' in node;
@@ -39,12 +44,22 @@ function absolute(value: string, base: string) {
   }
 }
 
-function copyOf(node: ChildNode, base: string): ChildNode {
+function urlResolver(base: string) {
+  let room = limits.resolved_urls_max_chars;
+  return (value: string) => {
+    const url = absolute(value, base);
+    room -= url.length;
+    if (room < 0) throw new MarkupLimitError();
+    return url;
+  };
+}
+
+function copyOf(node: ChildNode, resolved: (value: string) => string): ChildNode {
   if (!isElement(node)) return { ...node, parentNode: null };
   return {
     ...node,
     attrs: node.attrs.map((attr) =>
-      URL_ATTRIBUTES.has(attr.name) ? { ...attr, value: absolute(attr.value, base) } : attr,
+      URL_ATTRIBUTES.has(attr.name) ? { ...attr, value: resolved(attr.value) } : attr,
     ),
     childNodes: [],
     parentNode: null,
@@ -58,13 +73,14 @@ function isKept(child: ChildNode, cards: ReadonlySet<HtmlElement>) {
 
 function keptRegion(region: HtmlNode, cards: ReadonlySet<HtmlElement>, base: string): ParentNode {
   const root: ParentNode = { nodeName: '#document-fragment', childNodes: [] };
+  const resolved = urlResolver(base);
   const pending: [HtmlNode, ParentNode][] = [[region, root]];
   while (pending.length) {
     const [source, target] = pending.pop()!;
     if (!('childNodes' in source)) continue;
     for (const child of source.childNodes) {
       if (!isKept(child, cards)) continue;
-      const copy = copyOf(child, base);
+      const copy = copyOf(child, resolved);
       target.childNodes.push(copy);
       if (isElement(child) && 'childNodes' in copy) pending.push([child, copy]);
     }
@@ -72,8 +88,32 @@ function keptRegion(region: HtmlNode, cards: ReadonlySet<HtmlElement>, base: str
   return root;
 }
 
+const NOT_IN_MARKDOWN = new Set([
+  ...NOT_READ,
+  'caption',
+  'command',
+  'content',
+  'datalist',
+  'dialog',
+  'element',
+  'math',
+  'menu',
+  'menuitem',
+  'noembed',
+  'noframes',
+  'optgroup',
+  'option',
+  'shadow',
+  'title',
+]);
+
+const CELL_CHARS = '|   '.length;
+const WRITTEN_AS_TEXT = ['code', 'kbd', 'listing', 'pre', 'samp', 'textarea', 'tt', 'var', 'xmp'];
+const NOT_CONVERTED = new Set([...NOT_IN_MARKDOWN, ...WRITTEN_AS_TEXT, 'plaintext', 'select']);
+
 const toMarkdown = unified()
   .use(rehypeParse, { fragment: true })
+  .use(nestedSilentRuns)
   .use(rehypeRemark)
   .use(remarkGfm)
   .use(remarkStringify, { bullet: '-', emphasis: '_', fences: true, rule: '-' });
@@ -104,10 +144,15 @@ export function readPageDocument(
 ): PageReading {
   const root = document(body, page.charset);
   const scope = pageScope(root, page.finalUrl);
-  const html = serialize(keptRegion(scope.region, scope.cards, page.finalUrl));
-  const markdown = String(toMarkdown.processSync(html)).trim();
+  const region = keptRegion(scope.region, scope.cards, page.finalUrl);
+  const most = limits.region_text_max_chars;
+  if (openingText(region, most, NOT_IN_MARKDOWN).length >= most) return { kind: 'too_long' };
+  const tree = toMarkdown.parse(serialize(region));
+  if (writtenTableCells(tree, NOT_CONVERTED) * CELL_CHARS > limits.body_max_chars)
+    return { kind: 'too_long' };
+  const markdown = toMarkdown.stringify(toMarkdown.runSync(tree)).trim();
   if (!markdown) return { kind: 'no_content' };
-  if (markdown.length > limits.body_max_chars) return { kind: 'too_long', chars: markdown.length };
+  if (markdown.length > limits.body_max_chars) return { kind: 'too_long' };
   const { facts } = extractSourcePage(body, page.charset);
   const fields = {
     title: facts.title,

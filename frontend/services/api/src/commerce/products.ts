@@ -28,6 +28,7 @@ import {
   SLOT_RANKING,
 } from './shelf-read-sql.ts';
 import { UNCATEGORIZED_KEY } from './projection-facts.ts';
+import { revenueRows } from './product-revenue.ts';
 import type { CommerceScope } from './reads.ts';
 
 export type ProductQuery = {
@@ -104,6 +105,8 @@ const rowSchema = z.object({
     .array(z.object({ name: z.string(), domain: z.string(), count: z.number().int() }))
     .nullable(),
   category_ids: z.array(z.uuid()).nullable(),
+  catalog_rating: z.number().nullable(),
+  catalog_reviews: z.number().nullable(),
   feed_gtin: z.boolean().nullable(),
   feed_brand: z.boolean().nullable(),
   feed_description_chars: z.number().int().nullable(),
@@ -142,6 +145,11 @@ function feedSignals(row: FeedRow) {
   };
 }
 
+const categoriesOf = (product: RawBuilder<unknown>) => sql`
+      -- Found by the product alone: with the workspace in the same lookup, a project missing from
+      -- the statistics has all its links read for every product.
+      SELECT * FROM commerce_product_categories WHERE product_id = ${product} OFFSET 0`;
+
 function feedLateral(scope: CommerceScope) {
   const ws = scope.workspaceId,
     project = scope.projectId;
@@ -150,23 +158,27 @@ function feedLateral(scope: CommerceScope) {
         SELECT (coalesce(p.gtin, '') ~ '[^[:space:]]'
                   OR jsonb_path_exists(p.variants, '$[*].gtin ? (@ like_regex "[^[:space:]]")')) AS gtin,
                p.brand ~ '[^[:space:]]' AS brand,
+               CASE WHEN jsonb_typeof(p.attributes->'rating') = 'number'
+                 THEN (p.attributes->>'rating')::float8 END AS rating,
+               CASE WHEN jsonb_typeof(p.attributes->'review_count') = 'number'
+                 THEN round((p.attributes->>'review_count')::numeric)::float8 END AS reviews,
                char_length(p.description)::int AS description_chars,
                p.image_count,
                (WITH RECURSIVE up(id, depth) AS (
                   SELECT m.category_id, 1
-                  FROM commerce_product_categories m
+                  FROM (${categoriesOf(sql`p.id`)}) m
                   JOIN commerce_categories c ON c.id = m.category_id AND c.workspace_id = m.workspace_id
                   WHERE m.workspace_id = ${ws} AND m.project_id = ${project}
-                    AND m.product_id = p.id AND c.normalized_name <> ${UNCATEGORIZED_KEY}
-                  UNION ALL
+                    AND c.normalized_name <> ${UNCATEGORIZED_KEY}
+                  UNION
                   SELECT c.parent_category_id, up.depth + 1
                   FROM up JOIN commerce_categories c ON c.id = up.id
                   WHERE c.workspace_id = ${ws} AND c.parent_category_id IS NOT NULL
-                ) CYCLE id SET looped USING trail
-                SELECT coalesce(max(depth), 0)::int FROM up WHERE NOT looped) AS category_depth
-        FROM commerce_products p
-        WHERE k.kind = 'owned' AND p.id = k.holder_id
-          AND p.workspace_id = ${ws} AND p.project_id = ${project}
+                    AND up.depth < ${policy.commerce.displayed_category_depth_max}
+                )
+                SELECT coalesce(max(depth), 0)::int FROM up) AS category_depth
+        FROM (SELECT * FROM commerce_products WHERE id = k.holder_id OFFSET 0) p
+        WHERE k.kind = 'owned' AND p.workspace_id = ${ws} AND p.project_id = ${project}
       ) feed ON true`;
 }
 
@@ -216,26 +228,43 @@ export function scopedSlots(scope: CommerceScope, executions: ExecutionScope) {
     ? sql`AND pr.prompt_set_id = ${executions.promptSet}`
     : NOTHING;
   return sql`
+    passes AS MATERIALIZED (
+      SELECT p.id, p.task_id, p.artifact_id, p.workspace_id, p.catalog_revision_id, p.created_at,
+             p.parser_version
+      -- A pass is written right after its answer, so older passes cannot belong to the window; the
+      -- day allows for the time between the two.
+      FROM commerce_match_passes p WHERE p.workspace_id = ${ws} AND p.project_id = ${project}
+        AND p.created_at >= ${new Date(since.getTime() - DAY_MS)}
+    ),
     scoped_passes AS (
       SELECT DISTINCT ON (p.artifact_id) p.id AS pass_id, p.task_id, p.artifact_id,
-             t.audit_id, t.prompt_snapshot_id, t.logical_engine, t.completed_at
-      FROM commerce_match_passes p
-      JOIN audit_tasks t ON t.id = p.task_id AND t.workspace_id = p.workspace_id
-      JOIN audit_prompt_snapshots s ON s.id = t.prompt_snapshot_id AND s.audit_id = t.audit_id
+             p.audit_id, p.prompt_snapshot_id, p.logical_engine, p.completed_at,
+             p.parser_version
+      -- The full join reads the answers once, also while the statistics count a new run as one row.
+      FROM (
+        SELECT p.*, t.audit_id, t.prompt_snapshot_id, t.logical_engine, t.completed_at
+        FROM passes p
+        FULL JOIN (
+          SELECT * FROM audit_tasks t
+          WHERE t.workspace_id = ${ws} AND t.id = ANY(ARRAY(SELECT task_id FROM passes))
+            AND t.status = 'succeeded' AND t.completed_at >= ${since}
+            ${untilFilter}
+            ${afterFilter}
+            ${engineFilter}
+          OFFSET 0
+        ) t ON t.id = p.task_id
+        OFFSET 0
+      ) p
+      JOIN audit_prompt_snapshots s ON s.id = p.prompt_snapshot_id AND s.audit_id = p.audit_id
       LEFT JOIN prompts pr ON pr.id = s.prompt_id
       LEFT JOIN commerce_catalog_revisions r
         ON r.id = p.catalog_revision_id AND r.workspace_id = p.workspace_id
-      WHERE p.workspace_id = ${ws} AND p.project_id = ${project}
-        AND t.status = 'succeeded' AND t.completed_at >= ${since}
-        AND s.cohort <> ALL(${branded}::text[])
-        ${untilFilter}
-        ${afterFilter}
-        ${engineFilter}
+      WHERE p.id IS NOT NULL AND s.cohort <> ALL(${branded}::text[])
         ${promptSetFilter}
       ORDER BY p.artifact_id, r.revision_number DESC NULLS LAST, p.created_at DESC, p.id DESC
     ),
     executions AS (SELECT count(DISTINCT task_id)::int AS n FROM scoped_passes),
-    competitor_holders AS (
+    competitor_holders AS MATERIALIZED (
       SELECT c.id AS candidate_id,
              first_value(c.id) OVER (PARTITION BY ${COMPETITOR_IDENTITY}
                ORDER BY (c.state = 'approved') DESC, c.created_at, c.id) AS holder_id
@@ -243,14 +272,23 @@ export function scopedSlots(scope: CommerceScope, executions: ExecutionScope) {
       WHERE c.workspace_id = ${ws} AND c.project_id = ${project} AND ${listedCompetitor('c')}
     ),
     observed AS (
-      SELECT o.*,
-             CASE WHEN o.classification = 'owned' THEN o.product_id
-                  ELSE coalesce(ch.holder_id, o.competitor_candidate_id) END AS holder_id
-      FROM commerce_recommendation_observations o
-      JOIN scoped_passes sp ON sp.pass_id = o.pass_id
-      LEFT JOIN competitor_holders ch ON ch.candidate_id = o.competitor_candidate_id
-      WHERE o.workspace_id = ${ws} AND o.project_id = ${project}
-        AND o.classification IN ('owned', 'approved_competitor', 'ai_observed_competitor')
+      SELECT * FROM (
+        SELECT o.*,
+               CASE WHEN o.classification = 'owned' THEN o.product_id
+                    ELSE coalesce(ch.holder_id, o.competitor_candidate_id) END AS holder_id
+        FROM (
+          -- As a join, a fresh audit's passes and observations are each estimated at one row, and
+          -- every observation then rescans the passes; the full join below reads the competitors
+          -- once for the same reason.
+          SELECT * FROM commerce_recommendation_observations o
+          WHERE o.pass_id = ANY(ARRAY(SELECT pass_id FROM scoped_passes))
+            AND o.workspace_id = ${ws} AND o.project_id = ${project}
+            AND o.classification IN ('owned', 'approved_competitor', 'ai_observed_competitor')
+          OFFSET 0
+        ) o
+        FULL JOIN competitor_holders ch ON ch.candidate_id = o.competitor_candidate_id
+        OFFSET 0
+      ) held WHERE id IS NOT NULL
     ),
     slots AS (
       SELECT DISTINCT ON (o.task_id, o.holder_id) o.task_id, o.holder_id, o.surface_kind,
@@ -290,9 +328,10 @@ export function holderRows(
                g.members
         FROM (SELECT holder_id, array_agg(candidate_id ORDER BY candidate_id) AS members
               FROM competitor_holders GROUP BY holder_id) g
-        JOIN commerce_competitor_candidates c
-          ON c.id = g.holder_id AND c.workspace_id = ${ws} AND c.project_id = ${project}
-        WHERE true ${competitorInCategory}`
+        CROSS JOIN LATERAL (
+          SELECT * FROM commerce_competitor_candidates WHERE id = g.holder_id OFFSET 0
+        ) c
+        WHERE c.workspace_id = ${ws} AND c.project_id = ${project} ${competitorInCategory}`
       : NOTHING;
   const ownedInCategory = category ? sql`AND ${inCategory(OWNED_PRODUCT)}` : NOTHING;
   const listedState = source === 'archived' ? 'archived' : 'active';
@@ -313,41 +352,6 @@ export function holderRows(
       ${competitors}`;
 }
 
-function revenueRows(scope: CommerceScope, query: ProductQuery) {
-  const ws = scope.workspaceId,
-    project = scope.projectId,
-    days = query.windowDays;
-  const until = query.until ? sql`AND d.reporting_date <= ${query.until}::date` : NOTHING;
-  return sql`
-    revenue_window AS MATERIALIZED (
-      SELECT max(d.reporting_date) AS end_day, max(d.reporting_date) - ${days - 1}::int AS start_day
-      FROM ga4_item_revenue_days d
-      WHERE d.workspace_id = ${ws} AND d.project_id = ${project} AND d.complete ${until}
-    ),
-    revenue_days AS MATERIALIZED (
-      SELECT CASE WHEN count(*) FILTER (WHERE d.complete) = ${days}
-                   AND count(DISTINCT d.currency_code) = 1 AND bool_and(d.currency_code IS NOT NULL)
-                   AND sum(d.item_rows) > 0
-              THEN min(d.currency_code) END AS currency
-      FROM revenue_window w
-      JOIN ga4_item_revenue_days d ON d.workspace_id = ${ws} AND d.project_id = ${project}
-        AND d.reporting_date BETWEEN w.start_day AND w.end_day
-    ),
-    sku_owners AS MATERIALIZED (
-      SELECT s.sku, (array_agg(s.product_id))[1] AS product_id
-      FROM (
-        SELECT p.id AS product_id, p.sku FROM commerce_products p
-        WHERE p.workspace_id = ${ws} AND p.project_id = ${project} AND coalesce(p.sku, '') <> ''
-        UNION
-        SELECT p.id, v.value ->> 'sku' FROM commerce_products p
-        CROSS JOIN LATERAL jsonb_array_elements(p.variants) v
-        WHERE p.workspace_id = ${ws} AND p.project_id = ${project}
-          AND coalesce(v.value ->> 'sku', '') <> ''
-      ) s
-      GROUP BY s.sku HAVING count(DISTINCT s.product_id) = 1
-    )`;
-}
-
 export async function productMetrics(db: Database, scope: CommerceScope, query: ProductQuery) {
   const slotsInScope = scopedSlots(scope, query);
   const { cursor: _cursor, limit: _limit, ...rest } = query;
@@ -360,12 +364,13 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
     ? sql`AND (h.name ILIKE ${search} OR h.brand ILIKE ${search} OR h.url ILIKE ${search})`
     : NOTHING;
   const holderFilter = query.holder ? sql`AND ${query.holder}::uuid = ANY(h.members)` : NOTHING;
-  const issuesFilter = query.issues === 'with_issues' ? sql`AND mi.issues > 0` : NOTHING;
+  const issuesFilter = query.issues === 'with_issues' ? sql`AND h.merchant_issues > 0` : NOTHING;
   const merchantLimit = query.allMerchants ? null : policy.commerce.products.merchant_limit;
   const afterCursor = position
     ? sql`WHERE (k.sort_key, k.name_key, k.holder_id)
               > (${position.sortKey}::float8, ${position.name}, ${position.id}::uuid)`
     : NOTHING;
+  const appears = sql`k.appearances > 0`;
   const result = await sql<unknown>`
     WITH ${slotsInScope},
     ${merchantIssueCounts(scope)},
@@ -391,17 +396,23 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
     ${revenueRows(scope, query)},
     holders AS (${holderRows(scope, query)}),
     filtered AS (
-      SELECT h.*, lower(h.name) AS name_key,
-             coalesce(m.appearances, 0) AS appearances,
-             coalesce(m.ordered, 0) AS ordered_appearances,
-             m.position,
-             CASE WHEN e.n > 0 THEN coalesce(m.appearances, 0)::float8 / e.n END AS visibility,
-             CASE WHEN m.ordered > 0 THEN m.wins::float8 / m.ordered END AS win_rate,
-             mi.issues AS merchant_issues
-      FROM holders h CROSS JOIN executions e
-      LEFT JOIN slot_metrics m ON m.holder_id = h.holder_id
-      LEFT JOIN merchant_issues mi ON mi.product_id = h.holder_id AND h.kind = 'owned'
-      WHERE true ${searchFilter} ${holderFilter} ${issuesFilter}
+      SELECT h.kind, h.holder_id, h.name, h.brand, h.url, h.catalog_price, h.catalog_price_max,
+             h.catalog_list_price, h.catalog_currency, lower(h.name) AS name_key,
+             coalesce(h.appearances, 0) AS appearances,
+             coalesce(h.ordered, 0) AS ordered_appearances,
+             h.position,
+             CASE WHEN e.n > 0 THEN coalesce(h.appearances, 0)::float8 / e.n END AS visibility,
+             CASE WHEN h.ordered > 0 THEN h.wins::float8 / h.ordered END AS win_rate,
+             h.merchant_issues
+      -- Full joins read each side once, also right after a first import, while the statistics
+      -- count its rows as one and a left join would read a side again for every product.
+      FROM (SELECT h.*, m.appearances, m.ordered, m.wins, m.position,
+                   CASE WHEN h.kind = 'owned' THEN mi.issues END AS merchant_issues
+            FROM holders h
+            FULL JOIN slot_metrics m ON m.holder_id = h.holder_id
+            FULL JOIN merchant_issues mi ON mi.product_id = h.holder_id OFFSET 0) h
+      CROSS JOIN executions e
+      WHERE h.holder_id IS NOT NULL ${searchFilter} ${holderFilter} ${issuesFilter}
     ),
     keyed AS (SELECT f.*, ${SORT_KEYS[query.sort]} AS sort_key FROM filtered f)
     SELECT e.n AS executions, (SELECT count(*)::int FROM filtered) AS total,
@@ -416,6 +427,7 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
              rating.median AS rating_median, rating.reviews AS rating_reviews,
              merch.merchants, cats.category_ids,
              feed.gtin AS feed_gtin, feed.brand AS feed_brand,
+             feed.rating AS catalog_rating, feed.reviews AS catalog_reviews,
              feed.description_chars AS feed_description_chars,
              feed.category_depth AS feed_category_depth, feed.image_count AS feed_image_count,
              rev.ai_revenue, k.merchant_issues
@@ -425,7 +437,7 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
       LEFT JOIN LATERAL (
         SELECT coalesce(nullif(k.catalog_currency, ''), (
           SELECT pq.currency FROM priced pq
-          WHERE pq.holder_id = k.holder_id AND pq.currency <> ''
+          WHERE ${appears} AND pq.holder_id = k.holder_id AND pq.currency <> ''
           GROUP BY pq.currency ORDER BY count(*) DESC, pq.currency LIMIT 1), '') AS currency
       ) cur ON true
       LEFT JOIN LATERAL (
@@ -433,35 +445,30 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
                  FILTER (WHERE pq.currency = cur.currency AND cur.currency <> '') AS median,
                count(*) FILTER (WHERE pq.currency = cur.currency AND cur.currency <> '')::int AS quoted,
                count(*) FILTER (WHERE pq.currency <> cur.currency OR cur.currency = '')::int AS other
-        FROM priced pq WHERE pq.holder_id = k.holder_id
+        FROM priced pq WHERE ${appears} AND pq.holder_id = k.holder_id
       ) price ON true
       LEFT JOIN LATERAL (
         SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY r.rating) AS median,
                max(r.reviews)::int AS reviews
-        FROM rated r WHERE r.holder_id = k.holder_id
+        FROM rated r WHERE ${appears} AND r.holder_id = k.holder_id
       ) rating ON true
       LEFT JOIN LATERAL (
         SELECT coalesce(json_agg(json_build_object('name', mc.name, 'domain', mc.domain, 'count', mc.n)
                                  ORDER BY mc.n DESC, mc.name), '[]'::json) AS merchants
-        FROM (SELECT * FROM merchant_counts mc WHERE mc.holder_id = k.holder_id
+        FROM (SELECT * FROM merchant_counts mc WHERE ${appears} AND mc.holder_id = k.holder_id
               ORDER BY mc.n DESC, mc.name LIMIT ${merchantLimit}) mc
       ) merch ON true
       LEFT JOIN LATERAL (
         SELECT coalesce(array_agg(m.category_id::text ORDER BY m.category_id), '{}') AS category_ids
-        FROM commerce_product_categories m
+        FROM (${categoriesOf(sql`k.holder_id`)}) m
         JOIN commerce_categories c ON c.id = m.category_id AND c.workspace_id = m.workspace_id
-        WHERE m.workspace_id = ${ws} AND m.project_id = ${project}
-          AND m.product_id = k.holder_id AND c.normalized_name <> ${UNCATEGORIZED_KEY}
+        WHERE m.workspace_id = ${ws} AND m.project_id = ${project} AND c.normalized_name <> ${UNCATEGORIZED_KEY}
       ) cats ON true
       ${feedLateral(scope)}
       LEFT JOIN LATERAL (
-        SELECT CASE WHEN k.kind = 'owned' AND rd.currency IS NOT NULL AND bool_or(so.sku IS NOT NULL)
-                    THEN coalesce(sum(r.ai_item_revenue), 0) END AS ai_revenue
-        FROM revenue_days rd CROSS JOIN revenue_window w
-        LEFT JOIN sku_owners so ON so.product_id = k.holder_id
-        LEFT JOIN ga4_item_revenue_daily r ON r.workspace_id = ${ws} AND r.project_id = ${project}
-          AND r.item_id = so.sku AND r.reporting_date BETWEEN w.start_day AND w.end_day
-        GROUP BY rd.currency
+        SELECT pr.amount AS ai_revenue FROM product_revenue pr
+        WHERE k.kind = 'owned' AND pr.product_id = k.holder_id
+          AND (SELECT currency FROM revenue_days) IS NOT NULL
       ) rev ON true
       ORDER BY k.sort_key, k.name_key, k.holder_id
     ) page ON true
@@ -506,6 +513,10 @@ export async function productMetrics(db: Database, scope: CommerceScope, query: 
               list: row.catalog_list_price,
               currency: row.catalog_currency ?? '',
             },
+      catalog_rating:
+        row.catalog_rating === null
+          ? null
+          : { value: row.catalog_rating, reviews: row.catalog_reviews },
       merchants: row.merchants ?? [],
       feed: feedSignals(row),
       ai_revenue: row.ai_revenue,

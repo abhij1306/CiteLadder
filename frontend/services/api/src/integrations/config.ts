@@ -41,6 +41,8 @@ export function integrationSettings(env: SettingSource = process.env) {
   if (settings.retry_max_delay_seconds < settings.retry_base_delay_seconds) {
     throw new ConfigError('Integration maximum retry delay must cover the base delay');
   }
+  if (settings.sync_backfill_queued_bytes >= settings.sync_backfill_stored_bytes_per_day)
+    throw new ConfigError('The daily history volume must fit one queued import');
   return settings;
 }
 

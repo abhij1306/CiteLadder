@@ -17,7 +17,7 @@ const DRAWER_PANE =
 
 export function DrawerNav({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <div className="border-rule phone:border-e-0 phone:border-b py-panel-inset border-e px-3">
+    <div className="border-rule desktop:border-e desktop:border-b-0 desktop:py-panel-inset desktop:ps-4 desktop:pe-2 border-b px-3">
       {children}
     </div>
   );
@@ -42,13 +42,20 @@ const DRAWER_WIDTH = {
   rail: 'rail',
 } as const satisfies Record<string, OverlayWidth>;
 
+function focusFirstField(event: Event) {
+  if (!(event.target instanceof HTMLElement)) return;
+  const field = event.target.querySelector<HTMLElement>('textarea:not(:disabled)');
+  if (!field) return;
+  event.preventDefault();
+  field.focus();
+}
+
 export function Drawer({
   open,
   onOpenChange,
   title,
   eyebrow,
   description,
-  actions,
   children,
   footer,
   body = 'scroll',
@@ -56,13 +63,13 @@ export function Drawer({
   side = 'right',
   hideHeader = false,
   width = 'narrow',
+  focusField = false,
 }: Readonly<{
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: ReactNode;
   eyebrow?: string;
   description?: ReactNode;
-  actions?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   body?: 'scroll' | 'dock';
@@ -70,13 +77,15 @@ export function Drawer({
   side?: 'left' | 'right';
   hideHeader?: boolean;
   width?: keyof typeof DRAWER_WIDTH;
+  focusField?: boolean;
 }>) {
   const returnFocus = useReturnFocus(open);
-  const closeButton = <OverlayClose label={closeLabel} box="fixed" />;
   const close = hideHeader ? (
-    <span className="z-base absolute top-4 right-4 flex">{closeButton}</span>
+    <span className="z-base absolute top-3 right-1 flex">
+      <OverlayClose label={closeLabel} box="fixed" shape="icon" />
+    </span>
   ) : (
-    closeButton
+    <OverlayClose label={closeLabel} box="fixed" />
   );
 
   return (
@@ -86,13 +95,13 @@ export function Drawer({
       placement={side}
       width={side === 'right' ? DRAWER_WIDTH[width] : null}
       described={Boolean(description)}
+      onOpenAutoFocus={focusField ? focusFirstField : undefined}
       onCloseAutoFocus={returnFocus}
     >
       <DrawerHeader
         title={title}
         eyebrow={eyebrow}
         description={description}
-        actions={actions}
         hidden={hideHeader}
         close={close}
       />
@@ -114,14 +123,12 @@ function DrawerHeader({
   title,
   eyebrow,
   description,
-  actions,
   hidden,
   close,
 }: Readonly<{
   title: ReactNode;
   eyebrow?: string;
   description?: ReactNode;
-  actions?: ReactNode;
   hidden: boolean;
   close: ReactNode;
 }>) {
@@ -151,10 +158,7 @@ function DrawerHeader({
           </DialogPrimitive.Description>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
-        {actions}
-        {close}
-      </div>
+      <div className="flex shrink-0 items-center gap-2">{close}</div>
     </header>
   );
 }

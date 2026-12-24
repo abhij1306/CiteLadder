@@ -8,6 +8,7 @@ import { reviewBody } from '../src/routes/search-intelligence-contracts.ts';
 import { createSecretCipher } from '../src/integrations/fernet.ts';
 import { WorkspaceScope } from '../src/db/workspace-scope.ts';
 import { loadWorkerSettings } from '../src/config/analytics.ts';
+import { recordingRows } from './query-rows.ts';
 import { testDatabase } from './support.ts';
 import { workspaceTaskIds } from './analytics-drain.ts';
 import { VisibilityFixtures } from './visibility-fixtures.ts';
@@ -25,7 +26,7 @@ afterAll(async () => {
   await fixtures.cleanup();
   await db.destroy();
 });
-async function run() {
+async function run(depth = 2) {
   const t = await fixtures.tenant({ websiteUrl: 'https://www.example.com' }),
     at = new Date(),
     connectionId = randomUUID();
@@ -59,15 +60,15 @@ async function run() {
     scope,
     t.userId,
     'review',
-    reviewBody.parse({ datasets: [{ kind: 'ranking_keywords', depth: 2 }] }),
+    reviewBody.parse({ datasets: [{ kind: 'ranking_keywords', depth }] }),
     key,
   );
   await confirmRun(db, scope, review.id);
   return { ...t, runId: review.id };
 }
-async function worker(t: { workspaceId: string }, send: typeof fetch) {
+async function worker(t: { workspaceId: string }, send: typeof fetch, on = db) {
   const taskIds = await workspaceTaskIds(db, t.workspaceId, 'search_intelligence_acquisition');
-  return new AnalyticsWorker(db, loadWorkerSettings(), {
+  return new AnalyticsWorker(on, loadWorkerSettings(), {
     executors: {
       search_intelligence_acquisition: acquisitionExecutor({ send, env: { ENCRYPTION_KEY: key } }),
     },
@@ -113,6 +114,30 @@ describe('native research acquisition worker', () => {
       .where('task_kind', '=', 'opportunity_refresh')
       .executeTakeFirstOrThrow();
     expect(refresh.payload).toMatchObject({ trigger_kind: 'search_intelligence_dataset' });
+  });
+  it('leaves a finished dataset without stepping through its remaining pages', async () => {
+    const t = await run(20_000);
+    let sent = 0;
+    const recorder = recordingRows(db);
+    const w = await worker(
+      t,
+      async () => {
+        sent++;
+        return receipt();
+      },
+      recorder.db,
+    );
+    await w.runOnce();
+    expect(sent).toBe(1);
+    expect(
+      await db
+        .selectFrom('search_intelligence_runs')
+        .select(['status', 'planned_calls', 'completed_calls'])
+        .where('id', '=', t.runId)
+        .executeTakeFirst(),
+    ).toEqual({ status: 'succeeded', planned_calls: 20, completed_calls: 1 });
+    expect(recorder.reads('call_plan')).toBe(1);
+    expect(recorder.reads('account_identity')).toBeLessThan(10);
   });
   it('parks explicit rate limits without spending the queue retry budget', async () => {
     const t = await run();

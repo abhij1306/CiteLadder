@@ -1,5 +1,7 @@
 {
   "selection_max_runs": 100,
+  "range_page_runs": 50,
+  "range_max_runs": 2000,
   "fanout_projection_version": "fanout-1",
   "evidence_default_limit": 100,
   "evidence_max_limit": 500,
@@ -7,6 +9,7 @@
   "prompt_answers_max_limit": 100,
   "source_movers_default_limit": 5,
   "source_movers_max_limit": 20,
+  "source_series_chart_lines": 4,
   "source_url_max_prompts": 50,
   "source_url_max_brands": 12,
   "ads_advertisers_limit": 50,

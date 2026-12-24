@@ -41,6 +41,7 @@ export type Mention = {
 
 export type PerceptionAnswer = {
   auditId: string;
+  launchedAt?: string;
   executionId: string;
   observedAt: string;
   logicalEngine: string;
@@ -311,7 +312,7 @@ function recommended(answers: readonly PerceptionAnswer[]) {
   };
 }
 
-export function runPoints<A extends { auditId: string; observedAt: string }>(
+export function runPoints<A extends { auditId: string; launchedAt?: string; observedAt: string }>(
   answers: readonly A[],
   identity: (first: A) => string,
 ) {
@@ -328,7 +329,11 @@ export function runPoints<A extends { auditId: string; observedAt: string }>(
   let previous: string | null = null;
   return [...runs]
     .map(([auditId, run]) => ({ auditId, ...run }))
-    .sort((a, b) => compareText(a.completedAt, b.completedAt) || compareText(a.auditId, b.auditId))
+    .sort(
+      (a, b) =>
+        compareText(a.first.launchedAt ?? a.completedAt, b.first.launchedAt ?? b.completedAt) ||
+        compareText(a.auditId, b.auditId),
+    )
     .map((run) => {
       const key = identity(run.first);
       const comparable = previous === null || previous === key;
@@ -351,6 +356,7 @@ export function perceptionTrend(answers: readonly PerceptionAnswer[]) {
     const brand = rows.flatMap((row) => row.mentions.filter((mention) => mention.isBrand));
     return {
       audit_id: auditId,
+      created_at: first.launchedAt,
       completed_at: completedAt,
       score: score(brand),
       mentions: brand.length,

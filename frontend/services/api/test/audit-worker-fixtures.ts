@@ -13,7 +13,7 @@ import { finalizeAudit } from '../src/audits/finalization.ts';
 import { createConnection } from '../src/providers/connections.ts';
 import { createConnectionInput } from '../src/providers/inputs.ts';
 import { probeConnection } from '../src/providers/probes.ts';
-import { dataforseoSecretIdentity } from '../src/providers/dataforseo-identity.ts';
+import { dataforseoSecretIdentity } from '../src/providers/credential-identity.ts';
 import { record } from '../src/db/json.ts';
 
 export function auditWorkerHarness() {
@@ -139,6 +139,7 @@ export function auditWorkerHarness() {
     send: typeof fetch,
     settings = runtime,
     now?: () => Date,
+    projections: Partial<ConstructorParameters<typeof AuditWorker>[3]> = {},
   ) {
     return new AuditWorker(
       db,
@@ -147,6 +148,7 @@ export function auditWorkerHarness() {
       {
         execution: deriveExecution,
         finalize: (workspaceId, auditId) => finalizeAudit(db, workspaceId, auditId, async () => {}),
+        ...projections,
       },
       { owner: 'worker', taskScope: scope, send, ...(now ? { now } : {}) },
     );

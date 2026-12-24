@@ -106,6 +106,41 @@ describe('SiteHealthScreen — Website tab deep links', () => {
     expect(asked[0]).toBe(earlier);
   });
 
+  it('shows current links and changes whatever crawl the address names', async () => {
+    setSearch(`tab=changes&crawl_id=33333333-3333-4333-8333-333333333333`);
+    const asked: (string | null)[] = [];
+    mockRoutes();
+    mswServer.use(
+      http.get(`/api/v1/projects/${PROJECT}/site-health`, ({ request }) => {
+        asked.push(new URL(request.url).searchParams.get('crawl_id'));
+        return HttpResponse.json({ ...finishedDashboard(), crawl: crawl({ status: 'completed' }) });
+      }),
+    );
+    renderScreen();
+
+    expect(await screen.findByText(/^Latest crawl · /u)).toBeInTheDocument();
+    expect(asked).toEqual([null]);
+    await userEvent.click(screen.getByRole('tab', { name: 'Pages' }));
+    expect(await screen.findByText(/^Selected crawl · /u)).toBeInTheDocument();
+  });
+
+  it('offers the latest crawl when the address names one this project does not have', async () => {
+    setSearch('crawl_id=33333333-3333-4333-8333-333333333333');
+    mockRoutes();
+    mswServer.use(
+      http.get(`/api/v1/projects/${PROJECT}/site-health`, ({ request }) =>
+        new URL(request.url).searchParams.has('crawl_id')
+          ? HttpResponse.json({ error: { code: 'not_found', message: 'gone' } }, { status: 404 })
+          : HttpResponse.json(finishedDashboard()),
+      ),
+    );
+    renderScreen();
+
+    expect(await screen.findByRole('heading', { name: 'That crawl is unavailable' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Show the latest crawl' }));
+    expect(await screen.findByTestId('site-health-canonical')).toBeInTheDocument();
+  });
+
   it('keeps a tab the reader picked while a new crawl starts', async () => {
     const user = userEvent.setup();
     const started: unknown[] = [];

@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 
@@ -68,9 +69,12 @@ function compareLabel(selection: RangeSelection): string {
   );
 }
 
-function evidenceAvailability(data: PerformanceDashboard, readiness: ProjectReadiness | undefined) {
+function evidenceAvailability(
+  data: PerformanceDashboard,
+  readiness: Readonly<{ data: ProjectReadiness | undefined; isError: boolean }>,
+) {
   const { totals, snapshot_id: snapshotId } = data.selected;
-  const bingConnected = readiness?.providers.includes('bing') ?? false;
+  const bingConnected = readiness.data?.providers.includes('bing') ?? readiness.isError;
   const hasSearchConsoleTotals = totals.clicks !== null || totals.impressions !== null;
   const hasSearchConsoleDimensions = [
     data.dimension_counts.query,
@@ -218,15 +222,13 @@ function performanceControls({
   onSelectRange,
   onOpenDialog,
   onReset,
-  windowLabel,
-  latestDate,
+  data,
 }: Readonly<{
   selection: RangeSelection;
   onSelectRange: (selection: RangeSelection) => void;
   onOpenDialog: (tab: 'filter' | 'compare') => void;
   onReset: () => void;
-  windowLabel: string;
-  latestDate: string | null;
+  data: PerformanceDashboard | null;
 }>): FilterBarProps {
   return {
     view: (
@@ -239,7 +241,12 @@ function performanceControls({
         onReset={onReset}
       />
     ),
-    status: <PerformanceWindowCaption label={windowLabel} latestDate={latestDate} />,
+    status: data && (
+      <PerformanceWindowCaption
+        label={describeWindow(data.selected)}
+        latestDate={data.coverage.latest_date}
+      />
+    ),
   };
 }
 
@@ -247,6 +254,15 @@ function answeredNoConnections(
   read: Readonly<{ isSuccess: boolean; data: readonly unknown[] | undefined }>,
 ): boolean {
   return read.isSuccess && read.data?.length === 0;
+}
+
+function dialogHistory(data: PerformanceDashboard | undefined) {
+  if (!data) return { coverage: { earliest: null, latest: null }, yearOverYearAvailable: true };
+  const { earliest_date: earliest, latest_date: latest, covered_days: days } = data.coverage;
+  return {
+    coverage: { earliest, latest },
+    yearOverYearAvailable: canCompareYearOverYear(days, windowLength(data.selected) || 1),
+  };
 }
 
 function idleSync(sync: ReturnType<typeof usePerformanceSync>) {
@@ -279,48 +295,58 @@ export function PerformanceScreen() {
   const readiness = useProjectReadiness();
   const projection = useRangeProjection(scope, dashboard.data);
 
-  if (dashboard.isError)
+  const data = isUnread(dashboard) ? undefined : dashboard.data;
+  const filters = performanceControls({
+    selection,
+    onSelectRange: setSelection,
+    onOpenDialog: (tab) => {
+      setDialogTab(tab);
+      setDialogOpen(true);
+    },
+    onReset: resetFilters,
+    data: data ?? null,
+  });
+  const rangeDialog = (
+    <DateRangeDialog
+      open={dialogOpen}
+      onOpenChange={setDialogOpen}
+      initialTab={dialogTab}
+      selection={selection}
+      onApply={setSelection}
+      {...dialogHistory(data)}
+    />
+  );
+  if (isUnread(dashboard))
     return (
-      <ReportPage>
+      <ReportPage filters={filters}>
         <StateBlock
           kind="error"
           {...readErrorProps(dashboard)}
           fallback="Couldn't load performance data. The request failed or timed out."
           title="Couldn't load performance data"
         />
+        {rangeDialog}
       </ReportPage>
     );
-  if (!dashboard.data) return <PerformanceLoading />;
+  if (!data) return <PerformanceLoading />;
 
-  const data = dashboard.data;
   const refreshing = dashboard.isPlaceholderData || projection.projecting;
   const selectedWindow = data.selected;
   const comparisonWindow = data.comparison;
   const selectedLabel = describeWindow(selectedWindow);
   const comparisonLabel = compareLabel(selection);
   const series = chartSeries(selectedWindow, comparisonWindow, activeMetrics);
-  const evidence = evidenceAvailability(data, readiness.data);
+  const evidence = evidenceAvailability(data, readiness);
   const coverage = performanceCoverage(data, evidence);
   const syncAction = (
     <PerformanceActions noConnections={answeredNoConnections(connections)} sync={sync} />
   );
 
   return (
-    <ReportPage
-      actions={coverage.firstUse ? undefined : syncAction}
-      filters={performanceControls({
-        selection,
-        onSelectRange: setSelection,
-        onOpenDialog: (tab) => {
-          setDialogTab(tab);
-          setDialogOpen(true);
-        },
-        onReset: resetFilters,
-        windowLabel: selectedLabel,
-        latestDate: data.coverage.latest_date,
-      })}
-    >
+    <ReportPage actions={coverage.firstUse ? undefined : syncAction} filters={filters}>
       <>
+        <StaleNotice read={dashboard} subject="performance data" />
+        <StaleNotice read={readiness} subject="data readiness" />
         <DataSourceSetup
           required={['gsc']}
           optional={['ga4', 'bing']}
@@ -330,7 +356,9 @@ export function PerformanceScreen() {
           }}
           whenReady={coverage.firstUse ? <FirstUseEmptyState action={syncAction} /> : null}
         />
-        {readiness.isError ? null : <ReadinessLadder data={readiness.data} sync={idleSync(sync)} />}
+        {isUnread(readiness) ? null : (
+          <ReadinessLadder data={readiness.data} sync={idleSync(sync)} />
+        )}
 
         <PerformanceNotice
           messages={performanceNotices({
@@ -339,7 +367,8 @@ export function PerformanceScreen() {
             projectionFailed: projection.failure !== null,
             selectedMissing: coverage.selectedMissing,
             comparisonMissing: coverage.comparisonMissing,
-            readinessFailed: readiness.isError,
+            readinessFailed: isUnread(readiness),
+            oversized: data.coverage.oversized_window,
           })}
         />
 
@@ -388,21 +417,7 @@ export function PerformanceScreen() {
             />
           </>
         )}
-        <DateRangeDialog
-          open={dialogOpen}
-          onOpenChange={setDialogOpen}
-          initialTab={dialogTab}
-          selection={selection}
-          onApply={setSelection}
-          coverage={{
-            earliest: data.coverage.earliest_date,
-            latest: data.coverage.latest_date,
-          }}
-          yearOverYearAvailable={canCompareYearOverYear(
-            data.coverage.covered_days,
-            windowLength(selectedWindow) || 1,
-          )}
-        />
+        {rangeDialog}
       </>
     </ReportPage>
   );

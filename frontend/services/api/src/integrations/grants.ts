@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import { sql } from 'kysely';
 
 import { insightsRefresh } from '../config/ai-traffic.ts';
 import type { Database } from '../db/database.ts';
 import { ApiError, notFound } from '../errors.ts';
+import { projectLive } from '../projects/live.ts';
 import { enqueueCoalesced } from '../queue/enqueue.ts';
 import { integrationSettings } from './config.ts';
 import { recordIntegrationEvents, recordRetiredMappings } from './events.ts';
+import { cancelRetiredRuns } from './sync.ts';
 
 export async function disconnectConnection(
   db: Database,
@@ -56,8 +59,13 @@ export async function disconnectConnection(
           .where('workspace_id', '=', workspaceId)
           .where('grant_id', '=', grant.id),
       )
-      .returning('project_id')
+      .returning(['id', 'project_id'])
       .execute();
+    await cancelRetiredRuns(trx, {
+      workspaceId,
+      mappingIds: retired.map((row) => row.id),
+      at: now,
+    });
     for (const projectId of new Set(retired.map((row) => row.project_id)))
       await enqueueCoalesced(trx, { ...insightsRefresh, workspaceId, projectId }); // NOSONAR
     await recordIntegrationEvents(trx, [
@@ -75,6 +83,7 @@ export async function disconnectConnection(
 }
 
 export function pendingRevocations(db: Database, limit: number) {
+  const retryBefore = new Date(Date.now() - integrationSettings().revocation_retry_seconds * 1000);
   return db
     .selectFrom('integration_oauth_grants')
     .select(['id', 'workspace_id'])
@@ -82,6 +91,18 @@ export function pendingRevocations(db: Database, limit: number) {
     .where((eb) =>
       eb.or([eb('refresh_claim_id', 'is', null), eb('refresh_claim_expires_at', '<=', new Date())]),
     )
+    .where(({ not, exists, selectFrom }) =>
+      not(
+        exists(
+          selectFrom('integration_events')
+            .select('integration_events.id')
+            .whereRef('integration_events.grant_id', '=', 'integration_oauth_grants.id')
+            .where('integration_events.event_type', '=', 'integration.revoke_failed')
+            .where('integration_events.created_at', '>', retryBefore),
+        ),
+      ),
+    )
+    .orderBy('updated_at')
     .limit(limit)
     .execute();
 }
@@ -209,7 +230,32 @@ function activeStoreMapping(db: Database, workspaceId: string, storeHash: string
     .where('workspace_id', '=', workspaceId)
     .where('provider', '=', 'bigcommerce')
     .where('property_ref', '=', storeHash)
-    .where('status', '=', 'active');
+    .where('status', '=', 'active')
+    .where(projectLive('integration_property_mappings.project_id'));
+}
+
+export async function releaseDeletedProperty(
+  trx: Database,
+  workspaceId: string,
+  property: { provider: string; ref: string },
+) {
+  const now = new Date();
+  const released = await trx
+    .updateTable('integration_property_mappings')
+    .set({ status: 'disabled', updated_at: now })
+    .where('workspace_id', '=', workspaceId)
+    .where('provider', '=', property.provider)
+    .where('property_ref', '=', property.ref)
+    .where('status', '=', 'active')
+    .where(sql<boolean>`not ${projectLive('integration_property_mappings.project_id')}`)
+    .returning(['id', 'connection_id', 'provider', 'property_ref', 'project_id'])
+    .execute();
+  await cancelRetiredRuns(trx, {
+    workspaceId,
+    mappingIds: released.map((row) => row.id),
+    at: now,
+  });
+  await recordRetiredMappings(trx, workspaceId, released, now);
 }
 
 const ownedElsewhere = () =>
@@ -241,6 +287,7 @@ export async function linkCatalogStore(trx: Database, scope: Scope, storeHash: s
     throw new ApiError(422, 'Reconnect the BigCommerce store in Settings', {
       code: 'grant_auth_failed',
     });
+  await releaseDeletedProperty(trx, scope.workspaceId, { provider: 'bigcommerce', ref: storeHash });
   const owner = await activeStoreMapping(trx, scope.workspaceId, storeHash)
     .forUpdate()
     .executeTakeFirst();
@@ -256,6 +303,11 @@ export async function linkCatalogStore(trx: Database, scope: Scope, storeHash: s
     .where('status', '=', 'active')
     .returning(['id', 'connection_id', 'provider', 'property_ref', 'project_id'])
     .execute();
+  await cancelRetiredRuns(trx, {
+    workspaceId: scope.workspaceId,
+    mappingIds: retired.map((row) => row.id),
+    at: now,
+  });
   await recordRetiredMappings(trx, scope.workspaceId, retired, now);
   await trx
     .insertInto('integration_property_mappings')

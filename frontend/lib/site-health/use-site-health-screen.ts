@@ -47,6 +47,21 @@ export function pagePreviewQuery(workspaceId: string, dashboard: SiteHealthDashb
   );
 }
 
+function useStartFailure(
+  { isError, submittedAt }: Readonly<{ isError: boolean; submittedAt: number }>,
+  { crawl, active }: Readonly<{ crawl: SiteCrawl | null; active: boolean }>,
+) {
+  const crawlId = crawl?.id ?? null;
+  const [replaced, setReplaced] = useState<{ crawlId: string | null } | null>(null);
+  const [answered, setAnswered] = useState(0);
+  if (isError && active && answered !== submittedAt) setAnswered(submittedAt);
+  const told = active || answered === submittedAt;
+  return {
+    startFailed: isError && !told && (replaced === null || replaced.crawlId === crawlId),
+    pressedOver: (latest: boolean) => setReplaced(latest ? { crawlId } : null),
+  };
+}
+
 /**
  * Data orchestration for the Site Health screen (Slice 7).
  *
@@ -63,13 +78,14 @@ export function pagePreviewQuery(workspaceId: string, dashboard: SiteHealthDashb
  * running their own 4s timer over the same crawl produced overlapping refetches
  * that resolved out of order, so panels rendered state from different moments.
  */
-export function useSiteHealthScreen() {
+export function useSiteHealthScreen({ currentOnly = false }: { currentOnly?: boolean } = {}) {
   const { workspaceId, projectId } = useProjectScope();
   const requestScope = { workspaceId, projectId };
   const [exportError, setExportError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
 
-  const [pinnedCrawlId, setPinnedCrawlId] = useUrlState('crawl_id', optionalStringUrlCodec);
+  const [namedCrawlId, setNamedCrawlId] = useUrlState('crawl_id', optionalStringUrlCodec);
+  const pinnedCrawlId = currentOnly ? null : namedCrawlId;
   const dashboardQuery = useLiveCrawlDashboard(requestScope, pinnedCrawlId ?? undefined);
 
   const crawl: SiteCrawl | null = dashboardQuery.data?.crawl ?? null;
@@ -92,9 +108,12 @@ export function useSiteHealthScreen() {
 
   const createMutation = useMutation(siteHealthMutations.createCrawl(workspaceId));
   const cancelMutation = useMutation(siteHealthMutations.cancelCrawl(requestScope));
+  const showLatest = () => setNamedCrawlId(null, 'replace');
+  const { startFailed, pressedOver } = useStartFailure(createMutation, { crawl, active });
   const startCrawl = (input?: StartCrawlInput) => {
     const variables = input ?? { project_id: projectId };
-    setPinnedCrawlId(null, 'replace');
+    pressedOver(pinnedCrawlId === null);
+    showLatest();
     createAttemptRef.current += 1;
     const token = createAttemptRef.current;
     setStarting({ projectId: variables.project_id, crawlId: null, token });
@@ -132,12 +151,15 @@ export function useSiteHealthScreen() {
   return {
     dashboardQuery,
     crawl,
+    selected: pinnedCrawlId !== null,
+    showLatest,
     active,
     stalled,
     phase,
     inventoryMode,
     startPending,
     createMutation,
+    startFailed,
     cancelMutation,
     startCrawl,
     retryStart,

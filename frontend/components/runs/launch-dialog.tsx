@@ -20,14 +20,13 @@ import { useConfiguredEngines } from '@/lib/runs/use-configured-engines';
 import { LaunchDialogView } from './launch-dialog-view';
 
 function fixedPromptSelection(
-  fixedPromptSetId: string | undefined,
   fixedPromptIds: string[] | undefined,
   promptSelectionLabel: string | undefined,
 ) {
   const count = fixedPromptIds?.length ?? 0;
   const noun = count === 1 ? 'prompt' : 'prompts';
   return {
-    locked: count > 0 || Boolean(fixedPromptSetId),
+    locked: count > 0,
     label: promptSelectionLabel ?? (count ? `${count} selected ${noun}` : undefined),
   };
 }
@@ -35,20 +34,17 @@ function fixedPromptSelection(
 function batchSelection({
   promptSets,
   selectedPromptSetId,
-  fixedPromptSetId,
   fixedPromptIds,
   batchIndex,
   locked,
 }: Readonly<{
   promptSets: PromptSet[] | undefined;
   selectedPromptSetId: string | null;
-  fixedPromptSetId: string | undefined;
   fixedPromptIds: string[] | undefined;
   batchIndex: number | null;
   locked: boolean;
 }>) {
-  const effectivePromptSetId =
-    fixedPromptSetId ?? selectedPromptSetId ?? mainPromptSet(promptSets ?? [])?.id ?? null;
+  const effectivePromptSetId = selectedPromptSetId ?? mainPromptSet(promptSets ?? [])?.id ?? null;
   const set = promptSets?.find((item) => item.id === effectivePromptSetId);
   const batches = locked ? [] : promptBatches(auditablePrompts(set));
   const selectedBatch = batchIndex === null ? undefined : batches[batchIndex];
@@ -66,7 +62,6 @@ export function LaunchDialog({
   onOpenChange,
   projectId,
   onLaunched,
-  fixedPromptSetId,
   fixedPromptIds,
   promptSelectionLabel,
   auditScope = 'brand',
@@ -75,7 +70,6 @@ export function LaunchDialog({
   onOpenChange: (open: boolean) => void;
   projectId: string;
   onLaunched?: (audit: Audit) => void;
-  fixedPromptSetId?: string;
   fixedPromptIds?: string[];
   promptSelectionLabel?: string;
   auditScope?: 'brand' | 'commerce';
@@ -88,14 +82,9 @@ export function LaunchDialog({
   const { configuredEngines, enginesReady, catalog } = useConfiguredEngines(open, workspaceId);
   // One contract, derived from the same values the payload is built from:
   // `fixedPromptIds` wins in `buildLaunchPayload`, so it must also lock the
-  // field and name the selection. Locking only on `fixedPromptSetId` left the
-  // commerce caller showing an editable prompt-set select whose value the
-  // payload ignored.
-  const fixedSelection = fixedPromptSelection(
-    fixedPromptSetId,
-    fixedPromptIds,
-    promptSelectionLabel,
-  );
+  // field and name the selection. Otherwise the commerce caller would show an
+  // editable prompt-set select whose value the payload ignores.
+  const fixedSelection = fixedPromptSelection(fixedPromptIds, promptSelectionLabel);
   const [promptSetId, setPromptSetId] = useState<string | null>(null);
   const [engines, setEngines] = useState<LogicalEngine[]>([]);
   const initialized = useRef(false);
@@ -118,19 +107,11 @@ export function LaunchDialog({
       batchSelection({
         promptSets: promptSetsQuery.data?.prompt_sets,
         selectedPromptSetId: promptSetId,
-        fixedPromptSetId,
         fixedPromptIds,
         batchIndex,
         locked: fixedSelection.locked,
       }),
-    [
-      promptSetsQuery.data,
-      promptSetId,
-      fixedPromptSetId,
-      fixedPromptIds,
-      batchIndex,
-      fixedSelection.locked,
-    ],
+    [promptSetsQuery.data, promptSetId, fixedPromptIds, batchIndex, fixedSelection.locked],
   );
   const selectedEngines = useMemo(
     () => engines.filter((engine) => configuredEngines.includes(engine)),
@@ -174,7 +155,11 @@ export function LaunchDialog({
     });
   };
   const launchNotice = launchMutation.isError
-    ? mutationNoticeForError(launchMutation.error, { action: 'launch the audit' })
+    ? mutationNoticeForError(launchMutation.error, {
+        action: 'launch the audit',
+        unanswered:
+          'No answer came back, so the run may have started. Check Runs before you launch it again.',
+      })
     : null;
 
   return (

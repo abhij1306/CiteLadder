@@ -14,6 +14,7 @@ export const DOMAIN_TYPES: readonly { token: string; label: string }[] = [
   { token: 'social', label: 'Social' },
   { token: 'video', label: 'Video' },
   { token: 'other_third_party', label: 'Other' },
+  { token: 'unresolved', label: 'Unresolved' },
 ] as const;
 
 const DOMAIN_TYPE_LABELS = new Map(DOMAIN_TYPES.map((type) => [type.token, type.label]));

@@ -76,6 +76,17 @@ function FilePick({
   );
 }
 
+function PartialCatalog({ stage }: Readonly<{ stage: CatalogImportStage | undefined }>) {
+  const read = stage?.partial_catalog?.products_read;
+  if (read === undefined) return null;
+  return (
+    <Notice tone="warning">
+      Only the first {pluralCount(read, 'product')} of this store were read, so the catalog is
+      partial. To add the rest, upload them as CSV files.
+    </Notice>
+  );
+}
+
 function CategoryReview({
   stage,
   unticked,
@@ -92,6 +103,12 @@ function CategoryReview({
         {pluralCount(stage.products, 'product')} ready from {stage.source_label}
         {stage.rejected ? `; ${pluralCount(stage.rejected, 'row')} cannot be imported` : ''}.
       </Text>
+      {stage.categories_left_out ? (
+        <Notice tone="info">
+          A project cannot hold all of these categories. The {stage.categories_left_out} with the
+          fewest products are left out, even if you untick others; their products are imported.
+        </Notice>
+      ) : null}
       {stage.categories.length ? (
         <Section>
           <SectionHeader>
@@ -324,7 +341,12 @@ export function AddProductsDialog({
   let body;
   let footer;
   if (result) {
-    body = <ImportResults result={result} repeated={!apply.data} />;
+    body = (
+      <>
+        <PartialCatalog stage={staged} />
+        <ImportResults result={result} repeated={!apply.data} />
+      </>
+    );
     footer = (
       <Button variant="primary" onClick={() => close(false)}>
         Done
@@ -333,6 +355,7 @@ export function AddProductsDialog({
   } else if (staged) {
     body = (
       <>
+        <PartialCatalog stage={staged} />
         <CategoryReview stage={staged} unticked={unticked} onToggle={toggle} />
         <Notice kind="mutation" error={apply.error} act="import the products" />
       </>
@@ -364,6 +387,7 @@ export function AddProductsDialog({
         source={source}
         onSource={(next) => {
           setSource(next);
+          stage.reset();
           chooseFile(null);
         }}
         bigcommerce={

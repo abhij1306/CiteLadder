@@ -98,6 +98,36 @@
       "default": 60,
       "exclusive_minimum": 0
     },
+    "sync_on_demand_stored_bytes_per_day": {
+      "env": ["INTEGRATION_SYNC_ON_DEMAND_STORED_BYTES_PER_DAY"],
+      "type": "int",
+      "default": 500000000,
+      "exclusive_minimum": 0
+    },
+    "sync_backfill_stored_bytes_per_day": {
+      "env": ["INTEGRATION_SYNC_BACKFILL_STORED_BYTES_PER_DAY"],
+      "type": "int",
+      "default": 4000000000,
+      "exclusive_minimum": 0
+    },
+    "sync_backfill_queued_bytes": {
+      "env": ["INTEGRATION_SYNC_BACKFILL_QUEUED_BYTES"],
+      "type": "int",
+      "default": 40000000,
+      "exclusive_minimum": 0
+    },
+    "sync_backfill_window_tries_per_day": {
+      "env": ["INTEGRATION_SYNC_BACKFILL_WINDOW_TRIES_PER_DAY"],
+      "type": "int",
+      "default": 3,
+      "exclusive_minimum": 0
+    },
+    "revocation_retry_seconds": {
+      "env": ["INTEGRATION_REVOCATION_RETRY_SECONDS"],
+      "type": "int",
+      "default": 3600,
+      "exclusive_minimum": 0
+    },
     "sync_default_window_days": {
       "env": ["INTEGRATION_SYNC_DEFAULT_WINDOW_DAYS"],
       "type": "int",
@@ -109,6 +139,11 @@
       "type": "int",
       "default": 480,
       "exclusive_minimum": 0
+    },
+    "history_extension_enabled": {
+      "env": ["INTEGRATION_HISTORY_EXTENSION_ENABLED"],
+      "type": "bool",
+      "default": false
     },
     "scheduled_sync_enabled": {
       "env": ["INTEGRATION_SCHEDULED_SYNC_ENABLED"],
@@ -211,6 +246,12 @@
       "default": 1.0,
       "exclusive_minimum": 0
     },
+    "max_response_bytes": {
+      "env": ["INTEGRATION_MAX_RESPONSE_BYTES"],
+      "type": "int",
+      "default": 64000000,
+      "exclusive_minimum": 0
+    },
     "max_inline_payload_bytes": {
       "env": ["INTEGRATION_MAX_INLINE_PAYLOAD_BYTES"],
       "type": "int",
@@ -248,6 +289,19 @@
       "exclusive_minimum": 0
     }
   },
+  "error_body_max_bytes": 65536,
+  "quota_refusal_reasons": [
+    "RESOURCE_EXHAUSTED",
+    "RATE_LIMIT_EXCEEDED",
+    "concurrentLimitExceeded",
+    "dailyLimitExceeded",
+    "limitExceeded",
+    "quotaExceeded",
+    "rateLimitExceeded",
+    "servingLimitExceeded",
+    "userRateLimitExceeded",
+    "variableTermLimitExceeded"
+  ],
   "contracts": {
     "SYNC_KIND_BACKFILL": "backfill",
     "ERROR_PROVIDER_API": "provider_api_error",
@@ -592,6 +646,8 @@
   },
   "excluded_datasets": ["gsc_search_appearance_daily"],
   "snapshot_providers": ["merchant_center"],
+  "runner_only_providers": ["merchant_center"],
+  "sync_failed_detail": "The sync could not finish. Try again later.",
   "merchant_center_dataset": "merchant_center_products",
   "merchant_center_importer_version": "merchant-center-importer-1",
   "dimension_separator": " | ",
@@ -609,5 +665,11 @@
   ],
   "importer_version": "integrations-importer-1",
   "superseded_row_delete_batch": 5000,
-  "superseded_partition_chunk": 200
+  "superseded_partition_chunk": 200,
+  "history_provider_max_days": {
+    "gsc": 480,
+    "bing": 480,
+    "ga4": 730
+  },
+  "history_retry": { "max_attempts": 3, "delay_seconds": 86400 }
 }

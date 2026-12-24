@@ -1,9 +1,8 @@
-import { useEffect, useRef, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useRef, type InputHTMLAttributes } from 'react';
 import { Search, X } from '@/lib/icons-shell';
 
 import { Icon } from './icon';
 import { FieldEndButton, Input } from './input';
-import { Kbd } from './kbd';
 import { Spinner } from './spinner';
 
 type SearchFieldProps = Omit<
@@ -14,7 +13,6 @@ type SearchFieldProps = Omit<
   onValueChange: (value: string) => void;
   pending?: boolean;
   onClear?: () => void;
-  shortcut?: true | string;
 };
 
 export function SearchField({
@@ -22,41 +20,17 @@ export function SearchField({
   onValueChange,
   pending = false,
   onClear,
-  shortcut,
   onKeyDown,
   'aria-label': ariaLabel = 'Search',
   ...props
 }: Readonly<SearchFieldProps>) {
   const ref = useRef<HTMLInputElement>(null);
-  const cap = shortcut === true ? '⌘K' : shortcut;
-
-  useEffect(() => {
-    if (!cap) return undefined;
-    const key = cap.slice(-1).toLowerCase();
-    const onShortcut = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === key) {
-        event.preventDefault();
-        ref.current?.focus();
-      }
-    };
-    document.addEventListener('keydown', onShortcut);
-    return () => document.removeEventListener('keydown', onShortcut);
-  }, [cap]);
 
   const clear = () => {
     if (onClear) onClear();
     else onValueChange('');
     ref.current?.focus();
   };
-
-  let end: ReactNode = null;
-  if (value) {
-    end = (
-      <FieldEndButton icon={X} label="Clear search" disabled={props.disabled} onClick={clear} />
-    );
-  } else if (cap) {
-    end = <Kbd>{cap}</Kbd>;
-  }
 
   return (
     <Input
@@ -77,7 +51,16 @@ export function SearchField({
       search
       startContent={pending ? <Spinner /> : <Icon icon={Search} tone="placeholder" />}
       endContent={
-        <span className="inline-flex min-h-5 min-w-7 items-center justify-end">{end}</span>
+        <span className="inline-flex min-h-5 min-w-7 items-center justify-end">
+          {value ? (
+            <FieldEndButton
+              icon={X}
+              label="Clear search"
+              disabled={props.disabled}
+              onClick={clear}
+            />
+          ) : null}
+        </span>
       }
     />
   );

@@ -17,6 +17,7 @@ import type { Database } from './db/database.ts';
 import { ApiError, onError, onNotFound } from './errors.ts';
 import { hostGuard } from './http/host-guard.ts';
 import { apiNoStore } from './http/no-store.ts';
+import { withRequestLife } from './http/request-life.ts';
 import { conditionalReads } from './http/revalidate.ts';
 import { getLogger } from './logging.ts';
 import { requestId } from './request-id.ts';
@@ -71,10 +72,13 @@ export function createApp(
   // host name. Dependency-free and byte-stable, so it reveals nothing.
   app.get('/health', (c) => c.json({ status: 'ok' }));
   app.use(hostGuard(config));
+  app.use((c, next) => withRequestLife(c.req.raw, next));
+  const megabytes = Math.floor(policy.api.request_body_max_bytes / 1_000_000);
+  const bodyLimitMessage = `This is larger than the ${megabytes} MB limit. Split it into smaller parts.`;
   const ordinaryBodyLimit = bodyLimit({
     maxSize: policy.api.request_body_max_bytes,
     onError: () => {
-      throw new ApiError(413, 'Request body too large');
+      throw new ApiError(413, bodyLimitMessage);
     },
   });
   const streamsOwnBody = selfBoundedBodies(PRODUCT_ROUTES);
@@ -86,8 +90,9 @@ export function createApp(
   app.notFound(onNotFound);
   registerMcpRoutes(app, config, db);
 
+  const databaseAnswers = () => databaseReachable(db, config.readinessTimeoutMs);
   app.get('/ready', async (c) =>
-    (await databaseReachable(db, config.readinessTimeoutMs))
+    (await databaseAnswers())
       ? c.json({ status: 'ready' })
       : c.json({ status: 'unavailable', database: 'down' }, 503),
   );

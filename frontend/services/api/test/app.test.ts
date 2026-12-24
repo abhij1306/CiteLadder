@@ -103,7 +103,12 @@ describe('request ids and the error envelope', () => {
           ?.split(',')
           .map((value) => value.trim()),
       ).toContain('no-store');
-      expect(await response.json()).toMatchObject({ error: { code: 'payload_too_large' } });
+      expect(await response.json()).toMatchObject({
+        error: {
+          code: 'payload_too_large',
+          message: 'This is larger than the 2 MB limit. Split it into smaller parts.',
+        },
+      });
     }
   });
 

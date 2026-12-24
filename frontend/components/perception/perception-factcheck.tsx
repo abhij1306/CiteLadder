@@ -10,7 +10,6 @@ import { Icon } from '@/components/ui/icon';
 import { useToast } from '@/components/ui/toast';
 import { Download, Upload } from '@/lib/icons';
 import { humanizeApiError } from '@/lib/api/errors';
-import { Inline } from '@/components/ui/layout';
 import { SectionHeader } from '@/components/ui/section';
 import { Text } from '@/components/ui/typography';
 import { AnalysisRead } from '@/components/visibility/selection-gate';
@@ -27,7 +26,7 @@ export function PerceptionFactChecking({
   return (
     <AnalysisRead
       query={query}
-      title="Couldn't load the fact checks"
+      subject="the fact checks"
       busyLabel="Updating fact checks"
       busy={query.isFetching}
       ready={query.data}
@@ -36,7 +35,7 @@ export function PerceptionFactChecking({
         <AccuracyView
           data={data}
           lede={<FactCheckingLede data={data} exporting={views.exporting} />}
-          stateActions={<FactActions claims={false} exporting={views.exporting} />}
+          stateActions={<FactActions empty claims={false} exporting={views.exporting} />}
           allClaims={<ClaimsTable views={views} />}
           byFact={<FactsTable query={views.facts} />}
         />
@@ -67,15 +66,16 @@ function FactCheckingLede({
 
 function FactActions({
   claims,
+  empty = false,
   exporting,
-}: Readonly<{ claims: boolean; exporting: FactViews['exporting'] }>) {
+}: Readonly<{ claims: boolean; empty?: boolean; exporting: FactViews['exporting'] }>) {
   const { notify } = useToast();
   const [importing, setImporting] = useState(false);
   const [choosing, setChoosing] = useState(false);
   return (
-    <Inline gap="item">
+    <>
       <QuietLink href="/agent/context?tab=brand-facts">Edit facts</QuietLink>
-      <Button variant="secondary" onClick={() => setChoosing(true)}>
+      <Button variant={empty ? 'quiet' : 'secondary'} onClick={() => setChoosing(true)}>
         Prompts
       </Button>
       {choosing ? <FactPromptsDialog onClose={() => setChoosing(false)} /> : null}
@@ -101,6 +101,6 @@ function FactActions({
           Export claims CSV
         </Button>
       ) : null}
-    </Inline>
+    </>
   );
 }

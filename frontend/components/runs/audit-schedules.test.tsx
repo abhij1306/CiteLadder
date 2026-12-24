@@ -56,6 +56,23 @@ describe('AuditSchedules', () => {
     listConnections.mockResolvedValue(tested('chatgpt', 'gemini'));
   });
 
+  it('draws the form once the schedules above it are known', async () => {
+    let answer: (schedules: []) => void = () => {};
+    listSchedules.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderWithProviders(
+      <RoutedSchedules projectId="11111111-1111-4111-8111-111111111111" promptSets={[]} />,
+    );
+    expect(screen.getByRole('heading', { name: 'Scheduled audits' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'New schedule' })).toBeNull();
+
+    answer([]);
+    expect(await screen.findByRole('heading', { name: 'New schedule' })).toBeVisible();
+  });
+
   it('preserves the schedule payload while shared controls own its inputs', async () => {
     const user = userEvent.setup();
     renderWithProviders(
@@ -78,7 +95,7 @@ describe('AuditSchedules', () => {
       />,
     );
 
-    await user.click(screen.getByRole('combobox', { name: 'Cadence' }));
+    await user.click(await screen.findByRole('combobox', { name: 'Cadence' }));
     await user.click(screen.getByRole('option', { name: 'Every N minutes' }));
     await user.clear(screen.getByLabelText('Minutes'));
     await user.type(screen.getByLabelText('Minutes'), '15');
@@ -120,7 +137,7 @@ describe('AuditSchedules', () => {
         ]}
       />,
     );
-    const select = screen.getByRole('combobox', { name: 'Prompt set' });
+    const select = await screen.findByRole('combobox', { name: 'Prompt set' });
     expect(select).toHaveTextContent('Choose a prompt set');
     expect(screen.getByRole('button', { name: 'Schedule audit' })).toBeDisabled();
 

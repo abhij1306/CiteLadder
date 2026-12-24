@@ -231,6 +231,7 @@ const CHECK_REASON: Record<string, string> = {
   still_missing: 'A later Keyword research analysis still lists this as a gap.',
   prompts_not_in_run: 'None of these prompts was part of that run.',
   no_answers: 'That run has no answers to these prompts.',
+  sources_unresolved: 'Google hid the sites behind some links in those answers.',
   too_few_samples:
     'The answers since go-live are too few to read this metric yet. Later runs add to them.',
   quotes_in_other_currencies:
@@ -307,9 +308,10 @@ const RUN_ERROR_COPY: Record<string, string> = {
   model_unavailable:
     "No Agent model is configured. Set DEFAULT_AGENT_* in the server's .env and restart, then send it again.",
   provider_error: 'The model provider returned an error. Try again.',
-  interrupted: 'The page closed before the agent finished. Nothing was saved; send it again.',
+  interrupted:
+    'This turn stopped before the agent finished. If it was changing something in a connected app, check there first; then send it again.',
   turn_timeout:
-    'This turn ran past its time limit. Nothing was saved; narrow the request and try again.',
+    'This turn ran past its time limit. If it was changing something in a connected app, check there first; then narrow the request and try again.',
   tool_failed: 'A data read failed. Try again.',
   model_refused:
     'The model declined to answer this request. Nothing was saved; rephrase it or ask about one part at a time.',

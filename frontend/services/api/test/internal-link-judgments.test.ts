@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { sql } from 'kysely';
 
 import { policy } from '../src/config.ts';
 import { record } from '../src/db/json.ts';
@@ -14,7 +15,7 @@ import { enqueueTask } from '../src/queue/enqueue.ts';
 import { admitLinkRun, linkRun } from '../src/site-health/internal-link-runs.ts';
 import { seedProject } from './referral-fixtures.ts';
 import { SiteFixtures } from './site-health-fixtures.ts';
-import { Fixtures, testDatabase } from './support.ts';
+import { databaseFault, Fixtures, testDatabase } from './support.ts';
 
 const db = testDatabase();
 const fixtures = new Fixtures(db);
@@ -180,6 +181,57 @@ describe('internal link judgment execution', () => {
     ).toHaveLength(1);
   });
 
+  it('sends a few requests at a time until every one is answered', async () => {
+    const { id, task } = await seed(5);
+    let open = 0;
+    let most = 0;
+    const decide = vi.fn(async () => {
+      most = Math.max(most, (open += 1));
+      const last = decide.mock.calls.length === 5;
+      if (!last) await vi.waitFor(() => expect(most).toBeGreaterThanOrEqual(2));
+      await new Promise(setImmediate);
+      open -= 1;
+      return { model: 'fixture', answers: {} };
+    });
+    const settings = { ...policy.internal_links, judge_concurrency: 2 };
+    await internalLinkJudge(() => ({ model: 'fixture', decide }), settings)(task, context);
+    expect(await events(id, 'outcome')).toHaveLength(5);
+    expect(decide).toHaveBeenCalledTimes(5);
+    expect(most).toBe(2);
+  });
+
+  it('leaves what it has no time for to a further task, unsent and unmarked', async () => {
+    const { id, task } = await seed(5);
+    const decide = vi.fn(async () => ({ model: 'fixture', answers: {} }));
+    const client = () => ({ model: 'fixture', decide });
+    const settings = {
+      ...policy.internal_links,
+      judge_concurrency: 2,
+      job_deadline_seconds: 30,
+      judge_finish_seconds: 30,
+    };
+    const marked = async () => [
+      decide.mock.calls.length,
+      (await events(id, 'dispatch')).length,
+      (await events(id, 'outcome')).length,
+    ];
+    await internalLinkJudge(client, settings)(task, context);
+    expect(await marked()).toEqual([2, 2, 2]);
+    const next = await db
+      .updateTable('analytics_tasks')
+      .set({ status: 'running', lease_owner: 'test', lease_expires_at: task.lease_expires_at })
+      .where('task_kind', '=', 'internal_link_judgment')
+      .where('status', '=', 'queued')
+      .where('payload', '@>', JSON.stringify({ run_id: id }))
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    await internalLinkJudge(client, { ...settings, judge_finish_seconds: 0 })(next, context);
+    expect(await marked()).toEqual([5, 5, 5]);
+    expect((await events(id, 'outcome')).map((e) => record(e.evidence).state)).toEqual(
+      Array(5).fill('completed'),
+    );
+  });
+
   it('closes deadline-limited sends without replaying them', async () => {
     const { id, task } = await seed(1);
     const decide = vi.fn(
@@ -288,6 +340,30 @@ describe('internal link judgment execution', () => {
         ).payload,
       );
     const limit = policy.analytics.terminal_compensation_max_failures;
+    const down = db.withPlugin({
+      transformQuery: ({ node }) => {
+        if (JSON.stringify(node).includes('site_internal_link')) throw databaseFault('57P01');
+        return node;
+      },
+      transformResult: ({ result }) => Promise.resolve(result),
+    });
+    await db
+      .updateTable('analytics_tasks')
+      .set({ completed_at: new Date() })
+      .where('id', '=', task.id)
+      .execute();
+    const retryAt = async () => String((await payload()).terminal_compensation_retry_at);
+    await compensateTerminalTasks(down);
+    const wait = await retryAt();
+    expect(Date.parse(wait)).toBeGreaterThan(Date.now() + 20_000);
+    await compensateTerminalTasks(down);
+    expect(await retryAt()).toBe(wait);
+    expect(await payload()).toMatchObject({ terminal_compensation_failures: 0 });
+    await db
+      .updateTable('analytics_tasks')
+      .set({ payload: sql`payload - 'terminal_compensation_retry_at'` })
+      .where('id', '=', task.id)
+      .execute();
     for (let attempt = 1; attempt < limit; attempt += 1) await compensateTerminalTasks(db);
     expect(await payload()).toMatchObject({ terminal_compensation_failures: limit - 1 });
     expect((await payload()).terminal_compensated_at).toBeUndefined();

@@ -14,7 +14,10 @@ import { providers } from '../config/providers.ts';
 import { si } from './requests.ts';
 
 type Connection = Selectable<ProviderConnections>;
-type Run = Selectable<SearchIntelligenceRuns>;
+type Run = Pick<
+  Selectable<SearchIntelligenceRuns>,
+  'connection_id' | 'connection_revision' | 'credential_source' | 'workspace_id'
+>;
 
 export function workspaceConnections(db: Database, workspace: WorkspaceScope) {
   return workspace

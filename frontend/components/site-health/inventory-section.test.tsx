@@ -58,6 +58,28 @@ describe('InventorySection', () => {
     expect(within(table).queryByText('Homepage')).not.toBeInTheDocument();
   });
 
+  it.each([
+    [{ kind: 'removed', found: 1 }, /kept for the latest crawl only/],
+    [{ kind: 'capped', found: 45_210, kept: 10_000 }, /45,210 pages found; 10,000 are kept/],
+  ])('says when the list of discovered pages is %j', async (url_list, message) => {
+    mswServer.use(
+      http.get(PAGES, () =>
+        HttpResponse.json({
+          items: [makePageSummary({ title: 'Homepage' })],
+          next_cursor: null,
+          root_errors: [],
+          url_list,
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<PagesBrowser />);
+    expect(await screen.findByText('Homepage')).toBeInTheDocument();
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    await chooseFilterOption(user, 'Pages', 'All discovered');
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
   it('keeps the current tab’s rows on screen while another tab’s first page loads', async () => {
     mswServer.use(
       http.get(PAGES, async ({ request }) => {

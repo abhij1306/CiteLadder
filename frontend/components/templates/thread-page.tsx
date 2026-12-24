@@ -11,10 +11,10 @@ import {
 
 import { PageFrame, type PageFrameSlots } from './page-frame';
 
-export function ThreadPageLoading({ label = 'Loading the chat…' }: Readonly<{ label?: string }>) {
+export function ThreadPageLoading() {
   return (
     <ThreadPage composer={<DockedComposerBlocks />}>
-      <ShapeSkeleton label={label} shape={{ kind: 'thread' }} />
+      <ShapeSkeleton label="Loading the chat…" shape={{ kind: 'thread' }} />
     </ThreadPage>
   );
 }

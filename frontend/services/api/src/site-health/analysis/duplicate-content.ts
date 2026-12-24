@@ -133,14 +133,17 @@ export function duplicateMatches(pages: ReadonlyMap<string, Fingerprint>) {
   };
 }
 
+export type NotCompared = { kind: 'excluded' | 'unobserved'; reason: string };
 export type DuplicateComparison =
-  | { kind: 'excluded'; reason: string }
+  | NotCompared
   | { kind: 'compared'; words: number; compared: number; matches: DuplicateMatch[] };
 
 export function duplicateContent(input: DuplicateComparison) {
   const rule = 'technical.duplicate_content';
-  if (input.kind === 'excluded')
-    return finalizeEvaluation(rule, 'not_applicable', { reason: input.reason });
+  if (input.kind !== 'compared')
+    return finalizeEvaluation(rule, input.kind === 'excluded' ? 'not_applicable' : 'unknown', {
+      reason: input.reason,
+    });
   const evidence = {
     word_count: input.words,
     compared_count: input.compared,

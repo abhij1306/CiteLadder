@@ -4,13 +4,15 @@ import type { Database } from '../db/database.ts';
 import { record } from '../db/json.ts';
 import type { Audits } from '../generated/db-schema.ts';
 import { normalizedUsage, type Answer } from '../answer-engines/contracts.ts';
+import { UnusableAnswer } from '../answer-engines/unusable-answer.ts';
 import { ProviderError } from '../providers/errors.ts';
+import { jittered } from '../providers/retry.ts';
 import type { Engine, ProviderTransport } from '../providers/config.ts';
 import { ownedAuditTask, parkAuditTask, type AuditTask } from '../queue/audit-queue.ts';
 import { appendCostProjection } from './costs.ts';
 import { auditPolicy, type AuditRuntime } from './config.ts';
 import { auditEvent } from './state.ts';
-import { pauseExecutionCredential, type ExecutionContext } from './execution-context.ts';
+import { attemptCost, submissionUsage, type AttemptUsage } from './attempt-usage.ts';
 import { isSearchResultsPage } from '../analysis/domains.ts';
 
 export type ExecutionResult = Omit<Answer, 'logical_engine' | 'transport_provider'> & {
@@ -29,9 +31,11 @@ export async function appendProviderAttempt(
   task: AuditTask,
   at: Date,
   facts: {
+    id?: string;
     artifactId?: string;
     error?: ProviderError;
-    latencyMs?: number;
+    latencyMs?: number | null;
+    usage?: AttemptUsage;
   },
 ) {
   const count = await db
@@ -43,7 +47,7 @@ export async function appendProviderAttempt(
   return db
     .insertInto('provider_attempts')
     .values({
-      id: randomUUID(),
+      id: facts.id ?? randomUUID(),
       workspace_id: task.workspace_id,
       audit_id: task.audit_id,
       task_id: task.id,
@@ -56,19 +60,21 @@ export async function appendProviderAttempt(
       error_detail: facts.error ? `Provider execution failed: ${facts.error.code}` : '',
       artifact_id: facts.artifactId ?? null,
       latency_ms: facts.latencyMs ?? null,
+      usage: jsonOrNull(facts.usage ?? null),
+      cost_microusd: facts.usage ? attemptCost(task, facts.usage) : null,
       created_at: at,
     })
+    .onConflict((conflict) => conflict.column('id').doNothing())
     .execute();
 }
 
 export function retryDelay(runtime: AuditRuntime, attempt: number, retryAfter?: number) {
   const settings = runtime.audits;
-  if (retryAfter !== undefined && Number.isFinite(retryAfter))
-    return Math.min(Math.max(0, retryAfter), settings.retry_max_delay_seconds);
-  return (
-    Math.min(settings.retry_base_delay_seconds * 2 ** attempt, settings.retry_max_delay_seconds) +
-    ((attempt * 0.37) % 1) * settings.retry_jitter_seconds
-  );
+  const wait =
+    retryAfter !== undefined && Number.isFinite(retryAfter)
+      ? Math.max(0, retryAfter)
+      : settings.retry_base_delay_seconds * 2 ** attempt;
+  return Math.min(wait, settings.retry_max_delay_seconds) + jittered(settings.retry_jitter_seconds);
 }
 
 /** Artifact, analysis, attempts, cost, event and terminal queue state share one commit. */
@@ -81,9 +87,9 @@ export function persistExecutionSuccess(
   owner: string,
   result: ExecutionResult,
   derive: DeriveExecution,
-  options: { surface?: boolean; at?: Date } = {},
+  options: { surface?: boolean; at?: Date; callId?: string } = {},
 ) {
-  const at = options.at ?? new Date();
+  const { at = new Date(), callId = randomUUID() } = options;
   if (
     result.logical_engine !== claimed.logical_engine ||
     result.transport_provider !== claimed.transport_provider ||
@@ -92,7 +98,15 @@ export function persistExecutionSuccess(
     throw new Error('Execution route mismatch');
   return db.transaction().execute(async (trx) => {
     const locked = await ownedAuditTask(trx, claimed, owner);
-    if (!locked) return null;
+    if (!locked) {
+      if (!options.surface)
+        await recordDiscardedCall(trx, claimed, {
+          id: callId,
+          usage: normalizedUsage(result.normalized_usage),
+          at,
+        });
+      return null;
+    }
     const artifactId = randomUUID();
     const previous = record(locked.task.provider_metadata);
     const reported = previous.provider_submission_cost_microusd;
@@ -170,21 +184,19 @@ export function persistExecutionSuccess(
 
 async function insertFailureArtifact(
   db: Database,
-  claimed: AuditTask,
-  artifactId: string,
-  metadata: Record<string, unknown>,
-  at: Date,
+  task: AuditTask,
+  artifact: { id: string; metadata: Record<string, unknown>; at: Date },
 ) {
   await db
     .insertInto('raw_response_artifacts')
     .values({
-      id: artifactId,
-      workspace_id: claimed.workspace_id,
-      audit_id: claimed.audit_id,
-      task_id: claimed.id,
-      logical_engine: claimed.logical_engine,
-      transport_provider: claimed.transport_provider,
-      transport_model: claimed.transport_model,
+      id: artifact.id,
+      workspace_id: task.workspace_id,
+      audit_id: task.audit_id,
+      task_id: task.id,
+      logical_engine: task.logical_engine,
+      transport_provider: task.transport_provider,
+      transport_model: task.transport_model,
       answer_text: '',
       search_used: false,
       search_events: null,
@@ -192,35 +204,60 @@ async function insertFailureArtifact(
       finish_reason: 'unknown',
       raw_finish_reason: '',
       latency_ms: null,
-      provider_metadata: JSON.stringify(metadata),
-      usage:
-        typeof metadata.provider_submission_cost_microusd === 'number'
-          ? JSON.stringify({
-              provider_cost_microusd: metadata.provider_submission_cost_microusd,
-            })
-          : null,
-      created_at: at,
+      provider_metadata: JSON.stringify(artifact.metadata),
+      usage: jsonOrNull(submissionUsage(artifact.metadata)),
+      created_at: artifact.at,
     })
     .execute();
 }
+
+const jsonOrNull = (value: AttemptUsage | null) => value && JSON.stringify(value);
+
+export async function recordCancelledSubmission(db: Database, task: AuditTask, at: Date) {
+  const usage = submissionUsage(task.provider_metadata);
+  if (!usage || task.result_artifact_id) return;
+  await appendProviderAttempt(db, task, at, { error: new ProviderError('cancelled'), usage });
+}
+
+export async function recordDiscardedCall(
+  db: Database,
+  claimed: AuditTask,
+  call: { id?: string; usage: AttemptUsage; at: Date },
+) {
+  const audit = await db
+    .selectFrom('audits')
+    .select('id')
+    .where('id', '=', claimed.audit_id)
+    .where('workspace_id', '=', claimed.workspace_id)
+    .forNoKeyUpdate()
+    .executeTakeFirst();
+  const task =
+    audit &&
+    (await db
+      .selectFrom('audit_tasks')
+      .selectAll()
+      .where('id', '=', claimed.id)
+      .where('audit_id', '=', audit.id)
+      .where('workspace_id', '=', claimed.workspace_id)
+      .executeTakeFirst());
+  if (task?.status !== 'cancelled') return;
+  const submitted = 'provider_cost_microusd' in call.usage;
+  if (submitted && submissionUsage(task.provider_metadata)) return;
+  await appendProviderAttempt(db, task, call.at, {
+    error: new ProviderError('result_discarded'),
+    ...(call.id ? { id: call.id } : {}),
+    usage: call.usage,
+  });
+}
+
 type FailurePlan = {
   spendsAttempt: boolean;
   mayRetry: boolean;
   recordsAttempt: boolean;
   artifact: { outcome: string; when: 'always' | 'charged' } | null;
   evidence: ((db: Database, task: AuditTask) => Promise<void>) | null;
-  context: ExecutionContext | undefined;
   at: Date;
 };
-function failureMetadata(
-  providerMetadata: unknown,
-  artifactOutcome: string | null,
-): Record<string, unknown> {
-  return {
-    ...record(providerMetadata),
-    ...(artifactOutcome ? { failure_outcome: artifactOutcome, raw_response: {} } : {}),
-  };
-}
 async function markTaskFailed(db: Database, task: AuditTask, at: Date) {
   await db
     .updateTable('audit_tasks')
@@ -241,7 +278,7 @@ export function persistAnswerFailure(
   owner: string,
   error: ProviderError,
   runtime: AuditRuntime,
-  options: { called: boolean; context?: ExecutionContext; at?: Date },
+  options: { called: boolean; at?: Date },
 ) {
   return persistFailure(db, claimed, owner, error, runtime, {
     spendsAttempt: options.called,
@@ -249,7 +286,6 @@ export function persistAnswerFailure(
     recordsAttempt: options.called,
     artifact: null,
     evidence: null,
-    context: options.context,
     at: options.at ?? new Date(),
   });
 }
@@ -266,7 +302,6 @@ export function persistSurfaceFailure(
   options: {
     exchange: 'none' | 'unpaid' | 'paid';
     record: SurfaceFailureRecord;
-    context?: ExecutionContext | null;
     at?: Date;
   },
 ) {
@@ -280,7 +315,6 @@ export function persistSurfaceFailure(
         ? { outcome: evidence.outcome, when: 'always' }
         : { outcome: error.code, when: 'charged' },
     evidence: evidence.kind === 'observation' ? evidence.append : null,
-    context: options.context ?? undefined,
     at: options.at ?? new Date(),
   });
 }
@@ -295,7 +329,15 @@ function persistFailure(
 ) {
   return db.transaction().execute(async (trx) => {
     const locked = await ownedAuditTask(trx, claimed, owner);
-    if (!locked) return null;
+    if (!locked) {
+      if (error instanceof UnusableAnswer)
+        await recordDiscardedCall(trx, claimed, {
+          id: error.callId,
+          usage: normalizedUsage(error.reply.normalized_usage),
+          at: plan.at,
+        });
+      return null;
+    }
     const attempt = locked.task.attempt_count + (plan.spendsAttempt ? 1 : 0);
     const retry = plan.mayRetry && error.retryable && attempt < locked.task.max_attempts;
     const failure = { error, attempt, retry };
@@ -309,8 +351,7 @@ type Failure = { error: ProviderError; attempt: number; retry: boolean };
 function artifactOutcome(plan: FailurePlan, current: AuditTask) {
   if (!plan.artifact) return null;
   if (plan.artifact.when === 'always') return plan.artifact.outcome;
-  const charged = record(current.provider_metadata).provider_submission_cost_microusd;
-  return typeof charged === 'number' ? plan.artifact.outcome : null;
+  return submissionUsage(current.provider_metadata) ? plan.artifact.outcome : null;
 }
 async function recordFailedAttempt(
   trx: Database,
@@ -320,10 +361,15 @@ async function recordFailedAttempt(
   plan: FailurePlan,
 ) {
   const at = plan.at;
+  const paid = error instanceof UnusableAnswer ? error : null;
   const outcome = artifactOutcome(plan, current);
   const failureArtifactId = outcome ? randomUUID() : null;
-  const metadata = failureMetadata(current.provider_metadata, outcome);
-  if (failureArtifactId) await insertFailureArtifact(trx, claimed, failureArtifactId, metadata, at);
+  const metadata = {
+    ...record(current.provider_metadata),
+    ...(outcome ? { failure_outcome: outcome, raw_response: {} } : {}),
+  };
+  if (failureArtifactId)
+    await insertFailureArtifact(trx, current, { id: failureArtifactId, metadata, at });
   const task = await trx
     .updateTable('audit_tasks')
     .set({
@@ -343,6 +389,13 @@ async function recordFailedAttempt(
     await appendProviderAttempt(trx, task, at, {
       error,
       ...(failureArtifactId ? { artifactId: failureArtifactId } : {}),
+      ...(paid
+        ? {
+            id: paid.callId,
+            usage: normalizedUsage(paid.reply.normalized_usage),
+            latencyMs: paid.reply.latency_ms,
+          }
+        : {}),
     });
   if (failureArtifactId) await appendCostProjection(trx, task.workspace_id, failureArtifactId);
   return task;
@@ -353,10 +406,8 @@ async function settleFailedTask(
   task: AuditTask,
   { error, attempt, retry }: Failure,
   runtime: AuditRuntime,
-  { context, at }: FailurePlan,
+  { at }: FailurePlan,
 ) {
-  if (error.code === 'auth_failure' && context)
-    await pauseExecutionCredential(trx, context, runtime, at);
   if (retry)
     await parkAuditTask(
       trx,

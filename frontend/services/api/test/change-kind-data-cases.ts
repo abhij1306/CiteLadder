@@ -85,7 +85,12 @@ export function dataCases(db: Database, fixtures: SiteFixtures): Record<DataKind
         status,
         action: 'analysis',
         idempotency_key: id,
-        frozen_scope: '{}',
+        frozen_scope: JSON.stringify({
+          datasets: [{ kind: 'keyword_suggestions', seed: 'trail shoes', depth: 10 }],
+          owned_target: { origin: 'https://example.com' },
+          location_code: 2840,
+          language_code: 'en',
+        }),
         call_plan: JSON.stringify([{ page: 0 }]),
         reused_datasets: '[]',
         pricing_version: policy.search_intelligence.price_version,

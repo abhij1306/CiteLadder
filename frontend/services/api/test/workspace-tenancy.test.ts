@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { testDatabase } from './support.ts';
 import { VisibilityFixtures } from './visibility-fixtures.ts';
 import { promptSet } from './prompt-fixtures.ts';
+import { lockAuthorizedWorkspace } from '../src/workspaces/service.ts';
 
 const db = testDatabase(),
   fixtures = new VisibilityFixtures(db);
@@ -82,5 +83,15 @@ describe('workspace-bound project rows', () => {
       await outcome(prompt(own.workspaceId)),
       await outcome(prompt(other.workspaceId)),
     ]).toEqual(['stored', '23503', '23503', 'stored', 'stored', '23503']);
+  });
+
+  it('stores a row while a credential change holds the workspace', async () => {
+    const { workspaceId, userId } = await fixtures.tenant();
+    const joining = await fixtures.user();
+    const stored = await db.transaction().execute(async (trx) => {
+      await lockAuthorizedWorkspace(trx, workspaceId, userId, 'manage_credentials');
+      return outcome(() => fixtures.member(workspaceId, joining, 'viewer'));
+    });
+    expect(stored).toBe('stored');
   });
 });

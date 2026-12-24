@@ -17,6 +17,7 @@ import { crawlers } from '../config/crawlers.ts';
 import { crawlLogs } from '../config/crawl-logs.ts';
 import { policy } from '../config.ts';
 import { ApiError, notFound } from '../errors.ts';
+import { budget, spendBudget } from '../abuse/usage.ts';
 import { sourceList } from '../crawl-logs/source-reads.ts';
 import {
   createSource,
@@ -29,7 +30,7 @@ import {
 } from '../crawl-logs/sources.ts';
 import { requirePubSubReader } from '../crawl-logs/gcp-client.ts';
 import { verifyPullSource } from '../crawl-logs/gcp-verify.ts';
-import { ingest, boundedBody, batchQuota, answeredReceipt } from '../crawl-logs/ingest.ts';
+import { ingest, batchInTurn, batchQuota, answeredReceipt } from '../crawl-logs/ingest.ts';
 import { firehoseDelivery } from '../crawl-logs/firehose.ts';
 import { lockAuthorizedWorkspace } from '../workspaces/service.ts';
 import {
@@ -65,6 +66,15 @@ const uploadView = (row: Selectable<CrawlLogUploads>) =>
     created_at: row.created_at.toISOString(),
     completed_at: row.completed_at?.toISOString() ?? null,
   });
+function uploadedBatch(body: Buffer) {
+  try {
+    return uploadBatchSchema.parse(
+      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)),
+    );
+  } catch {
+    throw new ApiError(422, 'Invalid upload batch');
+  }
+}
 export const crawlLogRoutes = [
   defineGetRoute({
     ...base,
@@ -111,7 +121,7 @@ export const crawlLogRoutes = [
     path: root + '/sources/{source_id}/verify',
     params: { path: sourcePath, query: {} },
     response: crawlVerificationSchema,
-    async handle({ c, db }, { path }) {
+    async handle({ c, db, config }, { path }) {
       const target = scope(c.get('workspace').workspaceId, path.project_id);
       const actorId = c.get('user').id;
       requireCrawlLogs();
@@ -122,6 +132,7 @@ export const crawlLogRoutes = [
         );
       const source = await pullSourceFor(db, target, path.source_id);
       const reader = requirePubSubReader();
+      await spendBudget(db, budget('crawl_log_verify', config.settings), target.workspaceId);
       const outcome = await verifyPullSource(db, source, reader, { actorId });
       return { id: source.id, ...outcome };
     },
@@ -186,13 +197,15 @@ export const crawlLogRoutes = [
       const stored = await batchQuota(db, source, new Date(), c.req.header('idempotency-key'));
       const receipt = stored
         ? answeredReceipt(stored)
-        : await ingest(db, source, await boundedBody(c.req.raw), {
-            key: c.req.header('idempotency-key'),
-            encoding: c.req.header('content-encoding'),
-            tokenHash: source.token_hash!,
-            quotaChecked: true,
-            accessChecked: true,
-          });
+        : await batchInTurn(source.workspace_id, c.req.raw, (body) =>
+            ingest(db, source, body, {
+              key: c.req.header('idempotency-key'),
+              encoding: c.req.header('content-encoding'),
+              tokenHash: source.token_hash!,
+              quotaChecked: true,
+              accessChecked: true,
+            }),
+          );
       return c.json(crawlReceiptSchema.parse(receipt), 202);
     },
   }),
@@ -265,34 +278,30 @@ export const crawlLogRoutes = [
     async handle({ c, db }, { path }) {
       const target = scope(c.get('workspace').workspaceId, path.project_id);
       requireCrawlLogs();
-      await db
-        .transaction()
-        .execute((trx) =>
-          lockAuthorizedWorkspace(trx, target.workspaceId, c.get('user').id, 'manage_credentials'),
-        );
-      const source = await sourceForUpload(db, target, path.source_id);
-      let value: unknown;
-      try {
-        value = JSON.parse(
-          new TextDecoder('utf-8', { fatal: true }).decode(await boundedBody(c.req.raw)),
-        );
-      } catch (error) {
-        if (error instanceof ApiError) throw error;
-        throw new ApiError(422, 'Invalid upload batch');
-      }
-      const input = uploadBatchSchema.safeParse(value);
-      if (!input.success) throw new ApiError(422, 'Invalid upload batch');
-      const key = path.upload_id + ':' + input.data.seq;
-      const stored = await batchQuota(db, source, new Date(), key);
-      const receipt = stored
-        ? answeredReceipt(stored)
-        : await ingest(db, source, Buffer.from(input.data.lines.join('\n')), {
-            key,
-            uploadId: path.upload_id,
-            seq: input.data.seq,
-            actorId: c.get('user').id,
-            quotaChecked: true,
-          });
+      const receipt = await batchInTurn(target.workspaceId, c.req.raw, async (body) => {
+        await db
+          .transaction()
+          .execute((trx) =>
+            lockAuthorizedWorkspace(
+              trx,
+              target.workspaceId,
+              c.get('user').id,
+              'manage_credentials',
+            ),
+          );
+        const source = await sourceForUpload(db, target, path.source_id);
+        const input = uploadedBatch(body);
+        const key = path.upload_id + ':' + input.seq;
+        const stored = await batchQuota(db, source, new Date(), key);
+        if (stored) return answeredReceipt(stored);
+        return ingest(db, source, Buffer.from(input.lines.join('\n')), {
+          key,
+          uploadId: path.upload_id,
+          seq: input.seq,
+          actorId: c.get('user').id,
+          quotaChecked: true,
+        });
+      });
       return crawlReceiptSchema.parse(receipt);
     },
   }),

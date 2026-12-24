@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 
 import { renderWithProviders as render } from '@/test/render';
 import userEvent from '@testing-library/user-event';
@@ -91,6 +91,14 @@ describe('ProgressPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Rerun failed' }));
 
     expect(onRerunFailures).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that a run was made without the catalog, and nothing on other runs', () => {
+    renderPanel({ catalog_left_out: 'too_large' });
+    expect(screen.getByText(/made without your product catalog/)).toBeVisible();
+    cleanup();
+    renderPanel();
+    expect(screen.queryByText(/made without your product catalog/)).toBeNull();
   });
 
   it('hides the failure rerun when nothing failed', () => {

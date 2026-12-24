@@ -16,6 +16,8 @@ import {
   subjectKey,
   type Rules,
 } from './subjects.ts';
+import { frozenSettings } from '../audits/audit-row.ts';
+import { runConfigurations } from '../visibility/run-configurations.ts';
 
 type Audit = Pick<
   Selectable<Audits>,
@@ -37,7 +39,7 @@ function snapshots(db: Database, scope: ProjectScope) {
     .innerJoin('audits as a', (join) =>
       join.onRef('a.id', '=', 'm.audit_id').onRef('a.workspace_id', '=', 'm.workspace_id'),
     )
-    .select(['m.audit_id', 'm.visibility_score', 'm.metrics', 'a.configuration'])
+    .select(['m.audit_id', 'm.visibility_score', 'm.metrics'])
     .where('m.workspace_id', '=', scope.workspaceId)
     .where('m.project_id', '=', scope.projectId)
     .orderBy('a.created_at', 'desc')
@@ -45,10 +47,14 @@ function snapshots(db: Database, scope: ProjectScope) {
     .limit(1);
 }
 
-function brandShare(snapshot: { metrics: unknown; configuration: unknown }): number | null {
+function brandShare(
+  snapshot: { audit_id: string; metrics: unknown },
+  settings: ReadonlyMap<string, unknown>,
+): number | null {
   const parsed = shareSchema.safeParse(snapshot.metrics);
   if (!parsed.success) return null;
-  const share = parsed.data.share_of_voice.share[scoringConfig(snapshot.configuration).brandName];
+  const share =
+    parsed.data.share_of_voice.share[scoringConfig(settings.get(snapshot.audit_id)).brandName];
   return typeof share === 'number' ? share * 100 : null;
 }
 
@@ -67,6 +73,10 @@ async function trendFindings(
       .executeTakeFirst(),
   ]);
   if (!current || !previous) return [];
+  const settings = await runConfigurations(db, {
+    ...scope,
+    auditIds: [current.audit_id, previous.audit_id],
+  });
   const findings: Finding[] = [];
   const drop = (
     kind: 'visibility_drop' | 'share_of_voice_drop',
@@ -91,7 +101,7 @@ async function trendFindings(
     });
   };
   drop('visibility_drop', previous.visibility_score, current.visibility_score);
-  drop('share_of_voice_drop', brandShare(previous), brandShare(current));
+  drop('share_of_voice_drop', brandShare(previous, settings), brandShare(current, settings));
   return findings;
 }
 
@@ -185,7 +195,7 @@ export async function auditFindings(
       'status',
       'audit_scope',
       'launch_id',
-      'configuration',
+      frozenSettings(),
       'created_at',
       'error_message',
     ])

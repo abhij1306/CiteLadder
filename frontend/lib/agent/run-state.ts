@@ -1,14 +1,24 @@
 import type { AgentChatDetail, AgentRun } from '@/lib/api/agent';
-import { AGENT_RUN_POLL_MAX_MS, AGENT_RUN_POLL_STEPS } from '@/lib/config/agent';
+import {
+  AGENT_QUEUED_TURN_RESUME_MS,
+  AGENT_RUN_POLL_MAX_MS,
+  AGENT_RUN_POLL_STEPS,
+} from '@/lib/config/agent';
 
 export function isPageReading(pageFetch: AgentChatDetail['page_fetch'] | undefined): boolean {
   return pageFetch?.status === 'reading';
 }
 
-export function fetchedTurnToStart(detail: AgentChatDetail | undefined): string | null {
+export function queuedTurnToStart(
+  detail: AgentChatDetail | undefined,
+  viewer: Readonly<{ userId: string; readAt: number }>,
+): string | null {
   const run = detail?.latest_run;
-  if (detail?.page_fetch?.status !== 'done' || detail.chat.turn_count !== 1) return null;
-  return run?.status === 'queued' ? run.id : null;
+  if (run?.status !== 'queued') return null;
+  if (run.requested_by !== undefined && run.requested_by !== viewer.userId) return null;
+  const fetched = detail?.page_fetch?.status === 'done' && detail.chat.turn_count === 1;
+  const abandoned = viewer.readAt - Date.parse(run.created_at) >= AGENT_QUEUED_TURN_RESUME_MS;
+  return fetched || abandoned ? run.id : null;
 }
 
 const ACTIVE_STATUSES = new Set<AgentRun['status']>(['queued', 'leased', 'running', 'retry_wait']);

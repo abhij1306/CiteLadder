@@ -6,19 +6,19 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 
 import { getBootstrapReadTimeoutMs } from '@/lib/config/operational';
-import { apiClient, type ApiRequestOptions } from './client';
+import { type ApiRequestOptions } from './client';
+import { expecting } from './request';
 import { queryKeys } from './query-keys';
 import { workspaceSchema } from '@citeladder/contracts/auth';
-import { strictValidate } from '@citeladder/contracts/validation';
-import type { Workspace } from '@citeladder/contracts';
 
 const workspaceListSchema = z.array(workspaceSchema);
 
 export const workspacesApi = {
-  list: async (options?: ApiRequestOptions) => {
-    const res = await apiClient.get<Workspace[]>('/workspaces', { ...options, workspaceId: null });
-    return strictValidate(workspaceListSchema, res, 'workspaces.list');
-  },
+  list: async (options?: ApiRequestOptions) =>
+    expecting(workspaceListSchema, 'workspaces.list').get('/workspaces', {
+      ...options,
+      workspaceId: null,
+    }),
 };
 
 /**

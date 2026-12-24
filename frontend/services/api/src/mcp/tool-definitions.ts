@@ -1,3 +1,4 @@
+import { SENTIMENT_MIN_CLASSIFIED } from '@citeladder/contracts/visibility';
 import { z } from 'zod';
 import { verificationSchema } from '@citeladder/contracts/ai-traffic';
 import { policy } from '../config.ts';
@@ -9,6 +10,8 @@ import { authorizeProject } from './data.ts';
 import { type Evidence, type EvidencePrincipal, type ProjectRead } from './types.ts';
 
 export const optional = <T extends z.ZodType>(schema: T) => schema.nullish();
+export const SENTIMENT_MINIMUM = `When some but fewer than ${SENTIMENT_MIN_CLASSIFIED} mentions are classified, the app shows no net sentiment: say there are too few and give the counts, never the score or a comparison by it. A null sentiment or a state such as pending, unavailable or no_mentions keeps its own meaning.`;
+
 export const uuid = z.uuid();
 const pageSize = 'How many rows to return; omit for the default page size.';
 const limit = optional(z.number().int().min(1).max(mcpPolicy.max_list_limit).describe(pageSize));

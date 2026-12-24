@@ -75,13 +75,11 @@ export function SkeletonBlock({
   height = 'line',
   shape = 'mark',
   place = 'flow',
-  desktopOnly = false,
 }: Readonly<{
   width?: SkeletonWidth;
   height?: SkeletonHeight;
   shape?: keyof typeof SKELETON_SHAPE;
   place?: keyof typeof SKELETON_PLACE;
-  desktopOnly?: boolean;
 }>) {
   return (
     <span
@@ -93,14 +91,15 @@ export function SkeletonBlock({
         SKELETON_WIDTH[width],
         SKELETON_SHAPE[shape],
         SKELETON_PLACE[place],
-        desktopOnly && 'desktop:block hidden',
       )}
     />
   );
 }
 
 export function CountPlaceholder() {
-  return <span aria-hidden className="bg-well rounded-control inline-block h-3 w-[3ch]" />;
+  return (
+    <span aria-hidden className="bg-well rounded-control phone:w-[2ch] inline-block h-3 w-[3ch]" />
+  );
 }
 
 export const TEXT_WIDTHS = ['full', '4/5', '3/5'] as const;
@@ -486,8 +485,11 @@ export function ComposerBlocks() {
   return (
     <span className="bg-panel border-rule rounded-card shadow-pop grid gap-1 border p-2">
       <span className="block h-7.5" />
-      <span className="h-control-md flex items-center justify-end">
-        <SkeletonBlock height="8" width="8" shape="round" />
+      <span className="grid gap-2">
+        <span className="h-control-md phone:block hidden" />
+        <span className="h-control-md flex items-center justify-end">
+          <SkeletonBlock height="8" width="8" shape="round" />
+        </span>
       </span>
     </span>
   );

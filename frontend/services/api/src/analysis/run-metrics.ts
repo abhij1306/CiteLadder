@@ -10,7 +10,12 @@ import type {
   ResponseAnalyses,
 } from '../generated/db-schema.ts';
 import { round } from '../numbers.ts';
-import { aggregateRun, type Aggregate, type AggregateExecution } from './aggregate.ts';
+import {
+  aggregateRun,
+  type Aggregate,
+  type AggregateExecution,
+  type UnresolvedEngines,
+} from './aggregate.ts';
 import type { scoringConfig } from './scoring.ts';
 
 export type ScopedTask = Selectable<AuditTasks> & { cohort: string };
@@ -20,6 +25,7 @@ type Answers = {
   tasks: ScopedTask[];
   config: ReturnType<typeof scoringConfig>;
   engines: string[];
+  unresolved: UnresolvedEngines;
 };
 
 function coverage(tasks: ScopedTask[], completed: number) {
@@ -35,13 +41,13 @@ function coverage(tasks: ScopedTask[], completed: number) {
 }
 
 function cohortMetrics(
-  { rows, tasks, config, engines }: Answers,
+  { rows, tasks, config, engines, unresolved }: Answers,
   cohorts: readonly string[],
   name: string,
 ) {
   const eligible = rows.filter((r) => cohorts.includes(r.cohort)),
     eligibleTasks = tasks.filter((t) => cohorts.includes(t.cohort));
-  const aggregate = aggregateRun(eligible, config);
+  const aggregate = aggregateRun(eligible, config, unresolved);
   return {
     ...aggregate,
     cohort: name,
@@ -51,6 +57,7 @@ function cohortMetrics(
         const value = aggregateRun(
           eligible.filter((r) => r.logical_engine === engine),
           config,
+          unresolved,
         );
         return [
           engine,
@@ -68,13 +75,14 @@ function cohortMetrics(
 }
 
 export function runAggregate(answers: Answers) {
-  const { rows, tasks, config } = answers;
+  const { rows, tasks, config, unresolved } = answers;
   const organic = cohortMetrics(answers, policy.visibility.organic_cohorts, 'market_visibility');
   const comparison = cohortMetrics(answers, ['comparison'], 'comparison');
   const diagnostic: Aggregate & { cohort: string; coverage: ReturnType<typeof coverage> } = {
     ...aggregateRun(
       rows.filter((r) => r.cohort === 'brand_diagnostic'),
       config,
+      unresolved,
     ),
     cohort: 'brand_diagnostic',
     coverage: coverage(

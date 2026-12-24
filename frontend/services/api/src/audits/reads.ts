@@ -1,10 +1,10 @@
+import { projectLive } from '../projects/live.ts';
 import { sql } from 'kysely';
 import {
   auditPageSchema,
   auditSchema,
   auditStatusSchema,
   executionSchema,
-  auditMetricsSchema,
   type AuditListSort,
   type AuditPage,
   type AuditScope,
@@ -20,6 +20,7 @@ import { notFound } from '../errors.ts';
 import { modelProvenanceFor } from '../analysis/provenance.ts';
 import { engineSnapshots } from '../visibility/runs.ts';
 import { firstOf } from '../lists.ts';
+import { AUDIT_ROW } from './audit-row.ts';
 
 const auditTimes = () => [
   utcTextOf(sql.ref('created_at')).as('created_text'),
@@ -30,7 +31,7 @@ const auditTimes = () => [
 function auditQuery(db: Database, workspaceId: string) {
   return db
     .selectFrom('audits')
-    .selectAll()
+    .select(AUDIT_ROW)
     .select(auditTimes())
     .where('workspace_id', '=', workspaceId);
 }
@@ -84,6 +85,7 @@ async function auditResponses(db: Database, workspaceId: string, audits: AuditRo
       cancelable: policy.audits.constants.audit_active_statuses.includes(audit.status),
       engine_snapshots: routes.get(audit.id) ?? [],
       market: frozenMarket(audit),
+      catalog_left_out: record(audit.configuration).catalog_left_out ?? undefined,
       not_applicable_engines: strings(record(audit.configuration).not_applicable_engines),
       model_provenance: modelProvenanceFor(routes.get(audit.id) ?? [], audit.configuration),
       created_at: wireUtc(audit.created_text),
@@ -115,6 +117,7 @@ const listedSelection = () =>
         'country_code', configuration -> 'country_code',
         'language_code', configuration -> 'language_code',
         'not_applicable_engines', configuration -> 'not_applicable_engines',
+        'catalog_left_out', configuration -> 'catalog_left_out',
         'measurement_policy', jsonb_build_object(
           'retrieval_enabled', configuration -> 'measurement_policy' -> 'retrieval_enabled'
         )
@@ -160,7 +163,10 @@ const SORT_COLUMN = {
   failed: sql.ref('failed_count'),
 } satisfies Record<AuditListSort, unknown>;
 function scopedAudits(db: Database, request: AuditPageRequest) {
-  let query = db.selectFrom('audits').where('workspace_id', '=', request.workspaceId);
+  let query = db
+    .selectFrom('audits')
+    .where('workspace_id', '=', request.workspaceId)
+    .where(projectLive('audits.project_id'));
   if (request.projectId) query = query.where('project_id', '=', request.projectId);
   if (request.scope) query = query.where('audit_scope', '=', request.scope);
   return query;
@@ -231,18 +237,6 @@ export async function listExecutions(db: Database, workspaceId: string, auditId:
     .orderBy('randomized_position')
     .execute();
   return tasks.map((task) => executionSchema.parse(task));
-}
-export async function readAuditMetrics(db: Database, workspaceId: string, auditId: string) {
-  await authorizedAudit(db, workspaceId, auditId);
-  const metric = await db
-    .selectFrom('metric_snapshots')
-    .selectAll()
-    .select(utcTextOf(sql.ref('created_at')).as('created_text'))
-    .where('workspace_id', '=', workspaceId)
-    .where('audit_id', '=', auditId)
-    .executeTakeFirst();
-  if (!metric) throw notFound('Audit metrics');
-  return auditMetricsSchema.parse({ ...metric, created_at: wireUtc(metric.created_text) });
 }
 export async function auditEvents(
   db: Database,

@@ -18,6 +18,14 @@ const defaults = {
   provider_test_window_seconds: 3600,
   property_discovery_limit: 60,
   property_discovery_window_seconds: 3600,
+  integration_mapping_limit: 200,
+  integration_mapping_window_seconds: 3600,
+  integration_test_limit: 60,
+  integration_test_window_seconds: 3600,
+  competitor_host_check_limit: 200,
+  competitor_host_check_window_seconds: 3600,
+  crawl_log_verify_limit: 30,
+  crawl_log_verify_window_seconds: 3600,
   site_health_full_crawl_limit: 10,
   site_health_page_crawl_limit: 50,
   site_health_crawl_budget_window_seconds: 2_592_000,
@@ -34,8 +42,14 @@ const defaults = {
   active_brand_discoveries_per_workspace: 3,
   brand_discoveries_per_workspace_daily: 20,
   commerce_discoveries_per_workspace_daily: 50,
+  catalog_store_read_limit: 30,
+  catalog_store_read_window_seconds: 3600,
+  catalog_import_kilobytes_per_workspace_daily: 500_000,
   internal_link_analyses_per_workspace_daily: 10,
   prompt_judge_calls_per_workspace_daily: 500,
+  common_word_judge_calls_per_workspace_daily: 200,
+  customer_voice_runs_per_workspace_daily: 50,
+  performance_ranges_per_workspace_daily: 200,
   active_job_retry_after_seconds: 60,
   sse_streams_per_user: 3,
   // An open event stream re-checks its caller's access this often.
@@ -110,6 +124,16 @@ export const budgets = {
     'commerce.competitor_discovery',
     abuse.commerce_discoveries_per_workspace_daily,
   ),
+  competitor_host_check: {
+    operation: 'keyword_research.host_check',
+    subject: 'workspace',
+    limit: abuse.competitor_host_check_limit,
+    windowSeconds: abuse.competitor_host_check_window_seconds,
+  },
+  catalog_import_kilobytes: daily(
+    'commerce.catalog_import_kilobytes',
+    abuse.catalog_import_kilobytes_per_workspace_daily,
+  ),
   internal_link_analysis: daily(
     'internal_links.analysis',
     abuse.internal_link_analyses_per_workspace_daily,
@@ -118,6 +142,12 @@ export const budgets = {
     'prompt_generation.judge',
     abuse.prompt_judge_calls_per_workspace_daily,
   ),
+  common_word_judge_calls: daily(
+    'common_words.judge',
+    abuse.common_word_judge_calls_per_workspace_daily,
+  ),
+  customer_voice_runs: daily('customer_voice.run', abuse.customer_voice_runs_per_workspace_daily),
+  performance_range: daily('performance.range', abuse.performance_ranges_per_workspace_daily),
   bulk_import: {
     operation: 'bulk_import',
     subject: 'workspace',
@@ -154,6 +184,24 @@ export const budgets = {
     limit: abuse.property_discovery_limit,
     windowSeconds: abuse.property_discovery_window_seconds,
   },
+  integration_mapping: {
+    operation: 'integrations.mapping',
+    subject: 'workspace',
+    limit: abuse.integration_mapping_limit,
+    windowSeconds: abuse.integration_mapping_window_seconds,
+  },
+  catalog_store_read: {
+    operation: 'commerce.catalog_store_read',
+    subject: 'workspace',
+    limit: abuse.catalog_store_read_limit,
+    windowSeconds: abuse.catalog_store_read_window_seconds,
+  },
+  integration_test: {
+    operation: 'integrations.test',
+    subject: 'workspace',
+    limit: abuse.integration_test_limit,
+    windowSeconds: abuse.integration_test_window_seconds,
+  },
   integration_sync: {
     operation: 'integrations.sync.on_demand',
     subject: 'workspace',
@@ -181,6 +229,20 @@ export const budgets = {
     },
     windowSeconds: HOUR_SECONDS,
   },
+  crawl_log_verify: {
+    operation: 'crawl_logs.verify',
+    subject: 'workspace',
+    limit: abuse.crawl_log_verify_limit,
+    windowSeconds: abuse.crawl_log_verify_window_seconds,
+  },
+  crawl_log_uploads: {
+    operation: 'crawl_logs.uploads',
+    subject: 'crawl_project',
+    get limit() {
+      return crawlLogs.uploads_per_project_per_day;
+    },
+    windowSeconds: DAY_SECONDS,
+  },
   crawl_log_lines: {
     operation: 'crawl_logs.accepted_lines',
     subject: 'crawl_project',
@@ -200,6 +262,12 @@ export const budgets = {
     subject: 'workspace',
     limit: publicApi.rate_limits.workspace.limit,
     windowSeconds: publicApi.rate_limits.workspace.window_seconds,
+  },
+  public_api_stored_responses: {
+    operation: 'public_api.idempotency_kib',
+    subject: 'workspace',
+    limit: publicApi.idempotency.stored_kib_per_workspace_daily,
+    windowSeconds: DAY_SECONDS,
   },
   mcp_tool_call_grant: {
     operation: 'mcp.tool_call.grant',

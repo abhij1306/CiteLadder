@@ -5,6 +5,7 @@ import { sql } from 'kysely';
 import { cohortMetrics, engineMetrics, isComplete, measurementCounts } from './metrics.ts';
 import type { RunScope } from './runs.ts';
 import { segmented, segmentMatch } from './segments.ts';
+import { frozenSettings } from '../audits/audit-row.ts';
 
 export async function runSetComparisonStatus(
   db: Database,
@@ -29,7 +30,7 @@ export async function runSetComparisonStatus(
     )
     .select([
       'audit.id',
-      'audit.configuration',
+      frozenSettings('audit.configuration'),
       utcText(sql.ref('audit.completed_at')).as('completed_at'),
       'snapshot.analyzer_version',
       'snapshot.scoring_rule_version',

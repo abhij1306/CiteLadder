@@ -2,7 +2,8 @@ import { comparisonBasis } from '@citeladder/contracts/comparison-reason';
 import { commandCenterSchema } from '@citeladder/contracts/opportunities';
 import type { OverviewWidgetKey } from '@citeladder/contracts/overview';
 
-import { PdfReport, type Stat, type Tag } from '../documents/pdf.ts';
+import type { Stat, Tag } from '../documents/pdf.ts';
+import { PdfDraft } from '../documents/pdf-draft.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { getRunVisibility } from '../visibility/dashboard.ts';
@@ -233,10 +234,7 @@ export async function overviewReport(db: Database, scope: ProjectScope) {
       ])
     : [null, null];
   const today = new Date();
-  const report = await PdfReport.create({
-    title: `${name} AI visibility overview`,
-    footer: `${name} · AI visibility overview · ${longDate(today)}`,
-  });
+  const report = new PdfDraft();
   const website = view.project.website_url.replace(/^https?:\/\//iu, '').replace(/\/$/u, '');
   report.cover({
     eyebrow: 'AI visibility overview',
@@ -281,7 +279,13 @@ export async function overviewReport(db: Database, scope: ProjectScope) {
       .replaceAll(/[^a-z0-9]+/gu, '-')
       .replaceAll(/^-|-$/gu, '') || 'project';
   return {
-    bytes: await report.save(),
+    bytes: await report.save(
+      {
+        title: `${name} AI visibility overview`,
+        footer: `${name} · AI visibility overview · ${longDate(today)}`,
+      },
+      scope.workspaceId,
+    ),
     filename: `citeladder-${slug}-overview-${today.toISOString().slice(0, 10)}.pdf`,
   };
 }

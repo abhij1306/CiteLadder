@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import type { UseQueryResult } from '@tanstack/react-query';
 
 import { AiReferralsEmptyState } from '@/components/ai-traffic/empty-state';
@@ -48,7 +49,7 @@ function AiReferralsDataRegion({
 }: Omit<React.ComponentProps<typeof AiReferralsContent>, 'controls' | 'notice' | 'tabs'>) {
   if (query.isLoading)
     return <StateBlock kind="loading" label="Loading AI referrals…" shape={{ kind: 'chart' }} />;
-  if (query.isError) {
+  if (isUnread(query)) {
     return (
       <StateBlock
         kind="error"
@@ -61,13 +62,23 @@ function AiReferralsDataRegion({
 
   const data = query.data ?? null;
   const emptyMeansUnsynced = range === 'latest' || range === DEFAULT_RANGE;
-  if (!data || (isAiReferralsEmpty(data) && emptyMeansUnsynced)) return <AiReferralsEmptyState />;
-  if (isAiReferralsEmpty(data)) return <AiReferralsNoSnapshot range={range} />;
-
-  return <AiReferralsDashboard data={data} fetching={query.isFetching} />;
+  return (
+    <>
+      <StaleNotice read={query} subject="the AI referrals" />
+      {data && !isAiReferralsEmpty(data) ? (
+        <AiReferralsDashboard data={data} fetching={query.isFetching} />
+      ) : (
+        <NoReferrals range={range} unsynced={!data || emptyMeansUnsynced} />
+      )}
+    </>
+  );
 }
 
-function AiReferralsNoSnapshot({ range }: Readonly<{ range: AiReferralsRange }>) {
+function NoReferrals({
+  range,
+  unsynced,
+}: Readonly<{ range: AiReferralsRange; unsynced: boolean }>) {
+  if (unsynced) return <AiReferralsEmptyState />;
   return (
     <Notice tone="info">
       No synced AI-referral snapshot covers {rangeLabel(range).toLowerCase()} yet.

@@ -1,31 +1,20 @@
 import { useMutation } from '@tanstack/react-query';
 import { useRef } from 'react';
 
+import { ProposalRows } from '@/components/agent/proposal-rows';
 import { Button } from '@/components/ui/button';
 import { DraftSheet } from '@/components/ui/draft-sheet';
-import { FactList, type Fact } from '@/components/ui/facts';
 import { Notice } from '@/components/ui/notice';
-import { StatusMark } from '@/components/ui/status-mark';
 import { Text } from '@/components/ui/typography';
 import { agentMutations, type AgentMessage } from '@/lib/api/agent';
 import { httpErrorStatus } from '@/lib/api/errors';
+import { markHidden } from '@/lib/agent/hidden-characters';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
 import { QuietLink } from '@/components/ui/actions';
 
 type ChangeProposal = Extract<AgentMessage['proposals'][number], { kind: 'change' }>;
 
-const COLUMNS_MAX = 4;
-
-function facts(proposal: ChangeProposal): Fact[] {
-  const rows = proposal.rows.map((row, index) => ({
-    key: `row:${index}`,
-    label: row.flagged ? <StatusMark tone="warning">Check</StatusMark> : row.label,
-    value: row.value,
-  }));
-  return proposal.spend
-    ? [...rows, { key: 'spend', label: 'Spends', value: proposal.spend }]
-    : rows;
-}
+const spendRow = (spend: string | null) => (spend ? [{ label: 'Spends', value: spend }] : []);
 
 function ProposalFacts({ proposal, open }: Readonly<{ proposal: ChangeProposal; open: boolean }>) {
   return (
@@ -36,10 +25,7 @@ function ProposalFacts({ proposal, open }: Readonly<{ proposal: ChangeProposal; 
           confirm.
         </Notice>
       ) : null}
-      <FactList
-        facts={facts(proposal)}
-        layout={proposal.rows.length > COLUMNS_MAX ? 'ruled' : 'columns'}
-      />
+      <ProposalRows rows={[...proposal.rows, ...spendRow(proposal.spend)]} />
     </>
   );
 }
@@ -77,6 +63,7 @@ export function ChangeProposalCard({
   const decide = useMutation(agentMutations.decideProposal(workspaceId));
   const gone = decide.isError && httpErrorStatus(decide.error) === 404;
   const outcome = gone ? 'unavailable' : proposal.outcome;
+  const title = markHidden(proposal.title);
   const shown = <ProposalFacts proposal={proposal} open={outcome === 'open'} />;
   const sheet = useRef<HTMLElement>(null);
   const hold = (node: HTMLElement | null) => {
@@ -95,7 +82,7 @@ export function ChangeProposalCard({
         <DraftSheet
           ref={hold}
           tabIndex={-1}
-          title={proposal.title}
+          title={title}
           state="accepted"
           marker="Done"
           actions={<OpensLink opens={proposal.opens} />}
@@ -104,23 +91,29 @@ export function ChangeProposalCard({
         </DraftSheet>
       );
     case 'dismissed':
-      return <DraftSheet ref={hold} tabIndex={-1} title={proposal.title} state="declined" />;
+      return <DraftSheet ref={hold} tabIndex={-1} title={title} state="declined" />;
     case 'unavailable':
       return (
         <DraftSheet
           ref={hold}
           tabIndex={-1}
-          title={proposal.title}
+          title={title}
           state="declined"
           marker="No longer available"
-        />
+        >
+          {proposal.refusal ? (
+            <Text as="p" variant="caption">
+              {proposal.refusal}
+            </Text>
+          ) : null}
+        </DraftSheet>
       );
     case 'open':
       return (
         <DraftSheet
           ref={hold}
           tabIndex={-1}
-          title={proposal.title}
+          title={title}
           state="draft"
           marker="Proposed change"
           actions={

@@ -42,6 +42,17 @@ describe('integration worker limits', () => {
       Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' }),
     ],
     ['a database read timeout', new Error('Query read timeout')],
+    [
+      'a statement timeout',
+      Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }),
+    ],
+    [
+      'a database restart',
+      Object.assign(new Error('terminating connection due to administrator command'), {
+        code: '57P01',
+      }),
+    ],
+    ['a full pool', new Error('timeout exceeded when trying to connect')],
   ])('retries a run after %s instead of failing it', async (_label, failure) => {
     const target = await seedRun();
     const client = { page: vi.fn(async () => Promise.reject(failure)) };
@@ -53,6 +64,30 @@ describe('integration worker limits', () => {
         .where('id', '=', target.runId)
         .executeTakeFirstOrThrow(),
     ).toEqual({ status: 'retry_wait', completed_at: null });
+  });
+
+  it('fails a run whose database trouble outlasts its attempts', async () => {
+    const target = await seedRun();
+    const timeout = Object.assign(new Error('statement timeout'), { code: '57014' });
+    const client = { page: vi.fn(async () => Promise.reject(timeout)) };
+    const statuses: string[] = [];
+    for (let attempt = 0; attempt < 6 && statuses.at(-1) !== 'failed'; attempt++) {
+      await db
+        .updateTable('integration_sync_runs')
+        .set({ available_at: new Date(0) })
+        .where('id', '=', target.runId)
+        .execute();
+      await runWorker(target, client).runOnce();
+      const { status } = await db
+        .selectFrom('integration_sync_runs')
+        .select('status')
+        .where('id', '=', target.runId)
+        .executeTakeFirstOrThrow();
+      statuses.push(status);
+    }
+    expect(statuses.at(0)).toBe('retry_wait');
+    expect(statuses.at(-1)).toBe('failed');
+    expect(client.page).toHaveBeenCalledTimes(statuses.length);
   });
 
   it.each([

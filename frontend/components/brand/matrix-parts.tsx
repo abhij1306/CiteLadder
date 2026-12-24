@@ -1,3 +1,4 @@
+import { isUnread } from '@/components/ui/retained-read';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
@@ -28,7 +29,7 @@ export function matrixBodyState(
   what: string,
   pending: ReactNode,
 ): ReactNode {
-  if (query.isError)
+  if (isUnread(query))
     return (
       <Notice
         kind="read"
@@ -42,11 +43,18 @@ export function matrixBodyState(
 }
 
 export function useAxisText() {
-  const { label: engineLabel } = useEngineCatalog();
+  const catalog = useEngineCatalog();
   return (axes: MatrixAxes, dimension: MatrixDimension): string[] => {
     switch (dimension) {
       case 'engine':
-        return axes.engine.map((item) => engineLabel(item.logical_engine));
+        return axes.engine.map(({ logical_engine: key }, _index, engines) =>
+          [
+            catalog.label(key),
+            catalog.provider({ key, among: engines.map((item) => item.logical_engine) }),
+          ]
+            .filter(Boolean)
+            .join(' '),
+        );
       case 'topic':
         return axes.topic.map((item) => item.name);
       case 'market':

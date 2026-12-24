@@ -1,3 +1,4 @@
+import { budget, spendBudget } from '../abuse/usage.ts';
 import { meterFor } from '../models/metering.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
@@ -80,6 +81,9 @@ async function judgeMissing(db: Database, scope: ProjectScope, client: JevClient
   const known = storedCommonWords(profile.business_context);
   const missing = [...tracked].filter(([key]) => known[key] === undefined).slice(0, C.judge_max);
   if (!missing.length) return;
+  await spendBudget(db, budget('common_word_judge_calls', process.env), scope.workspaceId, {
+    amount: missing.length,
+  });
   const judge = meterFor(db, scope.workspaceId).jev(client, 'common_word_judge');
   const signal = AbortSignal.timeout(C.deadline_seconds * 1000);
   const judged = await Promise.all(
@@ -87,7 +91,10 @@ async function judgeMissing(db: Database, scope: ProjectScope, client: JevClient
   );
   const found = judged.filter((entry): entry is [string, boolean] => entry[1] !== null);
   if (!found.length) return;
-  await saveCommonWordFlags(db, scope, Object.fromEntries(found));
+  await saveCommonWordFlags(db, scope, {
+    judged: Object.fromEntries(found),
+    trackedNames: (trx) => trackedNames(trx, scope),
+  });
 }
 
 export async function flagCommonWords(

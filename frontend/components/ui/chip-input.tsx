@@ -37,8 +37,6 @@ export function ValuesInput({
   placeholder,
   separates = 'line',
   variant = 'field',
-  pending: heldPending,
-  onPendingChange,
 }: Readonly<{
   label: string;
   items: readonly ChipItem[];
@@ -49,14 +47,10 @@ export function ValuesInput({
   placeholder?: string;
   separates?: keyof typeof SEPARATORS;
   variant?: 'field' | 'cell';
-  pending?: string;
-  onPendingChange?: (value: string) => void;
 }>) {
   const box = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
-  const [ownPending, setOwnPending] = useState('');
-  const pending = heldPending ?? ownPending;
-  const setPending = onPendingChange ?? setOwnPending;
+  const [pending, setPending] = useState('');
   const full = max !== undefined && items.length >= max;
   const separator = SEPARATORS[separates];
 
@@ -156,7 +150,7 @@ function boxClasses({
     accepting && 'pe-8',
     variant === 'field'
       ? cn('min-h-control-md', FIELD_EDGE)
-      : 'min-h-control-md border border-transparent hover:overlay-hover',
+      : 'min-h-control-md app:shadow-[var(--shadow-field,0_0_transparent)] column-split:shadow-none border border-transparent hover:overlay-hover',
     disabled && 'cursor-not-allowed site:opacity-disabled',
   );
 }
@@ -176,11 +170,18 @@ function Token({
     <li
       className={cn(
         textRoleClass('plain'),
-        'group/token rounded-mark inline-flex h-6 max-w-full items-center gap-1 ps-1.5 pe-1 whitespace-nowrap',
-        item.suggested ? 'border-control-line border border-dashed' : 'bg-state-selected',
+        'group/token rounded-mark relative inline-flex h-6 max-w-full items-center gap-1 px-1.5 pointer-coarse:pe-1 whitespace-nowrap',
+        item.suggested ? 'bg-panel border-control-line border border-dashed' : 'bg-state-selected',
       )}
     >
-      <span className="min-w-0 truncate" title={item.value}>
+      <span
+        className={cn(
+          'min-w-0 truncate',
+          !disabled &&
+            'pointer-fine:group-focus-within/token:fade-tail pointer-fine:group-hover/token:fade-tail',
+        )}
+        title={item.value}
+      >
         {item.value}
         {item.suggested ? <span className="sr-only"> (suggested)</span> : null}
       </span>

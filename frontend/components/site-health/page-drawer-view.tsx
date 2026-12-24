@@ -326,7 +326,7 @@ function LinkTable({
           <TableCell>
             {row.site_url_id ? (
               <PageLink
-                text="body"
+                text="inherit"
                 underline="hover"
                 crawlId={crawlId}
                 siteUrlId={row.site_url_id}

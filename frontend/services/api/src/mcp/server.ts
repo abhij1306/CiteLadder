@@ -1,9 +1,10 @@
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { ServiceConfig } from '../config.ts';
-import api from '../config/api.json' with { type: 'json' };
 import type { AppEnv } from '../context.ts';
 import type { Database } from '../db/database.ts';
+import { isTransientDatabaseError } from '../db/errors.ts';
+import { ApiError } from '../errors.ts';
 import { isRecord } from '../db/json.ts';
 import { lenient, nested, opaque } from '../lenient-fields.ts';
 import { loadMcpConfig, mcpPolicy } from './config.ts';
@@ -16,12 +17,13 @@ import { parseUuid } from '../http/uuid.ts';
 import { appResource, appToolMetadata, readAppResource } from './app-resource.ts';
 const logger = getLogger('mcp');
 
-const VERSIONS = ['2026-07-28', '2025-11-25'];
+const LEGACY_VERSIONS = ['2025-11-25', '2025-06-18'];
+const VERSIONS = ['2026-07-28', ...LEGACY_VERSIONS];
 const INSTRUCTIONS = [
   "CiteLadder data about a business's visibility in AI answers and search.",
   'Start with list_projects, then get_project_business_context; use the focused reads for detail.',
-  'Missing evidence is unavailable, never zero. Report change without claiming its cause.',
-  'IDs and citeladder:// references are for your tool calls only: never show them to the user. Name the page, prompt, competitor or Action instead, and give app links as links.',
+  'Missing evidence is unavailable, never zero. The data records change, not its cause.',
+  'IDs and citeladder:// references are handles for tool calls, not names to show: results carry the page, prompt, competitor or Action name, and app links to give as links.',
 ].join(' ');
 const toolNames = new Set(tools.map((tool) => tool.name));
 const listedTools = tools.map((tool) =>
@@ -33,7 +35,7 @@ const clientInfoSchema = z.object({ name: z.string(), version: z.string() });
 const metaSchema = nested({
   [VERSION_KEY]: opaque,
   'io.modelcontextprotocol/clientInfo': lenient(
-    (value) => clientInfoSchema.safeParse(value).success,
+    (value) => value === undefined || clientInfoSchema.safeParse(value).success,
   ),
   'io.modelcontextprotocol/clientCapabilities': lenient(isRecord),
 }).transform((meta) => ({
@@ -42,7 +44,13 @@ const metaSchema = nested({
     meta['io.modelcontextprotocol/clientInfo'] &&
     meta['io.modelcontextprotocol/clientCapabilities'],
 }));
-const paramsSchema = z.object({ name: opaque, uri: opaque, arguments: opaque, _meta: metaSchema });
+const paramsSchema = z.object({
+  name: opaque,
+  uri: opaque,
+  arguments: opaque,
+  protocolVersion: opaque,
+  _meta: metaSchema,
+});
 const rpcMessageSchema = z.object({
   jsonrpc: z.literal('2.0'),
   method: z.string(),
@@ -51,7 +59,7 @@ const rpcMessageSchema = z.object({
 });
 const toolCallSchema = z.object({
   name: z.string(),
-  arguments: z.record(z.string(), z.unknown()).optional(),
+  arguments: z.record(z.string(), z.unknown()).nullish(),
 });
 const promptCallSchema = z.object({
   name: z.literal('business_health_review'),
@@ -102,6 +110,11 @@ type McpCall = {
   modern: boolean;
 };
 type MethodResult = Record<string, unknown> | Response;
+type Refusal = { code: number; text: string; status?: 400 | 404 | 429 | 500 | 503 };
+
+function refuse({ c, message, modern }: McpCall, { code, text, status = 400 }: Refusal) {
+  return c.json(rpcError(message.id, code, text), modern ? status : 200);
+}
 
 const BODY_TOO_LARGE = 'Request body too large.';
 
@@ -117,7 +130,7 @@ function declaredBodyTooLarge(c: McpContext) {
   const declared = c.req.header('content-length');
   return (
     declared !== undefined &&
-    (!/^\d+$/u.test(declared) || Number(declared) > api.request_body_max_bytes)
+    (!/^\d+$/u.test(declared) || Number(declared) > mcpPolicy.request_max_body_bytes)
   );
 }
 async function exceedsBodyLimit(reader: ReadableStreamDefaultReader<Uint8Array>) {
@@ -127,7 +140,7 @@ async function exceedsBodyLimit(reader: ReadableStreamDefaultReader<Uint8Array>)
       const part = await reader.read();
       if (part.done) return false;
       bytes += part.value.byteLength;
-      if (bytes > api.request_body_max_bytes) {
+      if (bytes > mcpPolicy.request_max_body_bytes) {
         void reader.cancel();
         return true;
       }
@@ -202,7 +215,8 @@ function negotiateVersion(
   const headerVersion = c.req.header('mcp-protocol-version');
   const requestedVersion = params._meta.version ?? headerVersion;
   const modern = requestedVersion === VERSIONS[0] || headerVersion === VERSIONS[0];
-  if (requestedVersion !== undefined && !VERSIONS.includes(String(requestedVersion)))
+  const named = [requestedVersion, headerVersion].filter((version) => version !== undefined);
+  if (named.some((version) => !VERSIONS.includes(String(version))))
     return c.json(
       rpcError(message.id, -32022, 'Unsupported protocol version', {
         supported: VERSIONS,
@@ -220,22 +234,30 @@ const serverInfo = {
   websiteUrl: mcpPolicy.documentation_url,
 };
 
-function initialize({ c, message, modern }: McpCall): MethodResult {
+function initialize({ c, message, params, modern }: McpCall): MethodResult {
   if (modern) return c.json(rpcError(message.id, -32601, 'Method not found'), 404);
+  const requested = String(params.protocolVersion);
   return {
-    protocolVersion: VERSIONS[1],
+    protocolVersion: LEGACY_VERSIONS.includes(requested) ? requested : LEGACY_VERSIONS[0],
     capabilities: CAPABILITIES,
     serverInfo,
     instructions: INSTRUCTIONS,
   };
 }
 async function callTool(call: McpCall): Promise<MethodResult> {
-  const { c, db, settings, principal, message } = call;
+  const { db, settings, principal } = call;
   const parsed = toolCallSchema.safeParse(call.params);
-  if (!parsed.success) return c.json(rpcError(message.id, -32602, 'Invalid tool arguments'), 400);
+  if (!parsed.success)
+    return refuse(call, {
+      code: -32602,
+      text: 'Invalid tool call: name must be a string and arguments a JSON object',
+    });
   const { name } = parsed.data;
   if (!toolNames.has(name))
-    return c.json(rpcError(message.id, -32602, `Unknown tool: ${name}`), 400);
+    return refuse(call, {
+      code: -32602,
+      text: `Unknown tool: ${name}. Call tools/list for the current tools.`,
+    });
   try {
     await admitToolCall(db, principal.grantId, principal.userId);
     const args = parsed.data.arguments ?? {};
@@ -258,18 +280,25 @@ function toolFailure(error: unknown, name: string): MethodResult {
       exceptionType: error instanceof Error ? error.name : 'unknown',
     });
   return {
-    content: [{ type: 'text', text: problem ?? 'Evidence is unavailable.' }],
+    content: [
+      {
+        type: 'text',
+        text: problem ?? `CiteLadder could not complete ${name} right now. Try again in a minute.`,
+      },
+    ],
     isError: true,
   };
 }
-async function readResource({ c, db, settings, principal, message, params }: McpCall) {
+async function readResource(call: McpCall) {
+  const { db, settings, principal, params } = call;
   if (params.uri === appResource.uri) return readAppResource();
   const match =
     typeof params.uri === 'string'
       ? /^citeladder:\/\/projects\/([^/]+)\/context$/u.exec(params.uri)
       : null;
-  if (!match) return c.json(rpcError(message.id, -32602, 'Unknown resource'), 400);
+  if (!match) return refuse(call, { code: -32602, text: 'Unknown resource' });
   try {
+    await admitToolCall(db, principal.grantId, principal.userId);
     const value = await dispatchTool(
       db,
       principal,
@@ -281,17 +310,24 @@ async function readResource({ c, db, settings, principal, message, params }: Mcp
       contents: [{ uri: params.uri, mimeType: 'application/json', text: JSON.stringify(value) }],
     };
   } catch (error) {
-    if (callerMessage(error) !== null)
-      return c.json(rpcError(message.id, -32602, 'Resource not found'), 400);
+    const problem = callerMessage(error);
+    if (problem !== null && error instanceof ApiError && error.status === 429)
+      return refuse(call, { code: -32000, text: problem, status: 429 });
+    if (problem !== null) return refuse(call, { code: -32602, text: 'Resource not found' });
     logger.warning('MCP resource read failed', {
       exceptionType: error instanceof Error ? error.name : 'unknown',
     });
-    return c.json(rpcError(message.id, -32603, 'Resource is unavailable'), 500);
+    const status = isTransientDatabaseError(error) ? 503 : 500;
+    return refuse(call, { code: -32603, text: 'Resource is unavailable', status });
   }
 }
-function getPrompt({ c, message, params }: McpCall): MethodResult {
-  const parsed = promptCallSchema.safeParse(params);
-  if (!parsed.success) return c.json(rpcError(message.id, -32602, 'Invalid prompt arguments'), 400);
+function getPrompt(call: McpCall): MethodResult {
+  const parsed = promptCallSchema.safeParse(call.params);
+  if (!parsed.success)
+    return refuse(call, {
+      code: -32602,
+      text: 'Invalid prompt: name must be business_health_review and project_id a project UUID',
+    });
   const args = parsed.data.arguments;
   return {
     messages: [
@@ -306,8 +342,7 @@ function getPrompt({ c, message, params }: McpCall): MethodResult {
   };
 }
 async function dispatchMethod(call: McpCall): Promise<MethodResult> {
-  const { c, message, modern } = call;
-  switch (message.method) {
+  switch (call.message.method) {
     case 'initialize':
       return initialize(call);
     case 'server/discover':
@@ -351,7 +386,7 @@ async function dispatchMethod(call: McpCall): Promise<MethodResult> {
     case 'prompts/get':
       return getPrompt(call);
     default:
-      return c.json(rpcError(message.id, -32601, 'Method not found'), modern ? 404 : 200);
+      return refuse(call, { code: -32601, text: 'Method not found', status: 404 });
   }
 }
 function cacheHint(method: string, params: RpcParams) {

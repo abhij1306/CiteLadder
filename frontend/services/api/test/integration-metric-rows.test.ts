@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { pruneSupersededMetricRows } from '../src/workers/integration-metric-rows.ts';
+import {
+  insertMetricRows,
+  pruneSupersededMetricRows,
+} from '../src/workers/integration-metric-rows.ts';
 import { ingestReferrals } from '../src/referrals/ingest.ts';
 import { Fixtures, testDatabase } from './support.ts';
 import { importSeed, metric, task, tenant, WINDOW, type Tenant } from './traffic-fixtures.ts';
@@ -65,6 +68,41 @@ describe('superseded metric row pruning', () => {
     expect(await rowIds(t)).toEqual([selected, running].sort());
     expect(await rowIds(other)).toEqual(untouched);
     expect(await pruneSupersededMetricRows(db, newest)).toBe(0);
+  });
+});
+
+describe('imported metric rows', () => {
+  it('stores the rows of a page by day and dimension, whatever order the provider sends', async () => {
+    const t = await tenant(db, fixtures);
+    const seed = await importSeed(db, t);
+    const run = await syncRun(seed, 0);
+    const row = (date: string, page: string, clicks: number) => ({
+      provider: 'gsc',
+      dataset: 'gsc_page_daily',
+      date,
+      dimension_key: `https://example.test/${page} | ${date}`,
+      metrics: { clicks },
+    });
+    await insertMetricRows(db, {
+      run: { ...run, mapping_id: randomUUID(), resync_seq: 0 },
+      provider: 'gsc',
+      dataset: 'gsc_page_daily',
+      artifactId: seed.artifactId,
+      rows: [
+        row('2026-07-02', 'b', 9),
+        row('2026-07-01', 'b', 8),
+        row('2026-07-02', 'a', 7),
+        row('2026-07-01', 'a', 6),
+        row('2026-07-01', 'a', 5),
+      ],
+    });
+    const stored = await db
+      .selectFrom('integration_metric_rows')
+      .select([sql<number>`(metrics ->> 'clicks')::int`.as('clicks')])
+      .where('project_id', '=', t.projectId)
+      .orderBy(sql`ctid`)
+      .execute();
+    expect(stored.map((r) => r.clicks)).toEqual([6, 8, 7, 9]);
   });
 });
 

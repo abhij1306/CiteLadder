@@ -107,6 +107,12 @@ describe('CompetitorSuggestions', () => {
     expect(cells('Ledgerly')).toEqual(['Named in answers', '5 prompts', '2 of 3']);
   });
 
+  it('leaves no made-up letter beside a suggestion without a logo', () => {
+    renderSuggestions();
+    const row = screen.getByText('Ledgerly').closest('tr')!;
+    expect(row.querySelector('td')?.textContent).toBe('Ledgerly');
+  });
+
   it('refreshes company facts after accepting a competitor', async () => {
     const user = userEvent.setup({ delay: null });
     const { stale } = renderSuggestions();

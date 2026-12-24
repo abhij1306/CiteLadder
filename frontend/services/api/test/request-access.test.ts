@@ -66,8 +66,16 @@ async function call(
   return { status: response.status, body: (await response.json()) as Record<string, unknown> };
 }
 
+/** A statement without its parenthesized parts, so it counts for the table it reads from. */
+function outerStatement(statement: string): string {
+  const outer = statement.replace(/\([^()]*\)/gu, '');
+  return outer === statement ? statement : outerStatement(outer);
+}
+
 function readsOf(statements: readonly string[], table: string): number {
-  return statements.filter((statement) => /\bfrom "(\w+)"/u.exec(statement)?.[1] === table).length;
+  return statements.filter(
+    (statement) => /\bfrom "(\w+)"/u.exec(outerStatement(statement))?.[1] === table,
+  ).length;
 }
 
 async function insertProject(workspace: string): Promise<string> {
@@ -212,7 +220,6 @@ describe('routes that authorize the path project or chat', () => {
     ['POST', '/api/v1/projects/{project}/agent/chats'],
     ['PUT', '/api/v1/projects/{project}/agent/instructions'],
     ['PUT', '/api/v1/projects/{project}/overview/layout'],
-    ['PUT', '/api/v1/projects/{project}/opportunities/order'],
     ['POST', '/api/v1/projects/{project}/topics'],
     ['POST', '/api/v1/projects/{project}/topics/preview'],
     ['POST', '/api/v1/projects/{project}/topics/confirm'],

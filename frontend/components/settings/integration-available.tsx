@@ -48,13 +48,13 @@ export function AvailableIntegrations({
     <SettingsGroup title="Available" region={false}>
       <DataTable label="Available" columns={AVAILABLE_COLUMNS}>
         {families.map((family) => {
-          const { title, connectProvider } = FAMILY_META[family];
+          const { title, product, connectProvider } = FAMILY_META[family];
           return (
             <AvailableRow
               key={family}
               id={family}
               icon={FAMILY_ICON[family]}
-              title={title}
+              title={product}
               action={
                 <ConnectButton
                   name={title}

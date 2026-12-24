@@ -13,9 +13,13 @@ import {
 import {
   acquisitionSettings,
   cachedAcquisitionControl,
+  HostBusyError,
+  type HostWait,
   PageAcquirer,
   respectRobots,
+  ROBOTS_RULES_LIMIT,
   type RobotsChoice,
+  type RobotsPolicy,
 } from '../web-evidence/acquisition.ts';
 import { hardExcluded, inScope } from './url-admission.ts';
 
@@ -28,6 +32,7 @@ const FETCH_ERROR_CODES: Record<string, string> = {
   invalid_url: codes.url_admission_rejected,
   content_type: codes.unsupported_content_type,
   content_encoding: codes.malformed_response,
+  unexpected_upgrade: codes.malformed_response,
   robots_disallowed: codes.robots_denied,
   out_of_scope: codes.url_admission_rejected,
 };
@@ -37,6 +42,7 @@ export function siteFetchSettings(env: SettingSource = process.env) {
   const value = (name: keyof typeof spec) => resolveSettingSpec(spec[name], env);
   return {
     acquisition: acquisitionSettings(env),
+    pageDeadline: Number(value('page_fetch_deadline_seconds')),
     perHostDelay: Number(value('per_host_delay_seconds')),
     perHostConcurrency: Number(value('per_host_concurrency')),
     controlCacheSeconds: Number(value('acquisition_control_cache_seconds')),
@@ -128,14 +134,17 @@ export class SitePageFetcher {
   async #robotsDenial(
     url: URL,
     handling: CrawlRobotsHandling,
-    pending = this.acquirer.robots(url.origin),
+    pending: Promise<RobotsPolicy>,
   ): Promise<SiteFetchFailure | null> {
     const robots = await pending;
     if (robots.admits(url.href, handling)) return null;
     let code: string = codes.robots_denied;
     let detail = 'robots.txt disallows the crawler user-agent for this URL';
     const unreadable = !robots.readable && !robots.restricted;
-    if (unreadable || robots.delay > this.settings.maxCrawlDelay) {
+    if (robots.failure === ROBOTS_RULES_LIMIT) {
+      code = ROBOTS_RULES_LIMIT;
+      detail = 'robots.txt has more rules than the crawler checks';
+    } else if (unreadable || robots.delay > this.settings.maxCrawlDelay) {
       code = codes.robots_unavailable;
       detail = 'robots.txt could not be retrieved or asks for an unsupported delay; fetches paused';
     } else if (robots.restricted) {
@@ -153,11 +162,11 @@ export class SitePageFetcher {
     return cached ? this.#robotsDenial(hop, handling(hop), cached) : null;
   }
 
-  async #excluded(handling: RobotsChoice, urls: string[]) {
+  async #excluded(handling: RobotsChoice, urls: string[], signal: AbortSignal) {
     for (const href of new Set(urls)) {
       const url = new URL(href);
       if (handling(url) !== 'ignore') continue;
-      const robots = await this.acquirer.robots(url.origin);
+      const robots = await this.acquirer.robots(url.origin, signal);
       if (robots.excludes(href)) return true;
     }
     return false;
@@ -170,20 +179,25 @@ export class SitePageFetcher {
       contentTypes?: readonly string[];
       signal?: AbortSignal;
       robots?: RobotsChoice;
+      hostWait?: HostWait;
     } = {},
   ): Promise<SiteFetchResult | SiteFetchFailure> {
     options.signal?.throwIfAborted();
     const admit = options.admit ?? ((hop: URL) => !hardExcluded(hop));
     const handling = options.robots ?? respectRobots;
     const url = new URL(requested);
-    const denied = await this.#robotsDenial(url, handling(url));
-    if (denied) return denied;
+    const deadline = AbortSignal.timeout(this.settings.pageDeadline * 1000);
+    const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
     const calls: FetchCall[] = [];
     const started = performance.now();
     const hops: URL[] = [];
     try {
+      const robots = this.acquirer.robots(url.origin, signal);
+      const denied = await this.#robotsDenial(url, handling(url), robots);
+      if (denied) return denied;
       const page = await this.acquirer.fetch(url.href, {
-        signal: options.signal,
+        signal,
+        hostWait: options.hostWait,
         maxBytes: this.settings.maxWireBytes,
         maxDecodedBytes: this.settings.maxDecodedBytes,
         timeoutSeconds: this.settings.acquisition.timeout,
@@ -203,13 +217,11 @@ export class SitePageFetcher {
           Math.min(this.settings.rateLimitCooldown, this.settings.maxCrawlDelay),
         );
       const latencyMs = Math.round(performance.now() - started);
-      const robotsExcluded = await this.#excluded(handling, [
-        url.href,
-        ...calls.map((call) => call.url),
-        page.url,
-      ]);
+      const visited = [url.href, ...calls.map((call) => call.url), page.url];
+      const robotsExcluded = await this.#excluded(handling, visited, signal);
       return { ok: true, page, calls, latencyMs, robotsExcluded };
     } catch (error) {
+      if (error instanceof HostBusyError) throw error;
       const latencyMs = Math.round(performance.now() - started);
       const denied = await this.#hopDenial(error, hops.at(-1), handling);
       if (denied) return { ...denied, calls, latencyMs };

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   aiTrafficApi,
@@ -15,7 +15,7 @@ import {
 } from '@/lib/config/crawl-logs';
 import { useOnSettle } from '@/lib/jobs/use-on-settle';
 import { useAfterDelay } from '@/lib/use-after-delay';
-import { uploadCrawlFile } from './upload';
+import { uploadCrawlFile, type UploadProgress } from './upload';
 import type { z } from 'zod';
 import type { crawlSourceListSchema } from '@citeladder/contracts/ai-traffic';
 import type { CrawlSourceCreateRequest } from '@citeladder/contracts/crawl-log-requests';
@@ -149,11 +149,8 @@ export function useCrawlConnections({
   const [sourceId, setSourceId] = useState(''),
     [resume, setResume] = useState(''),
     [file, setFile] = useState<File | null>(null);
-  const [progress, setProgress] = useState<{
-    uploadId: string;
-    scanned: number;
-    matched: number;
-  } | null>(null);
+  const [progress, setProgress] = useState<UploadProgress | null>(null);
+  const sending = useRef<AbortController | null>(null);
   const mutation = useMutation(aiTrafficMutations.source(scope));
   const issueSource = (
     action: { kind: 'create' } | { kind: 'revoke'; id: string },
@@ -195,6 +192,8 @@ export function useCrawlConnections({
   const upload = useMutation({
     mutationFn: async (resumeId?: string) => {
       setProgress(null);
+      const controller = new AbortController();
+      sending.current = controller;
       const source = sources.data?.items.find((s) => s.id === sourceId);
       if (!file || !source) throw new Error('Choose a source and a file');
       const catalog = await aiTrafficApi.catalog(projectId, options);
@@ -208,7 +207,7 @@ export function useCrawlConnections({
         projectId,
         sourceId,
         resumeId,
-        options,
+        options: { ...options, signal: controller.signal },
         onProgress: setProgress,
       });
       setUploaded({ sourceId, completedAt: result.completedAt });
@@ -259,5 +258,6 @@ export function useCrawlConnections({
     mutation,
     issueSource,
     upload,
+    stopUpload: () => sending.current?.abort(),
   };
 }

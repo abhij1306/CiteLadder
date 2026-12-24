@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/chart-geometry';
 import { POP_FACE } from '@/components/ui/slip';
 
+import { SeriesName } from '@/components/ui/chart-frame';
 import type { Formatted } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { textRoleClass } from '@/components/ui/text-role';
@@ -52,8 +53,15 @@ export const AXIS_PROPS = {
   tick: CHART_TICK_TEXT,
 } as const;
 
-export const GRID_PROPS = {
+const NO_LINES = (): number[] => [];
+
+export const HORIZONTAL_GRID = {
   vertical: false,
+  verticalCoordinatesGenerator: NO_LINES,
+} as const;
+
+export const GRID_PROPS = {
+  ...HORIZONTAL_GRID,
   strokeDasharray: CHART_RULE_DASH.grid,
   stroke: 'var(--color-rule)',
 } as const;
@@ -130,7 +138,9 @@ export function ChartTooltipCard({
         >
           <SeriesIndicator color={row.color} shape={row.shape} />
           {row.mark}
-          <span className="text-ink-2 min-w-0 flex-1 truncate">{row.name}</span>
+          <span className="text-ink-2 flex min-w-0 flex-1">
+            <SeriesName name={row.name} />
+          </span>
           <span className="text-ink font-emphasis tabular-nums">{printed(row.value)}</span>
         </div>
       ))}
@@ -167,7 +177,9 @@ export function LineTooltipCard({
             )}
             style={{ '--swatch': row.color }}
           />
-          <span className="text-ink-2 min-w-0 flex-1 truncate">{row.name}</span>
+          <span className="text-ink-2 flex min-w-0 flex-1">
+            <SeriesName name={row.name} />
+          </span>
           <span className="text-ink font-emphasis tabular-nums">{printed(row.value)}</span>
         </div>
       ))}

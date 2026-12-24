@@ -22,6 +22,7 @@ const schema = z.strictObject({
   crawler_error_status_from: z.int().min(400).max(599),
   max_names_listed: positive,
   error_max_chars: positive,
+  name_max_chars: positive,
   slack: z.strictObject({
     origin: z.url({ protocol: /^https$/u }),
     path_prefix: z.string().startsWith('/'),

@@ -75,7 +75,10 @@ export const productEditRequestSchema = z
       .toUpperCase()
       .regex(/^(?:[A-Z]{3})?$/u, 'A currency is a three-letter code'),
     canonical_url: z.url(),
-    image_url: z.union([z.url(), z.literal('')]),
+    image_url: z.union([
+      z.url({ protocol: /^https?$/u }).max(2048, 'An image URL has at most 2,048 characters'),
+      z.literal(''),
+    ]),
     sku: z.string().trim().max(255),
     gtin: z.string().trim().max(64),
     mpn: z.string().trim().max(255),

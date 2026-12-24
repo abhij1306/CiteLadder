@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.ts';
 import { editProduct } from '../src/commerce/edits.ts';
 import { actionItem, attachOrCreateAction } from '../src/opportunities/actions.ts';
+import { updateOrder } from '../src/opportunities/order.ts';
 import { updateActionStatus } from '../src/opportunities/action-decisions.ts';
 import { policy } from '../src/config.ts';
 import { loadWorkerSettings } from '../src/config/analytics.ts';
@@ -603,18 +604,21 @@ describe('Opportunity routes', () => {
     expect(page.items.map((item) => item.id)).toEqual(rows.map((row) => row.id));
 
     const reversed = rows.map((row) => row.id).reverse();
-    const body = { ordered_opportunity_ids: reversed, expected_version: 0 };
-    const ordered = await request(own, `${base(own)}/order`, { method: 'PUT', body });
-    expect(ordered.status).toBe(200);
+    const order = () =>
+      updateOrder(db, scope(own), {
+        orderedIds: reversed,
+        expectedVersion: 0,
+        userId: own.user_id,
+      });
+    await order();
     const relisted = (await (await request(own, base(own))).response.json()) as typeof page;
     expect(relisted.items.map((item) => [item.id, item.order_source])).toEqual(
       reversed.map((id) => [id, 'manual']),
     );
-    const stale = await request(own, `${base(own)}/order`, { method: 'PUT', body });
-    expect(stale.status).toBe(409);
-    expect(((await stale.response.json()) as { error: { code: string } }).error.code).toBe(
-      'opportunity_order_conflict',
-    );
+    await expect(order()).rejects.toMatchObject({
+      status: 409,
+      code: 'opportunity_order_conflict',
+    });
   });
 
   it('pages by keyset, filters, and rejects a foreign cursor or unknown token', async () => {
@@ -686,7 +690,6 @@ describe('Opportunity routes', () => {
     const paths: [string, string, unknown?][] = [
       ['GET', base(own)],
       ['GET', `/api/v1/opportunities/${row!.id}`],
-      ['PUT', `${base(own)}/order`, { ordered_opportunity_ids: [], expected_version: 0 }],
     ];
     const snapshots = await snapshotCount(own);
     for (const [method, path, body] of paths) {

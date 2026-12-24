@@ -240,12 +240,14 @@ export function BuilderDistributionStep({
   mode,
   onModeChange,
   notices,
+  firstPrompts,
   ...props
 }: Readonly<
   Parameters<typeof MarketSettings>[0] & {
     mode: GenerationMode;
     onModeChange: (mode: GenerationMode) => void;
     notices: ReactNode;
+    firstPrompts: boolean;
   }
 >) {
   const { settings, onChange, limits } = props;
@@ -255,7 +257,7 @@ export function BuilderDistributionStep({
       <SettingsGroup
         title="What to generate"
         description={
-          mode === 'brand'
+          mode === 'brand' && !firstPrompts
             ? `AI credits: up to ${formatCount(limits.brand_generation_calls)} model calls`
             : undefined
         }

@@ -120,4 +120,21 @@ describe('topic proposals', () => {
       'Launch monitor bundle',
     ]);
   });
+
+  it('removes a name written with separate punctuation', async () => {
+    const result = await proposeTopics(
+      {
+        ...input,
+        brandNames: ['Johnson & Johnson', `${'- '.repeat(120)}z`],
+        offerings: ['Johnson & Johnson baby shampoo', `Hair ${'-'.repeat(200)} brush`],
+        categoryTerms: [],
+      },
+      null,
+      signal(),
+    );
+    expect(result.topics.map((topic) => topic.name)).toEqual([
+      'Baby shampoo',
+      `Hair ${'-'.repeat(200)} brush`,
+    ]);
+  });
 });

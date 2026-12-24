@@ -4,7 +4,7 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { auditRuntime } from '../src/audits/config.ts';
 import { categoryByName } from '../src/commerce/catalog-store.ts';
 import { enqueueCatalogProjection, projectCatalog } from '../src/commerce/projection.ts';
-import { commerceFixture, importCatalog } from './commerce-support.ts';
+import { commerceFixture, freezeRevision, importCatalog } from './commerce-support.ts';
 import { prepareSavedShelf } from '../src/commerce/shelf-recovery.ts';
 import { finalizeCommerceShelf } from '../src/commerce/shelf-metrics.ts';
 import { auditTenant } from './audit-fixtures.ts';
@@ -184,7 +184,7 @@ describe('catalog matching in every answer', () => {
       .where('workspace_id', '=', t.workspaceId)
       .orderBy('revision_number')
       .execute();
-    expect(revisions.map((row) => row.revision_number)).toEqual([1, 2]);
+    expect(revisions.map((row) => row.revision_number)).toEqual([1]);
     expect(await passes(t.workspaceId)).toEqual(first);
 
     await brandAnswer(t, ANSWER);
@@ -295,7 +295,7 @@ describe('catalog matching in every answer', () => {
 });
 
 describe('catalog revision per crawl', () => {
-  it('records one projection revision for the crawl, and none again for an unchanged rerun', async () => {
+  it('freezes one revision for the crawled catalog, and none again for an unchanged rerun', async () => {
     const s = await commerceFixture<{
       workspaceId: string;
       projectId: string;
@@ -315,14 +315,15 @@ describe('catalog revision per crawl', () => {
       const revisions = () =>
         db
           .selectFrom('commerce_catalog_revisions')
-          .select(['revision_number', 'source_kind', 'source_id'])
+          .select(['revision_number', 'source_kind'])
           .where('workspace_id', '=', s.workspaceId)
           .execute();
       await projectCatalog(task!, context);
+      expect(await revisions()).toEqual([]);
+      await freezeRevision(db, s);
       await projectCatalog(task!, context);
-      expect(await revisions()).toEqual([
-        { revision_number: 1, source_kind: 'projection', source_id: s.crawlId },
-      ]);
+      await freezeRevision(db, s);
+      expect(await revisions()).toEqual([{ revision_number: 1, source_kind: 'audit' }]);
     } finally {
       await db.deleteFrom('workspaces').where('id', '=', s.workspaceId).execute();
       await db.deleteFrom('users').where('id', '=', s.userId).execute();

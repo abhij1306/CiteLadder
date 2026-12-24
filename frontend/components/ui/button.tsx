@@ -65,7 +65,7 @@ const BUTTON_BOX = {
   corner: 'absolute top-6 right-6',
   pager: 'size-control-md min-h-control-md',
   reveal:
-    'opacity-0 group-hover/token:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 disabled:hidden',
+    'absolute end-0 inset-y-0 pointer-coarse:static opacity-0 group-hover/token:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 disabled:hidden',
   'field-corner': 'absolute end-1 top-1',
   'hide-split': 'column-split:hidden',
   joined: 'self-stretch rounded-none! pointer-coarse:min-h-control-md',
@@ -139,7 +139,7 @@ function NativeButton({
   shape = 'label',
   look,
   variant = 'secondary',
-  pending = false,
+  pending,
   pendingLabel,
   type,
   ref,
@@ -161,7 +161,8 @@ function NativeButton({
       aria-disabled={pending || props['aria-disabled']}
       disabled={pending ? undefined : disabled}
       onClick={(event) => {
-        if (!pending) {
+        const repeated = pending !== undefined && event.detail > 1;
+        if (!pending && !repeated) {
           onClick?.(event);
           return;
         }

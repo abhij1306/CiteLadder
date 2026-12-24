@@ -1,6 +1,46 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
-import { axisPlacement } from './line-chart';
+import { axisPlacement, LineChart } from './line-chart';
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('LineChart', () => {
+  it('measures its axis labels, not every charted day', () => {
+    const measured: string[] = [];
+    const box = Element.prototype.getBoundingClientRect;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      if (this.id === 'recharts_measurement_span') measured.push(this.textContent);
+      return box.call(this);
+    });
+    const days = Array.from({ length: 480 }, (_, index) => index);
+    const { container } = render(
+      <LineChart
+        label="Clicks by day"
+        series={[
+          {
+            key: 'clicks',
+            label: 'Clicks',
+            color: 'red',
+            values: days,
+            comparison: null,
+            reversed: false,
+            tick: String,
+            format: String,
+          },
+        ]}
+        axisLabels={days.map(String)}
+        title={String}
+        marks={[]}
+      />,
+    );
+    expect(container.querySelector('.recharts-line')).not.toBeNull();
+    expect(measured).not.toContain('479');
+    expect(measured.length).toBeLessThan(20);
+  });
+});
 
 describe('axisPlacement', () => {
   it.each([

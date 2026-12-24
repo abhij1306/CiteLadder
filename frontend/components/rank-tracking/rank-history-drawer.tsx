@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useMutation, useQuery } from '@tanstack/react-query';
 
 import type { RankHistory } from '@citeladder/contracts/rank-tracking';
@@ -59,7 +60,7 @@ function HistoryBody({
 }: Readonly<{ scope: ProjectScope; keywordId: string; version: string; onRemoved: () => void }>) {
   const history = useQuery(rankQueries.history(scope, keywordId, version));
   if (history.isPending) return <StateBlock kind="loading" label="Loading keyword history" />;
-  if (history.isError)
+  if (isUnread(history))
     return (
       <StateBlock
         kind="error"
@@ -68,7 +69,12 @@ function HistoryBody({
         fallback="The request failed or timed out."
       />
     );
-  return <HistoryView scope={scope} data={history.data} onRemoved={onRemoved} />;
+  return (
+    <>
+      <StaleNotice read={history} subject="the keyword history" />
+      <HistoryView scope={scope} data={history.data} onRemoved={onRemoved} />
+    </>
+  );
 }
 
 function emptyTrend(checks: RankHistory['checks']) {

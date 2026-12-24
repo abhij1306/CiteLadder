@@ -1,3 +1,5 @@
+import { SENTIMENT_MIN_CLASSIFIED } from '@citeladder/contracts/visibility';
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useId } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { FilterChoice } from '@/components/ui/filter-bar';
@@ -36,7 +38,6 @@ import {
 import { noObservations } from '@/lib/visibility/vocabulary';
 import { type Absent, formatCount } from '@/lib/format';
 import {
-  PERCEPTION_MIN_CLASSIFIED,
   POSITION_HINT,
   SHARE_OF_VOICE_HINT,
   VISIBILITY_METRICS,
@@ -130,7 +131,7 @@ function HeadlineMetrics({ selected }: Readonly<{ selected: Visibility }>) {
       ...rate('sov', brand?.share_of_voice),
     },
   ];
-  return <FigureStrip segments={segments} />;
+  return <FigureStrip segments={segments} subLine />;
 }
 
 function sentimentFigure(sentiment: NetSentiment): FigureSegment {
@@ -139,11 +140,11 @@ function sentimentFigure(sentiment: NetSentiment): FigureSegment {
     label: 'Sentiment',
     marker: (
       <InfoHint label="Sentiment">
-        {`Positive minus negative mentions of your brand, as a share of the classified ones, from −100 to +100. Shows from ${PERCEPTION_MIN_CLASSIFIED} classified mentions.`}
+        {`Positive minus negative mentions of your brand, as a share of the classified ones, from −100 to +100. Shows from ${SENTIMENT_MIN_CLASSIFIED} classified mentions.`}
       </InfoHint>
     ),
     ...sentimentFigureValue(sentiment),
-    delta: `${sentiment.classified} of ${sentiment.mentions} classified`,
+    sub: `${sentiment.classified} of ${sentiment.mentions} classified`,
   };
 }
 
@@ -157,12 +158,10 @@ function winRateSegment(brand: RankingRow | undefined, unmeasured: Absent | null
     marker: <InfoHint label="Win rate">{WIN_RATE_HINT}</InfoHint>,
     value: unmeasured ?? (rate === null ? null : formatRate(rate)),
     missingState: winRateAbsence(brand),
-    delta:
-      answers && wins !== null ? (
-        <Text variant="caption">
-          {`Named first in ${formatCount(wins)} of ${formatCount(answers)}`}
-        </Text>
-      ) : null,
+    sub:
+      answers && wins !== null
+        ? `Named first in ${formatCount(wins)} of ${formatCount(answers)}`
+        : null,
   };
 }
 
@@ -270,7 +269,7 @@ export function TrendSection({ query, keyed, ...chart }: TrendSectionProps) {
     return (
       <StateBlock kind="loading" label="Loading the history…" shape={{ kind: 'chart', keyed }} />
     );
-  if (query.isError)
+  if (isUnread(query))
     return (
       <Notice
         kind="read"
@@ -279,9 +278,16 @@ export function TrendSection({ query, keyed, ...chart }: TrendSectionProps) {
         fallback="The request failed or timed out."
       />
     );
-  if (!query.data.length)
-    return <StateBlock kind="empty" inline message="No runs in this period." />;
-  return <VisibilityTrendChart points={query.data} busy={query.isFetching} {...chart} />;
+  return (
+    <>
+      <StaleNotice read={query} subject="the history" />
+      {query.data.length ? (
+        <VisibilityTrendChart points={query.data} busy={query.isFetching} {...chart} />
+      ) : (
+        <StateBlock kind="empty" inline message="No runs in this period." />
+      )}
+    </>
+  );
 }
 
 function VisibilityTrendChart({

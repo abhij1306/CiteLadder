@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { Selectable } from 'kysely';
 import { auditScheduleSchema } from '@citeladder/contracts/audits';
 import type { z } from 'zod';
+import { policy } from '../config.ts';
+import { subjectXactLock } from '../db/advisory-lock.ts';
 import { inTransaction, type Database } from '../db/database.ts';
 import type { AuditSchedules } from '../generated/db-schema.ts';
 import { ApiError, notFound } from '../errors.ts';
@@ -14,6 +16,7 @@ import {
 
 export type ScheduleScope = { workspaceId: string; projectId: string };
 type Row = Selectable<AuditSchedules>;
+const schedulePolicy = policy.audit_schedules;
 
 function scoped(db: Database, scope: ScheduleScope) {
   return db
@@ -46,10 +49,25 @@ async function requirePromptSet(db: Database, scope: ScheduleScope, id: string) 
   if (!set) throw new ApiError(422, 'Prompt set not found for project');
 }
 
+async function requireScheduleRoom(trx: Database, workspaceId: string) {
+  await subjectXactLock(trx, `audit-schedules:${workspaceId}`);
+  const { count } = await trx
+    .selectFrom('audit_schedules')
+    .select((eb) => eb.fn.countAll<string>().as('count'))
+    .where('workspace_id', '=', workspaceId)
+    .executeTakeFirstOrThrow();
+  if (Number(count) >= schedulePolicy.max_per_workspace)
+    throw new ApiError(
+      409,
+      `A workspace can hold ${schedulePolicy.max_per_workspace} audit schedules. Delete one to add another.`,
+    );
+}
+
 export function createSchedule(db: Database, scope: ScheduleScope, input: ScheduleCreate) {
   return inTransaction(db, async (trx) => {
     await requirePromptSet(trx, scope, input.prompt_set_id);
     await resolveMarkets(trx, scope, input.market_ids);
+    await requireScheduleRoom(trx, scope.workspaceId);
     const now = new Date();
     const row = await trx
       .insertInto('audit_schedules')

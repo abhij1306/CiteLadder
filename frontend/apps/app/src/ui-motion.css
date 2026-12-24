@@ -51,6 +51,11 @@
   --popup-from: -50% var(--dock-lift);
   animation: popup-in var(--transition-duration-open) var(--ease-standard);
 }
+@media (max-width: 767px) {
+  [data-selection-dock] {
+    --popup-from: 0 var(--dock-lift);
+  }
+}
 
 .toast-stack {
   height: calc(var(--front-height) + (var(--toast-count) - 1) * var(--toast-step));

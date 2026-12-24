@@ -218,7 +218,7 @@ export const APP_ROUTES = [
     path: '/products/overview',
     title: 'Overview',
     screen: screens.shoppingOverview,
-    loading: cards([figures(6), chart, table(5)], { filters: true, actions: 1 }),
+    loading: cards([figures(6), chart, table(5)], { filters: 'dated', actions: 1 }),
     nav: [listed('Overview', 'reports', 'commerce')],
   }),
   page({
@@ -238,13 +238,15 @@ export const APP_ROUTES = [
     title: 'Product',
     collection: '/products',
     screen: screens.product,
-    loading: cards([line(2), figures(7), chart], {
+    loading: cards([figures(6), chart], {
+      identity: true,
+      actions: 2,
       tabs: held(
         'tab',
         [tab('overview', 'Overview'), tab('prompts', 'Prompts'), tab('catalog', 'Catalog')],
         'overview',
       ),
-      filters: true,
+      filters: 'dated',
     }),
   }),
   page({
@@ -274,7 +276,7 @@ export const APP_ROUTES = [
     title: 'Insights',
     screen: screens.insights,
     loading: cards([{ kind: 'figures', count: 5, sub: true, titled: true }, chart], {
-      filters: true,
+      filters: 'dated',
     }),
     nav: [listed('Insights', 'insights', 'brand')],
   }),
@@ -284,7 +286,7 @@ export const APP_ROUTES = [
     screen: screens.perception,
     loading: cards([figures(4), chart], {
       tabs: held('tab', PUBLIC_PERCEPTION_TABS),
-      filters: true,
+      filters: 'dated',
     }),
     nav: [
       listed('Perception', 'perception', 'brand'),
@@ -300,7 +302,7 @@ export const APP_ROUTES = [
     path: '/competitors',
     title: 'Competitors',
     screen: screens.competitors,
-    loading: cards([table(7), table(4)], { filters: true }),
+    loading: cards([table(7), table(4)], { filters: 'dated' }),
     nav: [listed('Competitors', 'competitors', 'brand')],
   }),
   page({
@@ -308,13 +310,13 @@ export const APP_ROUTES = [
     title: 'Competitor',
     collection: '/competitors',
     screen: screens.competitor,
-    loading: cards([figures(5), chart, table(3)], { filters: true }),
+    loading: cards([figures(5), chart, table(3)], { filters: 'dated' }),
   }),
   page({
     path: '/marketplaces',
     title: 'Marketplaces',
     screen: screens.marketplaces,
-    loading: cards([figures(4), table(7), facts(5)], { filters: true }),
+    loading: cards([figures(4), table(7), facts(5)], { filters: 'dated' }),
     nav: [listed('Marketplaces', 'marketplaces', 'brand')],
   }),
   page({
@@ -373,7 +375,7 @@ export const APP_ROUTES = [
     title: 'Prompt',
     collection: '/prompts',
     screen: screens.prompt,
-    loading: cards([figures(7), chart], { filters: true }),
+    loading: cards([figures(7), chart], { filters: 'dated' }),
   }),
   page({
     path: '/visibility',
@@ -384,7 +386,7 @@ export const APP_ROUTES = [
         'tab',
         VISIBILITY_TABS.map(({ id, label }) => tab(id, label)),
       ),
-      filters: true,
+      filters: 'dated',
       actions: 2,
     }),
     nav: [
@@ -427,35 +429,35 @@ export const APP_ROUTES = [
     path: '/web-analytics',
     title: 'Overview',
     screen: screens.webAnalytics,
-    loading: cards([figures(5), chart], { filters: true }),
+    loading: cards([figures(5), chart], { filters: 'dated' }),
     nav: [listed('Overview', 'webAnalytics', 'analytics')],
   }),
   page({
     path: '/web-analytics/sources',
     title: 'Traffic sources',
     screen: screens.trafficSources,
-    loading: cards([chart, table(5)], { filters: true, tabs: held('tab', SOURCE_TABS) }),
+    loading: cards([chart, table(5)], { filters: 'dated', tabs: held('tab', SOURCE_TABS) }),
     nav: [listed('Traffic sources', 'trafficSources', 'analytics')],
   }),
   page({
     path: '/pages',
     title: 'Top pages',
     screen: screens.pageExplorer,
-    loading: cards([table(9)], { filters: true, actions: 1 }),
+    loading: cards([table(9)], { filters: 'dated', actions: 1 }),
     nav: [listed('Top pages', 'pageExplorer', 'analytics')],
   }),
   page({
     path: '/web-analytics/geography',
     title: 'Geography',
     screen: screens.geography,
-    loading: cards([table(5)], { filters: true, tabs: held('tab', GEOGRAPHY_TABS) }),
+    loading: cards([table(5)], { filters: 'dated', tabs: held('tab', GEOGRAPHY_TABS) }),
     nav: [listed('Geography', 'geography', 'analytics')],
   }),
   page({
     path: '/web-analytics/systems',
     title: 'Browsers & systems',
     screen: screens.systems,
-    loading: cards([table(5)], { filters: true, tabs: held('tab', SYSTEM_TABS) }),
+    loading: cards([table(5)], { filters: 'dated', tabs: held('tab', SYSTEM_TABS) }),
     nav: [listed('Browsers & systems', 'systems', 'analytics')],
   }),
   page({
@@ -463,7 +465,7 @@ export const APP_ROUTES = [
     title: 'AI traffic',
     screen: screens.aiTraffic,
     loading: cards([figures(5), chart], {
-      filters: true,
+      filters: 'dated',
       tabs: held('tab', TRAFFIC_TABS),
     }),
     nav: [listed('AI traffic', 'aiTraffic', 'analytics')],

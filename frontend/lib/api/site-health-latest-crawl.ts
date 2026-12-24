@@ -2,10 +2,10 @@ import {
   latestCrawlIssuesPageSchema,
   latestCrawlPagesPageSchema,
 } from '@citeladder/contracts/site-health';
-import { strictValidate } from '@citeladder/contracts/validation';
 import { queryOptions } from '@tanstack/react-query';
 
-import { apiClient, type ApiRequestOptions } from './client';
+import { type ApiRequestOptions } from './client';
+import { expecting } from './request';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
 import { definedQuery, withQuery } from './shared';
@@ -14,13 +14,14 @@ import type { IssuesParams, PagesParams } from './site-health';
 const latestCrawlApi = {
   issues: async (projectId: string, params: IssuesParams, options?: ApiRequestOptions) => {
     const path = withQuery(`/projects/${projectId}/site-health/issues`, definedQuery(params));
-    const res = await apiClient.get(path, options);
-    return strictValidate(latestCrawlIssuesPageSchema, res, 'siteHealth.latestCrawlIssues');
+    return expecting(latestCrawlIssuesPageSchema, 'siteHealth.latestCrawlIssues').get(
+      path,
+      options,
+    );
   },
   pages: async (projectId: string, params: PagesParams, options?: ApiRequestOptions) => {
     const path = withQuery(`/projects/${projectId}/site-health/pages`, definedQuery(params));
-    const res = await apiClient.get(path, options);
-    return strictValidate(latestCrawlPagesPageSchema, res, 'siteHealth.latestCrawlPages');
+    return expecting(latestCrawlPagesPageSchema, 'siteHealth.latestCrawlPages').get(path, options);
   },
 };
 

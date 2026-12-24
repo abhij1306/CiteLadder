@@ -7,6 +7,7 @@ import {
   auditFrozenRetrievalEnabled,
   readFrozenConfiguration,
 } from '../audits/frozen-configuration.ts';
+import { withKnownSources } from '../analysis/unresolved-sources.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { storedInstant, timestamptz, utcTextOf } from '../db/timestamps.ts';
@@ -22,6 +23,7 @@ import {
   promptPerformance,
   type Metrics,
 } from './metrics.ts';
+import { frozenSettings } from '../audits/audit-row.ts';
 
 const visibility = policy.visibility;
 
@@ -35,6 +37,7 @@ export type MeasuredRun = {
   metrics: unknown;
   snapshotCreatedAt: string;
   configuration: unknown;
+  createdAt: string;
   completedAt: string;
   provenance: ModelProvenance[];
 };
@@ -62,6 +65,8 @@ type MeasuredWindow = {
   newerThan?: string;
   oldest?: number;
   auditId?: string;
+  auditIds?: readonly string[];
+  transportModel?: string | null;
 };
 
 function measuredRuns(db: Database, scope: RunScope, window: MeasuredWindow) {
@@ -84,6 +89,19 @@ function measuredRuns(db: Database, scope: RunScope, window: MeasuredWindow) {
     .where('audit.completed_at', 'is not', null);
   if (segmented(scope)) query = query.where('segment.id', 'is not', null);
   if (window.auditId !== undefined) query = query.where('audit.id', '=', window.auditId);
+  if (window.auditIds !== undefined) query = query.where('audit.id', 'in', [...window.auditIds]);
+  if (window.transportModel != null) {
+    const model = window.transportModel;
+    query = query.where(({ exists, selectFrom }) =>
+      exists(
+        selectFrom('audit_engine_snapshots as route')
+          .select('route.id')
+          .whereRef('route.audit_id', '=', 'audit.id')
+          .where('route.workspace_id', '=', scope.workspaceId)
+          .where('route.transport_model', '=', model),
+      ),
+    );
+  }
   if (window.fromAt) query = query.where('audit.completed_at', '>=', instantOperand(window.fromAt));
   if (window.toAt) query = query.where('audit.completed_at', '<=', instantOperand(window.toAt));
   if (window.olderThan !== undefined)
@@ -110,7 +128,7 @@ export async function loadMeasuredRuns(
 ): Promise<MeasuredRun[]> {
   const measured = (column: string) =>
     sql.ref(`${segmented(scope) ? 'segment' : 'snapshot'}.${column}`);
-  const rows = await measuredRuns(db, scope, window)
+  const stored = await measuredRuns(db, scope, window)
     .select([
       sql<string>`${measured('id')}`.as('snapshot_id'),
       'snapshot.audit_id',
@@ -120,10 +138,12 @@ export async function loadMeasuredRuns(
       sql<unknown>`${measured('metrics')}`.as('metrics'),
       utcTextOf(sql.ref('snapshot.created_at')).as('snapshot_created_at'),
       'audit.status',
-      'audit.configuration',
+      frozenSettings('audit.configuration'),
+      utcTextOf(sql.ref('audit.created_at')).as('created_at'),
       utcTextOf(sql.ref('audit.completed_at')).as('completed_at'),
     ])
     .execute();
+  const rows = await withKnownSources(db, scope, stored);
   if (window.newest !== undefined) rows.reverse();
   const routes = await engineSnapshots(
     db,
@@ -140,6 +160,7 @@ export async function loadMeasuredRuns(
     metrics: row.metrics,
     snapshotCreatedAt: row.snapshot_created_at,
     configuration: row.configuration,
+    createdAt: row.created_at,
     completedAt: row.completed_at,
     provenance: modelProvenanceFor(routes.get(row.audit_id) ?? [], row.configuration),
   }));
@@ -223,6 +244,7 @@ export function selectedScore(
 export type TrendSource = {
   snapshotId: string;
   auditId: string;
+  createdAt: string;
   completedAt: string;
   logicalEngine: string | null;
   transportModel: string | null;
@@ -239,7 +261,10 @@ export type TrendSource = {
   promptPerformanceScore: number | null;
 };
 
-function sourceModel(provenance: readonly ModelProvenance[], engine: string | null): string | null {
+export function sourceModel(
+  provenance: readonly ModelProvenance[],
+  engine: string | null,
+): string | null {
   if (engine !== null) {
     return provenance.find((item) => item.logical_engine === engine)?.transport_model ?? null;
   }
@@ -258,6 +283,7 @@ export function trendSource(
   return {
     snapshotId: run.snapshotId,
     auditId: run.auditId,
+    createdAt: run.createdAt,
     completedAt: run.completedAt,
     logicalEngine: engine,
     transportModel: sourceModel(run.provenance, engine),

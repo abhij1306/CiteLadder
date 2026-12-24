@@ -1,6 +1,6 @@
 import { ACTIVE_CRAWL_STATUSES } from '@citeladder/contracts/site-health';
 import pg from 'pg';
-import { beforeAll } from 'vitest';
+import { afterAll } from 'vitest';
 import { policy } from '../src/config.ts';
 import { FIXTURE_WORKSPACE_ROW } from './fixture-workspace.ts';
 
@@ -22,14 +22,13 @@ export async function quiesceFixtureQueues(client: pg.ClientBase) {
   );
 }
 
-beforeAll(async () => {
-  const url = process.env.API_TEST_DATABASE_URL;
-  if (!url) return;
+async function holdDatabaseForThisFile(url: string) {
   const client = new pg.Client({ connectionString: url });
   await client.connect();
-  try {
-    await quiesceFixtureQueues(client);
-  } finally {
-    await client.end();
-  }
-});
+  await client.query("select pg_advisory_lock(hashtextextended('api-test-file', 0))");
+  await quiesceFixtureQueues(client);
+  afterAll(() => client.end());
+}
+
+const url = process.env.API_TEST_DATABASE_URL;
+if (url) await holdDatabaseForThisFile(url);

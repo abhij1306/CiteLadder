@@ -1,6 +1,7 @@
 import { retryAfterSeconds } from '@citeladder/contracts/retry-after';
 import { z } from 'zod';
 
+import { interactiveExecution } from '../config/execution.ts';
 import type { SettingSource } from '../config/settings.ts';
 import {
   codes,
@@ -12,6 +13,14 @@ import {
 } from './config.ts';
 import type { Dataset, IntegrationProvider, IntegrationTransport } from './config.ts';
 import { getLogger } from '../logging.ts';
+import { freeCallRetryStatus } from '../models/http.ts';
+import {
+  bodyFailure,
+  boundedJson,
+  discardBody,
+  reportUnreadable,
+  ProviderResponseTooLargeError,
+} from '../providers/response.ts';
 
 const logger = getLogger('api.integrations.client');
 
@@ -60,9 +69,33 @@ export type ImportPage = { payload: Record<string, unknown>; rawRowCount: number
 export type IntegrationIO = { fetch: typeof fetch; sleep: (milliseconds: number) => Promise<void> };
 function providerValue<T>(schema: z.ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value);
-  if (!parsed.success)
-    throw new IntegrationError(codes.ERROR_PROVIDER_API, 'Malformed integration provider response');
+  if (!parsed.success) throw malformed();
   return parsed.data;
+}
+const malformed = () =>
+  new IntegrationError(codes.ERROR_PROVIDER_API, 'Malformed integration provider response');
+type Payload = Record<string, unknown>;
+const GSC_ROWS = { list: 'rows', beside: ['responseAggregationType', 'metadata'] };
+const GA4_ROWS = {
+  list: 'rows',
+  beside: ['kind', 'metadata', 'rowCount', 'dimensionHeaders', 'metricHeaders', 'propertyQuota'],
+};
+function listOf(payload: Payload, { list, beside = [] }: { list: string; beside?: string[] }) {
+  const names = Object.keys(payload);
+  if (names.length && !names.some((name) => name === list || beside.includes(name)))
+    throw malformed();
+  if (payload.error) throw malformed();
+  return payload[list] ?? [];
+}
+function readable(source: IntegrationProvider, { value, key }: { value: unknown; key: string }) {
+  const entries = providerValue(z.array(z.unknown()), value);
+  const read = entries.flatMap((entry) => {
+    const parsed = object.safeParse(entry);
+    return parsed.success && typeof parsed.data[key] === 'string' ? [parsed.data] : [];
+  });
+  reportUnreadable(source, { received: entries.length, read: read.length });
+  if (entries.length && !read.length) throw malformed();
+  return read;
 }
 const defaultIO: IntegrationIO = {
   fetch: (...args) => fetch(...args),
@@ -86,15 +119,15 @@ function approvedIntegrationUrl(value: string): URL {
   return url;
 }
 
-function statusError(status: number, retryAfter: string | null): IntegrationError {
+function statusError(status: number, retryAfter: string | null, quota = false): IntegrationError {
   let code = codes.ERROR_PROVIDER_API;
-  if (status === 429) code = codes.ERROR_RATE_LIMITED;
+  if (status === 429 || quota) code = codes.ERROR_RATE_LIMITED;
   else if (status === 401) code = codes.ERROR_GRANT_AUTH_FAILED;
   else if (status === 403) code = codes.ERROR_PROPERTY_NOT_ACCESSIBLE;
   return new IntegrationError(
     code,
     `Integration provider returned HTTP ${status}`,
-    status === 429 || [500, 502, 503, 504].includes(status),
+    quota || freeCallRetryStatus(status),
     retryAfterSeconds(retryAfter) ?? null,
     status,
   );
@@ -102,13 +135,35 @@ function statusError(status: number, retryAfter: string | null): IntegrationErro
 
 const oauthErrorSchema = z.object({ error: z.string() });
 
-async function isInvalidGrant(response: Response): Promise<boolean> {
+async function refusedAs(response: Response, reason: string): Promise<boolean> {
   try {
     const parsed = oauthErrorSchema.safeParse(await response.json());
-    return parsed.success && parsed.data.error === 'invalid_grant';
+    return parsed.success && parsed.data.error === reason;
   } catch {
     return false;
   }
+}
+
+const quotaErrorSchema = z.object({
+  error: z.object({
+    status: z.string().optional(),
+    errors: z.array(z.object({ reason: z.string().optional() })).optional(),
+    details: z.array(z.object({ reason: z.string().optional() })).optional(),
+  }),
+});
+
+async function quotaRefusal(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+  const body = await boundedJson(response, integrationPolicy.error_body_max_bytes).catch(
+    () => null,
+  );
+  const error = quotaErrorSchema.safeParse(body).data?.error;
+  return [
+    error?.status,
+    ...[...(error?.errors ?? []), ...(error?.details ?? [])].map((item) => item.reason),
+  ].some(
+    (reason) => reason !== undefined && integrationPolicy.quota_refusal_reasons.includes(reason),
+  );
 }
 
 export function providerNumber(raw: unknown): number | null {
@@ -143,11 +198,12 @@ export class IntegrationClient {
       if (delay > 0) await this.io.sleep(delay);
       this.#lastRequest.set(pace, Date.now());
     }
+    const timeout = AbortSignal.timeout(this.settings.sync_request_timeout_seconds * 1000);
     try {
       const response = await this.io.fetch(approved, {
         ...init,
         redirect: 'error',
-        signal: AbortSignal.timeout(this.settings.sync_request_timeout_seconds * 1000),
+        signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
       });
       if (response.status !== 200)
         logger.warning('integration_provider_status', {
@@ -171,11 +227,27 @@ export class IntegrationClient {
   }
 
   async #json(response: Response): Promise<Record<string, unknown>> {
-    if (response.status !== 200)
-      throw statusError(response.status, response.headers.get('retry-after'));
+    if (response.status !== 200) {
+      const quota = await quotaRefusal(response);
+      discardBody(response);
+      throw statusError(response.status, response.headers.get('retry-after'), quota);
+    }
     try {
-      return object.parse(await response.json());
-    } catch {
+      return object.parse(await boundedJson(response, this.settings.max_response_bytes));
+    } catch (error) {
+      if (error instanceof ProviderResponseTooLargeError)
+        throw new IntegrationError(
+          'payload_too_large',
+          'Integration response exceeds the configured payload limit',
+        );
+      if (!(error instanceof z.ZodError)) {
+        logger.warning('integration_provider_unreadable', { reason: bodyFailure(error) });
+        throw new IntegrationError(
+          codes.ERROR_PROVIDER_API,
+          'Integration provider response was incomplete',
+          true,
+        );
+      }
       logger.warning('integration_provider_malformed', {
         content_type: response.headers.get('content-type') ?? '',
       });
@@ -209,7 +281,7 @@ export class IntegrationClient {
     if (
       form.grant_type === 'refresh_token' &&
       response.status === 400 &&
-      (await isInvalidGrant(response))
+      (await refusedAs(response, 'invalid_grant'))
     )
       throw new IntegrationError(
         codes.ERROR_GRANT_AUTH_FAILED,
@@ -238,29 +310,32 @@ export class IntegrationClient {
       method: 'POST',
       body: new URLSearchParams({ token }),
     });
+    if (response.status === 400 && (await refusedAs(response, 'invalid_token'))) return;
     if (response.status !== 200)
       throw statusError(response.status, response.headers.get('retry-after'));
   }
 
   properties(provider: IntegrationProvider, token: string): Promise<ProviderProperty[]> {
-    const headers = { authorization: `Bearer ${token}` };
-    if (provider === 'gsc') return this.#gscProperties(headers);
-    if (provider === 'bing') return this.#bingProperties(headers);
-    if (provider === 'merchant_center') return this.#merchantAccounts(headers);
-    return this.#ga4Properties(headers);
+    const init = {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(interactiveExecution.propertyListSeconds * 1000),
+    };
+    if (provider === 'gsc') return this.#gscProperties(init);
+    if (provider === 'bing') return this.#bingProperties(init);
+    if (provider === 'merchant_center') return this.#merchantAccounts(init);
+    return this.#ga4Properties(init);
   }
 
-  async #merchantAccounts(headers: Record<string, string>): Promise<ProviderProperty[]> {
+  async #merchantAccounts(init: RequestInit): Promise<ProviderProperty[]> {
     const accounts: ProviderProperty[] = [];
     let pageToken = '';
     for (let page = 0; page < endpoints.MERCHANT_ACCOUNTS_MAX_PAGES; page++) {
       const url = new URL(endpoints.MERCHANT_API_BASE_URL + endpoints.MERCHANT_ACCOUNTS_PATH);
       url.searchParams.set('pageSize', String(endpoints.MERCHANT_ACCOUNTS_PAGE_SIZE));
       if (pageToken) url.searchParams.set('pageToken', pageToken);
-      const payload = providerValue(
-        merchantAccountsSchema,
-        await this.#json(await this.#request(url, { headers }, 'merchant_center')),
-      );
+      const reply = await this.#json(await this.#request(url, init, 'merchant_center'));
+      listOf(reply, { list: 'accounts', beside: ['nextPageToken'] });
+      const payload = providerValue(merchantAccountsSchema, reply);
       for (const account of payload.accounts ?? [])
         if (/^\d+$/u.test(account.accountId))
           accounts.push({
@@ -296,18 +371,18 @@ export class IntegrationClient {
         'merchant_center',
       ),
     );
+    listOf(payload, { list: 'products', beside: ['nextPageToken'] });
     return { payload, nextPageToken: providerValue(z.string(), payload.nextPageToken ?? '') };
   }
 
-  async #gscProperties(headers: Record<string, string>): Promise<ProviderProperty[]> {
+  async #gscProperties(init: RequestInit): Promise<ProviderProperty[]> {
     const payload = await this.#json(
-      await this.#request(
-        endpoints.GSC_API_BASE_URL + endpoints.GSC_SITES_PATH,
-        { headers },
-        'gsc',
-      ),
+      await this.#request(endpoints.GSC_API_BASE_URL + endpoints.GSC_SITES_PATH, init, 'gsc'),
     );
-    return providerValue(z.array(object), payload.siteEntry ?? []).flatMap((entry) =>
+    return readable('gsc', {
+      value: listOf(payload, { list: 'siteEntry' }),
+      key: 'siteUrl',
+    }).flatMap((entry) =>
       typeof entry.siteUrl === 'string' &&
       entry.siteUrl.trim() &&
       entry.permissionLevel !== endpoints.GSC_PERMISSION_UNVERIFIED
@@ -316,24 +391,24 @@ export class IntegrationClient {
     );
   }
 
-  async #bingProperties(headers: Record<string, string>): Promise<ProviderProperty[]> {
+  async #bingProperties(init: RequestInit): Promise<ProviderProperty[]> {
     const payload = await this.#json(
       await this.#request(
         endpoints.BING_API_BASE_URL +
           endpoints.BING_API_JSON_ROOT +
           endpoints.BING_SITES_PROBE_METHOD,
-        { headers },
+        init,
         'bing',
       ),
     );
-    return providerValue(z.array(object), payload.d ?? []).flatMap((entry) =>
+    return readable('bing', { value: payload.d, key: 'Url' }).flatMap((entry) =>
       typeof entry.Url === 'string' && entry.Url.trim() && entry.IsVerified !== false
         ? [{ property_ref: entry.Url, label: entry.Url }]
         : [],
     );
   }
 
-  async #ga4Properties(headers: Record<string, string>): Promise<ProviderProperty[]> {
+  async #ga4Properties(init: RequestInit): Promise<ProviderProperty[]> {
     const properties = new Map<string, ProviderProperty>();
     let pageToken = '';
     const seen = new Set<string>();
@@ -341,7 +416,7 @@ export class IntegrationClient {
       const url = new URL(endpoints.GA4_ADMIN_API_BASE_URL + endpoints.GA4_ACCOUNT_SUMMARIES_PATH);
       url.searchParams.set('pageSize', String(endpoints.GA4_ACCOUNT_SUMMARIES_PAGE_SIZE));
       if (pageToken) url.searchParams.set('pageToken', pageToken);
-      const payload = await this.#json(await this.#request(url, { headers }, 'ga4'));
+      const payload = await this.#json(await this.#request(url, init, 'ga4'));
       collectGa4Properties(payload, properties);
       pageToken = providerValue(z.string(), payload.nextPageToken ?? '');
       if (!pageToken) return [...properties.values()];
@@ -386,7 +461,7 @@ export class IntegrationClient {
           provider,
         ),
       );
-      const rows = providerValue(z.array(z.unknown()), payload.rows ?? []);
+      const rows = providerValue(z.array(z.unknown()), listOf(payload, GSC_ROWS));
       return { payload, rawRowCount: rows.length };
     }
     if (provider === 'ga4') {
@@ -431,7 +506,7 @@ export class IntegrationClient {
         }
       }
       const payload = await this.#json(response);
-      const raw = providerValue(z.array(z.unknown()), payload.rows ?? []);
+      const raw = providerValue(z.array(z.unknown()), listOf(payload, GA4_ROWS));
       return { payload, rawRowCount: raw.length };
     }
     if (offset > 0) return { payload: { rows: [] }, rawRowCount: 0 };
@@ -440,7 +515,8 @@ export class IntegrationClient {
     );
     url.searchParams.set('siteUrl', property);
     const payload = await this.#json(await this.#request(url, { headers }, provider));
-    const raw = providerValue(z.array(z.unknown()), payload.d ?? []);
+    if (payload.error) throw malformed();
+    const raw = providerValue(z.array(z.unknown()), payload.d);
     return {
       payload: { ...payload, rows: raw.flatMap((row) => normalizeBing(row, template)) },
       rawRowCount: raw.length,
@@ -452,8 +528,14 @@ function collectGa4Properties(
   payload: Record<string, unknown>,
   properties: Map<string, ProviderProperty>,
 ): void {
-  for (const account of providerValue(z.array(object), payload.accountSummaries ?? [])) {
-    for (const property of providerValue(z.array(object), account.propertySummaries ?? [])) {
+  for (const account of providerValue(
+    z.array(object),
+    listOf(payload, { list: 'accountSummaries', beside: ['nextPageToken'] }),
+  )) {
+    for (const property of readable('ga4', {
+      value: account.propertySummaries ?? [],
+      key: 'property',
+    })) {
       const ref =
         typeof property.property === 'string'
           ? property.property.replace(/^properties\//u, '')

@@ -1,9 +1,9 @@
 import { mutationOptions, queryOptions } from '@tanstack/react-query';
 
 import { agentConnectorListSchema } from '@citeladder/contracts/agent-connectors';
-import { strictValidate } from '@citeladder/contracts/validation';
 import { API_BASE_URL } from '@/lib/config/operational';
 import { apiClient } from './client';
+import { expecting } from './request';
 import { queryKeys } from './query-keys';
 import { afterMutation } from './mutation-callbacks';
 
@@ -12,12 +12,13 @@ const member = (workspaceId: string, connectorId: string) =>
   `${base}/workspaces/${workspaceId}/${connectorId}`;
 
 export const agentConnectorsApi = {
-  list: async (workspaceId: string | null, signal?: AbortSignal) =>
-    strictValidate(
-      agentConnectorListSchema,
-      await apiClient.get<unknown>(base, { workspaceId, signal }),
-      'agent.connectors',
-    ).items,
+  list: async (workspaceId: string | null, signal?: AbortSignal) => {
+    const { items } = await expecting(agentConnectorListSchema, 'agent.connectors').get(base, {
+      workspaceId,
+      signal,
+    });
+    return items;
+  },
   enable: (workspaceId: string, connectorId: string) =>
     apiClient.put<void>(`${member(workspaceId, connectorId)}/enablement`, null, { workspaceId }),
   disable: (workspaceId: string, connectorId: string) =>

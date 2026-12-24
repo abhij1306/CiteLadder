@@ -17,7 +17,7 @@ const RESULT_ORDER: Record<CheckResult, number> = {
 };
 
 const COLUMNS: readonly DataTableColumn[] = [
-  { key: 'check', label: 'Check', kind: 'identity' },
+  { key: 'check', label: 'Problem', kind: 'identity' },
   { key: 'result', label: 'Result', kind: 'status' },
 ];
 
@@ -83,9 +83,9 @@ function checkGroups(evaluations: readonly Evaluation[]) {
 function ResultMark({ result }: Readonly<{ result: CheckResult }>) {
   switch (result) {
     case 'passed':
-      return <StatusMark tone="positive">Passed</StatusMark>;
+      return <StatusMark tone="positive">Not found</StatusMark>;
     case 'failed':
-      return <StatusMark tone="negative">Failed</StatusMark>;
+      return <StatusMark tone="negative">Found</StatusMark>;
     case 'not_checked':
       return <StatusMark tone="neutral">Not checked</StatusMark>;
     case 'not_applicable':
@@ -106,7 +106,8 @@ export function PageChecks({ evaluations }: Readonly<{ evaluations: readonly Eva
       {groups.map((group) => (
         <DataTable
           key={group.title}
-          title={`${group.title} (${group.rows.length})`}
+          title={group.title}
+          count={group.rows.length}
           columns={COLUMNS}
         >
           {group.rows.map((evaluation) => (

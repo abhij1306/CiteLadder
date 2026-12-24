@@ -14,6 +14,7 @@ import { insightsRefresh } from '../config/ai-traffic.ts';
 import { stallQuietSources } from './stall.ts';
 import { enqueueDuePulls } from './pull.ts';
 import { failureFacts, getLogger } from '../logging.ts';
+import { reportUnreadable } from '../providers/response.ts';
 
 const logger = getLogger('crawl_logs.maintenance');
 
@@ -46,6 +47,13 @@ export function botIpRangeRefresh(fetcher: WebsiteFetcher = fetchWebsite): Execu
         return [prefix.ipv4Prefix, prefix.ipv6Prefix].filter(
           (v): v is string => typeof v === 'string',
         );
+      });
+      reportUnreadable(bot.bot_id, {
+        received: value.prefixes.length,
+        read: value.prefixes.filter((entry) => {
+          const { ipv4Prefix, ipv6Prefix } = record(entry);
+          return typeof ipv4Prefix === 'string' || typeof ipv6Prefix === 'string';
+        }).length,
       });
       if (!cidrs.length) throw new Error('Empty IP range response');
       cidrs.forEach((c) => ipaddr.parseCIDR(c));

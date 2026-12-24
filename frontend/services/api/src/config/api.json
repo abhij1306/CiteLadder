@@ -5,6 +5,14 @@
   "origin_signature_max_skew_seconds": 60,
   "service_port": 8100,
   "request_body_max_bytes": 2097152,
+  "request_body_max_values": 20000,
+  "validation_errors_max": 100,
+  "validation_text_max_chars": 300,
+  "receive_deadlines": {
+    "headersTimeout": 30000,
+    "requestTimeout": 60000,
+    "connectionsCheckingInterval": 5000
+  },
   "response_compression_min_bytes": 1024,
   "settings": {
     "app_name": {

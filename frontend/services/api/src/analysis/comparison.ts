@@ -3,12 +3,14 @@ import { readFrozenConfiguration } from '../audits/frozen-configuration.ts';
 import { record } from '../db/json.ts';
 
 export function compareIdentityText(left: string, right: string): number {
-  const a = Array.from(left, (char) => char.codePointAt(0)!);
-  const b = Array.from(right, (char) => char.codePointAt(0)!);
-  for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
-    if (a[index] !== b[index]) return a[index]! - b[index]!;
+  let index = 0;
+  while (index < left.length && index < right.length) {
+    const a = left.codePointAt(index)!;
+    const difference = a - right.codePointAt(index)!;
+    if (difference) return difference;
+    index += a > 0xffff ? 2 : 1;
   }
-  return a.length - b.length;
+  return left.length - right.length;
 }
 
 function comparisonJson(value: unknown): string {
@@ -18,18 +20,15 @@ function comparisonJson(value: unknown): string {
       .sort(([a], [b]) => compareIdentityText(a, b))
       .map(([key, item]) => `${comparisonJson(key)}: ${comparisonJson(item)}`)
       .join(', ')}}`;
-  return [...JSON.stringify(value ?? null)]
-    .map((c) => {
-      if (c.codePointAt(0)! < 0x7f) return c;
-      return c
-        .split('')
-        .map((unit) => String.raw`\u${unit.codePointAt(0)!.toString(16).padStart(4, '0')}`)
-        .join('');
-    })
-    .join('');
+  return JSON.stringify(value ?? null).replaceAll(
+    /[\u007f-\uffff]/g,
+    (unit) => String.raw`\u${(unit.codePointAt(0) ?? 0).toString(16).padStart(4, '0')}`,
+  );
 }
 export const comparisonHash = (value: unknown) =>
   createHash('sha256').update(comparisonJson(value)).digest('hex');
+const comparisonKeys = new WeakMap<object, Map<string, string | null>>();
+
 export function frozenComparisonKey(
   configuration: unknown,
   engine: string | null = null,
@@ -37,6 +36,25 @@ export function frozenComparisonKey(
   includeEngines = true,
 ): string | null {
   const config = record(configuration);
+  const known = comparisonKeys.get(config) ?? new Map<string, string | null>();
+  comparisonKeys.set(config, known);
+  const variant = JSON.stringify([engine, includePanel, includeEngines]);
+  let key = known.get(variant);
+  if (key === undefined) {
+    key = comparisonKey(config, { engine, includePanel, includeEngines });
+    known.set(variant, key);
+  }
+  return key;
+}
+
+function comparisonKey(
+  config: Record<string, unknown>,
+  {
+    engine,
+    includePanel,
+    includeEngines,
+  }: { engine: string | null; includePanel: boolean; includeEngines: boolean },
+): string | null {
   const policyKey = 'measurement_policy';
   const required = [
     'brand_name',
@@ -55,16 +73,12 @@ export function frozenComparisonKey(
   const chosen = engine ? { [engine]: routes[engine] } : routes;
   if (
     !Object.keys(chosen).length ||
-    Object.values(chosen).some((v) => !Object.keys(record(v)).length)
-  )
-    return null;
-  const measurement = readFrozenConfiguration(configuration).measurement_policy;
-  const fields = ['retrieval_enabled', 'max_output_tokens', 'answer_instruction'] as const;
-  if (fields.some((k) => measurement[k] === undefined)) return null;
-  if (
     Object.values(chosen).some((v) => !record(v).transport_provider || !record(v).transport_model)
   )
     return null;
+  const measurement = readFrozenConfiguration(config).measurement_policy;
+  const fields = ['retrieval_enabled', 'max_output_tokens', 'answer_instruction'] as const;
+  if (fields.some((k) => measurement[k] === undefined)) return null;
   const identity = {
     ...Object.fromEntries(
       required.filter((k) => k !== 'engine_routes' && k !== policyKey).map((k) => [k, config[k]]),

@@ -142,4 +142,39 @@ describe('GET /visibility/trends events', () => {
       ],
     ]);
   });
+
+  it('marks a go-live on the first run launched after it, in launch order', async () => {
+    const tenant = await fixtures.tenant();
+    const setId = await promptSet(db, tenant.projectId);
+    const promptIds = [await trackedPrompt(db, setId, 'kept')];
+    const at = (day: number) => `2026-03-0${day}T09:00:00Z`;
+    const launched = async (from: number, to: number) => {
+      const id = await run(tenant, { at: at(to), panel: 'p', promptIds, model: 'm' });
+      await db
+        .updateTable('audits')
+        .set({ created_at: new Date(at(from)) })
+        .where('id', '=', id)
+        .execute();
+      return id;
+    };
+    const slow = await launched(2, 7);
+    const quick = await launched(5, 6);
+    await wentLive(tenant, 'Pricing FAQ page', at(3));
+
+    const { body } = await get(tenant, route(tenant, '/trends'));
+    expect(
+      body.map((point) => [
+        point.audit_id,
+        (point.events as { kind: string }[]).map((e) => e.kind),
+      ]),
+    ).toEqual([
+      [slow, []],
+      [quick, ['action_live']],
+    ]);
+    const { body: daily } = await get(tenant, route(tenant, '/trends'), { granularity: 'day' });
+    expect(daily.map((point) => point.completed_at)).toEqual([
+      '2026-03-02T00:00:00Z',
+      '2026-03-05T00:00:00Z',
+    ]);
+  });
 });

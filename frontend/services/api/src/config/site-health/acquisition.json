@@ -122,12 +122,14 @@
     "automatic_monitor_limit_key": "automatic_monitor_limit",
     "admission_policy_version": "sh-url-admission-1",
     "site_setup_priority_boost": 1000,
+    "facts_batch_pages": 10,
     "finalize": {
       "max_attempts": 3,
       "priority": 1000,
-      "read_pages": 500,
-      "batch_pages": 200,
-      "projection_pages": 500,
+      "read_pages": 100,
+      "max_link_chars": 64000000,
+      "batch_pages": 20,
+      "projection_pages": 25,
       "error_code": "finalize_failed",
       "error_message": "Publishing this crawl's results failed after every retry"
     },
@@ -272,6 +274,13 @@
   "web_fetch": {
     "user_agent": "CiteLadderSiteHealthBot/1.0 (+https://github.com/abhij1306/CiteLadder)",
     "ports": [80, 443],
-    "schemes": ["http", "https"]
+    "schemes": ["http", "https"],
+    "deadline_seconds": 300,
+    "dns_timeout_ms": 2500,
+    "dns_tries": 2,
+    "dns_first_answer_ms": 500,
+    "dns_system_lookups": 2,
+    "markup_max_depth": 4096,
+    "markup_max_nodes": 420000
   }
 }

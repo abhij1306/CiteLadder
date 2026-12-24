@@ -151,8 +151,16 @@ function jevQuestions({
 
 type TopicOption = { key: string; topic: GenerationContext['selected'][number] };
 
-const topicOptions = (context: GenerationContext): TopicOption[] =>
-  context.selected.map((topic, index) => ({ key: `t${index + 1}`, topic }));
+function topicOptions(context: GenerationContext, drafts: readonly Draft[]): TopicOption[] {
+  let offered: GenerationContext['selected'] = context.selected;
+  if (offered.length > Q.topic_options_max) {
+    const planned = new Set(drafts.map((draft) => draft.slot.topic_id));
+    offered = offered
+      .toSorted((a, b) => Number(planned.has(b.id)) - Number(planned.has(a.id)))
+      .slice(0, Q.topic_options_max);
+  }
+  return offered.map((topic, index) => ({ key: `t${index + 1}`, topic }));
+}
 
 function refile(
   draft: Draft,
@@ -165,6 +173,7 @@ function refile(
   if (
     decision.mode !== 'gate' ||
     !chosen ||
+    !options.some(({ topic }) => topic.id === draft.slot.topic_id) ||
     chosen.id === draft.slot.topic_id ||
     p === null ||
     p < Q.topic_refile_at
@@ -227,7 +236,7 @@ export async function judgeDrafts(
       .filter((key) => business[key])
       .map((key) => [key, business[key]]),
   );
-  const runTopics = topicOptions(context);
+  const runTopics = topicOptions(context, drafts);
   const topics = Object.fromEntries(
     runTopics.map(({ key, topic }) => [
       key,

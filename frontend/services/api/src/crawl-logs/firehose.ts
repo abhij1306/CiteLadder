@@ -8,8 +8,8 @@ import { getLogger } from '../logging.ts';
 import { authorizeToken } from './sources.ts';
 import {
   answeredReceipt,
+  batchInTurn,
   batchQuota,
-  boundedBody,
   decodedBody,
   diagnosticReceipt,
   ingest,
@@ -132,8 +132,12 @@ export async function firehoseDelivery(
       answeredReceipt(stored);
       return reply(200, requestId);
     }
-    const body = decodedBody(await boundedBody(request), headers.encoding);
-    await admit(db, source, requestId, envelope(body, requestId), now, Buffer.byteLength(body));
+    const admitted = source;
+    await batchInTurn(source.workspace_id, request, (raw) => {
+      const body = decodedBody(raw, headers.encoding);
+      const bytes = Buffer.byteLength(body);
+      return admit(db, admitted, requestId, envelope(body, requestId), now, bytes);
+    });
     return reply(200, requestId);
   } catch (error) {
     if (!(error instanceof ApiError)) {

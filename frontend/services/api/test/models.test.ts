@@ -796,7 +796,10 @@ describe('configured model gateway', () => {
         reply(),
       ]);
       await createModelGateway(settings, io).complete('s', 'u');
-      expect(io.sleep.mock.calls.map(([delay]) => delay)).toEqual([7000, 4000]);
+      const [advised, backoff] = io.sleep.mock.calls.map(([delay]) => delay);
+      expect(advised).toBe(7000);
+      expect(backoff).toBeGreaterThanOrEqual(2000);
+      expect(backoff).toBeLessThanOrEqual(4000);
     }),
   );
 
@@ -878,13 +881,14 @@ describe('JEV transport', () => {
     'retries overload but refuses ordinary server, auth and malformed responses',
     metered(async () => {
       const io = transport([
-        new Response(null, { status: 529, headers: { 'retry-after': '500' } }),
+        new Response(null, { status: 529, headers: { 'retry-after': '8' } }),
         Response.json({ answers: {} }),
       ]);
       await createJevClient(configured, io)!.decide({}, {});
-      expect(io.sleep.mock.calls.map(([delay]) => delay)).toEqual([10_000]);
-      for (const status of [401, 500]) {
-        const failed = transport([new Response(null, { status })]);
+      expect(io.sleep.mock.calls.map(([delay]) => delay)).toEqual([8000]);
+      for (const status of [401, 500, 529]) {
+        const headers = { 'retry-after': '500' };
+        const failed = transport([new Response(null, { status, headers })]);
         await expect(createJevClient(configured, failed)!.decide({}, {})).rejects.toMatchObject({
           status,
         });

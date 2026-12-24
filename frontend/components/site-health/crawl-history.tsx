@@ -44,7 +44,7 @@ function runHref(crawl: Pick<SiteCrawlListItem, 'id' | 'run'>) {
       return sitePagePath(crawl.id, crawl.run.site_url_id);
     case 'pages':
     case 'site':
-      return '/site?tab=pages';
+      return `/site?tab=pages&crawl_id=${crawl.id}`;
     default: {
       const exhaustive: never = crawl.run;
       return exhaustive;

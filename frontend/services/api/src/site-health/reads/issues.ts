@@ -23,6 +23,7 @@ import { issueChanges } from './issue-changes.ts';
 import { issueValue } from './issue-values.ts';
 import { decodeGroupCursor, groupCursorAfter, groupOrder, resumeIndex } from './issue-order.ts';
 import {
+  catalogRuleOf,
   issueGroupId,
   issueOccurrence,
   issueSection,
@@ -235,8 +236,13 @@ async function pageKindsByRule(
     select i.rule_id, array_agg(distinct a.page_kind order by a.page_kind)
       filter (where a.page_kind is not null and a.page_kind <> '') as kinds
     from site_issues i
-    join site_page_analyses a on a.workspace_id = i.workspace_id and a.crawl_id = i.crawl_id
-      and a.site_url_id = i.site_url_id and a.is_current
+    join (
+      select crawl_id, site_url_id, page_kind from site_page_analyses
+      where workspace_id = ${crawl.workspace_id} and is_current
+        and crawl_id = any(array(
+          select ${crawl.id}::uuid ${pages ? sql`union select v.crawl_id from ${pages} v` : sql``}))
+      offset 0
+    ) a on a.crawl_id = i.crawl_id and a.site_url_id = i.site_url_id
     where ${currentIssues(crawl, pages)}
       ${ruleIds ? sql`and i.rule_id = any(${ruleIds}::text[])` : sql``}
     group by i.rule_id`.execute(db);
@@ -346,20 +352,29 @@ type DetailRequest = GroupRequest & {
   pageKind?: string | null;
 };
 
+async function retiredRuleOf(db: Database, crawl: Crawl, groupId: string) {
+  const { rows } = await sql<{ rule_id: string }>`
+    select distinct i.rule_id from site_issues i
+    where ${currentIssues(crawl)}`.execute(db);
+  return rows.find((row) => issueGroupId(crawl.id, row.rule_id) === groupId)?.rule_id;
+}
+
 export async function issueGroup(
   db: Database,
   { workspaceId, crawlId, groupId, pageKind = null }: GroupRequest & { pageKind?: string | null },
 ) {
   const crawl = await loadCrawl(db, workspaceId, crawlId);
-  const candidates = await sql<{ rule_id: string }>`
-    select distinct i.rule_id from site_issues i
-    where ${currentIssues(crawl)}`.execute(db);
-  const group = candidates.rows.find((row) => issueGroupId(crawl.id, row.rule_id) === groupId);
-  if (group === undefined) throw notFound('Issue');
+  const ruleId = catalogRuleOf(crawl.id, groupId) ?? (await retiredRuleOf(db, crawl, groupId));
+  if (ruleId === undefined) throw notFound('Issue');
   const kindFilter = pageKind ? sql`and ${ofPageKind(crawl, pageKind)}` : sql``;
-  const inGroup = sql`${currentIssues(crawl)} and i.rule_id = ${group.rule_id} ${kindFilter}`;
-  const canonical = await sql<IssueRow>`select i.*, '' as reason_code from site_issues i
-    where ${inGroup} order by i.created_at, i.id limit 1`.execute(db);
+  const inGroup = sql`${currentIssues(crawl)} and i.rule_id = ${ruleId} ${kindFilter}`;
+  const canonical = await sql<IssueRow>`
+    with first as materialized (
+      select i.crawl_id, i.id from site_issues i
+      where ${inGroup} order by i.created_at, i.id limit 1
+    )
+    select i.*, '' as reason_code
+    from first join site_issues i on i.crawl_id = first.crawl_id and i.id = first.id`.execute(db);
   const representative = canonical.rows[0];
   if (representative === undefined) throw notFound('Issue');
   return { crawl, groupId, pageKind, inGroup, representative };
@@ -401,15 +416,26 @@ export async function issueOccurrences(
       page_kind: string | null;
     }
   >`
+    with shown as materialized (
+      select i.crawl_id, i.id
+      from site_issues i
+      join site_urls u on u.id = i.site_url_id
+      where ${group.inGroup} ${after} ${onePage} ${chosen}
+        and exists (
+          select 1 from site_page_analyses a
+          where a.workspace_id = i.workspace_id and a.crawl_id = i.crawl_id
+            and a.site_url_id = i.site_url_id and a.is_current)
+      order by u.normalized_url, i.id limit ${paging.limit + 1}
+    )
     select i.*, u.normalized_url, u.display_url, u.latest_title as title,
       a.page_kind, e.reason_code
-    from site_issues i
+    from shown
+    join site_issues i on i.crawl_id = shown.crawl_id and i.id = shown.id
     join site_urls u on u.id = i.site_url_id
     join site_page_analyses a on a.workspace_id = i.workspace_id and a.crawl_id = i.crawl_id
       and a.site_url_id = i.site_url_id and a.is_current
     join site_rule_evaluations e on e.analysis_id = i.analysis_id and e.id = i.evaluation_id
-    where ${group.inGroup} ${after} ${onePage} ${chosen}
-    order by u.normalized_url, i.id limit ${paging.limit + 1}`.execute(db);
+    order by u.normalized_url, i.id`.execute(db);
   const page = rows.slice(0, paging.limit);
   const last = page.at(-1);
   return {

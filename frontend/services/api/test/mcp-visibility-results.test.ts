@@ -246,3 +246,50 @@ it("reads this project's competitor roster and pending suggestions, and refuses 
     'No tracked competitor is named "Initech"',
   );
 });
+
+it('gives the trends card only what it draws, over the default window before to_at', async () => {
+  const tenant = await fixtures.tenant();
+  const read = reader(tenant);
+  const auditId = await fixtures.audit(tenant, { completedAt: new Date('2026-10-01T00:00:00Z') });
+  await fixtures.metricSnapshot(tenant, auditId, {
+    metrics: {
+      total_completed: 2,
+      brand_mention_count: 1,
+      owned_citation_response_count: 0,
+      brand_mention_rate: 0.5,
+      owned_citation_rate: 0,
+      competitor_mention_rate: { Globex: 0.25, Initech: 0.1 },
+      per_prompt: [],
+      coverage: { requested: 2, failed: 0, not_run: 0 },
+    },
+  });
+  const to_at = '2026-10-02T00:00:00Z';
+  const full = await read('read_visibility_trends', { to_at });
+  expect(full.points).toEqual([
+    expect.objectContaining({ audit_id: auditId, owned_citation_rate: 0, events: [] }),
+  ]);
+  const card = await read('render_visibility', { view: 'trends', to_at });
+  expect(card.selection).toMatchObject({ from_at: '2026-07-04T00:00:00.000Z', to_at });
+  const [point] = (card.evidence as { points: Record<string, unknown>[] }).points;
+  expect(point).toMatchObject({ audit_id: auditId, brand_mention_rate: 0.5, rankings: [] });
+  expect(Object.keys(point ?? {}).sort()).toEqual([
+    'analyzer_versions',
+    'audit_id',
+    'brand_mention_rate',
+    'comparison_key',
+    'completed_at',
+    'rankings',
+    'scoring_rule_versions',
+    'spans_version_boundary',
+  ]);
+  const rival = await read('render_visibility', { view: 'trends', to_at, competitor: 'Globex' });
+  expect((rival.evidence as { points: { rankings: unknown }[] }).points[0]?.rankings).toEqual([
+    { name: 'Globex', is_brand: false, mention_rate: 0.25 },
+  ]);
+  await expect(
+    read('render_visibility', { view: 'trends', to_at, competitor: 'Hooli' }),
+  ).rejects.toThrow('Competitor is absent');
+  await expect(
+    read('render_visibility', { view: 'trends', from_at: '2026-10-03T00:00:00Z', to_at }),
+  ).rejects.toThrow('after');
+});

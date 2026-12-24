@@ -6,11 +6,12 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Inline, Stack } from '@/components/ui/layout';
 import { Notice } from '@/components/ui/notice';
+import { pluralCount } from '@/lib/format';
 import { Select } from '@/components/ui/select';
 import { StatusMark } from '@/components/ui/status-mark';
 import { Text } from '@/components/ui/typography';
 import { commerceMutations, commerceQueries } from '@/lib/api/commerce';
-import { integrationsQueries } from '@/lib/api/integrations';
+import { integrationsQueries, type IntegrationConnection } from '@/lib/api/integrations';
 import type { ProjectScope } from '@/lib/api/query-keys/scope';
 import { RefreshCw } from '@/lib/icons';
 import { Icon } from '@/components/ui/icon';
@@ -27,16 +28,30 @@ const SYNC_LABEL: Record<SyncStatus, string> = {
   failed: 'Sync failed',
   cancelled: 'Sync cancelled',
 };
+const STORE_TOO_LARGE = 'The store catalog is larger than one import can hold.';
+const SYNC_FAILURE: Readonly<Record<string, string>> = {
+  workspace_usage_limit_exceeded:
+    'The daily limit for catalog imports is reached. Try again after midnight UTC.',
+  payload_too_large: STORE_TOO_LARGE,
+  catalog_too_large: STORE_TOO_LARGE,
+  catalog_empty: 'The store has no visible products to import.',
+  provider_rate_limited: 'BigCommerce is limiting requests. Re-sync in a few minutes.',
+  store_not_found:
+    'This store is closed or has moved. Check it in BigCommerce, then re-sync, or disconnect it in Settings and connect the new store.',
+};
+const SYNC_UNREAD = 'The store could not be read. Re-sync in a few minutes.';
 const ACTIVE: ReadonlySet<SyncStatus> = new Set(['queued', 'leased', 'running', 'retry_wait']);
 
 function useBigCommerceStores(workspaceId: string, enabled: boolean) {
   const connections = useQuery({ ...integrationsQueries.connections(workspaceId), enabled });
+  const withStatus = (status: IntegrationConnection['grant_status']) =>
+    (connections.data ?? []).filter(
+      (connection) => connection.provider === 'bigcommerce' && connection.grant_status === status,
+    );
   return {
     query: connections,
-    stores: (connections.data ?? []).filter(
-      (connection) =>
-        connection.provider === 'bigcommerce' && connection.grant_status === 'connected',
-    ),
+    stores: withStatus('connected'),
+    refused: withStatus('needs_reauth'),
   };
 }
 
@@ -66,6 +81,8 @@ function StoreSync({
   const resync = useMutation(commerceMutations.resyncStore(scope));
   const status = sync.sync?.status ?? null;
   const last = sync.last_import;
+  const failure =
+    status === 'failed' ? (SYNC_FAILURE[sync.sync?.error_code ?? ''] ?? SYNC_UNREAD) : undefined;
   return (
     <Stack gap="compact">
       <Inline gap="compact" wrap>
@@ -91,8 +108,45 @@ function StoreSync({
           Re-sync
         </Button>
       </Inline>
+      {last?.products_without_categories ? (
+        <Notice tone="warning">
+          This project cannot hold all categories of this store, so the smallest ones were left out.{' '}
+          {pluralCount(last.products_without_categories, 'product')} went in without them.
+        </Notice>
+      ) : null}
+      {failure ? <Notice tone="negative">{failure}</Notice> : null}
       <Notice kind="mutation" error={resync.error} act="re-sync the store" />
     </Stack>
+  );
+}
+
+function RefusedStore({
+  store,
+  canManage,
+}: Readonly<{ store: IntegrationConnection; canManage: boolean }>) {
+  return (
+    <Inline wrap>
+      <Text as="p" variant="description">
+        {store.label} needs a new access token.
+      </Text>
+      {canManage ? (
+        <ConnectBigCommerce key={store.id} workspaceId={store.workspace_id} store={store} />
+      ) : null}
+    </Inline>
+  );
+}
+
+function NoStore({
+  workspaceId,
+  canManage,
+}: Readonly<{ workspaceId: string | null; canManage: boolean }>) {
+  return (
+    <Inline wrap>
+      <Text as="p" variant="description">
+        No BigCommerce store is connected.
+      </Text>
+      {canManage && workspaceId ? <ConnectBigCommerce workspaceId={workspaceId} /> : null}
+    </Inline>
   );
 }
 
@@ -114,19 +168,14 @@ export function BigCommerceSource({
   if (stores.query.isError)
     return <Notice tone="negative">Couldn&rsquo;t load connected stores.</Notice>;
   if (!stores.query.isSuccess) return null;
+  const linked = stores.refused.find((store) => store.id === sync.data?.connection_id);
+  const refused = linked ?? (stores.stores.length ? undefined : stores.refused[0]);
+  const reconnect = refused ? <RefusedStore store={refused} canManage={canManage} /> : null;
   if (!stores.stores.length)
-    return (
-      <Inline wrap>
-        <Text as="p" variant="description">
-          No BigCommerce store is connected.
-        </Text>
-        {canManage && scope.workspaceId ? (
-          <ConnectBigCommerce workspaceId={scope.workspaceId} />
-        ) : null}
-      </Inline>
-    );
+    return reconnect ?? <NoStore workspaceId={scope.workspaceId} canManage={canManage} />;
   return (
     <Stack gap="compact">
+      {reconnect}
       <Field label="Store">
         {(props) => (
           <Select

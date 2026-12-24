@@ -202,7 +202,7 @@ describe('DataTable', () => {
 
     rerender(table(['Best CRM for startups']));
     expect(screen.getByRole('cell', { name: 'Best CRM for startups' })).toBeVisible();
-    expect(screen.getByText("Couldn't load prompts")).toBeVisible();
+    expect(screen.getByText("Couldn't refresh prompts")).toBeVisible();
   });
 
   it('replaces a paged table with its state exactly as an unpaged one, holding no row space', () => {

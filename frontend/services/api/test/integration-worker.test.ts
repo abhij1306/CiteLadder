@@ -11,7 +11,7 @@ import { selectedPartition } from '../src/integrations/partitions.ts';
 import { recoverIntegrationLeases } from '../src/queue/recovery.ts';
 import { referralEventFields } from '../src/referrals/events.ts';
 import { seedIntegrationRun } from './integration-fixtures.ts';
-import { Fixtures, testDatabase } from './support.ts';
+import { databaseFault, requestOutside, Fixtures, testDatabase } from './support.ts';
 import { setLogSink } from '../src/logging.ts';
 import { crawlLogs } from '../src/config/crawl-logs.ts';
 import { policy } from '../src/config.ts';
@@ -122,6 +122,31 @@ describe('integration worker paging and resume', () => {
       ).toEqual({ status: 'queued', attempt_count: 3, error_code: '' });
       const worker = new IntegrationWorker(db, client, settings, async () => 'recorded-token');
       expect(await worker.nextDue()).not.toBeNull();
+    } finally {
+      await db.deleteFrom('workspaces').where('id', '=', workspaceId).execute();
+    }
+  });
+
+  it('keeps the last attempt through a database fault of ours, and spends it on a provider failure', async () => {
+    const { runId, workspaceId } = await seedRun();
+    try {
+      const fail = async (error: Error, before = async () => {}) => {
+        await db
+          .updateTable('integration_sync_runs')
+          .set({ status: 'retry_wait', attempt_count: 3, available_at: new Date(0) })
+          .where('id', '=', runId)
+          .execute();
+        const page = () => before().then(() => Promise.reject(error));
+        await runWorker({ workspaceId, runId }, { page }).runOnce();
+        const run = db.selectFrom('integration_sync_runs').select(['status', 'attempt_count']);
+        return run.where('id', '=', runId).executeTakeFirstOrThrow();
+      };
+      const spent = { status: 'failed', attempt_count: 4 };
+      const kept = { status: 'retry_wait', attempt_count: 3 };
+      expect(await fail(databaseFault('53300'))).toEqual(kept);
+      const refused = new IntegrationError('provider_api_error', 'Unavailable', true);
+      expect(await fail(refused)).toEqual(spent);
+      expect(await fail(databaseFault('53300'), requestOutside)).toEqual(spent);
     } finally {
       await db.deleteFrom('workspaces').where('id', '=', workspaceId).execute();
     }
@@ -747,25 +772,26 @@ describe('integration worker paging and resume', () => {
     expect(await runWorker(retry, client).runOnce()).toBe(false);
     expect(await runWorker(exhausted, client).runOnce()).toBe(false);
   });
-  it.each([
-    {
-      value: { reason: 'recorded non-Error rejection' },
-      expected: '{"reason":"recorded non-Error rejection"}',
-    },
-    { value: 23n, expected: 'Unserializable integration failure' },
-  ])(
-    'records a useful bounded detail for non-Error rejections: $expected',
-    async ({ value, expected }) => {
-      const target = await seedRun();
-      await runWorker(target, { page: vi.fn().mockRejectedValue(value) }).runOnce();
-      const run = await db
+  it('imports while other work holds key-share locks on the connection', async () => {
+    const run = await seedRun();
+    const client = { page: async () => ({ payload: { rows: [] }, rawRowCount: 0 }) };
+    await db.transaction().execute(async (trx) => {
+      await trx
+        .selectFrom('integration_connections')
+        .select('id')
+        .where('id', '=', run.connectionId)
+        .forKeyShare()
+        .execute();
+      await runWorker(run, client).runOnce();
+    });
+    expect(
+      await db
         .selectFrom('integration_sync_runs')
-        .select(['status', 'error_detail'])
-        .where('id', '=', target.runId)
-        .executeTakeFirstOrThrow();
-      expect(run).toMatchObject({ status: 'failed', error_detail: expected });
-    },
-  );
+        .select('status')
+        .where('id', '=', run.runId)
+        .executeTakeFirstOrThrow(),
+    ).toEqual({ status: 'succeeded' });
+  });
   it('rejects a mapping retired while a provider request is in flight', async () => {
     const run = await seedRun();
     const client: Pick<IntegrationClient, 'page'> = {

@@ -5,6 +5,7 @@ import type { z } from 'zod';
 
 import { frozenComparisonKey } from '../analysis/comparison.ts';
 import { modelProvenanceFor } from '../analysis/provenance.ts';
+import { withKnownSources } from '../analysis/unresolved-sources.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { wireUtc, wireUtcOf, utcText, utcTextOf } from '../db/timestamps.ts';
@@ -20,6 +21,7 @@ import {
 } from './comparison.ts';
 import {
   brandWins,
+  citationTotals,
   cohortMetrics,
   engineMetrics,
   isComplete,
@@ -30,6 +32,7 @@ import {
   observedRate,
   promptPerformance,
   rankingRows,
+  sameSources,
   type MeasurementCounts,
   type Metrics,
   type RankingRow,
@@ -58,6 +61,7 @@ import {
 } from './selection.ts';
 import { segmentBlock, segmented } from './segments.ts';
 import { foldBucket, type TrendPoint } from './trend-folding.ts';
+import { frozenSettings } from '../audits/audit-row.ts';
 
 const visibility = policy.visibility;
 
@@ -272,7 +276,7 @@ export async function windowSelection(
   return { ...scoped, auditIds: runs.map((run) => run.id) };
 }
 
-async function selectedRun(
+export async function selectedRun(
   db: Database,
   scope: RunScope,
   auditId: string | null,
@@ -282,17 +286,19 @@ async function selectedRun(
     .select([
       'id',
       'status',
-      'configuration',
+      frozenSettings(),
       'market_id',
+      utcTextOf(sql.ref('created_at')).as('created_at'),
       utcText(sql.ref('completed_at')).as('completed_at'),
     ])
     .where('id', '=', selectedId)
     .executeTakeFirst();
   if (audit === undefined) throw new AnalysisNotFoundError('Audit not found');
-  const snapshot = await db
+  const stored = await db
     .selectFrom('metric_snapshots')
     .select([
       'id',
+      'audit_id',
       'analyzer_version',
       'scoring_rule_version',
       'visibility_score',
@@ -301,7 +307,8 @@ async function selectedRun(
     ])
     .where('audit_id', '=', audit.id)
     .where('workspace_id', '=', scope.workspaceId)
-    .executeTakeFirst();
+    .execute();
+  const [snapshot] = await withKnownSources(db, scope, stored);
   if (snapshot === undefined)
     throw new AnalysisNotFoundError('Metrics not available for audit', 'metrics_pending');
   const measured = segmented(scope)
@@ -318,6 +325,7 @@ async function selectedRun(
     metrics: measured.metrics,
     snapshotCreatedAt: snapshot.created_at,
     configuration: audit.configuration,
+    createdAt: audit.created_at,
     completedAt: audit.completed_at,
     marketId: audit.market_id,
     provenance: modelProvenanceFor(routes.get(audit.id) ?? [], audit.configuration),
@@ -341,15 +349,6 @@ function engineRows(metrics: Metrics): EngineRow[] {
   return Object.entries(metricObject(metrics.per_engine))
     .sort(([left], [right]) => compareText(left, right))
     .map(([engine, aggregate]) => engineRow(engine, metricObject(aggregate)));
-}
-
-function citationTotals(metrics: Metrics): NonNullable<VisibilityResponse['citation_totals']> {
-  const totals = metricObject(metrics.citation_totals);
-  return {
-    citations: metricCount(totals.citations),
-    owned_citations: metricCount(totals.owned_citations),
-    owned_share: metricNumber(totals.owned_share),
-  };
 }
 
 function runView(
@@ -408,20 +407,49 @@ function configurationGroup(source: TrendSource): string {
 
 const runsWholeSet = (sources: readonly TrendSource[]) => sources.some((source) => source.wholeSet);
 
+async function rangeSources(
+  db: Database,
+  scope: RunScope,
+  {
+    logicalEngine,
+    cohort,
+    ...window
+  }: Pick<DashboardQuery, 'logicalEngine' | 'cohort'> & {
+    fromAt: ParsedDatetime | null;
+    toAt: ParsedDatetime;
+  },
+): Promise<TrendSource[] | null> {
+  const pages: TrendSource[][] = [];
+  let runs = 0;
+  const newest = visibility.range_page_runs;
+  let olderThan: string | undefined;
+  for (;;) {
+    const page = await loadMeasuredRuns(db, scope, { ...window, newest, olderThan }); // NOSONAR
+    runs += page.length;
+    if (runs > visibility.range_max_runs) return null;
+    pages.push(
+      page
+        .map((run) => trendSource(run, logicalEngine, cohort))
+        .filter((source) => source !== null),
+    );
+    if (page.length < newest) return pages.toReversed().flat();
+    olderThan = page[0]?.auditId;
+  }
+}
+
 function rangeGroups(
-  runs: readonly MeasuredRun[],
-  query: Pick<DashboardQuery, 'logicalEngine' | 'cohort' | 'configurationKey'>,
+  measured: readonly TrendSource[] | null,
+  query: Pick<DashboardQuery, 'configurationKey'>,
 ): {
   groups: Map<string, NonEmpty<TrendSource>>;
   key: string;
   sources: NonEmpty<TrendSource>;
 } {
-  const groups = groupBy(
-    runs
-      .map((run) => trendSource(run, query.logicalEngine, query.cohort))
-      .filter((source) => source !== null),
-    configurationGroup,
-  );
+  if (measured === null)
+    throw new TrendQueryError(
+      `Select a narrower period: at most ${visibility.range_max_runs} runs per period`,
+    );
+  const groups = groupBy(measured, configurationGroup);
   if (groups.size === 0)
     throw new AnalysisNotFoundError('No measurements in the selected period', 'not_measured');
   let key = query.configurationKey;
@@ -454,7 +482,6 @@ function rangeEngines(
   sources: readonly TrendSource[],
   query: DashboardQuery,
 ): EngineRow[] {
-  const selected = new Set(sources.map((source) => source.auditId));
   const engines = [
     ...new Set(
       sources.flatMap((source) => source.modelProvenance.map((item) => item.logical_engine)),
@@ -464,7 +491,6 @@ function rangeEngines(
     .filter((engine) => query.logicalEngine === null || engine === query.logicalEngine)
     .map((engine) => {
       const engineSources = runs
-        .filter((run) => selected.has(run.auditId))
         .map((run) => trendSource(run, engine, query.cohort))
         .filter((source) => source !== null);
       if (!isNonEmpty(engineSources)) {
@@ -514,25 +540,22 @@ async function comparePeriod(
   sources: NonEmpty<TrendSource>,
   point: TrendPoint,
   query: DashboardQuery,
-  window: { fromAt: ParsedDatetime; toAt: ParsedDatetime },
+  selected: { fromAt: ParsedDatetime; toAt: ParsedDatetime },
 ): Promise<VisibilityComparison> {
   const reference = sources[0];
   if (!reference.comparisonKey) return emptyComparison();
-  const from = epochMicros(window.fromAt);
-  const baselineStart = fromEpochMicros(from - (epochMicros(window.toAt) - from));
-  const runs = await loadMeasuredRuns(db, scope, {
-    fromAt: baselineStart,
-    toAt: fromEpochMicros(from - 1n),
-  });
-  const before = runs
-    .map((run) => trendSource(run, query.logicalEngine, query.cohort))
-    .filter(
-      (source) =>
-        source !== null &&
-        source.comparisonKey === reference.comparisonKey &&
-        source.analyzerVersion === reference.analyzerVersion &&
-        source.scoringRuleVersion === reference.scoringRuleVersion,
-    ) as TrendSource[];
+  const from = epochMicros(selected.fromAt);
+  const baselineStart = fromEpochMicros(from - (epochMicros(selected.toAt) - from));
+  const { logicalEngine, cohort } = query;
+  const earlier = { fromAt: baselineStart, toAt: fromEpochMicros(from - 1n) };
+  const measured = await rangeSources(db, scope, { logicalEngine, cohort, ...earlier });
+  if (measured === null) return emptyComparison({ status: 'too_many_runs' });
+  const before = measured.filter(
+    (source) =>
+      source.comparisonKey === reference.comparisonKey &&
+      source.analyzerVersion === reference.analyzerVersion &&
+      source.scoringRuleVersion === reference.scoringRuleVersion,
+  );
   if (!isNonEmpty(before)) return emptyComparison();
   const previous = foldBucket(lastOf(before).completedAt, before);
   const result = emptyComparison({
@@ -553,7 +576,9 @@ async function comparePeriod(
     deltas: {
       visibility: delta(point.visibility_rate, previous.visibility_rate),
       sov: delta(point.sov.mention, previous.sov.mention),
-      owned_citation: delta(point.owned_citation_rate, previous.owned_citation_rate),
+      owned_citation: sameSources(point.counts, previous.counts)
+        ? delta(point.owned_citation_rate, previous.owned_citation_rate)
+        : null,
     },
   };
 }
@@ -578,6 +603,13 @@ function rangeWindow(query: Pick<DashboardQuery, 'fromAt' | 'toAt'>) {
   return { fromAt, toAt };
 }
 
+const runsOf = (db: Database, scope: RunScope, sources: readonly TrendSource[]) =>
+  loadMeasuredRuns(db, scope, {
+    fromAt: null,
+    toAt: null,
+    auditIds: sources.map((source) => source.auditId),
+  });
+
 export async function selectionRuns(
   db: Database,
   requested: RunScope,
@@ -586,9 +618,10 @@ export async function selectionRuns(
   validateDashboardQuery(query);
   const scope = { ...requested, topicId: null };
   if (query.selectionMode === 'range') {
-    const runs = await loadMeasuredRuns(db, scope, rangeWindow(query));
-    const selected = new Set(rangeGroups(runs, query).sources.map((source) => source.auditId));
-    return runs.filter((run) => selected.has(run.auditId));
+    const { logicalEngine, cohort } = query;
+    const window = { logicalEngine, cohort, ...rangeWindow(query) };
+    const measured = await rangeSources(db, scope, window);
+    return runsOf(db, scope, rangeGroups(measured, query).sources);
   }
   const run = await selectedRun(db, scope, query.auditId);
   return loadMeasuredRuns(
@@ -600,14 +633,15 @@ export async function selectionRuns(
 
 async function rangeSelection(db: Database, scope: RunScope, query: DashboardQuery) {
   const { fromAt, toAt } = rangeWindow(query);
-  const runs = await loadMeasuredRuns(db, scope, { fromAt, toAt });
-  const { groups, key, sources } = rangeGroups(runs, query);
+  const { logicalEngine, cohort } = query;
+  const measured = await rangeSources(db, scope, { logicalEngine, cohort, fromAt, toAt });
+  const { groups, key, sources } = rangeGroups(measured, query);
   const point = foldBucket(lastOf(sources).completedAt, sources);
   const compare = () =>
     fromAt
       ? comparePeriod(db, scope, sources, point, query, { fromAt, toAt })
       : Promise.resolve(emptyComparison());
-  return { fromAt, toAt, runs, groups, key, sources, point, compare };
+  return { fromAt, toAt, groups, key, sources, point, compare };
 }
 
 async function rangeVisibility(
@@ -615,13 +649,14 @@ async function rangeVisibility(
   scope: RunScope,
   query: DashboardQuery,
 ): Promise<VisibilityResponse> {
-  const { fromAt, toAt, runs, groups, key, sources, point, compare } = await rangeSelection(
+  const { fromAt, toAt, groups, key, sources, point, compare } = await rangeSelection(
     db,
     scope,
     query,
   );
-  const latest = lastOf(sources);
-  const last = runs.find((run) => run.auditId === latest.auditId)!;
+  const runs = await runsOf(db, scope, sources);
+  if (!isNonEmpty(runs)) throw new Error('Expected the runs of the selected period');
+  const last = lastOf(runs);
   const identities = await brandIdentities(db, scope);
   const { response } = runView(scope, last, { ...query, auditId: last.auditId }, identities);
   const counts = point.counts!;

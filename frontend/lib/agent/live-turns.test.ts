@@ -88,6 +88,52 @@ it.each<[string, Record<string, string>]>([
   },
 );
 
+it('keeps asking for a refused run for an hour, through a lost connection, until it starts', async () => {
+  vi.useFakeTimers();
+  const run = '22222222-2222-4222-8222-222222222221';
+  let posts = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((_url: string, init?: RequestInit) => {
+      posts += 1;
+      if (posts === 50) return Promise.reject(new TypeError('Failed to fetch'));
+      if (posts === 60) return Promise.resolve(new Response('', { status: 503 }));
+      if (posts < 240) return Promise.resolve(new Response('{}', { status: 429 }));
+      return Promise.resolve(
+        openStream(['data: {"type":"reply_delta","ordinal":1,"text":"Hi"}\n\n'], init?.signal),
+      );
+    }),
+  );
+  startLiveTurn(CHAT, run, null);
+  const { result } = renderHook(() => useLiveTurn(run));
+  await vi.advanceTimersByTimeAsync(239 * 15_000);
+  await vi.waitFor(() => expect(result.current?.reply).toEqual([{ ordinal: 1, text: 'Hi' }]));
+});
+
+it.each([
+  ['an unavailable service', () => Promise.resolve(new Response('', { status: 503 }))],
+  ['a dropped connection', () => Promise.reject(new TypeError('Failed to fetch'))],
+])('asks again when the first request to run a turn meets %s', async (name, first) => {
+  vi.useFakeTimers();
+  const run = `22222222-2222-4222-8222-2222222222${name.startsWith('an') ? 31 : 32}`;
+  let posts = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((_url: string, init?: RequestInit) => {
+      posts += 1;
+      if (posts === 1) return first();
+      return Promise.resolve(
+        openStream(['data: {"type":"reply_delta","ordinal":1,"text":"Hi"}\n\n'], init?.signal),
+      );
+    }),
+  );
+  startLiveTurn(CHAT, run, null);
+  const { result } = renderHook(() => useLiveTurn(run));
+  await vi.advanceTimersByTimeAsync(15_000);
+  await vi.waitFor(() => expect(result.current?.reply).toEqual([{ ordinal: 1, text: 'Hi' }]));
+  expect(posts).toBe(2);
+});
+
 it('closes a stream that sends no frame for twice the server heartbeat', async () => {
   vi.useFakeTimers();
   const run = '22222222-2222-4222-8222-222222222202';

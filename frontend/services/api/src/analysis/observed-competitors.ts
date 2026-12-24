@@ -6,7 +6,7 @@ import type { Audits, ResponseAnalyses } from '../generated/db-schema.ts';
 import { policy } from '../config.ts';
 import type { ProjectScope } from '../projects/brand-profile.ts';
 import { compareText } from '../text-order.ts';
-import { domainMatches, normalizeDomain } from './domains.ts';
+import { domainIn, normalizeDomain } from './domains.ts';
 import type { ScoringConfig } from './scoring.ts';
 
 const CITED = 'cited_domain';
@@ -58,7 +58,7 @@ export async function persistObservedCompetitors(
     ...config.unintendedDomains,
     ...config.competitors.flatMap((c) => c.domains),
     ...rejected.flatMap((row) => (row.domain ? [row.domain] : [])),
-  ].map(normalizeDomain);
+  ];
   const byId = new Map(analyses.map((a) => [a.id, a]));
   const citations = await db
     .selectFrom('citations')
@@ -77,7 +77,7 @@ export async function persistObservedCompetitors(
       !domain ||
       !analysis ||
       !policy.visibility.organic_cohorts.includes(analysis.cohort) ||
-      excluded.some((d) => domainMatches(domain, d))
+      domainIn(domain, excluded)
     )
       continue;
     const value = domains.get(domain) ?? {

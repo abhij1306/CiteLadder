@@ -36,6 +36,27 @@ const topicColumns = ['id', 'name', 'description', 'parent_id'] as const;
 const promptColumns = ['id', 'topic_id', 'text', 'normalized_text_hash'] as const;
 const candidateColumns = ['text', 'normalized_text_hash', 'disposition', 'jev_decision'] as const;
 
+export async function firstPrompts(
+  db: Database,
+  scope: { workspaceId: string; projectId: string },
+) {
+  const tracked = await db
+    .selectFrom('prompts')
+    .innerJoin('prompt_sets', 'prompt_sets.id', 'prompts.prompt_set_id')
+    .select('prompts.id')
+    .where('prompt_sets.project_id', '=', scope.projectId)
+    .where('prompt_sets.workspace_id', '=', scope.workspaceId)
+    .executeTakeFirst();
+  return !tracked;
+}
+
+export async function generationFeature(
+  db: Database,
+  scope: { workspaceId: string; projectId: string },
+) {
+  return (await firstPrompts(db, scope)) ? 'onboarding_prompts' : 'prompt_generation';
+}
+
 export async function topicProposalInput(
   trx: Database,
   scope: { workspaceId: string; projectId: string },

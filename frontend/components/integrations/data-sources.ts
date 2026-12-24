@@ -1,3 +1,4 @@
+import { isUnread } from '@/components/ui/retained-read';
 import { useQueries, useQuery } from '@tanstack/react-query';
 
 import {
@@ -83,16 +84,35 @@ export function useDataSources(
         : { kind: 'connect' },
     ]),
   );
-  const failedMappings = mappingQueries.filter((query) => query.isError);
+  const failed = [connections, ...mappingQueries].filter((query) => query.isError);
   return {
     loading,
-    error: connections.isError ? connections.error : (failedMappings[0]?.error ?? null),
+    error: failed.find((query) => isUnread(query))?.error ?? null,
+    stale: failed.find((query) => !isUnread(query)) ?? null,
     retry: () => {
-      if (connections.isError) void connections.refetch();
-      for (const query of failedMappings) void query.refetch();
+      for (const query of failed) void query.refetch();
     },
     steps,
   };
+}
+
+export const SOURCE_STEP_LABELS = {
+  connect: 'Not connected',
+  choose: 'No property selected',
+  reconnect: 'Reconnect needed',
+} as const satisfies Record<Exclude<SourceStep['kind'], 'ready'>, string>;
+
+type SourceRead = SourceStep | { kind: 'loading' } | { kind: 'failed' };
+
+export function useSourceRead(
+  workspaceId: string,
+  projectId: string,
+  provider: IntegrationProvider,
+): SourceRead {
+  const sources = useDataSources(workspaceId, projectId, [provider]);
+  if (sources.loading) return { kind: 'loading' };
+  if (sources.error) return { kind: 'failed' };
+  return sources.steps.get(provider) ?? { kind: 'loading' };
 }
 
 export function useSourceStep(
@@ -100,15 +120,15 @@ export function useSourceStep(
   projectId: string,
   provider: IntegrationProvider,
 ): SourceStep | null {
-  const sources = useDataSources(workspaceId, projectId, [provider]);
-  if (sources.loading || sources.error) return null;
-  return sources.steps.get(provider) ?? null;
+  const read = useSourceRead(workspaceId, projectId, provider);
+  return read.kind === 'loading' || read.kind === 'failed' ? null : read;
 }
 
 const OAUTH_ERRORS: Record<string, string> = {
   oauth_exchange_failed: 'The consent screen was cancelled or did not finish. Try again.',
   oauth_state_invalid:
     'The connect link expired or was opened in a different browser. Start again from here.',
+  capability_not_granted: 'Merchant Center needs a plan that includes Commerce.',
   oauth_not_configured: 'This connection is not available right now. Contact support.',
   oauth_revocation_in_progress:
     'The previous connection is still being disconnected. Wait a minute, then connect again.',

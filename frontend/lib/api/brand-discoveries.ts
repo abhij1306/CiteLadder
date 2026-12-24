@@ -1,7 +1,8 @@
 import { mutationOptions, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 
-import { apiClient, type ApiRequestOptions } from './client';
+import { type ApiRequestOptions } from './client';
+import { expecting } from './request';
 import { afterSettled } from './mutation-callbacks';
 import { queryKeys } from './query-keys';
 import { ONBOARDING_RESEARCH_REQUEST_TIMEOUT_MS } from '@/lib/config/operational';
@@ -9,7 +10,6 @@ import type {
   BrandDiscoveryCompleteRequest,
   BrandDiscoveryCreateRequest,
 } from '@citeladder/contracts/brand-discovery-requests';
-import { strictValidate } from '@citeladder/contracts/validation';
 import {
   brandDiscoveryCatalogSchema,
   brandDiscoveryCompleteSchema,
@@ -21,41 +21,42 @@ export type BrandDiscovery = z.infer<typeof brandDiscoverySchema>;
 export type DiscoveryProfile = BrandDiscovery['profile'];
 
 export const brandDiscoveriesApi = {
-  catalog: async (options?: ApiRequestOptions) => {
-    const value = await apiClient.get('/brand-discovery-catalog', options);
-    return strictValidate(brandDiscoveryCatalogSchema, value, 'brandDiscovery.catalog');
-  },
+  catalog: async (options?: ApiRequestOptions) =>
+    expecting(brandDiscoveryCatalogSchema, 'brandDiscovery.catalog').get(
+      '/brand-discovery-catalog',
+      options,
+    ),
   create: async (
     input: BrandDiscoveryCreateRequest,
     idempotencyKey: string,
     options?: ApiRequestOptions,
-  ) => {
-    const value = await apiClient.post('/brand-discoveries', input, {
+  ) =>
+    expecting(brandDiscoverySchema, 'brandDiscovery.create').post('/brand-discoveries', input, {
       ...options,
       idempotencyKey,
       retryNetworkFailures: true,
-    });
-    return strictValidate(brandDiscoverySchema, value, 'brandDiscovery.create');
-  },
-  get: async (id: string, options?: ApiRequestOptions) => {
-    const value = await apiClient.get(`/brand-discoveries/${id}`, options);
-    return strictValidate(brandDiscoverySchema, value, 'brandDiscovery.get');
-  },
-  run: async (id: string, options?: ApiRequestOptions) => {
-    const value = await apiClient.post(`/brand-discoveries/${id}/run`, undefined, {
-      ...options,
-      timeoutMs: ONBOARDING_RESEARCH_REQUEST_TIMEOUT_MS,
-    });
-    return strictValidate(brandDiscoverySchema, value, 'brandDiscovery.run');
-  },
-  rerun: async (id: string, idempotencyKey: string, options?: ApiRequestOptions) => {
-    const value = await apiClient.post(`/brand-discoveries/${id}/rerun`, undefined, {
-      ...options,
-      idempotencyKey,
-      retryNetworkFailures: true,
-    });
-    return strictValidate(brandDiscoverySchema, value, 'brandDiscovery.rerun');
-  },
+    }),
+  get: async (id: string, options?: ApiRequestOptions) =>
+    expecting(brandDiscoverySchema, 'brandDiscovery.get').get(`/brand-discoveries/${id}`, options),
+  run: async (id: string, options?: ApiRequestOptions) =>
+    expecting(brandDiscoverySchema, 'brandDiscovery.run').post(
+      `/brand-discoveries/${id}/run`,
+      undefined,
+      {
+        ...options,
+        timeoutMs: ONBOARDING_RESEARCH_REQUEST_TIMEOUT_MS,
+      },
+    ),
+  rerun: async (id: string, idempotencyKey: string, options?: ApiRequestOptions) =>
+    expecting(brandDiscoverySchema, 'brandDiscovery.rerun').post(
+      `/brand-discoveries/${id}/rerun`,
+      undefined,
+      {
+        ...options,
+        idempotencyKey,
+        retryNetworkFailures: true,
+      },
+    ),
   complete: async (
     {
       id,
@@ -63,14 +64,16 @@ export const brandDiscoveriesApi = {
       idempotencyKey,
     }: { id: string; input: BrandDiscoveryCompleteRequest; idempotencyKey: string },
     options?: ApiRequestOptions,
-  ) => {
-    const value = await apiClient.post(`/brand-discoveries/${id}/complete`, input, {
-      ...options,
-      idempotencyKey,
-      retryNetworkFailures: true,
-    });
-    return strictValidate(brandDiscoveryCompleteSchema, value, 'brandDiscovery.complete');
-  },
+  ) =>
+    expecting(brandDiscoveryCompleteSchema, 'brandDiscovery.complete').post(
+      `/brand-discoveries/${id}/complete`,
+      input,
+      {
+        ...options,
+        idempotencyKey,
+        retryNetworkFailures: true,
+      },
+    ),
 };
 
 export const brandDiscoveryQueries = {

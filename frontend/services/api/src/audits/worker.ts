@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { Database } from '../db/database.ts';
+import { isTransientDatabaseError } from '../db/errors.ts';
 import { failureFacts, getLogger } from '../logging.ts';
 import {
   AuditQueue,
@@ -24,6 +25,7 @@ import { loadExecutionContext, type ExecutionContext } from './execution-context
 import { auditPolicy, type AuditRuntime } from './config.ts';
 import type { SettingSource } from '../config/settings.ts';
 import { auditEvent } from './state.ts';
+import { parkInterruptedTask } from './interrupted-task.ts';
 import { repairOwnedCompletion } from './maintenance.ts';
 import type {
   DispatchState,
@@ -147,7 +149,7 @@ export class AuditWorker {
     const dispatchSignal = leaseSignal(heartbeat.signal, signal);
     const adapter = surfaceAdapter(claimed.logical_engine);
     let context: ExecutionContext | null = null;
-    const dispatch: DispatchState = { started: false };
+    const dispatch: DispatchState = { handed: false, started: false };
     let settles = true;
     try {
       if (await repairOwnedCompletion(this.#db, claimed, deps.owner, this.#now())) return;
@@ -185,6 +187,10 @@ export class AuditWorker {
         error,
         facts: { engine: claimed.logical_engine },
       });
+      if (!dispatch.handed && isTransientDatabaseError(error)) {
+        settles = await this.#settleInterrupted(deps, adapter, claimed);
+        return;
+      }
       await adapter.fail(deps, {
         task: claimed,
         context,
@@ -225,6 +231,7 @@ export class AuditWorker {
         .execute((trx) => ownedAuditTask(trx, claimed, deps.owner));
       if (!live || signal.aborted) return false;
       if (!(await this.#queue.markRunning(claimed, deps.owner))) return false;
+      dispatch.handed = true;
       await adapter.dispatch(deps, { context, state: dispatch, signal });
       return true;
     } catch (error) {
@@ -255,6 +262,7 @@ export class AuditWorker {
         this.#now(),
       );
     } catch (error) {
+      if (isTransientDatabaseError(error)) throw error;
       const safe =
         error instanceof ProviderError
           ? error
@@ -269,6 +277,20 @@ export class AuditWorker {
       });
       return null;
     }
+  }
+  async #settleInterrupted(deps: PhaseDeps, adapter: SurfaceAdapter, claimed: AuditTask) {
+    const outcome = await parkInterruptedTask(this.#db, {
+      claimed,
+      owner: deps.owner,
+      bounds: {
+        at: this.#now(),
+        maxRunSeconds: this.#runtime.audits.max_run_seconds,
+        recoveryDeadline: adapter.recoveryDeadline(claimed),
+      },
+    });
+    if (outcome === 'parked' || outcome === 'lost') return false;
+    await adapter.fail(deps, { task: claimed, context: null, failure: { kind: outcome } });
+    return true;
   }
   async #checkDeadline(
     deps: PhaseDeps,

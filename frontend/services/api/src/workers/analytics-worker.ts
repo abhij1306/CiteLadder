@@ -1,13 +1,15 @@
 import { randomBytes } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { sql } from 'kysely';
 
 import { ConfigError } from '../config/config-error.ts';
 import { policy } from '../config.ts';
+import { interpretingFor } from '../site-health/analysis/off-thread.ts';
 import type { WorkerSettings } from '../config/analytics.ts';
 import type { Database } from '../db/database.ts';
-import { getLogger } from '../logging.ts';
+import { failureFacts, getLogger } from '../logging.ts';
 import { recoverAnalyticsLeases } from '../queue/analytics-recovery.ts';
-import { isQueryTimeout } from '../db/errors.ts';
+import { isQueryTimeout, isTransientDatabaseError } from '../db/errors.ts';
 import {
   TaskCancelledError,
   TaskRuntimeExceededError,
@@ -16,11 +18,12 @@ import {
   type TaskSettlement,
 } from '../queue/executor.ts';
 import { maintainLease } from '../queue/heartbeat.ts';
-import { logLaneFailure } from '../queue/lane-log.ts';
+import { logLaneFailure, logLaneFault } from '../queue/lane-log.ts';
 import {
   ANALYTICS_LANE,
   suspectFilter,
   TaskQueue,
+  type ClaimFilter,
   type ClaimScope,
   type QueueTask,
   type Suspects,
@@ -30,7 +33,11 @@ import {
   ANALYTICS_KINDS,
   ANALYTICS_LEASE_TTL_SECONDS,
   ANALYTICS_MAX_RUNTIME_SECONDS,
+  ANALYTICS_PARALLEL_KINDS,
+  ANALYTICS_LONG_PROVIDER_KINDS,
+  ANALYTICS_PROVIDER_WAIT_KINDS,
 } from './analytics-kinds.ts';
+import { databaseFaultRetrySeconds, withTaskCalls } from '../queue/task-calls.ts';
 import { errorOf } from '../errors.ts';
 import { compensateTerminalTasks } from './terminal-compensation.ts';
 
@@ -55,6 +62,30 @@ export function retryDelayMs(
   const capped = Math.min(settings.retryMaxDelaySeconds, exponential);
   return Math.round(capped * 1000 * (0.5 + random() / 2));
 }
+
+type Hold = { code: string; until: Date };
+
+function heldTask(
+  error: Error | null,
+  { stopped, task, now }: { stopped: boolean; task: QueueTask; now: Date },
+): Hold | null {
+  const expired = policy.task_queue.lease_expired_error;
+  const held = (code: string) => (task.error_code === expired ? expired : code);
+  if (stopped) return { code: held(policy.task_queue.runner_stopped_error), until: now };
+  const wait = databaseFaultRetrySeconds(error, { since: task.created_at, at: now });
+  if (wait === null) return null;
+  return {
+    code: held(policy.analytics.retry_error),
+    until: new Date(now.getTime() + wait * 1000),
+  };
+}
+
+const logFault = (task: QueueTask, event: string, error: unknown) =>
+  logLaneFault(
+    logger,
+    { event, lane: ANALYTICS_LANE.table, kind: task.task_kind, error },
+    { task_id: task.id },
+  );
 
 function slowFailureCode(error: Error) {
   if (isQueryTimeout(error)) return policy.analytics.query_timeout_error;
@@ -102,6 +133,54 @@ function taskOutcome(
     error_code: policy.task_queue.max_attempts_error,
     error_detail: detail(error),
   };
+}
+
+type Slots = {
+  running: Map<string, { task: QueueTask; done: Promise<unknown> }>;
+  claims: number;
+  settled: number;
+  settledAtEmptyClaim: number;
+  recoverAt: number;
+};
+
+const lockScope = (task: Pick<QueueTask, 'project_id' | 'workspace_id'>) =>
+  task.project_id ?? task.workspace_id;
+
+function runnableBeside(
+  running: readonly QueueTask[],
+  concurrency: number,
+): ClaimFilter | undefined {
+  if (!running.length) return undefined;
+  const waiting = running.filter((task) => ANALYTICS_KINDS[task.task_kind]?.waitsOnProvider);
+  const excluded = waiting.length >= concurrency - 1 ? ANALYTICS_PROVIDER_WAIT_KINDS : [];
+  const occupied = running
+    .filter((task) => !ANALYTICS_KINDS[task.task_kind]?.parallelPerProject)
+    .map(lockScope);
+  const inLongRun = waiting
+    .filter((task) => ANALYTICS_LONG_PROVIDER_KINDS.includes(task.task_kind))
+    .map((task) => task.workspace_id);
+  return (column) => {
+    const kind = column('task_kind');
+    const scope = sql`coalesce(${column('project_id')}, ${column('workspace_id')})`;
+    return sql<boolean>`${kind} <> all(${excluded}::text[])
+      and not (${kind} = any(${ANALYTICS_LONG_PROVIDER_KINDS}::text[])
+        and ${column('workspace_id')} = any(${inLongRun}::uuid[]))
+      and (${kind} = any(${ANALYTICS_PARALLEL_KINDS}::text[])
+        or ${scope} <> all(${occupied}::uuid[]))`;
+  };
+}
+
+async function settledOr(running: readonly Promise<unknown>[], pollSeconds: number | null) {
+  if (pollSeconds === null) return Promise.race(running);
+  const poll = new AbortController();
+  try {
+    return await Promise.race([
+      ...running,
+      sleep(pollSeconds * 1000, undefined, { signal: poll.signal }).catch(() => undefined),
+    ]);
+  } finally {
+    poll.abort();
+  }
 }
 
 export class AnalyticsWorker {
@@ -153,31 +232,88 @@ export class AnalyticsWorker {
     this.owner = options.owner ?? `analytics-worker-ts-${randomBytes(6).toString('hex')}`;
   }
 
-  async runOnce(): Promise<number> {
-    if (this.#signal?.aborted) return 0;
+  runOnce(): Promise<number> {
+    return this.#drain({ canClaim: () => true, maxTasks: this.#concurrency });
+  }
+
+  drain(canClaim: () => boolean): Promise<number> {
+    return this.#drain({ canClaim, maxTasks: Infinity });
+  }
+
+  async #drain(options: { canClaim: () => boolean; maxTasks: number }): Promise<number> {
+    const slots: Slots = {
+      running: new Map(),
+      claims: 0,
+      settled: 0,
+      settledAtEmptyClaim: -1,
+      recoverAt: 0,
+    };
+    const { running } = slots;
+    const canClaim = () =>
+      slots.claims < options.maxTasks && options.canClaim() && !this.#signal?.aborted;
+    try {
+      for (;;) {
+        await this.#fill(slots, canClaim).catch((error: unknown) => {
+          // NOSONAR
+          if (!running.size || !isTransientDatabaseError(error)) throw error;
+          logger.warning('analytics_claim_interrupted', failureFacts(error));
+        });
+        if (!running.size) {
+          if (canClaim() && slots.settledAtEmptyClaim !== slots.settled) continue;
+          return slots.claims;
+        }
+        const refillable = canClaim() && running.size < this.#concurrency;
+        await settledOr(
+          // NOSONAR
+          [...running.values()].map((held) => held.done),
+          refillable ? this.#settings.pollIntervalSeconds : null,
+        );
+      }
+    } finally {
+      await Promise.all([...running.values()].map((held) => held.done));
+    }
+  }
+
+  async #fill(slots: Slots, canClaim: () => boolean) {
+    const { running } = slots;
+    if (canClaim() && performance.now() >= slots.recoverAt) {
+      await this.#recover();
+      slots.recoverAt = performance.now() + (this.#settings.leaseTtlSeconds * 1000) / 4;
+    }
+    while (canClaim() && running.size < this.#concurrency) {
+      const settledBefore = slots.settled;
+      const task = await this.#claimBeside([...running.values()].map((held) => held.task)); // NOSONAR
+      if (!task && slots.settled !== settledBefore) continue;
+      if (!task) {
+        slots.settledAtEmptyClaim = settledBefore;
+        return;
+      }
+      slots.claims += 1;
+      const done = withTaskCalls(task.id, () => this.#execute(task)).finally(() => {
+        slots.settled += 1;
+        running.delete(task.id);
+      });
+      running.set(task.id, { task, done });
+    }
+  }
+
+  async #recover() {
     await recoverAnalyticsLeases(this.#db, this.#settings.leaseReclaimBatchSize, this.#scope);
     await compensateTerminalTasks(this.#db, this.#scope).catch((error: unknown) =>
       logger.exception('analytics_terminal_compensation_failed', error),
     );
-    if (this.#signal?.aborted) return 0;
-    const rows = await this.#queue.claim({
+  }
+
+  async #claimBeside(running: readonly QueueTask[]): Promise<QueueTask | undefined> {
+    const [task] = await this.#queue.claim({
       owner: this.owner,
       kinds: this.#kinds(),
       scope: this.#scope,
       suspects: this.#suspects,
-      limit: this.#concurrency,
+      where: runnableBeside(running, this.#concurrency),
+      limit: 1,
     });
-    const serial = Map.groupBy(rows, (row) =>
-      ANALYTICS_KINDS[row.task_kind]?.parallelPerProject
-        ? row.id
-        : `${row.workspace_id}:${row.project_id ?? ''}`,
-    );
-    await Promise.all(
-      [...serial.values()].map(async (group) => {
-        for (const row of group) await this.#execute(row); // NOSONAR
-      }),
-    );
-    return rows.length;
+    return task;
   }
 
   nextDue(): Promise<Date | null> {
@@ -223,10 +359,10 @@ export class AnalyticsWorker {
       started = true;
       await this.#finalize(claimed, await this.#run(claimed), startedAt);
     } catch (error) {
-      logger.exception('analytics_task_crashed', error, { task_id: claimed.id });
+      logFault(claimed, 'analytics_task_crashed', error);
       if (started)
         await this.#finalize(claimed, errorOf(error), startedAt).catch((settleError: unknown) =>
-          logger.exception('analytics_task_settle_failed', settleError, { task_id: claimed.id }),
+          logFault(claimed, 'analytics_task_settle_failed', settleError),
         );
     }
   }
@@ -239,7 +375,7 @@ export class AnalyticsWorker {
       () =>
         this.#queue.heartbeat(claimed.id, this.owner, claimed.workspace_id, claimed.attempt_count),
       Math.max(1, this.#settings.heartbeatIntervalSeconds) * 1000,
-      (error) => logger.exception('analytics_heartbeat_failed', error, { task_id: claimed.id }),
+      (error) => logFault(claimed, 'analytics_heartbeat_failed', error),
     );
     try {
       if (executor === undefined) {
@@ -251,10 +387,10 @@ export class AnalyticsWorker {
       const started = performance.now();
       const limitSeconds =
         ANALYTICS_MAX_RUNTIME_SECONDS[claimed.task_kind] ?? this.#settings.taskMaxRuntimeSeconds;
-      const settlement = await executor(claimed, {
+      const context = {
         db: this.#db,
         maxAttempts: this.#settings.taskMaxAttempts,
-        checkCancelled: async (boundary) => {
+        checkCancelled: async (boundary: string) => {
           if (this.#signal?.aborted)
             throw new TaskCancelledError(
               `analytics task ${claimed.id} stopped with the runner at the ${boundary} boundary`,
@@ -272,7 +408,10 @@ export class AnalyticsWorker {
             );
           }
         },
-      });
+      };
+      const settlement = await interpretingFor(claimed.workspace_id, () =>
+        executor(claimed, context),
+      );
       return settlement ?? null;
     } catch (error) {
       return errorOf(error);
@@ -293,19 +432,17 @@ export class AnalyticsWorker {
       const now = new Date();
       const error = result === null || result instanceof Error ? result : result.error;
       if (result !== null && !(result instanceof Error)) await result.persist(trx);
-      const stopped = this.#stopped(error);
-      const attempt = stopped ? row.attempt_count : row.attempt_count + 1;
-      const outcome = stopped
-        ? {
-            status: statuses.retry_wait,
-            available_at: now,
-            error_code:
-              row.error_code === policy.task_queue.lease_expired_error
-                ? row.error_code
-                : policy.task_queue.runner_stopped_error,
-            error_detail: detail(error),
-          }
-        : taskOutcome(error, attempt, row.max_attempts, now, this.#settings);
+      const hold = heldTask(error, { stopped: this.#stopped(error), task: row, now });
+      const attempt = hold ? row.attempt_count : row.attempt_count + 1;
+      const outcome =
+        error && hold
+          ? {
+              status: statuses.retry_wait,
+              available_at: hold.until,
+              error_code: hold.code,
+              error_detail: detail(error),
+            }
+          : taskOutcome(error, attempt, row.max_attempts, now, this.#settings);
       await trx
         .updateTable('analytics_tasks')
         .set({

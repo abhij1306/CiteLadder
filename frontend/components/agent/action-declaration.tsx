@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -182,7 +183,7 @@ export function MarkActionImplemented({
   }
 >) {
   const action = useQuery(actionsQueries.detail(workspaceId, actionId));
-  if (action.isError)
+  if (isUnread(action))
     return (
       <Notice
         kind="read"
@@ -192,7 +193,12 @@ export function MarkActionImplemented({
       />
     );
   if (!action.data) return null;
-  return <MarkImplementedButton workspaceId={workspaceId} action={action.data} {...props} />;
+  return (
+    <>
+      <StaleNotice read={action} subject="the Action" />
+      <MarkImplementedButton workspaceId={workspaceId} action={action.data} {...props} />
+    </>
+  );
 }
 
 function MeasurementPreview({ action }: Readonly<{ action: Declarable }>) {
@@ -365,7 +371,7 @@ function AttachedDeclaration({
   const mayWrite = useWorkspaceCapability('write');
   const [declared, setDeclared] = useState(false);
   const action = useQuery(actionsQueries.detail(workspaceId, actionId));
-  if (action.isError)
+  if (isUnread(action))
     return (
       <Notice
         kind="read"
@@ -378,12 +384,15 @@ function AttachedDeclaration({
   const declaration = action.data.declaration;
   if (declaration) {
     return (
-      <DeclarationStatus
-        declaration={declaration}
-        shownRevision={revision}
-        workspaceId={workspaceId}
-        focusOnMount={declared}
-      />
+      <>
+        <StaleNotice read={action} subject="the implementation state" />
+        <DeclarationStatus
+          declaration={declaration}
+          shownRevision={revision}
+          workspaceId={workspaceId}
+          focusOnMount={declared}
+        />
+      </>
     );
   }
   if (!isDeclarable(action.data) || !mayWrite) return null;
@@ -392,6 +401,7 @@ function AttachedDeclaration({
   }
   return (
     <div>
+      <StaleNotice read={action} subject="the implementation state" />
       <MarkImplementedButton
         workspaceId={workspaceId}
         action={action.data}

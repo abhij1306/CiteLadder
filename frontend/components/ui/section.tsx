@@ -105,7 +105,7 @@ export function SectionHeader({
     <div
       data-section-actions=""
       className={cn(
-        'min-h-control-md phone:min-w-fit flex max-w-full grow basis-0 flex-wrap items-center justify-end gap-2',
+        'min-h-control-md phone:min-w-fit has-[>a:only-child]:min-w-fit flex max-w-full grow basis-0 flex-wrap items-center justify-end gap-2',
         ACTIONS_MIN_W,
         search && 'phone:justify-start',
       )}
@@ -118,7 +118,14 @@ export function SectionHeader({
       {heading}
       {search ? (
         <div data-section-search-row="" className="flex min-w-0 grow flex-wrap items-center gap-2">
-          <div className="rail:max-w-64 phone:basis-full min-w-0 grow basis-50">{search}</div>
+          <div
+            className={cn(
+              'phone:basis-full min-w-0 grow basis-50',
+              controls ? 'rail:max-w-50' : 'rail:max-w-64',
+            )}
+          >
+            {search}
+          </div>
           {controls}
         </div>
       ) : (
@@ -306,16 +313,14 @@ export function SectionStack({
 
 export function CardGroup({
   title,
-  description,
   id,
   children,
-}: Readonly<{ title: ReactNode; description?: ReactNode; id?: string; children: ReactNode }>) {
+}: Readonly<{ title: ReactNode; id?: string; children: ReactNode }>) {
   const titleId = useId();
   return (
     <section id={id} aria-labelledby={titleId} className="gap-card grid min-w-0 grid-cols-1">
       <SectionHeader>
         <SectionTitle id={titleId}>{title}</SectionTitle>
-        {description ? <SectionDescription>{description}</SectionDescription> : null}
       </SectionHeader>
       {children}
     </section>

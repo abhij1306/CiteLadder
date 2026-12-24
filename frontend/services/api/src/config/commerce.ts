@@ -1,3 +1,10 @@
+const EARLY_PARSERS = [
+  'commerce-recommendation-parser-1',
+  'commerce-recommendation-parser-2',
+  'commerce-recommendation-parser-3',
+  'commerce-recommendation-parser-4',
+];
+
 export const commerce = {
   importer_version: 'commerce-catalog-importer-1',
   projector_version: 'commerce-projector-5',
@@ -188,19 +195,23 @@ export const commerce = {
     range_separators: ['-', '–', '—', 'to'],
     text_max_chars: 160,
   },
+  displayed_category_depth_max: 32,
   catalog_product_limit: 5000,
+  catalog_link_limit: 100_000,
+  categories_max: 20_000,
+  freeze_rows: 100,
+  frozen_chunks_read: 8,
+  frozen_chunk: { boundary: 2, products_max: 256, max_bytes: 1_000_000, write_rows: 8 },
+  frozen_targets_max_bytes: 24_000_000,
+  frozen_identity_max_bytes: 60_000_000,
   products: {
     window_days: [7, 30, 90],
     default_window_days: 30,
     page_size: 50,
     max_page_size: 200,
     merchant_limit: 5,
-    merchant_untrusted_parsers: [
-      'commerce-recommendation-parser-1',
-      'commerce-recommendation-parser-2',
-      'commerce-recommendation-parser-3',
-      'commerce-recommendation-parser-4',
-    ],
+    merchant_untrusted_parsers: EARLY_PARSERS,
+    brand_blind_parsers: EARLY_PARSERS,
     context_limit: 3,
     summary_chars: 160,
     search_max_chars: 200,
@@ -274,11 +285,24 @@ export const commerce = {
   },
   import_max_bytes: 2000000,
   import_max_rows: 10000,
+  catalog_read: {
+    alone_min_chars: 1_000_000,
+    memory_mb: 192,
+    young_memory_mb: 16,
+    timeout_ms: 60_000,
+  },
+  import_scan_rows: 2000,
+  import_membership_max: 200_000,
+  import_catalog_products_max: 50_000,
+  import_write_rows: 250,
+  catalog_turn_wait_ms: 15_000,
   import_error_limit: 100,
   catalog_sources: {
     category_depth_max: 6,
+    product_category_max: 250,
     tag_category_limit: 5,
     variant_limit: 100,
+    variant_text_max_chars: 2048,
     shopify: {
       hosted_suffix: '.myshopify.com',
       page_size: 250,
@@ -300,6 +324,7 @@ export const commerce = {
       rate_limit_wait_max_seconds: 15,
       rate_limit_retries: 2,
     },
+    merchant_center: { max_catalog_bytes: 60000000, max_run_bytes: 120000000 },
   },
   breadcrumb_index_names: [
     'catalog',
@@ -354,6 +379,13 @@ export const commerceShelf = {
   span_chars: 2000,
   result_limit: 30,
   match_min_chars: 3,
+  index_turn_ms: 8,
+  credited_products_max: 500,
+  uncapped_matcher: {
+    version: 'commerce-recommendation-matcher-3',
+    same_below_cap_as: 'commerce-recommendation-matcher-4',
+  },
+  write_rows: 500,
   model_name_match_confidence: 0.9,
   name_qualifiers: ['men', 'mens', 'women', 'womens', 'kids', 'kid', 'boys', 'girls', 'unisex'],
   generic_name_words: [
@@ -424,6 +456,7 @@ export const commerceShelf = {
   dollar_currencies: {
     AU: 'AUD',
     CA: 'CAD',
+    NZ: 'NZD',
     US: 'USD',
   },
 };

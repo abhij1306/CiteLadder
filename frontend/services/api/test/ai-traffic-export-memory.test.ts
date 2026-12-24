@@ -2,7 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { sql } from 'kysely';
+import { pagesExport } from '../src/ai-traffic/pages.ts';
 import { createApp } from '../src/app.ts';
+import { withLongRun } from '../src/http/request-life.ts';
 import { TEST_SESSION_COOKIE, testConfig, testDatabase, sessionToken } from './support.ts';
 import { VisibilityFixtures, type Tenant } from './visibility-fixtures.ts';
 import { crawlLogs } from '../src/config/crawl-logs.ts';
@@ -121,5 +123,13 @@ describe('AI Traffic exports', () => {
     } finally {
       crawlLogs.max_export_rows = original.max_export_rows;
     }
+  });
+
+  it('stops building the pages export once its request is closed', async () => {
+    const scope = { workspaceId: tenant.workspaceId, projectId: tenant.projectId };
+    const build = (closed: AbortSignal) =>
+      withLongRun(closed, () => pagesExport(db, scope, { options: {}, each: () => undefined }));
+    await expect(build(new AbortController().signal)).resolves.toBeUndefined();
+    await expect(build(AbortSignal.abort())).rejects.toMatchObject({ status: 503 });
   });
 });

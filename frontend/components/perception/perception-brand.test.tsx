@@ -114,10 +114,10 @@ const figures = () => within(screen.getByLabelText('Brand perception'));
 describe('Perception view', () => {
   it('shows shares as counts with a small-sample tag below the sample size and as percentages from it', () => {
     const { unmount } = render(<PerceptionView data={response()} />);
-    expect(figures().getByText('3 / 4')).toBeVisible();
-    expect(figures().getByText('1 / 4')).toBeVisible();
+    expect(figures().getByText('3 of 4')).toBeVisible();
+    expect(figures().getByText('1 of 4')).toBeVisible();
     expect(figures().getAllByText('Small sample')).toHaveLength(2);
-    expect(figures().getByText('4 / 6')).toBeVisible();
+    expect(figures().getByText('4 of 6')).toBeVisible();
     unmount();
 
     const enough = score({ positive: 15, negative: 5, classified: 20 });
@@ -224,7 +224,7 @@ describe('Perception view', () => {
     expect(within(payroll).getByText('60.0%')).toBeVisible();
     expect(within(payroll).queryByText('Small sample')).toBeNull();
     const invoicing = screen.getByRole('row', { name: /Invoicing/u });
-    expect(within(invoicing).getByText('2 / 3')).toBeVisible();
+    expect(within(invoicing).getByText('2 of 3')).toBeVisible();
     expect(within(invoicing).getByText('Small sample')).toBeVisible();
   });
 

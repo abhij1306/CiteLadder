@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useMutation } from '@tanstack/react-query';
 
 import { StatusMark } from '@/components/ui/status-mark';
@@ -123,7 +124,7 @@ function CompetitorRows({
   pending: boolean;
   onDecide?: (id: string, decision: 'approved' | 'rejected') => void;
 }>) {
-  if (query.isError)
+  if (isUnread(query))
     return (
       <Notice
         kind="read"
@@ -136,58 +137,64 @@ function CompetitorRows({
     return <StateBlock kind="loading" label="Loading competitors" shape={{ kind: 'list' }} />;
   if (!rows.length) {
     return (
-      <StateBlock
-        kind="empty"
-        icon={Users}
-        heading={running ? 'Looking for competitors…' : 'No candidates yet'}
-        headingLevel={3}
-      />
+      <>
+        <StaleNotice read={query} subject="competitors" />
+        <StateBlock
+          kind="empty"
+          icon={Users}
+          heading={running ? 'Looking for competitors…' : 'No candidates yet'}
+          headingLevel={3}
+        />
+      </>
     );
   }
   return (
-    <LedgerList>
-      {rows.map((row) => (
-        <LedgerItem
-          key={row.id}
-          title={
-            <TextLink variant="external" href={row.canonical_url} text="inherit">
-              {row.product_name || competitorHost(row.canonical_url)}
-            </TextLink>
-          }
-          caption={[
-            row.brand_name,
-            competitorHost(row.canonical_url),
-            row.source_kind === 'ai_observed' ? 'Seen in prompts' : '',
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-          meta={
-            <StatusMark tone={competitorState(row.state).tone}>
-              {competitorState(row.state).label}
-            </StatusMark>
-          }
-          links={
-            row.state === 'pending' && onDecide ? (
-              <>
-                <Button
-                  variant="quiet"
-                  disabled={pending}
-                  onClick={() => onDecide(row.id, 'approved')}
-                >
-                  Approve
-                </Button>
-                <Button
-                  variant="quiet"
-                  disabled={pending}
-                  onClick={() => onDecide(row.id, 'rejected')}
-                >
-                  Reject
-                </Button>
-              </>
-            ) : undefined
-          }
-        />
-      ))}
-    </LedgerList>
+    <>
+      <StaleNotice read={query} subject="competitors" />
+      <LedgerList>
+        {rows.map((row) => (
+          <LedgerItem
+            key={row.id}
+            title={
+              <TextLink variant="external" href={row.canonical_url} text="inherit">
+                {row.product_name || competitorHost(row.canonical_url)}
+              </TextLink>
+            }
+            caption={[
+              row.brand_name,
+              competitorHost(row.canonical_url),
+              row.source_kind === 'ai_observed' ? 'Seen in prompts' : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            meta={
+              <StatusMark tone={competitorState(row.state).tone}>
+                {competitorState(row.state).label}
+              </StatusMark>
+            }
+            links={
+              row.state === 'pending' && onDecide ? (
+                <>
+                  <Button
+                    variant="quiet"
+                    disabled={pending}
+                    onClick={() => onDecide(row.id, 'approved')}
+                  >
+                    Approve
+                  </Button>
+                  <Button
+                    variant="quiet"
+                    disabled={pending}
+                    onClick={() => onDecide(row.id, 'rejected')}
+                  >
+                    Reject
+                  </Button>
+                </>
+              ) : undefined
+            }
+          />
+        ))}
+      </LedgerList>
+    </>
   );
 }

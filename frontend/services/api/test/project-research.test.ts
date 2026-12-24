@@ -185,6 +185,61 @@ it('keeps recorded search provenance, drops unusable results and enforces a shar
     ),
   ).toThrow('canonical HTTPS');
 });
+it.each([
+  ['a rate limit', () => new Response('', { status: 429, headers: { 'retry-after': '0' } }), 2],
+  ['a declared retry', () => Response.json({ retryable: true }, { status: 503 }), 2],
+  ['an unexplained failure', () => new Response('', { status: 503 }), 1],
+  [
+    'a lost connection',
+    () => {
+      throw new TypeError('fetch failed', { cause: new Error('socket hang up') });
+    },
+    1,
+  ],
+  [
+    'a refused connection',
+    () => {
+      const cause = Object.assign(new Error('connect'), { code: 'ECONNREFUSED' });
+      throw new TypeError('fetch failed', { cause });
+    },
+    2,
+  ],
+  [
+    'a wait past the bound',
+    () => new Response('', { status: 429, headers: { 'retry-after': '60' } }),
+    1,
+  ],
+] as const)('repeats a search after %s only when it cannot have run', async (_, first, calls) => {
+  const { meter: counted, features } = recordingMeter();
+  const found = Response.json({ results: [{ url: 'https://acme.com/', title: 'Acme' }] });
+  const send = vi
+    .fn<ResearchTransport>(async () => found)
+    .mockImplementationOnce(async () => first());
+  const settings = discoverySettings({ KEENABLE_API_KEY: 'test-only' });
+  const search = createResearchClient(settings, new ResearchBudget(1), send, {
+    meter: counted,
+    feature: 'research_evidence',
+  }).search('Acme company', null, { maximum: 10 });
+  const outcome = await search.then(
+    (items) => items.length,
+    () => 'failed',
+  );
+  expect(outcome).toBe(calls === 2 ? 1 : 'failed');
+  expect(send).toHaveBeenCalledTimes(calls);
+  expect(features).toEqual(['research_evidence']);
+});
+it('tells a search whose results it cannot read from one that found nothing', async () => {
+  const settings = discoverySettings({ KEENABLE_API_KEY: 'test-only' });
+  const search = (body: object) =>
+    createResearchClient(settings, new ResearchBudget(1), async () => Response.json(body), {
+      meter: recordingMeter().meter,
+      feature: 'research_evidence',
+    }).search('Acme company', null, { maximum: 10 });
+  expect(await search({ results: [] })).toEqual([]);
+  await expect(search({ results: [{ link: 'https://acme.com/' }] })).rejects.toThrow(
+    'external_research_failed',
+  );
+});
 it('caps expanded response bytes and rejects unsupported content encodings', () => {
   const compressed = gzipSync(Buffer.alloc(5000, 'a'));
   expect(() => decodedBody(compressed, 'gzip', 1000)).toThrow(FetchError);
@@ -200,6 +255,18 @@ it('seeds recognizable domain spellings without expanding an unrelated brand', (
   ).toEqual(['harbordenim', 'harbor']);
   expect(seedBrandAliases('Art Supplies Co', ['cart-example.com'])).toEqual([]);
   expect(seedBrandAliases('summitwear', ['summitwear.com'])).toEqual([]);
+});
+it('reads the names a site gives itself from its site name and schema', () => {
+  const page = extractPage(
+    Buffer.from(
+      `<meta property="og:site_name" content="The Example Store">
+       <script type="application/ld+json">{"@type":"Organization","name":"Example Store","brand":{"name":"Caf\\u00e9"}}</script>
+       <script>var x = {"name":"Tracker"}</script><p>Boots</p>`,
+    ),
+    'https://examplestore.com/',
+  );
+  expect(page.names).toEqual(['The Example Store', 'Example Store', 'Café']);
+  expect(page.text).toBe('Boots');
 });
 it('keeps identity fixed while retrying malformed provisional competitors', async () => {
   const page = extractPage(

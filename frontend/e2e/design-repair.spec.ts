@@ -140,3 +140,67 @@ test('first creation opens the project and keeps new projects available', async 
     await expect(page).toHaveURL(`/projects?project=${FIXTURE_PROJECT.id}`);
   }
 });
+
+test('a tall product photo is shown whole, with a neutral edge', async ({ page }) => {
+  const photo = 'https://shop.example/tall.svg';
+  await page.route(photo, (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1500"/>',
+    }),
+  );
+  const product = {
+    holder_id: DISCOVERY_ID,
+    kind: 'owned',
+    name: 'Tall Lamp',
+    brand: 'Acme',
+    url: 'https://shop.example/products/lamp',
+    category_ids: [],
+    visibility: 0,
+    appearances: 0,
+    ordered_appearances: 0,
+    win_rate: null,
+    position: null,
+    mentioned_price: { median: null, currency: 'USD', quoted: 0, other_currency: 0 },
+    catalog_price: null,
+    catalog_rating: null,
+    rating: { median: null, reviews: null },
+    merchants: [],
+    feed: { gtin: false, brand: true, description_chars: 0, category_depth: 1, image_count: 1 },
+    ai_revenue: null,
+    merchant_issues: null,
+    image_url: photo,
+    summary: '',
+    competing: { products: [], product_count: 0, brands: [], brand_count: 0 },
+    fan_out: { top: null, total: 0, reported: 0 },
+  };
+  await stubAuthedShell(page, [
+    [
+      /\/commerce\/products\?/u,
+      {
+        window_days: 30,
+        executions: 1,
+        total: 1,
+        revenue_currency: null,
+        next_cursor: null,
+        items: [product],
+      },
+    ],
+  ]);
+  await page.goto(`/products?project=${FIXTURE_PROJECT.id}`);
+
+  const image = page.locator('[data-product-photo]');
+  await expect(image).toBeVisible();
+  const seen = await image.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    const frame = node.parentElement!.getBoundingClientRect();
+    const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.color = 'var(--color-image-edge)';
+    const edge = getComputedStyle(probe).color;
+    return {
+      inside: box.bottom <= frame.bottom + 0.5 && box.right <= frame.right + 0.5,
+      neutral: getComputedStyle(node).outlineColor === edge,
+    };
+  });
+  expect(seen).toEqual({ inside: true, neutral: true });
+});

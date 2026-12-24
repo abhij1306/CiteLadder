@@ -1,8 +1,9 @@
-import { describe, expect, it, vi, beforeEach } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vite-plus/test';
 import { ReadableStream, TextDecoderStream, DecompressionStream } from 'node:stream/web';
 import { gzipSync } from 'node:zlib';
 import { uploadCrawlFile } from './upload';
 import { aiTrafficApi } from '@/lib/api/ai-traffic';
+import { ApiError } from '@/lib/api/client';
 vi.mock('@/lib/api/ai-traffic', () => ({
   aiTrafficApi: {
     createUpload: vi.fn(),
@@ -254,5 +255,70 @@ describe('local streaming upload privacy', () => {
     await expect(run(file(new Uint8Array([255])))).rejects.toThrow();
     expect(aiTrafficApi.createUpload).not.toHaveBeenCalled();
     expect(aiTrafficApi.uploadBatch).not.toHaveBeenCalled();
+  });
+  describe('a busy server', () => {
+    const refusal = (retryAfterSeconds: number) =>
+      new ApiError({ message: 'Busy', status: 429, body: '', retryAfterSeconds });
+    const upload = (signal?: AbortSignal) => {
+      const onProgress = vi.fn();
+      const done = uploadCrawlFile({
+        file: file(JSON.stringify(event('known-robot'))),
+        format: 'ndjson',
+        mapping,
+        catalog,
+        projectId: 'project',
+        sourceId: 'source',
+        options: { workspaceId: 'workspace', signal },
+        onProgress,
+      });
+      return { onProgress, done };
+    };
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('gets the same batch again once it asks for it, and says that it waits', async () => {
+      vi.mocked(aiTrafficApi.uploadBatch).mockRejectedValueOnce(refusal(30));
+      const { onProgress, done } = upload();
+      await vi.waitFor(() =>
+        expect(onProgress).toHaveBeenLastCalledWith(
+          expect.objectContaining({ uploadId: 'upload', scanned: 1, waiting: true }),
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(aiTrafficApi.uploadBatch).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await expect(done).resolves.toMatchObject({ matched: 1 });
+      const [first, second] = vi.mocked(aiTrafficApi.uploadBatch).mock.calls;
+      expect(second![0]).toEqual(first![0]);
+    });
+
+    it('stops waiting when the upload is stopped', async () => {
+      vi.mocked(aiTrafficApi.uploadBatch).mockRejectedValueOnce(refusal(30));
+      const stop = new AbortController();
+      const { onProgress, done } = upload(stop.signal);
+      const stopped = expect(done).rejects.toMatchObject({ name: 'AbortError' });
+      await vi.waitFor(() =>
+        expect(onProgress).toHaveBeenLastCalledWith(expect.objectContaining({ waiting: true })),
+      );
+      stop.abort();
+      await stopped;
+      expect(aiTrafficApi.uploadBatch).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives up on a wait of hours, and after a bounded number of tries', async () => {
+      vi.mocked(aiTrafficApi.uploadBatch).mockRejectedValueOnce(refusal(7200));
+      await expect(upload().done).rejects.toMatchObject({ status: 429 });
+      expect(aiTrafficApi.uploadBatch).toHaveBeenCalledTimes(1);
+
+      vi.mocked(aiTrafficApi.uploadBatch).mockReset().mockRejectedValue(refusal(30));
+      const refused = expect(upload().done).rejects.toMatchObject({ status: 429 });
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      await refused;
+      expect(aiTrafficApi.uploadBatch).toHaveBeenCalledTimes(21);
+    });
   });
 });

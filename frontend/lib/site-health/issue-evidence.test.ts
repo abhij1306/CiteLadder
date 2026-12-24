@@ -475,6 +475,25 @@ describe('evidenceFacts', () => {
     ).toEqual(['Product.offers.priceCurrency', 'Product.offers.availability']);
   });
 
+  it.each([
+    ['expected_schema_absent', ['HowTo'], 'No HowTo schema found'],
+    [
+      'expected_schema_absent',
+      ['Article', 'BlogPosting'],
+      'No Article or BlogPosting schema found',
+    ],
+    ['expected_schema_other_document', ['HowTo'], 'HowTo schema describes another page'],
+  ])('says %s in words for %j', (reason, expectedTypes, fact) => {
+    expect(
+      evidenceFacts('aeo.schema_required_valid', {
+        reason,
+        page_kind: 'guide',
+        expected_types: expectedTypes,
+        candidate_count: 0,
+      }),
+    ).toEqual([fact]);
+  });
+
   it('states a schema mismatch as expected versus found', () => {
     expect(
       evidenceFacts('aeo.schema_matches_content', {

@@ -7,7 +7,7 @@ import {
   type CapacityRequest,
 } from '../src/providers/capacity.ts';
 import { wakeCapacityWaiters } from '../src/queue/audit-queue.ts';
-import { connectionPoolIdentity } from '../src/providers/dataforseo-identity.ts';
+import { connectionPoolIdentity } from '../src/providers/credential-identity.ts';
 import { createSecretCipher } from '../src/integrations/fernet.ts';
 import { createAudits } from '../src/audits/creation.ts';
 import { policy } from '../src/config.ts';

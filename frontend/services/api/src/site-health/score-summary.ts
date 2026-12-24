@@ -166,20 +166,20 @@ async function eachBatch(
   }
 }
 
-function sharedSiteEvaluations(db: Database, crawl: Crawl) {
-  return evaluationRows(db, crawl)
-    .where('scope', '=', 'site')
-    .where(
-      'id',
-      'in',
-      sql<string>`(select unnest(p.source_evaluation_ids) from site_page_analyses p
-        join monitored_site_urls m on m.workspace_id = p.workspace_id
-          and m.project_id = p.project_id and m.site_url_id = p.site_url_id and m.active
-        where p.workspace_id = ${crawl.workspace_id} and p.project_id = ${crawl.project_id}
-          and p.status = 'completed'
-          and p.id in (select v.analysis_id from (${pageAuditsSql(crawl)}) v))`,
-    )
-    .execute();
+const namedIds = (rows: readonly Analysis[]) => [
+  ...new Set(rows.flatMap((row) => row.source_evaluation_ids ?? [])),
+];
+
+async function sharedSiteEvaluations(db: Database, crawl: Crawl) {
+  const shared = new Map<string, ProjectionEvaluation>();
+  await eachBatch(db, crawl, async (_ids, rows) => {
+    const batch = await evaluationRows(db, crawl)
+      .where('scope', '=', 'site')
+      .where('id', '=', sql<string>`any(${namedIds(rows)}::uuid[])`)
+      .execute();
+    for (const row of batch) shared.set(row.id, row);
+  });
+  return [...shared.values()].sort((a, b) => compareText(a.id, b.id));
 }
 
 const TASK_ENDED = new Set(['succeeded', 'failed', 'cancelled']);
@@ -272,9 +272,8 @@ export async function measurementProjection(db: Database, crawl: Crawl) {
   let selected = 0;
   await eachBatch(db, crawl, async (ids, rows) => {
     selected += ids.length;
-    const named = [...new Set(rows.flatMap((row) => row.source_evaluation_ids ?? []))];
     const byId = new Map(
-      (await evaluationsById(db, crawl, named)).map((row) => [row.id, row] as const),
+      (await evaluationsById(db, crawl, namedIds(rows))).map((row) => [row.id, row] as const),
     );
     const own = new Map<string, ProjectionEvaluation[]>();
     for (const row of rows) {

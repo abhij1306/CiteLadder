@@ -1,6 +1,9 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 
 import { policy } from '../config.ts';
+import { HeldText } from '../held-text.ts';
+import { freeCallRetryStatus } from '../models/http.ts';
 import { IntegrationError } from './client.ts';
 
 const limits = policy.commerce.catalog_sources.bigcommerce;
@@ -18,6 +21,15 @@ export const bigCommerceIO: BigCommerceIO = {
       setTimeout(resolve, milliseconds);
     }),
 };
+
+export const stoppableIO = (signal: AbortSignal, io: BigCommerceIO = bigCommerceIO) =>
+  ({
+    fetch: (url, init) => {
+      const signals = init?.signal ? [signal, init.signal] : [signal];
+      return io.fetch(url, { ...init, signal: AbortSignal.any(signals) });
+    },
+    sleep: (milliseconds) => delay(milliseconds, undefined, { signal }),
+  }) satisfies BigCommerceIO;
 
 const pageSchema = z.object({
   data: z.array(z.unknown()),
@@ -43,8 +55,14 @@ const session = (credential: BigCommerceCredential, io: BigCommerceIO): Session 
   bytes: 0,
 });
 
-const malformed = () =>
-  new IntegrationError('provider_api_error', 'BigCommerce returned an unreadable response');
+const malformed = (retryable = false) =>
+  new IntegrationError(
+    'provider_api_error',
+    'BigCommerce returned an unreadable response',
+    retryable,
+  );
+
+const STORE_GONE: ReadonlySet<number> = new Set([404, 410, 423]);
 
 function failure(status: number): IntegrationError {
   if (status === 401)
@@ -63,18 +81,18 @@ function failure(status: number): IntegrationError {
       null,
       403,
     );
-  if (status === 404)
+  if (STORE_GONE.has(status))
     return new IntegrationError(
       'store_not_found',
-      'BigCommerce has no store with this hash',
+      'BigCommerce has no open store with this hash',
       false,
       null,
-      404,
+      status,
     );
   return new IntegrationError(
     'provider_api_error',
     `BigCommerce answered HTTP ${status}`,
-    status >= 500,
+    freeCallRetryStatus(status),
     null,
     status,
   );
@@ -143,7 +161,7 @@ async function body(context: Session, response: Response): Promise<unknown> {
   try {
     return JSON.parse(text);
   } catch {
-    throw malformed();
+    throw malformed(true);
   }
 }
 
@@ -153,18 +171,29 @@ async function read(context: Session, path: string): Promise<unknown> {
   return body(context, response);
 }
 
-async function pages(context: Session, path: string): Promise<unknown[]> {
-  const items: unknown[] = [];
+async function eachPage(
+  context: Session,
+  path: string,
+  keep: (items: unknown[]) => void | Promise<void>,
+): Promise<void> {
   const joiner = path.includes('?') ? '&' : '?';
   for (let page = 1; page <= limits.max_pages; page += 1) {
     const parsed = pageSchema.safeParse(
       await read(context, `${path}${joiner}limit=${limits.page_size}&page=${page}`), // NOSONAR
     );
     if (!parsed.success) throw malformed();
-    items.push(...parsed.data.data);
-    if (page >= parsed.data.meta.pagination.total_pages) return items;
+    await keep(parsed.data.data); // NOSONAR
+    if (page >= parsed.data.meta.pagination.total_pages) return;
   }
   throw new IntegrationError('payload_too_large', 'The store catalog exceeds the page limit');
+}
+
+async function listed(context: Session, path: string): Promise<unknown[]> {
+  const items: unknown[] = [];
+  await eachPage(context, path, (page) => {
+    items.push(...page);
+  });
+  return items;
 }
 
 async function storeInfo(context: Session) {
@@ -189,16 +218,12 @@ export async function verifyBigCommerceStore(
 export async function fetchBigCommerceCatalog(
   input: { credential: BigCommerceCredential; fallbackUrl: string },
   io: BigCommerceIO = bigCommerceIO,
-): Promise<string> {
+): Promise<HeldText> {
   const context = session(input.credential, io);
   const store = await storeInfo(context);
-  const categories = await pages(context, 'v3/catalog/categories');
-  const brands = await pages(context, 'v3/catalog/brands');
-  const products = await pages(
-    context,
-    'v3/catalog/products?is_visible=true&include=variants,images',
-  );
-  return JSON.stringify({
+  const categories = await listed(context, 'v3/catalog/categories');
+  const brands = await listed(context, 'v3/catalog/brands');
+  const opening = JSON.stringify({
     fetched_at: new Date().toISOString(),
     store: {
       hash: input.credential.storeHash,
@@ -207,6 +232,20 @@ export async function fetchBigCommerceCatalog(
     },
     categories,
     brands,
-    products,
   });
+  const content = new HeldText();
+  await content.add(`${opening.slice(0, -1)},"products":[`);
+  let separator = '';
+  await eachPage(
+    context,
+    'v3/catalog/products?is_visible=true&include=variants,images',
+    async (products) => {
+      if (!products.length) return;
+      const rows = products.map((product) => JSON.stringify(product)).join(',\n');
+      await content.add(`${separator}${rows}`);
+      separator = ',\n';
+    },
+  );
+  await content.add(']}');
+  return content;
 }

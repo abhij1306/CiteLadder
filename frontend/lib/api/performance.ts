@@ -14,7 +14,8 @@
 import { mutationOptions, queryOptions, skipToken, type QueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
 
-import { apiClient, type ApiRequestOptions } from './client';
+import { type ApiRequestOptions } from './client';
+import { expecting, scoped } from './request';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
 import { performanceSyncEnqueueResponseSchema } from '@citeladder/contracts/integrations';
@@ -29,7 +30,6 @@ import {
   type performanceRangeSchema,
   type projectReadinessStageSchema,
 } from '@citeladder/contracts/performance';
-import { strictValidate } from '@citeladder/contracts/validation';
 import { definedQuery, withQuery } from './shared';
 import { startInteractiveWork } from './interactive-work';
 
@@ -40,8 +40,6 @@ export type PerformanceGranularity = z.infer<typeof performanceGranularitySchema
 export type PerformanceDashboard = z.infer<typeof performanceDashboardSchema>;
 export type PerformanceWindow = PerformanceDashboard['selected'];
 export type PerformanceSeriesPoint = PerformanceWindow['series']['clicks'][number];
-type PerformanceTablePage = z.infer<typeof performanceTablePageSchema>;
-type PerformanceRangeTask = z.infer<typeof performanceRangeTaskSchema>;
 export type PerformanceSyncEnqueueResponse = z.infer<typeof performanceSyncEnqueueResponseSchema>;
 export type ProjectReadiness = z.infer<typeof projectReadinessSchema>;
 export type ProjectReadinessStage = z.infer<typeof projectReadinessStageSchema>;
@@ -72,21 +70,20 @@ const performanceApi = {
     options?: ApiRequestOptions,
   ) => {
     const path = withQuery(`/projects/${projectId}/performance`, definedQuery(params));
-    const res = await apiClient.get<PerformanceDashboard>(path, options);
-    return strictValidate(performanceDashboardSchema, res, 'performance.getDashboard');
+    return expecting(performanceDashboardSchema, 'performance.getDashboard').get(path, options);
   },
-  getReadiness: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<ProjectReadiness>(`/projects/${projectId}/readiness`, options);
-    return strictValidate(projectReadinessSchema, res, 'performance.getReadiness');
-  },
+  getReadiness: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(projectReadinessSchema, 'performance.getReadiness').get(
+      `/projects/${projectId}/readiness`,
+      options,
+    ),
   getTable: async (
     projectId: string,
     params: PerformanceTableParams,
     options?: ApiRequestOptions,
   ) => {
     const path = withQuery(`/projects/${projectId}/performance/table`, definedQuery(params));
-    const res = await apiClient.get<PerformanceTablePage>(path, options);
-    return strictValidate(performanceTablePageSchema, res, 'performance.getTable');
+    return expecting(performanceTablePageSchema, 'performance.getTable').get(path, options);
   },
   enqueueRange: async (
     projectId: string,
@@ -94,23 +91,23 @@ const performanceApi = {
     options?: ApiRequestOptions,
   ) => {
     const path = withQuery(`/projects/${projectId}/performance/range`, definedQuery(params));
-    const res = await apiClient.post<PerformanceRangeTask>(path, undefined, options);
-    return strictValidate(performanceRangeTaskSchema, res, 'performance.enqueueRange');
-  },
-  getRangeTask: async (projectId: string, taskId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<PerformanceRangeTask>(
-      `/projects/${projectId}/performance/range/${taskId}`,
+    return expecting(performanceRangeTaskSchema, 'performance.enqueueRange').post(
+      path,
+      undefined,
       options,
     );
-    return strictValidate(performanceRangeTaskSchema, res, 'performance.getRangeTask');
   },
+  getRangeTask: async (projectId: string, taskId: string, options?: ApiRequestOptions) =>
+    expecting(performanceRangeTaskSchema, 'performance.getRangeTask').get(
+      `/projects/${projectId}/performance/range/${taskId}`,
+      options,
+    ),
   syncNow: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<PerformanceSyncEnqueueResponse>(
+    const runs = await expecting(performanceSyncEnqueueResponseSchema, 'performance.syncNow').post(
       `/projects/${projectId}/performance/sync`,
       undefined,
       options,
     );
-    const runs = strictValidate(performanceSyncEnqueueResponseSchema, res, 'performance.syncNow');
     for (const run of runs)
       startInteractiveWork(
         `/integrations/${run.connection_id}/run?sync_run_id=${run.sync_run_id}`,
@@ -119,11 +116,6 @@ const performanceApi = {
     return runs;
   },
 };
-
-const scoped = (scope: ProjectScope, signal?: AbortSignal) => ({
-  signal,
-  workspaceId: scope.workspaceId,
-});
 
 export const performanceQueries = {
   dashboard: (scope: ProjectScope, params: PerformanceDashboardParams) =>

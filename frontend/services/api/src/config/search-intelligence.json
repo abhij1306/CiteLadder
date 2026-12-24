@@ -11,6 +11,7 @@
     "backlinks": 100
   },
   "max_depth": 1000000,
+  "max_run_requests": 1000,
   "endpoints": {
     "footprint": "/v3/dataforseo_labs/google/subdomains/live",
     "ranking_keywords": "/v3/dataforseo_labs/google/ranked_keywords/live",
@@ -98,6 +99,7 @@
   ],
   "run_page_default_limit": 25,
   "run_page_max_limit": 100,
+  "run_page_max_requests": 5000,
   "row_page_default_limit": 50,
   "row_page_max_limit": 200,
   "parser_version": "1",

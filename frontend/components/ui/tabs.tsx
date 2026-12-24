@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -21,6 +22,7 @@ import {
   sidebarNavRowClasses,
 } from '@/components/ui/sidebar';
 import { MEDIA } from '@/lib/breakpoints';
+import { scrollToPanelStart } from '@/lib/use-held-scroll';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { formatCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -32,25 +34,29 @@ const TAB_STRIP =
 
 const REVEAL_PADDING = 32;
 
-const SELECTED_ITEM = '[data-tab-face]:is([aria-selected="true"], [aria-checked="true"])';
+const SELECTED_ITEM =
+  '[data-tab-face]:is([aria-selected="true"], [aria-checked="true"], [data-selected])';
+
+function revealItem(list: HTMLElement, item: HTMLElement) {
+  const wrap = list.parentElement;
+  const view =
+    list.clientWidth -
+    (wrap?.previousElementSibling ? 0 : (wrap?.nextElementSibling?.clientWidth ?? 0));
+  const pad = Math.max(0, Math.min(REVEAL_PADDING, (view - item.offsetWidth) / 2));
+  const start = Math.max(0, item.offsetLeft - pad);
+  const left = list.scrollLeft;
+  list.scrollLeft =
+    left > start
+      ? start
+      : Math.max(left, Math.min(start, start + item.offsetWidth + 2 * pad - view));
+}
 
 function useRevealSelected(selected: string | null) {
   const strip = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const list = strip.current;
     const item = list?.querySelector<HTMLElement>(SELECTED_ITEM);
-    if (!list || !item) return;
-    const wrap = list.parentElement;
-    const view =
-      list.clientWidth -
-      (wrap?.previousElementSibling ? 0 : (wrap?.nextElementSibling?.clientWidth ?? 0));
-    const pad = Math.max(0, Math.min(REVEAL_PADDING, (view - item.offsetWidth) / 2));
-    const start = Math.max(0, item.offsetLeft - pad);
-    const left = list.scrollLeft;
-    list.scrollLeft =
-      left > start
-        ? start
-        : Math.max(left, Math.min(start, start + item.offsetWidth + 2 * pad - view));
+    if (list && item) revealItem(list, item);
   }, [selected]);
   return strip;
 }
@@ -176,7 +182,7 @@ type TabsProps<T extends string> = TabStripProps<T> & {
 const TABS_LAYOUT = {
   flow: undefined,
   'drawer-split':
-    'phone:grid-cols-1 phone:grid-rows-[auto_minmax(0,1fr)] grid min-h-0 flex-1 grid-cols-[184px_minmax(0,1fr)]',
+    'desktop:mt-3 desktop:grid-cols-[184px_minmax(0,1fr)] desktop:grid-rows-none grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)]',
   spaced: 'grid min-w-0 gap-workspace',
 } as const;
 
@@ -197,11 +203,21 @@ export function TabsRoot<T extends string>({
 }>) {
   const inPanel = !useOnPage();
   const railed = useMediaQuery(MEDIA.desktop) && orientation === 'vertical';
+  const root = useRef<HTMLDivElement>(null);
+  const picked = useRef(false);
+  useLayoutEffect(() => {
+    if (picked.current) scrollToPanelStart(root.current);
+    picked.current = false;
+  }, [value]);
   return (
     <ActiveTabContext value={value}>
       <TabsPrimitive.Root
+        ref={root}
         value={value}
-        onValueChange={(next) => onValueChange(next as T)}
+        onValueChange={(next) => {
+          picked.current = true;
+          onValueChange(next as T);
+        }}
         orientation={railed ? 'vertical' : 'horizontal'}
         data-slot-host={inPanel && orientation !== 'vertical' ? '' : undefined}
         className={cn(TABS_LAYOUT[layout], className)}
@@ -223,10 +239,11 @@ export function TabRow<T extends string>({ items, ariaLabel, onIntent }: TabRowP
 const RAIL_LIST = 'flex min-w-0 flex-col gap-0.5';
 const RAIL_DISABLED = 'disabled:pointer-events-none disabled:opacity-disabled';
 
-export function TabRail<T extends string>({ items, ariaLabel, onIntent }: TabRowProps<T>) {
+type PlainTabRowProps<T extends string> = Omit<TabRowProps<T>, 'onIntent'>;
+
+export function TabRail<T extends string>({ items, ariaLabel }: PlainTabRowProps<T>) {
   const active = useContext(ActiveTabContext);
-  if (!useMediaQuery(MEDIA.desktop))
-    return <TabRow items={items} ariaLabel={ariaLabel} onIntent={onIntent} />;
+  if (!useMediaQuery(MEDIA.desktop)) return <TabRow items={items} ariaLabel={ariaLabel} />;
   return (
     <TabsPrimitive.List aria-label={ariaLabel} className={RAIL_LIST}>
       {items.map((item) => (
@@ -234,8 +251,6 @@ export function TabRail<T extends string>({ items, ariaLabel, onIntent }: TabRow
           key={item.value}
           value={item.value}
           disabled={item.disabled}
-          onMouseEnter={() => onIntent?.(item.value)}
-          onFocus={() => onIntent?.(item.value)}
           onKeyDown={pageKeyScrollsPage}
           className={sidebarNavRowClasses(item.value === active, RAIL_DISABLED)}
         >
@@ -358,7 +373,7 @@ function TabStrip<T extends string>({
               onKeyDown={pageKeyScrollsPage}
               onFocus={(event) => {
                 onIntent?.(item.value);
-                event.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+                if (strip.current) revealItem(strip.current, event.currentTarget);
               }}
               data-tab-face={kind === 'page' ? 'line' : 'pill'}
               className={tabFace({
@@ -424,8 +439,8 @@ export function TabStack({ children }: Readonly<{ children: ReactNode }>) {
   return <div className="grid">{children}</div>;
 }
 
-export function PillTabRow<T extends string>({ items, ariaLabel, onIntent }: TabRowProps<T>) {
-  return <TabStrip kind="section" items={items} ariaLabel={ariaLabel} onIntent={onIntent} />;
+export function PillTabRow<T extends string>({ items, ariaLabel }: PlainTabRowProps<T>) {
+  return <TabStrip kind="section" items={items} ariaLabel={ariaLabel} />;
 }
 
 export function TabPanel({
@@ -484,7 +499,6 @@ export function SegmentedControl<T extends string>({
   ariaLabel,
   id,
   'aria-describedby': describedBy,
-  disabled = false,
   trailing,
 }: Readonly<{
   value: T;
@@ -493,7 +507,6 @@ export function SegmentedControl<T extends string>({
   ariaLabel?: string;
   id?: string;
   'aria-describedby'?: string;
-  disabled?: boolean;
   trailing?: ReactNode;
 }>) {
   const buttonsRef = useRef<Array<HTMLButtonElement | null>>([]);
@@ -541,7 +554,6 @@ export function SegmentedControl<T extends string>({
                   // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
                   role="radio"
                   aria-checked={selected}
-                  disabled={disabled}
                   tabIndex={index === tabStop ? 0 : -1}
                   onClick={() => onChange(option.value)}
                   onKeyDown={(event) => {

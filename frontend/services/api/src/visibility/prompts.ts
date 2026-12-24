@@ -2,12 +2,13 @@ import type { promptMetricItemSchema } from '@citeladder/contracts/visibility';
 import { sql } from 'kysely';
 import type { z } from 'zod';
 
+import { enginesOf, unresolvedEngines } from '../analysis/unresolved-sources.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { jsonObject, numberRecord } from '../db/json.ts';
 import { wireUtc, storedInstant, utcText, utcTextOf } from '../db/timestamps.ts';
 import { compareText } from '../text-order.ts';
-import { groupBy } from '../lists.ts';
+import { chunked, groupBy } from '../lists.ts';
 import { cellPrompt, compareCells, loadComparisonCells, sharesCellContext } from './comparison.ts';
 import { brandWinCounts } from '../analysis/win-rate.ts';
 import {
@@ -16,7 +17,7 @@ import {
   namedBrands,
   type BrandCount,
 } from './brand-identities.ts';
-import { round2 } from './metrics.ts';
+import { pooledCitations, round2 } from './metrics.ts';
 import { brandMentionsByAudit } from './perception.ts';
 import {
   answerStates,
@@ -38,6 +39,7 @@ import {
   validateEngineAndRange,
   validatePromptCohort,
 } from './selection.ts';
+import { frozenSettings } from '../audits/audit-row.ts';
 
 const visibility = policy.visibility;
 
@@ -124,7 +126,7 @@ async function runRows(
   }
   const audit = await db
     .selectFrom('audits')
-    .select(['id', 'configuration', utcText(sql.ref('completed_at')).as('completed_at')])
+    .select(['id', frozenSettings(), utcText(sql.ref('completed_at')).as('completed_at')])
     .where('id', '=', auditId)
     .where('workspace_id', '=', scope.workspaceId)
     .where('project_id', '=', scope.projectId)
@@ -225,7 +227,7 @@ async function baselineRun(
   if (!baselineId || audit.completed_at === null) return null;
   const previous = await db
     .selectFrom('audits')
-    .select(['id', 'configuration', utcTextOf(sql.ref('completed_at')).as('completed_at')])
+    .select(['id', frozenSettings(), utcTextOf(sql.ref('created_at')).as('created_at')])
     .where('id', '=', baselineId)
     .where('workspace_id', '=', scope.workspaceId)
     .where('project_id', '=', scope.projectId)
@@ -265,6 +267,7 @@ async function loadOutcomes(
     .select([
       'id',
       'audit_id',
+      'task_id',
       'prompt_index',
       'logical_engine',
       'transport_model',
@@ -288,22 +291,57 @@ async function loadOutcomes(
     .selectFrom('audit_tasks as task')
     .innerJoin('audit_prompt_snapshots as prompt', 'prompt.id', 'task.prompt_snapshot_id')
     .select([
+      'task.id',
       'task.audit_id',
       'prompt.prompt_index',
       'task.status',
       'task.logical_engine',
-      'task.transport_model',
     ])
     .where('task.workspace_id', '=', scope.workspaceId)
     .where('prompt.cohort', 'in', [...selectedCohorts(cohort)])
     .where('task.audit_id', 'in', auditIds);
   if (engine) taskQuery = taskQuery.where('task.logical_engine', '=', engine);
-  const [answerRows, tasks, mentions] = await Promise.all([
+  const [answerRows, tasks, mentions, unresolved] = await Promise.all([
     answers.execute(),
     taskQuery.execute(),
     namedBrands(db, scope, { auditIds, cohort, engine }),
+    unresolvedEngines(db, scope, auditIds),
   ]);
-  return { prompts, answers: answerRows, tasks, mentions };
+  const models = await taskModels(db, scope, { answers: answerRows, tasks });
+  return {
+    prompts,
+    answers: answerRows.map((row) => ({
+      ...row,
+      sources_unresolved: enginesOf(unresolved, row.audit_id).has(row.logical_engine),
+    })),
+    tasks: tasks.flatMap((task) => {
+      const model = models.get(task.id);
+      return model === undefined ? [] : [{ ...task, transport_model: model }];
+    }),
+    mentions,
+  };
+}
+
+async function taskModels(
+  db: Database,
+  scope: RunScope,
+  rows: {
+    answers: readonly { task_id: string; transport_model: string }[];
+    tasks: readonly { id: string }[];
+  },
+) {
+  const models = new Map(rows.answers.map((row) => [row.task_id, row.transport_model]));
+  const unanswered = rows.tasks.flatMap(({ id }) => (models.has(id) ? [] : [id]));
+  const found = await chunked(unanswered, (ids) =>
+    db
+      .selectFrom('audit_tasks')
+      .select(['id', 'transport_model'])
+      .where('workspace_id', '=', scope.workspaceId)
+      .where('id', 'in', ids)
+      .execute(),
+  );
+  for (const task of found) models.set(task.id, task.transport_model);
+  return models;
 }
 
 async function withBrandMentions(
@@ -366,7 +404,7 @@ async function enrichOutcomes(
       auditId: previous.id,
       configuration: previous.configuration,
       workspaceId: scope.workspaceId,
-      completedAt: previous.completed_at,
+      createdAt: previous.created_at,
     },
   };
   const cells = runs
@@ -434,16 +472,9 @@ function promptIdentity(item: PromptMetricItem): string {
   ]);
 }
 
-type CountField =
-  | 'brand_responses'
-  | 'owned_citation_responses'
-  | 'entity_presences'
-  | 'expected'
-  | 'failed'
-  | 'not_run';
+type CountField = 'brand_responses' | 'entity_presences' | 'expected' | 'failed' | 'not_run';
 const COUNT_FIELDS: readonly CountField[] = [
   'brand_responses',
-  'owned_citation_responses',
   'entity_presences',
   'expected',
   'failed',
@@ -456,6 +487,7 @@ function poolCounts(rows: readonly Counts[]): Counts {
     ...emptyCounts(),
     state: responses ? 'measured' : 'no_observations',
     responses,
+    ...pooledCitations(rows),
   };
   for (const field of COUNT_FIELDS) {
     const values = rows.map((row) => row[field]);
@@ -547,7 +579,7 @@ export async function enrichedRows(
   const [audits, rows, outcomes] = await Promise.all([
     db
       .selectFrom('audits')
-      .select(['id', 'configuration', utcText(sql.ref('completed_at')).as('completed_at')])
+      .select(['id', frozenSettings(), utcText(sql.ref('completed_at')).as('completed_at')])
       .where('workspace_id', '=', scope.workspaceId)
       .where('project_id', '=', scope.projectId)
       .where('id', 'in', ids)

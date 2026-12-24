@@ -33,6 +33,10 @@ const CODED: {
     message: 'This chat has reached its turn limit. Start a new chat to continue.',
     recovery: 'new-chat',
   },
+  agent_chat_full: {
+    message: 'This chat holds as much text as one chat can. Start a new chat to continue.',
+    recovery: 'new-chat',
+  },
   agent_output_conflict: {
     message: 'The output changed since you opened it. Review the latest revision and try again.',
     recovery: null,

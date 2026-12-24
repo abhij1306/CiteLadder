@@ -36,7 +36,7 @@ export function Breadcrumb({ parts }: Readonly<{ parts: readonly Crumb[] }>) {
                   {part.label}
                 </ProjectLink>
               ) : (
-                <span className="block max-w-68 truncate px-1">{part.label}</span>
+                <span className="block max-w-68 truncate">{part.label}</span>
               )}
             </li>
             <li aria-hidden className="shrink-0">

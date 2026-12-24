@@ -14,6 +14,7 @@ import { auditPolicy, auditSettings } from './config.ts';
 import type { AuditInput } from './inputs.ts';
 import { frozenConfiguration } from './frozen-configuration.ts';
 import { freezeCommerce } from '../commerce/audit-context.ts';
+import type { CommerceScope } from '../commerce/reads.ts';
 import { frozenEntityMatching, projectEntityMatching } from '../analysis/entity-matching.ts';
 import { strings } from '../db/json.ts';
 import { admittedFactCheck, admittedPerceptionVersions } from '../perception/admission.ts';
@@ -405,7 +406,21 @@ type PrepareOptions = {
   search?: ReturnType<typeof searchSettings>;
   at?: Date;
   selected?: Market | null;
+  commerceFor?: CommerceFreeze;
 };
+type CommerceFreeze = (
+  request: Parameters<typeof freezeCommerce>[2],
+) => ReturnType<typeof freezeCommerce>;
+
+export function commerceFreeze(db: Database, scope: CommerceScope): CommerceFreeze {
+  let last: { key: string; frozen: ReturnType<typeof freezeCommerce> } | null = null;
+  return (request) => {
+    const key = JSON.stringify(request);
+    if (last?.key !== key) last = { key, frozen: freezeCommerce(db, scope, request) };
+    return last.frozen;
+  };
+}
+
 export async function prepareAudit(
   db: Database,
   workspaceId: string,
@@ -413,7 +428,12 @@ export async function prepareAudit(
   settings: ReturnType<typeof auditSettings>,
   providerSettings: ProviderSettings,
   trigger: string,
-  { search = searchSettings(), at = new Date(), selected = null }: PrepareOptions = {},
+  {
+    search = searchSettings(),
+    at = new Date(),
+    selected = null,
+    commerceFor = commerceFreeze(db, { workspaceId, projectId: input.project_id }),
+  }: PrepareOptions = {},
 ) {
   trigger = trigger.trim().toLowerCase();
   if (!auditPolicy.constants.audit_triggers.includes(trigger))
@@ -423,6 +443,7 @@ export async function prepareAudit(
     .selectAll()
     .where('id', '=', input.project_id)
     .where('workspace_id', '=', workspaceId)
+    .where('deletion_requested_at', 'is', null)
     .executeTakeFirst();
   if (!stored) throw notFound('Project');
   const market = selected ?? {
@@ -491,6 +512,10 @@ export async function prepareAudit(
   const panelHash = promptPanelHash(promptRows);
   const seed = parseSeed(input.random_seed);
   const brandName = brand?.name ?? project.brand_name;
+  const commerce = await commerceFor({
+    measured: input.audit_scope === 'commerce',
+    promptIds: prompts.flatMap((prompt) => (prompt.id ? [prompt.id] : [])),
+  });
   const configuration = frozenConfiguration({
     brand_name: brandName,
     brand_aliases: aliases.map((row) => row.alias),
@@ -539,20 +564,14 @@ export async function prepareAudit(
         { ...route, ...auditPolicy.route_policies[route.logical_engine] },
       ]),
     ),
-    ...(await freezeCommerce(
-      db,
-      { workspaceId, projectId: project.id },
-      {
-        measured: input.audit_scope === 'commerce',
-        promptIds: prompts.flatMap((prompt) => (prompt.id ? [prompt.id] : [])),
-      },
-    )),
+    ...commerce.settings,
   });
   return {
     project,
     prompts,
     routes,
     configuration,
+    commerceMeasurement: commerce.measurement,
     measurement,
     mode,
     repetitions,

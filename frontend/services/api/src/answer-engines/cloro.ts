@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { normalizeDomain as domain } from '../analysis/domains.ts';
+import { linkDomain } from '../analysis/domains.ts';
 import { providerPolicy } from '../providers/config.ts';
 import { normalizeCloroMarkdown } from './cloro-markdown.ts';
 import { ProviderError } from '../providers/errors.ts';
@@ -48,7 +48,9 @@ type Link = z.infer<typeof linkSchema>;
 function linksOf(links: readonly Link[]) {
   return links.flatMap((link) => {
     const url = link.url?.trim() ?? '';
-    return url ? [{ url, title: link.label?.trim() ?? '', domain: domain(url) }] : [];
+    return url
+      ? [{ url, title: link.label?.trim() ?? '', domain: linkDomain({ url, domain: '' }) }]
+      : [];
   });
 }
 
@@ -92,7 +94,11 @@ function answerOf(result: unknown, engine: string) {
   return answer.data;
 }
 
-export type CloroTaskFacts = { taskId: string; latencyMs: number; creditsCharged: number | null };
+export type CloroTaskFacts = {
+  taskId: string;
+  latencyMs: number | null;
+  creditsCharged: number | null;
+};
 
 export function parseCloro(result: unknown, request: AnswerRequest, task: CloroTaskFacts): Answer {
   const answer = answerOf(result, request.logical_engine);

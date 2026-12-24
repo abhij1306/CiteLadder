@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { agentDeclarationProposalSchema, type AgentProposal } from '@citeladder/contracts/agent';
+import {
+  agentDeclarationProposalSchema,
+  agentStepSchema,
+  type AgentProposal,
+} from '@citeladder/contracts/agent';
 import type { Actor } from '../auth/actor.ts';
 import { findWorkspaceMember } from '../auth/workspace.ts';
-import { changePreviewSchema, type ChangePreview } from '../changes/kind.ts';
+import { changePreviewSchema, plural, type ChangePreview } from '../changes/kind.ts';
 import {
   CHANGE_KINDS,
   changeKinds,
@@ -55,7 +59,22 @@ const storedProposalSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 export type StoredProposal = z.infer<typeof storedProposalSchema>;
+export const OUTDATED_CARD =
+  'This card was made before cards listed everything they change, so it can no longer be confirmed. Ask the Agent to propose the change again.';
 export const storedProposals = z.array(storedProposalSchema);
+
+export type StoredCards = Readonly<{ proposals: unknown; steps: unknown }>;
+export function storedCards({ proposals, steps }: StoredCards) {
+  const full = new Set(
+    z
+      .array(agentStepSchema)
+      .parse(steps)
+      .flatMap((step) => (step.kind === 'change' ? [step.full_card] : [])),
+  );
+  return storedProposals
+    .parse(proposals)
+    .map((proposal, index) => ({ proposal, listsAll: full.has(index) }));
+}
 
 export const proposeChangeArguments = z.strictObject({
   kind: z.enum(AGENT_CHANGE_KINDS).describe('The kind of change, from the list above.'),
@@ -97,33 +116,11 @@ export function proposalLimit(state: Pick<TurnState, 'proposals'>): BuiltinOutco
   };
 }
 
-export function bounded(preview: ChangePreview): ChangePreview {
-  const rowsMax = agentPolicy.proposal_preview_rows_max;
-  const chars = agentPolicy.proposal_preview_value_max_chars;
-  const clip = (text: string) => (text.length > chars ? `${text.slice(0, chars - 1)}…` : text);
-  const rows = preview.rows.map((row) => ({ ...row, value: clip(row.value) }));
-  if (rows.length <= rowsMax) return { ...preview, rows };
-  const hidden = rows.length - rowsMax + 1;
-  const run = longestRun(rows);
-  const [start, end] =
-    run.length > hidden
-      ? [run.start + run.length - hidden, run.start + run.length]
-      : [rowsMax - 1, rows.length];
-  return {
-    ...preview,
-    rows: [...rows.slice(0, start), { label: 'More', value: `${hidden} more` }, ...rows.slice(end)],
-  };
-}
-
-function longestRun(rows: readonly { label: string }[]) {
-  let best = { start: 0, length: 0 };
-  let start = 0;
-  let label = rows[0]?.label;
-  for (const [index, row] of rows.entries()) {
-    if (row.label !== label) [start, label] = [index, row.label];
-    if (index - start + 1 > best.length) best = { start, length: index - start + 1 };
-  }
-  return best;
+export function previewTooLong(rows: ChangePreview['rows']): string | null {
+  const { proposal_preview_rows_max: rowsMax, proposal_preview_max_chars: charsMax } = agentPolicy;
+  const chars = rows.reduce((sum, row) => sum + row.label.length + row.value.length, 0);
+  if (rows.length <= rowsMax && chars <= charsMax) return null;
+  return `This is too much for one card: ${rows.length} rows and ${chars} characters, of at most ${rowsMax} and ${charsMax}. The person must be able to read everything they confirm. Split it into smaller changes, or point them to the page in the app where they can do it themselves.`;
 }
 
 function refusal(error: unknown): BuiltinOutcome {
@@ -172,15 +169,21 @@ export async function proposeChange(
   } catch (error) {
     return refusal(error);
   }
+  const long = previewTooLong(staged.preview.rows);
+  if (long) return { ok: false, text: long };
   const filled = proposalLimit(state);
   if (filled) return filled;
   state.proposals.push({
     kind: 'change',
     change: kind,
     payload: z.json().parse(staged.payload),
-    preview: bounded(staged.preview),
+    preview: staged.preview,
   });
-  state.steps.push({ kind: 'change', label: stepText(staged.preview.title) });
+  state.steps.push({
+    kind: 'change',
+    label: stepText(staged.preview.title),
+    full_card: state.proposals.length - 1,
+  });
   const job = staged.preview.opens
     ? ' Once confirmed it starts and runs on its own; nothing waits for it.'
     : '';
@@ -192,7 +195,43 @@ export async function proposeChange(
 
 type Outcome = { proposal_index: number; state: string; reason: string | null };
 
-export function proposalViews(stored: unknown, outcomes: readonly Outcome[]): AgentProposal[] {
+function rowValue(value: unknown) {
+  return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+}
+
+export const inputRows = (input: ConnectorProposal['arguments']) =>
+  Object.entries(input).map(([label, value]) => ({ label, value: rowValue(value) }));
+
+export function teammateRow(row: Readonly<{ label: string; value: string }>) {
+  const hidden = row.value.length - agentPolicy.teammate_input_max_chars;
+  if (hidden <= 0) return row;
+  const shown = row.value.slice(0, agentPolicy.teammate_input_max_chars);
+  return {
+    label: row.label,
+    value: `${shown}… (${plural(hidden, 'more character')}, shown only to the member who asked)`,
+  };
+}
+
+type ChangeProposal = Extract<StoredProposal, { kind: 'change' }>;
+
+function changeState(
+  proposal: ChangeProposal,
+  row: Readonly<{ listsAll: boolean; decision?: 'executed' | 'dismissed'; refusal?: string }>,
+) {
+  if (row.decision && isAgentChangeKind(proposal.change))
+    return { outcome: row.decision, refusal: null };
+  if (!row.decision && !row.listsAll)
+    return { outcome: 'unavailable' as const, refusal: OUTDATED_CARD };
+  return isAgentChangeKind(proposal.change)
+    ? { outcome: 'open' as const, refusal: row.refusal ?? null }
+    : { outcome: 'unavailable' as const, refusal: null };
+}
+
+export function proposalViews(
+  stored: StoredCards,
+  outcomes: readonly Outcome[],
+  viewer: Pick<Scope, 'userId'>,
+): AgentProposal[] {
   const decided = new Map<number, 'executed' | 'dismissed'>();
   const refused = new Map<number, string>();
   for (const row of outcomes)
@@ -200,7 +239,7 @@ export function proposalViews(stored: unknown, outcomes: readonly Outcome[]): Ag
       decided.set(row.proposal_index, row.state);
     else if (row.state === 'refused' && row.reason) refused.set(row.proposal_index, row.reason);
     else refused.delete(row.proposal_index);
-  return storedProposals.parse(stored).map((proposal, index): AgentProposal => {
+  return storedCards(stored).map(({ proposal, listsAll }, index): AgentProposal => {
     if (proposal.kind === 'declaration') return proposal;
     if (proposal.kind === 'connector') {
       const connector = connectorById(proposal.connector);
@@ -210,16 +249,20 @@ export function proposalViews(stored: unknown, outcomes: readonly Outcome[]): Ag
         connector: connector?.name ?? proposal.connector,
         tool: proposal.tool,
         title: proposal.title,
-        rows: proposal.rows,
+        rows:
+          proposal.user_id === viewer.userId
+            ? inputRows(proposal.arguments)
+            : inputRows(proposal.arguments).map(teammateRow),
         requested_by: proposal.user_id,
         outcome: connector ? (decided.get(index) ?? 'open') : 'unavailable',
       };
     }
     const { title, rows, spend, opens } = proposal.preview;
-    const outcome = isAgentChangeKind(proposal.change)
-      ? (decided.get(index) ?? 'open')
-      : 'unavailable';
-    const refusal = outcome === 'open' ? (refused.get(index) ?? null) : null;
-    return { kind: 'change', index, title, rows, spend, opens, outcome, refusal };
+    const state = changeState(proposal, {
+      listsAll,
+      decision: decided.get(index),
+      refusal: refused.get(index),
+    });
+    return { kind: 'change', index, title, rows, spend, opens, ...state };
   });
 }

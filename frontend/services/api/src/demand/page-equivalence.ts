@@ -1,11 +1,10 @@
+import { sql } from 'kysely';
 import type { Database } from '../db/database.ts';
 import { WorkspaceScope } from '../db/workspace-scope.ts';
 import { policy } from '../config.ts';
 import { canonicalPage } from '../page-identity.ts';
-import { record } from '../db/json.ts';
-import { compareText, scalarText, stripTrailing } from '../text-order.ts';
+import { compareText, stripTrailing } from '../text-order.ts';
 import { onlyOf } from '../lists.ts';
-import { widen } from '../widen.ts';
 
 const p = policy.demand;
 type PageCandidate = {
@@ -21,12 +20,12 @@ export type PageResolution = {
   candidates: PageCandidate[];
   resolver_version: string;
 };
-type PageArtifact = {
+type PageArtifact = Readonly<{
   requested_url: string;
   final_url: string;
-  normalized_facts: unknown;
-  site_url_id: string | null;
-};
+  canonical_url: string | null;
+}>;
+type PageProofs = Readonly<{ redirects: Set<string>; canonicals: Set<string> }>;
 const resolution = (
   outcome: string,
   id: string | null,
@@ -62,30 +61,32 @@ function variants(canonical: string): string[] {
   ].sort(compareText);
 }
 
-function resolveFromArtifacts(
-  requested: string,
-  candidates: PageCandidate[],
-  artifacts: PageArtifact[],
-): PageResolution {
-  const enriched = candidates.map((c) => ({ ...c, evidence: widen<string[]>([]) }));
-  for (const candidate of enriched) {
-    const proofs = new Set<string>();
-    for (const artifact of artifacts) {
-      const source = canonicalPage(artifact.requested_url);
-      const final = canonicalPage(artifact.final_url);
-      if (source === requested && final === candidate.normalized_url && final !== source)
-        proofs.add('redirect');
-      const declared = canonicalPage(scalarText(record(artifact.normalized_facts).canonical_url));
-      const sourceMatches =
-        source === requested ||
-        candidates.some(
-          (c) => c.site_url_id === artifact.site_url_id && c.normalized_url === requested,
-        );
-      if (sourceMatches && declared === candidate.normalized_url && declared !== requested)
-        proofs.add('canonical');
-    }
-    candidate.evidence = [...proofs].sort(compareText);
+function proofsBySource(artifacts: readonly PageArtifact[]): Map<string, PageProofs> {
+  const proofs = new Map<string, PageProofs>();
+  for (const artifact of artifacts) {
+    const source = canonicalPage(artifact.requested_url);
+    if (!source) continue;
+    const found = proofs.get(source) ?? { redirects: new Set(), canonicals: new Set() };
+    const final = canonicalPage(artifact.final_url);
+    const declared = canonicalPage(artifact.canonical_url ?? '');
+    if (final && final !== source) found.redirects.add(final);
+    if (declared && declared !== source) found.canonicals.add(declared);
+    proofs.set(source, found);
   }
+  return proofs;
+}
+
+function resolveFromProofs(
+  candidates: readonly PageCandidate[],
+  proofs: PageProofs | undefined,
+): PageResolution {
+  const enriched = candidates.map((candidate) => ({
+    ...candidate,
+    evidence: [
+      ...(proofs?.canonicals.has(candidate.normalized_url) ? ['canonical'] : []),
+      ...(proofs?.redirects.has(candidate.normalized_url) ? ['redirect'] : []),
+    ],
+  }));
   const proven = enriched.filter((c) => c.evidence.length);
   enriched.sort(
     (a, b) =>
@@ -128,7 +129,7 @@ export async function resolveOwnedPages(
   const result = new Map<string, PageResolution>();
   const pending = new Map<string, PageCandidate[]>();
   const ids = new Set<string>();
-  for (const url of urls) {
+  for (const url of canonical.keys()) {
     const candidates = (variantsByUrl.get(url) ?? [])
       .flatMap((v) => (rows.has(v) ? [rows.get(v)!] : []))
       .slice(0, p.PAGE_EQUIVALENCE_MAX_CANDIDATES)
@@ -152,23 +153,28 @@ export async function resolveOwnedPages(
   }
   const artifacts = ids.size
     ? await db
-        .selectFrom('site_fetch_artifacts as artifact')
-        .innerJoin('site_crawl_tasks as task', 'task.id', 'artifact.task_id')
+        .selectFrom(
+          db
+            .selectFrom('site_fetch_artifacts as artifact')
+            .innerJoin('site_crawl_tasks as task', 'task.id', 'artifact.task_id')
+            .select(['artifact.requested_url', 'artifact.final_url', 'artifact.normalized_facts'])
+            .where('artifact.workspace_id', '=', workspaceId)
+            .where('task.workspace_id', '=', workspaceId)
+            .where('task.site_url_id', 'in', [...ids])
+            .orderBy('artifact.created_at', 'desc')
+            .orderBy('artifact.id', 'desc')
+            .limit(p.PAGE_EQUIVALENCE_MAX_ARTIFACTS)
+            .as('newest'),
+        )
         .select([
-          'artifact.requested_url',
-          'artifact.final_url',
-          'artifact.normalized_facts',
-          'task.site_url_id',
+          'newest.requested_url',
+          'newest.final_url',
+          sql<string | null>`newest.normalized_facts ->> 'canonical_url'`.as('canonical_url'),
         ])
-        .where('artifact.workspace_id', '=', workspaceId)
-        .where('task.workspace_id', '=', workspaceId)
-        .where('task.site_url_id', 'in', [...ids])
-        .orderBy('artifact.created_at', 'desc')
-        .orderBy('artifact.id', 'desc')
-        .limit(p.PAGE_EQUIVALENCE_MAX_ARTIFACTS)
         .execute()
     : [];
+  const proofs = proofsBySource(artifacts);
   for (const [url, candidates] of pending)
-    result.set(url, resolveFromArtifacts(canonical.get(url)!, candidates, artifacts));
+    result.set(url, resolveFromProofs(candidates, proofs.get(canonical.get(url)!)));
   return result;
 }

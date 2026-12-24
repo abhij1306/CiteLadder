@@ -1,14 +1,15 @@
 import { useMutation } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 
+import { ProposalRows } from '@/components/agent/proposal-rows';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DraftSheet } from '@/components/ui/draft-sheet';
-import { FactList } from '@/components/ui/facts';
 import { Notice } from '@/components/ui/notice';
 import { Text } from '@/components/ui/typography';
 import { agentMutations, type AgentMessage } from '@/lib/api/agent';
 import { httpErrorStatus } from '@/lib/api/errors';
+import { markHidden } from '@/lib/agent/hidden-characters';
 import { useSessionUser } from '@/lib/auth/session-guard';
 
 type ConnectorProposal = Extract<AgentMessage['proposals'][number], { kind: 'connector' }>;
@@ -34,16 +35,8 @@ export function ConnectorProposalCard({
   const hold = (node: HTMLElement | null) => {
     sheet.current = node;
   };
-  const rows = (
-    <FactList
-      facts={proposal.rows.map((row, index) => ({
-        key: `row:${index}`,
-        label: row.label,
-        value: row.value,
-      }))}
-      layout="columns"
-    />
-  );
+  const title = markHidden(proposal.title);
+  const rows = <ProposalRows rows={proposal.rows} />;
   const submit = (decision: Decision) =>
     decide.mutate(
       { chatId, messageId, index: proposal.index, decision, alwaysAllow },
@@ -51,7 +44,7 @@ export function ConnectorProposalCard({
     );
   const pending = (decision: Decision) =>
     decide.isPending && decide.variables?.decision === decision;
-  const common = { ref: hold, tabIndex: -1, title: proposal.title } as const;
+  const common = { ref: hold, tabIndex: -1, title } as const;
   switch (outcome) {
     case 'executed':
       return (
@@ -100,7 +93,7 @@ export function ConnectorProposalCard({
               checked={alwaysAllow}
               onCheckedChange={(checked) => setAlwaysAllow(checked === true)}
               disabled={decide.isPending}
-              label={`Always allow ${proposal.title} in ${proposal.connector}`}
+              label={`Always allow ${title} in ${proposal.connector}`}
             />
           ) : (
             <Text as="p" variant="caption">

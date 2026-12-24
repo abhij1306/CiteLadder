@@ -15,9 +15,7 @@ import {
   updateConnection,
   deleteConnection,
   getConnection,
-  connectionResponse,
-  tenantConnections,
-  provisionRoutes,
+  listConnections,
 } from '../providers/connections.ts';
 import { createConnectionInput, updateConnectionInput } from '../providers/inputs.ts';
 import { logicalEngines, providerPolicy, providerSettings } from '../providers/config.ts';
@@ -67,10 +65,7 @@ export const providerRoutes = [
     params: empty,
     response: z.array(providerConnectionSchema),
     async handle({ c, db }) {
-      const rows = await tenantConnections(db, c.get('workspace').workspaceId)
-        .orderBy('c.created_at', 'desc')
-        .execute();
-      return Promise.all(rows.map((row) => connectionResponse(db, row)));
+      return listConnections(db, c.get('workspace').workspaceId);
     },
   }),
   defineGetRoute({
@@ -132,16 +127,6 @@ export const providerRoutes = [
         c.get('user').id,
         path.connection_id,
       );
-    },
-  }),
-  definePostRoute({
-    family,
-    path: '/api/v1/provider-connections/{connection_id}/provision-dataforseo-routes',
-    params,
-    capability: 'manage_credentials',
-    response: providerConnectionSchema,
-    async handle({ c, db }, { path }) {
-      return provisionRoutes(db, c.get('workspace').workspaceId, path.connection_id);
     },
   }),
   definePostRoute({

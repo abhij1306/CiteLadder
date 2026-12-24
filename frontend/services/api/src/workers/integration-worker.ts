@@ -7,7 +7,6 @@ import { recoverIntegrationLeases } from '../queue/recovery.ts';
 import { leaseSignal, maintainLease } from '../queue/heartbeat.ts';
 import { logLaneFailure } from '../queue/lane-log.ts';
 import type { Database } from '../db/database.ts';
-import { getLogger } from '../logging.ts';
 import type { ImportPage } from '../integrations/client.ts';
 import type { Dataset, IntegrationProvider } from '../integrations/config.ts';
 import { IntegrationClient, IntegrationError } from '../integrations/client.ts';
@@ -31,15 +30,16 @@ import {
   selectedItemDataset,
 } from '../integrations/sync-state.ts';
 import { enqueuePostSyncProjections } from '../integrations/projections.ts';
+import { withTaskCalls } from '../queue/task-calls.ts';
 import { INTEGRATION_LANE, TaskQueue, type FenceStrength } from '../queue/task-queue.ts';
 import { fitsIndexKey } from '../db/index-key.ts';
 import {
-  failureCode,
-  failureDetail,
-  retryableFailure,
+  retryPlan,
+  storedFailure,
   importTemplates,
   startedEvents,
   templateRange,
+  logSyncFault,
 } from './integration-worker-support.ts';
 import {
   adoptGa4Metadata,
@@ -48,7 +48,6 @@ import {
 } from './integration-metric-rows.ts';
 import { syncBigCommerceCatalog } from '../commerce/bigcommerce-sync.ts';
 
-const logger = getLogger('workers.integrations');
 const statuses = policy.task_queue.statuses;
 const templates = Object.values(integrationPolicy.datasets);
 const excluded = new Set(integrationPolicy.excluded_datasets);
@@ -68,6 +67,7 @@ type Run = {
   resync_seq: number;
   attempt_count: number;
   max_attempts: number;
+  created_at: Date;
 };
 
 type Artifact = { dataset: string; query_snapshot: unknown; row_count: number };
@@ -111,10 +111,14 @@ export class IntegrationWorker {
     if (signal?.aborted) return false;
     const run = await this.#claim();
     if (!run) return false;
+    return withTaskCalls(run.id, () => this.#runClaimed(run, signal));
+  }
+
+  async #runClaimed(run: Run, signal?: AbortSignal): Promise<boolean> {
     const heartbeat = maintainLease(
       () => this.#queue.heartbeat(run.id, this.owner, run.workspace_id, run.attempt_count),
       this.#settings.heartbeat_interval_seconds * 1000,
-      (error) => logger.exception('integration_heartbeat_failed', error, { sync_run_id: run.id }),
+      (error) => logSyncFault(run, 'integration_heartbeat_failed', error),
     );
     this.#committedPages = 0;
     this.#firstRequestAt = null;
@@ -129,7 +133,7 @@ export class IntegrationWorker {
     }
     if (!signal?.aborted)
       await pruneSupersededMetricRows(this.#db, run, signal).catch((error: unknown) =>
-        logger.exception('integration_prune_failed', error, { sync_run_id: run.id }),
+        logSyncFault(run, 'integration_prune_failed', error),
       );
     return true;
   }
@@ -432,7 +436,8 @@ export class IntegrationWorker {
       provider,
     );
     await this.#db.transaction().execute(async (trx) => {
-      await this.#ownedTarget(trx, run, 'keyShare');
+      await this.#requireLease(trx, run, 'keyShare');
+      await activeSyncTarget(trx, run, provider === 'ga4' ? 'noKeyUpdate' : 'keyShare');
       const hosts =
         template.dataset === 'ga4_landing_daily'
           ? await projectHosts(trx, run.workspace_id, run.project_id)
@@ -485,14 +490,23 @@ export class IntegrationWorker {
   }
 
   async #ownedTarget(db: Database, run: Run, strength: FenceStrength = 'update') {
+    await this.#requireLease(db, run, strength);
+    return activeSyncTarget(db, run, 'keyShare');
+  }
+
+  async #ownedConnection(db: Database, run: Run) {
+    await this.#requireLease(db, run, 'update');
+    return activeSyncTarget(db, run, 'noKeyUpdate');
+  }
+
+  async #requireLease(db: Database, run: Run, strength: FenceStrength) {
     if (!(await this.#held(db, run, strength)))
       throw new IntegrationError('provider_api_error', 'Integration sync lease was lost');
-    return activeSyncTarget(db, run);
   }
 
   #itemFallback(run: Run) {
     return this.#db.transaction().execute(async (trx) => {
-      const connection = await this.#ownedTarget(trx, run);
+      const connection = await this.#ownedConnection(trx, run);
       const template = templates.find((item) => item.dataset === 'ga4_item_channel_group_daily');
       if (!template) throw new Error('GA4 item fallback policy is missing');
       const capabilities =
@@ -527,7 +541,7 @@ export class IntegrationWorker {
       if (!(await this.#held(trx, run))) return;
       if (failure === null) {
         try {
-          await this.#ownedTarget(trx, run);
+          await this.#ownedConnection(trx, run);
         } catch (error) {
           failure = error;
         }
@@ -604,21 +618,16 @@ export class IntegrationWorker {
   }
 
   async #fail(trx: Database, run: Run, now: Date, failure: unknown): Promise<void> {
-    const error = failure instanceof Error ? failure : new Error(failureDetail(failure));
-    const retryable = retryableFailure(failure);
-    const retry = retryable && run.attempt_count < run.max_attempts;
-    const retryDelay = this.#retryDelay(run, failure);
+    const stored = storedFailure(failure, run);
+    const { retry, ...plan } = retryPlan(run, failure, { now, settings: this.#settings });
     await trx
       .updateTable('integration_sync_runs')
       .set({
-        status: retry ? statuses.retry_wait : statuses.failed,
-        available_at: retry ? new Date(now.getTime() + retryDelay * 1000) : now,
-        completed_at: retry ? null : now,
+        ...plan,
         lease_owner: null,
         lease_expires_at: null,
         updated_at: now,
-        error_code: failureCode(failure),
-        error_detail: error.message.slice(0, 512),
+        ...stored,
       })
       .where('id', '=', run.id)
       .execute();
@@ -638,7 +647,7 @@ export class IntegrationWorker {
         message: retry ? 'Integration sync will retry' : 'Integration sync failed',
         payload: {
           sync_run_id: run.id,
-          error_code: failureCode(failure),
+          error_code: stored.error_code,
           retry,
         },
         at: now,
@@ -652,16 +661,5 @@ export class IntegrationWorker {
       code: 'provider_api_error',
     });
     if (!retry) await enqueueFailedProjections(trx, run);
-  }
-
-  #retryDelay(run: Run, failure: unknown): number {
-    if (failure instanceof IntegrationError && failure.retryAfter !== null)
-      return Math.min(failure.retryAfter, this.#settings.retry_max_delay_seconds);
-    if (failure instanceof IntegrationError && failure.httpStatus === 429)
-      return this.#settings.retry_max_delay_seconds;
-    return Math.min(
-      this.#settings.retry_base_delay_seconds * 2 ** Math.max(0, run.attempt_count - 1),
-      this.#settings.retry_max_delay_seconds,
-    );
   }
 }

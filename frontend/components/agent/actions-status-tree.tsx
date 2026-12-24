@@ -17,6 +17,7 @@ import type { GroupingRef, TreeGroup, TreeGrouping } from '@/lib/agent/action-tr
 import { ACTION_GROUPING_LABEL, ACTION_STATUS_LABEL, treeGroupLabel } from '@/lib/agent/vocabulary';
 import type { ActionStatus, ActionTree } from '@/lib/api/actions';
 import { formatCount } from '@/lib/format';
+import { useWorkspaceCapability } from '@/lib/project/project-context';
 
 import { useActionsPageContext } from './actions-page-context';
 
@@ -136,6 +137,7 @@ function GroupingSection({
   grouping,
 }: Readonly<{ refOf: GroupingRef; grouping: TreeGrouping }>) {
   const { levels, selection } = useActionsPageContext();
+  const mayWrite = useWorkspaceCapability('write');
   const key = levelKey.grouping(refOf.status, refOf.groupKey, refOf.grouping);
   const open = levels.isOpen(key);
   const label = ACTION_GROUPING_LABEL[grouping.grouping];
@@ -150,11 +152,13 @@ function GroupingSection({
         aria-label={`${label}, ${formatCount(grouping.count)}`}
         onClick={() => levels.toggle(key)}
         tick={
-          <Checkbox
-            aria-label={`Select every action in ${label}`}
-            checked={whole || (some && 'indeterminate')}
-            onCheckedChange={() => selection.toggleGrouping(refOf, grouping.count)}
-          />
+          mayWrite ? (
+            <Checkbox
+              aria-label={`Select every action in ${label}`}
+              checked={whole || (some && 'indeterminate')}
+              onCheckedChange={() => selection.toggleGrouping(refOf, grouping.count)}
+            />
+          ) : null
         }
       />
       {open ? (

@@ -10,14 +10,23 @@ import { endLinkRun, freezeLinkPlan } from './internal-link-runs.ts';
 const limits = policy.internal_links;
 const THREAD_GRACE_MS = 10_000;
 
+const sourceChars = ({ pages }: LinkPlanInput) =>
+  pages
+    .flatMap((page) => page.source_passages ?? [])
+    .reduce((total, passage) => total + passage.text.length, 0);
+
+export const plansInline = (input: LinkPlanInput) =>
+  input.pages.length < limits.off_thread_min_pages &&
+  sourceChars(input) < limits.off_thread_min_source_chars;
+
 function plan(input: LinkPlanInput) {
-  if (input.pages.length < limits.off_thread_min_pages) return planLinks(input);
+  if (plansInline(input)) return planLinks(input);
   return computeOffThread<ReturnType<typeof planLinks>>(
     new URL('./internal-link-thread.ts', import.meta.url),
     input,
     {
       memoryMb: limits.compute_memory_mb,
-      signal: AbortSignal.timeout(input.budgetMs + THREAD_GRACE_MS),
+      timeoutMs: input.budgetMs + THREAD_GRACE_MS,
     },
   );
 }
@@ -35,7 +44,11 @@ export const prepareInternalLinks: Executor = async (task, { db, checkCancelled 
     .executeTakeFirst();
   if (run?.state !== 'queued') return;
   const scope = { workspaceId: task.workspace_id, projectId };
-  const { pages, context, omittedPages, selection } = await loadLinkPages(db, scope, run.crawl_id);
+  const { pages, context, omittedPages, unreadSources, selection } = await loadLinkPages(
+    db,
+    scope,
+    run.crawl_id,
+  );
   if (pages.length < 2) {
     await db.transaction().execute(async (trx) => {
       if (await holdsLease(trx, task)) await endLinkRun(trx, task, 'too_few_pages');
@@ -43,11 +56,12 @@ export const prepareInternalLinks: Executor = async (task, { db, checkCancelled 
     return;
   }
   await checkCancelled('internal link candidates');
-  const { candidates, requests, unscored_sources } = await plan({
+  const { candidates, requests, ...search } = await plan({
     pages,
     context,
     budgetMs: limits.candidate_budget_seconds * 1000,
   });
+  const unscored_sources = search.unscored_sources + unreadSources;
   await db.transaction().execute(async (trx) => {
     if (!(await holdsLease(trx, task))) return;
     const frozen = await freezeLinkPlan(trx, task, {

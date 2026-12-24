@@ -3,10 +3,10 @@ import {
   childElements,
   elements,
   hasAttribute,
-  textContent,
   type HtmlElement,
   type HtmlNode,
 } from '../../web-evidence/html.ts';
+import { onlyOf } from '../../lists.ts';
 import { compareText, stripTrailing } from '../../text-order.ts';
 import {
   bounded,
@@ -18,7 +18,8 @@ import {
   type JsonObject,
 } from './json-ld-values.ts';
 import { lenientJson } from './lenient-json.ts';
-import { analysisPolicy, limits, squash } from './policy.ts';
+import { perElement, plainText, squashedText } from './document-index.ts';
+import { analysisPolicy, limits } from './policy.ts';
 import {
   imageUrls,
   PRODUCT_KEYS,
@@ -159,7 +160,7 @@ function objectBlocks(
         type,
         syntax: origin.syntax,
         ...(origin.syntax === 'json-ld' ? { entity_index: origin.entityIndex } : {}),
-        parent_property: parentProperty,
+        parent_property: bounded(parentProperty, limits.name_chars),
         required,
         present,
         missing,
@@ -180,7 +181,10 @@ function declaredSchemaTypes(objects: NestedJsonLd[], root: HtmlNode, maxTypes: 
         const type = cleanType(candidate);
         if (type) types.add(type);
       }
-  return [...types].sort(compareText).slice(0, maxTypes);
+  return [...types]
+    .sort(compareText)
+    .slice(0, maxTypes)
+    .map((type) => bounded(type, limits.name_chars));
 }
 
 function jsonLdObjects(raw: string[]) {
@@ -189,7 +193,7 @@ function jsonLdObjects(raw: string[]) {
   for (const body of raw) {
     if (!body.trim()) continue;
     const parsed = lenientJson(body.trim());
-    if (parsed.ok) objects.push(...jsonObjects(parsed.value));
+    if (parsed.ok) for (const object of jsonObjects(parsed.value)) objects.push(object);
     else invalid++;
   }
   return { objects, invalid };
@@ -237,7 +241,7 @@ function microdataValue(node: HtmlElement, baseUrl: string) {
   if (node.tagName === 'data' || node.tagName === 'meter') return attribute(node, 'value').trim();
   if (node.tagName === 'time' && hasAttribute(node, 'datetime'))
     return attribute(node, 'datetime').trim();
-  return squash(textContent(node));
+  return squashedText(node);
 }
 
 function* itemProperties(item: HtmlElement): Generator<HtmlElement> {
@@ -253,19 +257,21 @@ function* itemProperties(item: HtmlElement): Generator<HtmlElement> {
 const propertyNames = (node: HtmlElement) =>
   attribute(node, 'itemprop').split(/\s+/u).map(cleanType).filter(Boolean);
 
-function propertyValue(property: HtmlElement, depth: number, baseUrl: string): unknown {
-  if (!hasAttribute(property, 'itemscope')) return microdataValue(property, baseUrl);
-  return depth < limits.jsonld_depth ? microdataObject(property, baseUrl, depth + 1) : undefined;
+type MicrodataUrls = { baseUrl: string; valueOf: (property: HtmlElement) => string };
+
+function propertyValue(property: HtmlElement, depth: number, urls: MicrodataUrls): unknown {
+  if (!hasAttribute(property, 'itemscope')) return urls.valueOf(property);
+  return depth < limits.jsonld_depth ? microdataObject(property, urls, depth + 1) : undefined;
 }
 
-function microdataObject(item: HtmlElement, baseUrl: string, depth = 0): JsonObject {
+function microdataObject(item: HtmlElement, urls: MicrodataUrls, depth = 0): JsonObject {
   const properties = new Map<string, unknown[]>([
     ['@type', attribute(item, 'itemtype').split(/\s+/u).filter(Boolean)],
   ]);
-  const id = absoluteUrl(attribute(item, 'itemid').trim(), baseUrl);
+  const id = absoluteUrl(attribute(item, 'itemid').trim(), urls.baseUrl);
   if (id) properties.set('@id', [id]);
   for (const property of itemProperties(item)) {
-    const value = propertyValue(property, depth, baseUrl);
+    const value = propertyValue(property, depth, urls);
     if (isEmpty(value)) continue;
     for (const name of propertyNames(property).filter((name) => !name.startsWith('@'))) {
       const list = properties.get(name);
@@ -280,10 +286,11 @@ function microdataObject(item: HtmlElement, baseUrl: string, depth = 0): JsonObj
 
 function microdataBlocks(root: HtmlNode, maxBlocks: number, baseUrl: string): SchemaBlock[] {
   const blocks: SchemaBlock[] = [];
+  const urls = { baseUrl, valueOf: perElement((node) => microdataValue(node, baseUrl)) };
   for (const node of elements(root)) {
     if (!hasAttribute(node, 'itemscope') || !attribute(node, 'itemtype').trim()) continue;
     const nested = {
-      object: microdataObject(node, baseUrl),
+      object: microdataObject(node, urls),
       parentProperty: propertyNames(node)[0] ?? '',
     };
     blocks.push(...objectBlocks(nested, { syntax: 'microdata' }, unresolved));
@@ -301,6 +308,24 @@ function productImages(blocks: readonly SchemaBlock[]) {
       .slice(0, sd.product_max_values),
     image_count: reported ? distinct.size : null,
   };
+}
+
+const blockName = (block: SchemaBlock) => block.name.trim().toLowerCase();
+
+function sameProductRating(all: SchemaBlock[], chosen: SchemaBlock[], known: string[]) {
+  const own = onlyOf(
+    new Set(chosen.filter((block) => block.parent_property !== 'hasVariant').map(blockName)),
+  );
+  const rated = all.flatMap((block) =>
+    own && blockName(block) === own && block.product.rating?.length
+      ? [{ rating: block.product.rating, review_count: block.product.review_count ?? [] }]
+      : [],
+  );
+  const fitting = known.length
+    ? rated.filter((entry) => entry.review_count.length && known.includes(entry.rating[0] ?? ''))
+    : rated;
+  const [first] = fitting;
+  return new Set(fitting.map((entry) => JSON.stringify(entry))).size === 1 ? first : undefined;
 }
 
 function productFacts(blocks: SchemaBlock[]) {
@@ -330,6 +355,8 @@ function productFacts(blocks: SchemaBlock[]) {
     shipping ||= Boolean(product.shipping);
     returns ||= Boolean(product.returns);
   }
+  if (!merged.review_count.length)
+    Object.assign(merged, sameProductRating(all, chosen, merged.rating));
   return {
     schema_product_count: chosen.length,
     ...merged,
@@ -342,7 +369,7 @@ function productFacts(blocks: SchemaBlock[]) {
 export function structuredDataFacts(root: HtmlNode, maxBlocks: number, baseUrl: string) {
   const raw = [...elements(root, 'script')]
     .filter((node) => attribute(node, 'type').toLowerCase() === 'application/ld+json')
-    .map(textContent);
+    .map(plainText);
   const { objects, invalid } = jsonLdObjects(raw);
   const jsonLd = jsonLdBlocks(objects, maxBlocks);
   const microdata = microdataBlocks(root, maxBlocks, baseUrl);

@@ -46,6 +46,7 @@ async function connectedGsc() {
   const consent = async () => {
     const start = await startOAuth(db, { userId, workspaceId, provider: 'gsc' });
     await completeOAuth(db, {
+      signedInUserId: userId,
       provider: 'gsc',
       code: 'recorded-code',
       nonce: start.nonce,
@@ -80,6 +81,7 @@ describe('integration OAuth state and persistence', () => {
           .execute();
       await expect(
         completeOAuth(db, {
+          signedInUserId: userId,
           provider: 'gsc',
           code: 'recorded-code',
           nonce: start.nonce,
@@ -124,6 +126,7 @@ describe('integration OAuth state and persistence', () => {
       try {
         await expect(
           completeOAuth(db, {
+            signedInUserId: userId,
             provider: 'gsc',
             code: 'recorded-code',
             nonce: start.nonce,
@@ -157,6 +160,7 @@ describe('integration OAuth state and persistence', () => {
     await fixtures.member(workspaceId, userId, 'admin');
     const start = await startOAuth(db, { userId, workspaceId, provider: 'gsc' });
     await completeOAuth(db, {
+      signedInUserId: userId,
       provider: 'gsc',
       code: 'recorded-code',
       nonce: start.nonce,
@@ -176,10 +180,20 @@ describe('integration OAuth state and persistence', () => {
     const workspaceId = await fixtures.ownedWorkspace(userId);
     const start = await startOAuth(db, { userId, workspaceId, provider: 'gsc' });
     const state = new URL(start.url).searchParams.get('state')!;
-    const callback = { provider: 'gsc', code: 'recorded-code', state, nonce: start.nonce };
+    const callback = {
+      provider: 'gsc',
+      code: 'recorded-code',
+      state,
+      nonce: start.nonce,
+      signedInUserId: userId,
+    };
     await expect(completeOAuth(db, { ...callback, nonce: 'wrong-browser' })).rejects.toMatchObject({
       code: 'oauth_state_invalid',
     });
+    for (const signedInUserId of [null, await fixtures.user()])
+      await expect(completeOAuth(db, { ...callback, signedInUserId })).rejects.toMatchObject({
+        code: 'oauth_state_invalid',
+      });
     expect(fetch).not.toHaveBeenCalled();
     await completeOAuth(db, callback);
     await expect(completeOAuth(db, callback)).rejects.toMatchObject({
@@ -230,6 +244,7 @@ describe('integration OAuth state and persistence', () => {
         ),
     );
     await completeOAuth(db, {
+      signedInUserId: userId,
       provider: 'merchant_center',
       code: 'recorded-code',
       nonce: start.nonce,
@@ -262,6 +277,7 @@ describe('integration OAuth state and persistence', () => {
         ),
     );
     await completeOAuth(db, {
+      signedInUserId: userId,
       provider: 'merchant_center',
       code: 'recorded-code',
       nonce: start.nonce,
@@ -283,6 +299,7 @@ describe('integration OAuth state and persistence', () => {
     const workspaceId = await fixtures.ownedWorkspace(userId);
     const gsc = await startOAuth(db, { userId, workspaceId, provider: 'gsc' });
     await completeOAuth(db, {
+      signedInUserId: userId,
       provider: 'gsc',
       code: 'recorded-code',
       nonce: gsc.nonce,
@@ -303,6 +320,7 @@ describe('integration OAuth state and persistence', () => {
           ),
       );
       return completeOAuth(db, {
+        signedInUserId: userId,
         provider: 'merchant_center',
         code: 'recorded-code',
         nonce: start.nonce,
@@ -343,6 +361,7 @@ describe('integration OAuth state and persistence', () => {
       .execute();
     await expect(
       completeOAuth(db, {
+        signedInUserId: userId,
         provider: 'gsc',
         code: 'recorded-code',
         nonce: start.nonce,

@@ -13,7 +13,7 @@ import {
   CHANGE_EVIDENCE_TEXT_LIMIT,
 } from '@/lib/config/site-health';
 import { changeFieldLabel } from '@/lib/site-health/change-fields';
-import { pluralCount } from '@/lib/format';
+import { pluralCount, readableUrl } from '@/lib/format';
 
 function boundedText(value: string) {
   return value.length > CHANGE_EVIDENCE_TEXT_LIMIT
@@ -186,7 +186,8 @@ export function ChangeEvidenceDrawer({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title="Change evidence"
+      title={row ? changeFieldLabel(row.field) : 'Change evidence'}
+      description={row ? readableUrl(row.normalized_url) : undefined}
     >
       {row ? (
         <>

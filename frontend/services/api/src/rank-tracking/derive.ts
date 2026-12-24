@@ -137,6 +137,8 @@ function checkRow(
   return {
     ...base,
     artifact_id: task.artifact_id,
+    parser_version:
+      reading.aio.kind === 'unresolved' ? rt.unresolved_sources_version : rt.parser_version,
     outcome: 'observed',
     error_code: '',
     position: reading.position,

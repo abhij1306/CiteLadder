@@ -54,6 +54,18 @@ function latestRun(db: Database, scope: CommerceScope) {
     .executeTakeFirst();
 }
 
+async function stoppedShort(db: Database, scope: CommerceScope, runId: string) {
+  const page = await db
+    .selectFrom('integration_import_artifacts')
+    .select('id')
+    .where('workspace_id', '=', scope.workspaceId)
+    .where('sync_run_id', '=', runId)
+    .where(sql<boolean>`extract_metadata->>'capped' = 'true'`)
+    .limit(1)
+    .executeTakeFirst();
+  return page !== undefined;
+}
+
 export async function merchantCenterPanel(
   db: Database,
   scope: CommerceScope,
@@ -73,6 +85,7 @@ export async function merchantCenterPanel(
     .execute();
   const observedAt = run.observed_at.toISOString();
   const [first] = offers;
+  if (!first && (await stoppedShort(db, scope, run.sync_run_id))) return { kind: 'not_synced' };
   if (!first) return { kind: 'not_listed', observed_at: observedAt };
   return commerceMerchantCenterSchema.parse({
     kind: 'listed',

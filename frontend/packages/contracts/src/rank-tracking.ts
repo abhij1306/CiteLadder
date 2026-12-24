@@ -46,6 +46,9 @@ const rankAioSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('absent') }),
   z.object({ kind: z.literal('cited'), url: z.string() }),
   z.object({ kind: z.literal('not_cited') }),
+  z
+    .object({ kind: z.literal('unresolved') })
+    .describe('Google hid the sites behind some cited links, and none of the others is yours.'),
 ]);
 export type RankAio = z.infer<typeof rankAioSchema>;
 
@@ -113,6 +116,11 @@ const rankSummarySchema = z.object({
   in_top: count,
   aio_shown: count,
   aio_cited: count,
+  aio_unresolved: count
+    .optional()
+    .describe(
+      'Of `aio_shown`, the ones whose cited sites Google hid: neither cited nor not cited.',
+    ),
   average_position: z.number().positive().nullable(),
 });
 export type RankSummary = z.infer<typeof rankSummarySchema>;

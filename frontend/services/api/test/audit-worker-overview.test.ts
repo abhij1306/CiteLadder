@@ -221,6 +221,19 @@ describe('leased Google AI Overview phases', () => {
         .executeTakeFirstOrThrow(),
     ).toEqual({ outcome: 'execution_failure', error_code: 'poll_ceiling_exceeded' });
   });
+  it('leaves a Google AI Overview on the standard queue a minute between checks', async () => {
+    const t = await submittedOverview(0);
+    const before = Date.now();
+    await worker(t, async () =>
+      Response.json({
+        status_code: 20000,
+        tasks: [{ id: 'aio-task', status_code: 40602 }],
+      }),
+    ).runOnce();
+    const waiting = await stored(t.task.id);
+    expect(waiting.provider_poll_count).toBe(1);
+    expect(waiting.available_at.getTime() - before).toBeGreaterThanOrEqual(59_000);
+  });
   it('polls a paid Google AI Overview again when saving its answer fails, never writing it off', async () => {
     const t = await submittedOverview(0);
     const paths: string[] = [];

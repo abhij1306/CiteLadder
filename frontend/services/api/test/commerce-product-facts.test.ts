@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { excludedPage, productFacts, readFacts } from '../src/commerce/projection-facts.ts';
+import {
+  categoryTitle,
+  excludedPage,
+  productFacts,
+  readFacts,
+} from '../src/commerce/projection-facts.ts';
+import { extractPageFacts } from '../src/site-health/analysis/facts.ts';
 import { storedFacts } from './site-health-fixtures.ts';
 
 const stored = (override: Record<string, unknown>) => readFacts(storedFacts(override));
@@ -387,5 +393,205 @@ describe('catalog facts read from one crawled page', () => {
       'https://www.saucony.com/en/p',
     );
     expect([projected.values.price, projected.values.variants[0]!.list_price]).toEqual([90, 120]);
+  });
+});
+
+type StatePage = {
+  state?: unknown;
+  h1?: string;
+  price?: string;
+  lang?: string;
+  url?: string;
+  head?: string;
+};
+const PAGE_URL = 'https://www.shop.example/kids/p1-red';
+const read = ({
+  state,
+  h1 = 'Red Cotton Tee',
+  price = '$14.00',
+  lang = 'en',
+  url = PAGE_URL,
+  head = '',
+}: StatePage) =>
+  productFacts(
+    readFacts(
+      extractPageFacts(
+        Buffer.from(
+          `<html lang="${lang}"><head><title>Tee</title>${head}</head><body><main><h1>${h1}</h1>
+          <p class="price">${price}</p><button>Add to cart</button><p>${'A soft cotton tee for warm days. '.repeat(8)}</p></main>
+          <script id="app-state" type="application/json">${JSON.stringify(state ?? {})}</script></body></html>`,
+        ),
+        { finalUrl: url, contentType: 'text/html', statusCode: 200 },
+      ),
+    ),
+    url,
+  );
+const stateProduct = (extra: Record<string, unknown> = {}) => ({
+  name: 'Cotton Tee',
+  url: '/P1-RED',
+  price: { currencyIso: 'AUD', value: 14 },
+  ...extra,
+});
+const other = stateProduct({
+  url: '/P2-BLUE',
+  price: { currencyIso: 'USD', value: 9 },
+  sku: 'P2',
+});
+const currencyOf = (page: StatePage) => {
+  const { values, evidencePaths } = read(page);
+  return [values.currency, evidencePaths.currency];
+};
+
+describe('facts read from the JSON state a page embeds', () => {
+  it("takes the page's own product, never one it recommends", () => {
+    const own = stateProduct({
+      originalPrice: { currencyIso: 'AUD', value: 20 },
+      sku: 'P1',
+      ean: '4006381333931',
+      brand: { name: 'Acme' },
+    });
+    const { values, evidencePaths } = read({ state: { entities: { a: own, list: [other] } } });
+    expect(values).toMatchObject({ price: 14, currency: 'AUD', sku: 'P1', brand: 'Acme' });
+    expect([values.gtin, values.variants[0]!.list_price]).toEqual(['4006381333931', 20]);
+    expect(evidencePaths).toMatchObject({
+      price: 'commerce.visible_price',
+      currency: 'embedded_state.product.price_currency',
+      sku: 'embedded_state.product.sku',
+      brand: 'embedded_state.product.brand',
+      gtin: 'embedded_state.product.gtin',
+      list_price: 'embedded_state.product.list_price',
+    });
+    const sibling = stateProduct({ url: '/men/p1-red', sku: 'M1' });
+    expect(read({ state: sibling }).values.sku).toBe('');
+    const unpriced = { name: 'Cotton Tee', url: '/kids/p1-red', sku: 'P1' };
+    expect(read({ state: unpriced }).values.sku).toBe('P1');
+    const foreign = read({ state: { list: [other] } }).values;
+    expect([foreign.sku, foreign.brand]).toEqual(['', '']);
+  });
+  it.each<[string, StatePage, [string, string | undefined]]>([
+    [
+      'one site currency',
+      { state: { activeCurrency: 'AUD', currencies: [{ isocode: 'AUD', symbol: '$' }] } },
+      ['AUD', 'embedded_state.currencies'],
+    ],
+    ['several site currencies', { state: { currencies: ['AUD', 'USD'] } }, ['', undefined]],
+    [
+      'a site currency its language region contradicts',
+      { state: { activeCurrency: 'AUD' }, lang: 'en-US' },
+      ['', undefined],
+    ],
+    ["only another product's currency", { state: { list: [other] } }, ['', undefined]],
+    [
+      "one site currency beside another product's",
+      { state: { activeCurrency: 'AUD', list: [other] } },
+      ['AUD', 'embedded_state.currencies'],
+    ],
+    [
+      'a malformed currency for the product',
+      { state: stateProduct({ price: 14, priceCurrency: 'US$' }) },
+      ['', undefined],
+    ],
+    [
+      'two currencies for the same product',
+      { state: [stateProduct(), stateProduct({ price: { currencyIso: 'USD', value: 9 } })] },
+      ['', undefined],
+    ],
+    [
+      "the product's own currency over the document language",
+      { state: stateProduct(), lang: 'en-US' },
+      ['AUD', 'embedded_state.product.price_currency'],
+    ],
+    [
+      "the product's own currency against the path region",
+      { state: stateProduct(), url: 'https://www.shop.example/en_CA/p1-red' },
+      ['', undefined],
+    ],
+    [
+      'a currency the shown marker contradicts',
+      { state: stateProduct(), price: '£14.00' },
+      ['GBP', 'commerce.visible_price'],
+    ],
+    [
+      'malformed state',
+      { head: '<script type="application/json">{"currency":</script>' },
+      ['', undefined],
+    ],
+  ])('resolves "$" from %s', (_case, page, expected) => {
+    expect(currencyOf(page)).toEqual(expected);
+  });
+  it.each<[string, string, string]>([
+    ['https://www.shop.com.au/p1', 'en', 'AUD'],
+    ['https://www.shop.co.nz/p1', 'en', 'NZD'],
+    ['https://www.shop.com.au/p1', 'en-US', ''],
+    ['https://www.shop.io/p1', 'en-US', 'USD'],
+    ['https://www.shop.com/p1', 'en', ''],
+    ['https://www.shop.com/en/p1', 'en-us', 'USD'],
+    ['https://www.shop.com/CA/en_CA/p1', 'en-CA', 'CAD'],
+  ])('reads "$" on %s in %s as %j', (url, lang, currency) => {
+    expect(read({ url, lang }).values.currency).toBe(currency);
+  });
+  it('leaves out the state when it is larger than the reader allows', () => {
+    const state = { ...stateProduct(), rows: Array.from({ length: 200_001 }, () => ({})) };
+    expect(currencyOf({ state })).toEqual(['', undefined]);
+    expect(currencyOf({ state: stateProduct() })[0]).toBe('AUD');
+  });
+  it("keeps a colour out of the name only when it repeats the product name's own start", () => {
+    const named = (h1: string, name: string) =>
+      read({ h1, state: stateProduct({ name }) }).values.name;
+    expect(named('Bears Bears Club Tee', 'Bears Club Tee')).toBe('Bears Club Tee');
+    expect(named('Red Cotton Tee', 'Cotton Tee')).toBe('Red Cotton Tee');
+  });
+});
+
+describe('facts read from product markup', () => {
+  const withProduct = (...products: Record<string, unknown>[]) =>
+    read({
+      head: products
+        .map(
+          (product) =>
+            `<script type="application/ld+json">${JSON.stringify({ '@type': 'Product', name: 'Red Cotton Tee', ...product })}</script>`,
+        )
+        .join(''),
+    }).values;
+  it('reads an image list and a rating stated in a second block for the same product', () => {
+    const offer = { offers: { '@type': 'Offer', price: '650.0', priceCurrency: 'INR' } };
+    const group = {
+      '@type': 'ProductGroup',
+      hasVariant: [{ '@type': 'Product', name: 'Default Title', ...offer }],
+    };
+    const rating = { aggregateRating: { ratingValue: 4.6, reviewCount: 12 } };
+    expect(withProduct({ ...offer, image: ['https://cdn.example/a.jpg'] }, rating)).toMatchObject({
+      price: 650,
+      currency: 'INR',
+      image_url: 'https://cdn.example/a.jpg',
+      attributes: { rating: 4.6, review_count: 12 },
+    });
+    expect(withProduct(group, rating).attributes).toMatchObject({ rating: 4.6 });
+    const rated = { ...offer, aggregateRating: { ratingValue: 4.6 } };
+    expect(withProduct(rated, rating).attributes).toMatchObject({ rating: 4.6, review_count: 12 });
+    const lower = { aggregateRating: { ratingValue: 3.1, reviewCount: 4 } };
+    expect(withProduct(offer, rating, lower).attributes).not.toHaveProperty('rating');
+    expect(withProduct(offer, { ...rating, name: 'Blue Tee' }).attributes).not.toHaveProperty(
+      'rating',
+    );
+  });
+  it.each([
+    ['3,990', 3990],
+    ['1,299.00', 1299],
+    ['INR', 14],
+  ])('reads a meta price of %j as %d', (amount, price) => {
+    const head = `<meta property="product:price:amount" content="${amount}">`;
+    expect(read({ head }).values.price).toBe(price);
+  });
+  it('never names a category after a collection the store marks as hidden', () => {
+    const titled = (title: string) =>
+      categoryTitle(stored({ title, headings: { h1_texts: [title] } }), '');
+    expect([titled('Card Swatch [HIDE]'), titled('Wallets')]).toEqual(['', 'Wallets']);
+    const under = (last: string) =>
+      categoryTitle(
+        stored({ title: last, commerce: { breadcrumbs: ['Home', 'Wallets', last] } }),
+        '',
+      );
+    expect([under('Swatch [HIDE]'), under('Slim')]).toEqual(['', 'Slim']);
   });
 });

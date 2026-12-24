@@ -113,7 +113,7 @@ function BrandTab({
   return (
     <AnalysisRead
       query={query}
-      title="Couldn't load perception"
+      subject="perception"
       busyLabel="Updating perception"
       busy={query.isFetching}
       ready={query.data}

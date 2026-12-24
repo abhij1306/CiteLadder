@@ -7,7 +7,7 @@ export const SEARCH_RUN_STATES = {
   reviewed: { label: 'Awaiting confirmation', badge: 'draft', active: false },
   queued: { label: 'Queued', badge: 'queued', active: true },
   running: { label: 'Running', badge: 'running', active: true },
-  succeeded: { label: 'Complete', badge: 'completed', active: false },
+  succeeded: { label: 'Completed', badge: 'completed', active: false },
   partial: { label: 'Stopped early', badge: 'partial', active: false },
   failed: { label: 'Failed', badge: 'failed', active: false },
   uncertain: { label: 'Outcome unknown', badge: 'partial', active: false },

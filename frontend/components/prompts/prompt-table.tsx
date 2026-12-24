@@ -58,12 +58,24 @@ type PromptRowActions = Readonly<{
   onSetStatus: (prompt: Prompt, status: PromptStatus) => void;
 }>;
 
-function emptyState(rows: number, onClearFilters?: () => void): DataTableState | undefined {
+function emptyState({
+  rows,
+  emptyHeading,
+  onClearFilters,
+}: Readonly<{
+  rows: number;
+  emptyHeading: string;
+  onClearFilters?: () => void;
+}>): DataTableState | undefined {
   if (rows > 0) return undefined;
-  const heading = 'No prompts match your search or filters';
   return onClearFilters
-    ? { kind: 'filtered', headingLevel: 3, heading, onClear: onClearFilters }
-    : { kind: 'empty', icon: ICONS.prompts, headingLevel: 3, heading };
+    ? {
+        kind: 'filtered',
+        headingLevel: 3,
+        heading: 'No prompts match your search or filters',
+        onClear: onClearFilters,
+      }
+    : { kind: 'empty', icon: ICONS.prompts, headingLevel: 3, heading: emptyHeading };
 }
 
 export function PromptTable({
@@ -74,6 +86,7 @@ export function PromptTable({
   setNames,
   topicNames,
   selection,
+  emptyHeading = 'No prompts yet',
   onClearFilters,
   onOpenAnswer,
   resetKey,
@@ -81,6 +94,7 @@ export function PromptTable({
   prompts: Prompt[];
   toolbar?: TableToolbarProps;
   resetKey?: string;
+  emptyHeading?: string;
   onClearFilters?: () => void;
   onOpenAnswer?: (prompt: Prompt, answer: PromptAnswerRef) => void;
   topicNames?: ReadonlyMap<string, string>;
@@ -118,7 +132,7 @@ export function PromptTable({
             }
           : undefined
       }
-      state={emptyState(prompts.length, onClearFilters)}
+      state={emptyState({ rows: prompts.length, emptyHeading, onClearFilters })}
       pager={{
         range: { from, to, total: prompts.length, noun: 'prompts' },
         pageSize: pageSizeControl,
@@ -299,10 +313,11 @@ const MEASURED_COLUMNS: readonly DataTableColumn[] = [
   },
   {
     key: 'citations',
-    label: 'Citations',
+    label: 'Own pages',
+    sublabel: 'cited',
     width: 'figure',
     kind: 'number',
-    hint: "The share of this prompt's answers that cited one of your pages.",
+    hint: "Owned citation rate: the share of this prompt's answers that cited one of your pages.",
   },
   {
     key: 'sources',

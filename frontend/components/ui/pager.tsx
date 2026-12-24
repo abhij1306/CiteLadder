@@ -33,7 +33,6 @@ type PagerProps = Readonly<{
   range: PagerRange;
   pageSize: PagerPageSize;
   busy?: boolean;
-  className?: string;
 }>;
 
 export function pageNumberControls(
@@ -62,7 +61,7 @@ function PagerSummary({ range }: Readonly<{ range: PagerRange }>) {
 function PageSizeSelect({ pageSize, noun }: Readonly<{ pageSize: PagerPageSize; noun: string }>) {
   const id = useId();
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex items-center gap-2">
       <label className={cn(textRoleClass('caption'), 'phone:sr-only')} htmlFor={id}>
         Rows per page
       </label>
@@ -93,16 +92,18 @@ function PagerSteps({
   Pick<PagerProps, 'canPrev' | 'canNext' | 'onPrev' | 'onNext' | 'onFirst'> & { busy: boolean }
 >) {
   return (
-    <div className="flex items-center gap-2">
+    <div className="phone:gap-0 flex items-center gap-2">
       {onFirst && canPrev ? (
-        <IconButton
-          box="pager"
-          icon={ChevronsLeft}
-          label="First page"
-          tooltip={false}
-          disabled={busy}
-          onClick={onFirst}
-        />
+        <span className="phone:hidden contents">
+          <IconButton
+            box="pager"
+            icon={ChevronsLeft}
+            label="First page"
+            tooltip={false}
+            disabled={busy}
+            onClick={onFirst}
+          />
+        </span>
       ) : null}
       <IconButton
         box="pager"
@@ -124,10 +125,10 @@ function PagerSteps({
   );
 }
 
-export function Pager({ range, pageSize, busy = false, className, ...steps }: PagerProps) {
+export function Pager({ range, pageSize, busy = false, ...steps }: PagerProps) {
   return (
-    <div className={cn('flex flex-wrap items-center gap-x-4 gap-y-2', className)}>
-      <div className="flex items-center gap-2">
+    <div className="phone:gap-x-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="phone:gap-0 flex items-center gap-2">
         <PagerSummary range={range} />
         <PagerSteps {...steps} busy={busy} />
       </div>

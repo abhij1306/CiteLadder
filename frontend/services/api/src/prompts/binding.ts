@@ -100,8 +100,9 @@ export function bindingFailure(
     vocabulary.tokens.has(token) || (topic?.tokens.has(token) ?? false);
   if (normalized.split(' ').some((token) => eligible(token) && hasToken(stem(token)))) return null;
   const padded = ` ${normalized} `;
-  const phrases = [...vocabulary.phrases, ...(topic?.phrases ?? [])];
-  return phrases.some((phrase) => padded.includes(` ${phrase} `)) ? null : 'off_topic';
+  for (const phrases of [vocabulary.phrases, topic?.phrases ?? []])
+    for (const phrase of phrases) if (padded.includes(` ${phrase} `)) return null;
+  return 'off_topic';
 }
 
 function businessContextValues(

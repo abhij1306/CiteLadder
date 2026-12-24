@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 import type { EventKind, SeriesTone } from '@/components/ui/series-palette';
 import { ShareSwatch } from '@/components/ui/share-bar';
-import { ChartTable } from '@/components/ui/chart-frame';
+import { ChartTable, SeriesName } from '@/components/ui/chart-frame';
 
 import { Value } from '@/components/ui/value';
 import { absent, type Formatted, formattedText } from '@/lib/format';
@@ -138,9 +138,7 @@ export function SingleMeasurements({
             <li key={line.name} className="flex max-w-60 min-w-0 flex-col gap-1">
               <span className={cn(textRoleClass('caption'), 'flex min-w-0 items-center gap-1.5')}>
                 <ShareSwatch tone={line.tone} />
-                <span className="truncate" title={line.name}>
-                  {line.name}
-                </span>
+                <SeriesName name={line.name} />
               </span>
               <span className={textRoleClass('figure')}>
                 <Value

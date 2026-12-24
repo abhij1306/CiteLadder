@@ -29,7 +29,13 @@ function unprojected(from: string): PerformanceDashboard {
       series: { clicks: [], impressions: [], ctr: [], position: [] },
     },
     comparison: null,
-    coverage: { earliest_date: null, latest_date: null, covered_days: 0, analytics_quality: {} },
+    coverage: {
+      earliest_date: null,
+      latest_date: null,
+      covered_days: 0,
+      analytics_quality: {},
+      oversized_window: null,
+    },
     dimension_counts: {
       query: 0,
       page: 0,
@@ -46,9 +52,9 @@ function unprojected(from: string): PerformanceDashboard {
   };
 }
 
-function Harness({ from }: Readonly<{ from: string }>) {
+function Harness({ from, projectId = PROJECT }: Readonly<{ from: string; projectId?: string }>) {
   const { projecting, failure } = useRangeProjection(
-    { workspaceId: WORKSPACE, projectId: PROJECT },
+    { workspaceId: WORKSPACE, projectId },
     unprojected(from),
   );
   return (
@@ -66,10 +72,11 @@ function Harness({ from }: Readonly<{ from: string }>) {
   );
 }
 
-function rangeTask(status: string, from = '2026-08-01') {
+function rangeTask(status: string, from = '2026-08-01', failure_reason: 'too_large' | null = null) {
   return HttpResponse.json({
     task_id: TASK,
     status,
+    failure_reason,
     window_start: from,
     window_end: '2026-08-28',
   });
@@ -88,6 +95,49 @@ afterEach(() => mswServer.resetHandlers());
 afterAll(() => mswServer.close());
 
 describe('useRangeProjection', () => {
+  it.each([
+    ['window', PROJECT],
+    ['project', '11111111-1111-4111-8111-111111111112'],
+  ])(
+    'ignores a late range response after the selected %s changes',
+    async (_change, nextProject) => {
+      const first = gate();
+      const latestTask = '33333333-3333-4333-8333-333333333334';
+      let enqueued = 0;
+      const polled: string[] = [];
+      mswServer.use(
+        http.post('/api/v1/projects/:projectId/performance/range', async ({ request }) => {
+          const index = ++enqueued;
+          const params = new URL(request.url).searchParams;
+          if (index === 1) await first.opened;
+          return HttpResponse.json({
+            task_id: index === 1 ? TASK : latestTask,
+            status: 'queued',
+            window_start: params.get('from'),
+            window_end: params.get('to'),
+          });
+        }),
+        http.get('/api/v1/projects/:projectId/performance/range/:taskId', ({ params }) => {
+          polled.push(String(params.taskId));
+          return HttpResponse.json({
+            task_id: params.taskId,
+            status: 'running',
+            window_start: '2026-08-02',
+            window_end: '2026-08-28',
+          });
+        }),
+      );
+      const { rerender, queryClient } = renderWithProviders(<Harness from="2026-08-01" />);
+      await waitFor(() => expect(enqueued).toBe(1));
+      rerender(<Harness from="2026-08-02" projectId={nextProject} />);
+      await waitFor(() => expect(polled).toContain(latestTask));
+      first.open();
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      expect(polled).not.toContain(TASK);
+      expect(screen.getByText('Projecting')).toBeVisible();
+    },
+  );
+
   it('reports a refused enqueue and clears it while Retry enqueues the window again', async () => {
     const requests: string[] = [];
     const retry = gate();
@@ -122,6 +172,16 @@ describe('useRangeProjection', () => {
       'Building this range was cancelled.',
     );
     expect(screen.getByText('Idle')).toBeVisible();
+  });
+
+  it('says when a range has too many pages and queries to build', async () => {
+    mswServer.use(
+      http.post(RANGE, () => rangeTask('queued')),
+      http.get(`${RANGE}/${TASK}`, () => rangeTask('failed', undefined, 'too_large')),
+    );
+    renderWithProviders(<Harness from="2026-08-01" />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose a shorter range.');
   });
 
   it('does not show an earlier failure when the reader returns to that window', async () => {

@@ -5,7 +5,12 @@ import type { DetectorHit } from '../analysis/opportunities/evidence.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { listMarkets } from '../projects/markets.ts';
-import { competitorsSchema, latestPairs, type CheckRow } from '../rank-tracking/checks.ts';
+import {
+  competitorsSchema,
+  latestPairs,
+  sourcesUnresolved,
+  type CheckRow,
+} from '../rank-tracking/checks.ts';
 import type { Scope } from './sources.ts';
 
 const rt = policy.rank_tracking;
@@ -41,7 +46,7 @@ const facts = (row: CheckRow) => ({
   checked_at: row.checked_at.toISOString(),
   position: row.position,
   url: row.url,
-  aio_cited: row.aio_cited,
+  aio_cited: sourcesUnresolved(row) ? null : row.aio_cited,
 });
 
 const inTop = (position: number | null) => position !== null && position <= rt.top_position;
@@ -83,6 +88,9 @@ function hit(
   };
 }
 
+const lostCitation = (previous: CheckRow, latest: CheckRow) =>
+  previous.aio_cited === true && latest.aio_cited !== true && !sourcesUnresolved(latest);
+
 export async function rankHits(db: Database, scope: Scope, source: RankSource | null) {
   if (source === null) return { hits: [], limitations: [] };
   const [pairs, keywords, markets] = await Promise.all([
@@ -111,7 +119,7 @@ export async function rankHits(db: Database, scope: Scope, source: RankSource | 
     };
     if (inTop(previous.position) && !inTop(latest.position))
       hits.push(hit(r.RULE_DROPPED, pair, previous.url));
-    if (previous.aio_cited === true && latest.aio_cited !== true)
+    if (lostCitation(previous, latest))
       hits.push(hit(r.RULE_AIO_LOST, pair, previous.aio_cited_url));
   }
   const kept = hits.slice(0, rt.max_hits_per_refresh);

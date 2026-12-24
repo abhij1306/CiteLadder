@@ -7,14 +7,7 @@ import { auditTenant } from './audit-fixtures.ts';
 import { auditRuntime } from '../src/audits/config.ts';
 import { auditInput } from '../src/audits/inputs.ts';
 import { createAudits } from '../src/audits/creation.ts';
-import {
-  auditEvents,
-  listAudits,
-  listExecutions,
-  readAudit,
-  readAuditMetrics,
-} from '../src/audits/reads.ts';
-import { auditPerformance } from '../src/audits/performance.ts';
+import { auditEvents, listAudits, listExecutions, readAudit } from '../src/audits/reads.ts';
 import { createRepairAudit, repairInput } from '../src/audits/repair.ts';
 
 const db = testDatabase(),
@@ -45,6 +38,21 @@ async function seed() {
   return { ...t, auditId, tasks };
 }
 describe('persisted audit reads and immutable repair', () => {
+  it('lists a run that left the catalog out as the single read shows it', async () => {
+    const t = await seed();
+    await db
+      .updateTable('audits')
+      .set({
+        configuration: sql`configuration::jsonb || '{"catalog_left_out":"too_large"}'::jsonb`,
+      })
+      .where('id', '=', t.auditId)
+      .execute();
+    const run = await readAudit(db, t.workspaceId, t.auditId);
+    expect(run.catalog_left_out).toBe('too_large');
+    expect(await listAudits(db, { workspaceId: t.workspaceId, projectId: t.projectId })).toEqual([
+      run,
+    ]);
+  });
   it('scopes reads, lists executions without their answers, and keeps unavailable metrics and timings distinct', async () => {
     const t = await seed(),
       foreign = await seed();
@@ -63,9 +71,6 @@ describe('persisted audit reads and immutable repair', () => {
     expect(
       await listAudits(db, { workspaceId: t.workspaceId, projectId: foreign.projectId }),
     ).toEqual([]);
-    await expect(readAuditMetrics(db, t.workspaceId, t.auditId)).rejects.toMatchObject({
-      status: 404,
-    });
     const task = t.tasks[0]!;
     await db
       .updateTable('audit_tasks')
@@ -91,14 +96,6 @@ describe('persisted audit reads and immutable repair', () => {
     });
     await expect(listExecutions(db, foreign.workspaceId, t.auditId)).rejects.toMatchObject({
       status: 404,
-    });
-    expect(await auditPerformance(db, t.workspaceId, t.auditId)).toMatchObject({
-      queue_wait_ms: null,
-      total_run_duration_ms: null,
-      time_to_first_result_ms: null,
-      usage: { input_tokens: null, output_tokens: null, total_tokens: null },
-      projected_cost_microusd: null,
-      coverage: 0,
     });
   });
   it('offers a cancel while the run executes and withdraws it once reporting starts', async () => {

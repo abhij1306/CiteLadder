@@ -238,6 +238,35 @@ describe('ChatScreen running turn', () => {
     ).toEqual(['Read Website, Unavailableno data yet']);
   });
 
+  it('shows the turn another tab started when it refuses a message', async () => {
+    let elsewhere = false;
+    mswServer.use(
+      http.get('/api/v1/agent/skills', () => HttpResponse.json(skills)),
+      http.get(`/api/v1/agent/chats/${CHAT}`, () =>
+        HttpResponse.json(
+          detail(revision(REV1, 1, 'agent', 'Body.'), {
+            status: elsewhere ? 'running' : 'succeeded',
+          }),
+        ),
+      ),
+      http.post(`/api/v1/agent/chats/${CHAT}/messages`, () => {
+        elsewhere = true;
+        return HttpResponse.json(
+          { error: { code: 'agent_run_active', message: 'A turn is running' } },
+          { status: 409 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderChat();
+
+    await screen.findByRole('region', { name: 'Pricing page edits' });
+    await user.type(screen.getByLabelText('Reply to the agent'), 'Next question');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByRole('button', { name: 'Stop' })).toBeVisible();
+    expect(screen.getByLabelText('Reply to the agent')).toHaveValue('Next question');
+  });
+
   it('refuses edits while a turn is running and offers Stop', async () => {
     const cancels: string[] = [];
     mswServer.use(

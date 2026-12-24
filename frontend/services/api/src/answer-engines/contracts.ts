@@ -79,5 +79,5 @@ export type Answer = Pick<
   raw_finish_reason: string;
   normalized_usage: Usage;
   provider_metadata: Record<string, unknown>;
-  latency_ms: number;
+  latency_ms: number | null;
 };

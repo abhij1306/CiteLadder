@@ -37,8 +37,8 @@ import { TABLE_PAGE_SIZE_OPTIONS } from '@/lib/config/tables';
 import { useScrollFrame, type ScrollFrameState } from '@/components/ui/scroll-edges';
 import { Table } from '@/components/ui/table';
 import { TabHeadSlotContext } from '@/components/ui/tab-head-slot';
-import { Notice } from '@/components/ui/notice';
-import { StateBlock, type RefreshError } from '@/components/ui/state-block';
+import { RefreshNotice, type RefreshError } from '@/components/ui/retained-read';
+import { StateBlock } from '@/components/ui/state-block';
 import { StateHeadingLevelContext, type HeadingLevel } from '@/components/ui/state-heading-level';
 
 import './data-table.css';
@@ -65,8 +65,10 @@ export function DataTable({
   selection,
   footer,
   label,
+  count,
 }: Readonly<{
   title?: string;
+  count?: number;
   description?: ReactNode;
   actions?: ReactNode;
   toolbar?: TableToolbarProps;
@@ -112,13 +114,14 @@ export function DataTable({
     >
       <DataTableHeader
         title={title}
+        count={count}
         headingId={headingId}
         level={level}
         description={description}
         actions={actions}
         toolbar={toolbar}
       />
-      {refreshError ? <Notice kind="read" {...refreshError} /> : null}
+      {refreshError ? <RefreshNotice {...refreshError} /> : null}
       <ReplacedFootprint state={replacing} level={stateLevel(title, level)}>
         <DataTableFrame
           scroll={scroll}
@@ -332,6 +335,7 @@ function headerShown({
 
 function DataTableHeader({
   title,
+  count,
   headingId,
   level,
   description,
@@ -339,6 +343,7 @@ function DataTableHeader({
   toolbar,
 }: Readonly<{
   title?: string;
+  count?: number;
   headingId: string;
   level: HeadingLevel;
   description?: ReactNode;
@@ -365,7 +370,13 @@ function DataTableHeader({
   return (
     <SectionHeader data-data-table-header="" search={toolbar?.search} actions={controls}>
       {titled ? (
-        <HeaderText title={title} headingId={headingId} level={level} description={description} />
+        <HeaderText
+          title={title}
+          count={count}
+          headingId={headingId}
+          level={level}
+          description={description}
+        />
       ) : null}
     </SectionHeader>
   );
@@ -386,14 +397,21 @@ function LiftedHeader({
 
 function HeaderText({
   title,
+  count,
   headingId,
   level,
   description,
-}: Readonly<{ title?: string; headingId: string; level: HeadingLevel; description?: ReactNode }>) {
+}: Readonly<{
+  title?: string;
+  count?: number;
+  headingId: string;
+  level: HeadingLevel;
+  description?: ReactNode;
+}>) {
   return (
     <>
       {title ? (
-        <SectionTitle id={headingId} level={level === 3 ? 3 : 2} truncate>
+        <SectionTitle id={headingId} level={level === 3 ? 3 : 2} truncate count={count}>
           {title}
         </SectionTitle>
       ) : null}

@@ -85,7 +85,18 @@ export const catalogStoreSyncSchema = z.strictObject({
       completed_at: z.string().nullable(),
     })
     .nullable(),
-  last_import: catalogImportSchema.extend({ applied_at: z.string() }).nullable(),
+  last_import: catalogImportSchema
+    .extend({
+      applied_at: z.string(),
+      products_without_categories: z
+        .number()
+        .int()
+        .optional()
+        .describe(
+          'Products imported without a category because the project holds the most it can.',
+        ),
+    })
+    .nullable(),
 });
 export type CatalogStoreSync = z.infer<typeof catalogStoreSyncSchema>;
 const catalogCategoryProposalSchema = z.strictObject({
@@ -103,7 +114,12 @@ export const catalogImportStageSchema = z.strictObject({
   products: z.number().int(),
   rejected: z.number().int(),
   categories: z.array(catalogCategoryProposalSchema),
+  categories_left_out: z.number().int().optional(),
   result: catalogImportSchema.nullable(),
+  partial_catalog: z
+    .strictObject({ products_read: z.number().int() })
+    .optional()
+    .describe('Set when the store lists more products than one import reads.'),
 });
 export const competitorCandidateSchema = z.strictObject({
   id: uuid,
@@ -217,6 +233,14 @@ export const commerceProductRowSchema = z.strictObject({
       currency: z.string(),
     })
     .nullable(),
+  catalog_rating: z
+    .strictObject({
+      value: z.number(),
+      reviews: z.number().int().nullable(),
+    })
+    .nullable()
+    .optional()
+    .describe('The rating out of 5 the product page itself states, apart from `rating`.'),
   merchants: z.array(
     z.strictObject({ name: z.string(), domain: z.string(), count: z.number().int() }),
   ),
@@ -297,10 +321,21 @@ export const commerceComparisonStatusSchema = z.enum([
   'changed_context',
   'identity_unavailable',
 ]);
+const catalogLeftOutSchema = z
+  .literal('too_large')
+  .describe('Why the latest run in the window matched its answers without the catalog.');
 export const commerceShoppingOverviewSchema = z.strictObject({
   window_days: z.number().int(),
   category: uuid.nullable(),
   executions: z.number().int(),
+  brand_executions: z
+    .number()
+    .int()
+    .optional()
+    .describe(
+      'Answers whose brand names were recorded, the denominator of brand visibility. Fewer than `executions` when some runs are older than that record: not measured, not zero.',
+    ),
+  catalog_left_out: catalogLeftOutSchema.optional(),
   comparison: z.strictObject({
     status: commerceComparisonStatusSchema,
     previous_executions: z.number().int(),
@@ -334,7 +369,7 @@ export const commerceShoppingOverviewSchema = z.strictObject({
       ),
     })
     .describe(
-      'Brand visibility per UTC day with answers, for your brand and the three most named rivals.',
+      'Brand visibility per UTC day whose answers had their brand names recorded, for your brand and the three most named rivals.',
     ),
 });
 export const commerceMarketplacesSchema = z.strictObject({

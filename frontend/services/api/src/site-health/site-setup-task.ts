@@ -2,10 +2,11 @@ import { sql } from 'kysely';
 import { policy } from '../config.ts';
 import { resolveSettingSpec, type SettingSource } from '../config/settings.ts';
 import type { Database } from '../db/database.ts';
-import { record } from '../db/json.ts';
+import { jsonbText, record } from '../db/json.ts';
 import type { SiteTask } from '../queue/task-queue.ts';
 import { robotsPolicy } from '../web-evidence/acquisition.ts';
-import { crawlerRootFacts, crawlerSamplePolicy } from './crawler-policy.ts';
+import { crawlerPoliciesAsync } from './analysis/off-thread.ts';
+import { crawlerRootFacts, unknownSample } from './crawler-policy.ts';
 import {
   candidateObservation,
   enqueueCrawlTasks,
@@ -14,11 +15,12 @@ import {
   upsertSiteUrls,
 } from './admission-writes.ts';
 import { probeHttpOrigin } from './http-origin.ts';
+import type { SetupLimits } from './runtime.ts';
 import { insertRobotsSnapshot } from './robots-snapshots.ts';
 import { admitSample, analyzeSeed, lockRuntime } from './frontier.ts';
 import { mapListing } from './map-discovery.ts';
-import { logFetchFailure, walkSitemaps, type ListedUrl } from './sitemap-walk.ts';
-import { joinInFillOrder, trackedFillOrder, trackedRoom } from './tracked-set.ts';
+import { logFetchFailure, walkSitemaps, type ListedUrl, type ListEnd } from './sitemap-walk.ts';
+import { joinInFillOrder, listedFillOrder, trackingEnded } from './tracked-set.ts';
 import {
   Abandoned,
   commitTask,
@@ -28,6 +30,7 @@ import {
   type Crawl,
   type SiteTaskContext,
 } from './site-task.ts';
+import { cappedListFacts, storedUrlLimit, urlsWithinLimit } from './url-list.ts';
 import { widen } from '../widen.ts';
 
 const crawlPolicy = policy.site_health.crawl;
@@ -43,16 +46,38 @@ export function setupSettings(env: SettingSource = process.env) {
     concurrency: Math.max(1, number('sitemap_fetch_concurrency')),
     maxDocuments: number('max_sitemap_documents'),
     maxSiteUrls: number('max_sitemap_urls'),
+    maxRetainedBytes: number('max_sitemap_retained_bytes'),
+    maxUrlSources: number('max_sitemap_url_sources'),
+    walkSeconds: number('sitemap_walk_seconds'),
+    handsOver: false,
     maxDiscovery: number('max_discovery_urls'),
     sampleCap: number('sample_discovery_url_cap'),
     sitemap: {
       maxDecodedBytes: number('max_sitemap_decoded_bytes'),
       maxUrls: number('max_sitemap_document_urls'),
       maxIndexDepth: number('max_sitemap_index_depth'),
+      maxUrlChars: crawlPolicy.max_url_chars,
     },
   };
 }
 type Settings = ReturnType<typeof setupSettings>;
+
+function withinLimits(settings: Settings, limits: SetupLimits | null): Settings {
+  if (!limits) return settings;
+  const { maxDecodedBytes } = settings.sitemap;
+  return {
+    ...settings,
+    handsOver: true,
+    concurrency: Math.min(settings.concurrency, limits.concurrency),
+    maxDocuments: Math.min(settings.maxDocuments, limits.maxDocuments),
+    maxSiteUrls: Math.min(settings.maxSiteUrls, limits.maxSiteUrls),
+    sitemap: {
+      ...settings.sitemap,
+      maxDecodedBytes: Math.min(maxDecodedBytes, limits.maxDecodedBytes),
+    },
+  };
+}
+
 type Robots = Awaited<ReturnType<SiteTaskContext['fetcher']['acquirer']['robots']>>;
 
 function robotsStatus(robots: Robots | null) {
@@ -86,7 +111,7 @@ async function siteEvidence(
   walks: boolean,
   settings: Settings,
 ) {
-  const robots = origin ? await ctx.fetcher.acquirer.robots(origin) : null;
+  const robots = origin ? await ctx.fetcher.acquirer.robots(origin, ctx.signal) : null;
   const observedAt = new Date().toISOString();
   const llmsUrl = origin ? `${origin}${crawlPolicy.llms_path}` : '';
   const llms = {
@@ -199,10 +224,23 @@ async function saveInventory(ctx: SiteTaskContext, claimed: SiteTask, listed: Li
   return true;
 }
 
+async function listToStore(input: WalkInput, listing: Listing, untracked: ListedUrl[]) {
+  const limit = storedUrlLimit(input.crawl);
+  if (limit === null) return { stored: untracked, listing };
+  const stored = await urlsWithinLimit(input.ctx.db, input.crawl, { listed: untracked, limit });
+  if (stored.length === untracked.length) return { stored, listing };
+  const found = listing.discovered ?? listing.listed.length;
+  const url_list = cappedListFacts(listing.listed, found);
+  return { stored, listing: { ...listing, facts: { ...listing.facts, url_list } } };
+}
+
 async function trackListedPages(ctx: SiteTaskContext, claimed: SiteTask, listed: ListedUrl[]) {
   const byHash = new Map(listed.map((entry) => [entry.item.hash, entry]));
   const tracked = new Set<string>();
-  const ordered = trackedFillOrder(listed.map(({ item }) => item));
+  const ordered = await listedFillOrder(
+    listed.map(({ item }) => item),
+    ctx.signal,
+  );
   for (let offset = 0; offset < ordered.length; offset += INVENTORY_CHUNK) {
     const window = ordered.slice(offset, offset + INVENTORY_CHUNK);
     let full = false;
@@ -227,7 +265,7 @@ async function trackListedPages(ctx: SiteTaskContext, claimed: SiteTask, listed:
         joined.map(({ item, siteUrlId }) => analyzeSeed(siteUrlId, item)),
         'admit',
       );
-      full = (await trackedRoom(trx, locked)) <= 0;
+      full = await trackingEnded(trx, locked);
     });
     if (!committed) return null;
     if (full) break;
@@ -262,7 +300,7 @@ async function discover(
 }
 
 async function policySample(
-  trx: Database,
+  db: Database,
   crawl: Crawl,
   origin: string,
   urls: string[],
@@ -277,7 +315,7 @@ async function policySample(
   };
   add(urls);
   if (sample.size < size) {
-    const discovered = await trx
+    const discovered = await db
       .selectFrom('site_url_observations')
       .select('final_url')
       .where('workspace_id', '=', crawl.workspace_id)
@@ -291,6 +329,38 @@ async function policySample(
   return [...sample].slice(0, size);
 }
 
+async function sampledRobots(
+  ctx: SiteTaskContext,
+  claimed: SiteTask,
+  { robots, urls, size }: { robots: SiteFacts; urls: string[]; size: number },
+) {
+  const scope = await loadScope(ctx.db, claimed);
+  if (!scope) return null;
+  const { crawl } = scope;
+  const snapshot = crawl.robots_snapshot_id
+    ? await ctx.db
+        .selectFrom('robots_snapshots')
+        .select(['body', 'truncated'])
+        .where('workspace_id', '=', crawl.workspace_id)
+        .where('project_id', '=', crawl.project_id)
+        .where('id', '=', crawl.robots_snapshot_id)
+        .executeTakeFirst()
+    : undefined;
+  const origin = new URL(crawl.root_url).origin;
+  const policies = await crawlerPoliciesAsync({
+    origin,
+    status: Number(robots.status_code ?? 0),
+    body: snapshot?.body ?? '',
+    truncated: snapshot?.truncated ?? false,
+    urls: await policySample(ctx.db, crawl, origin, urls, size),
+  });
+  const bots = (Array.isArray(robots.bots) ? robots.bots.map(record) : []).map((bot) => ({
+    ...bot,
+    ...(policies[String(bot.bot_id)] ?? unknownSample),
+  }));
+  return { ...robots, bots };
+}
+
 async function persist(
   ctx: SiteTaskContext,
   claimed: SiteTask,
@@ -299,6 +369,12 @@ async function persist(
 ) {
   const { facts } = listing;
   const urls = listing.listed.map(({ item }) => item.url);
+  const robots = await sampledRobots(ctx, claimed, {
+    robots: record(facts.robots),
+    urls,
+    size: settings.policySampleSize,
+  });
+  if (!robots) return;
   await commitTask(ctx, claimed, async (trx, lock) => {
     const live = await loadScope(trx, claimed);
     if (live?.task.lease_owner !== ctx.owner) throw new Abandoned();
@@ -307,33 +383,10 @@ async function persist(
     const discovery = await discover(trx, crawl, { listing, runtime });
     const locked = await lock();
     const { pending: _pending, ...sitemap } = record(facts.sitemap);
-    const robots = record(facts.robots);
-    const snapshot = crawl.robots_snapshot_id
-      ? await trx
-          .selectFrom('robots_snapshots')
-          .select(['body', 'truncated'])
-          .where('workspace_id', '=', crawl.workspace_id)
-          .where('project_id', '=', crawl.project_id)
-          .where('id', '=', crawl.robots_snapshot_id)
-          .executeTakeFirst()
-      : undefined;
-    const origin = new URL(crawl.root_url).origin;
-    const sample = await policySample(trx, crawl, origin, urls, settings.policySampleSize);
-    const parsed = robotsPolicy(origin, Number(robots.status_code ?? 0), snapshot?.body ?? '');
-    const tokens = new Map(policy.crawlers.bots.map((bot) => [bot.bot_id, bot.robots_tokens]));
-    const bots = (Array.isArray(robots.bots) ? robots.bots.map(record) : []).map((bot) => ({
-      ...bot,
-      ...crawlerSamplePolicy(
-        parsed,
-        tokens.get(String(bot.bot_id)) ?? [],
-        tokens.has(String(bot.bot_id)) ? sample : [],
-        snapshot?.truncated,
-      ),
-    }));
     await trx
       .updateTable('site_crawls')
       .set((eb) => ({
-        site_facts: JSON.stringify({ ...facts, sitemap, robots: { ...robots, bots } }),
+        site_facts: jsonbText({ ...facts, sitemap, robots }),
         admitted_url_count:
           discovery.discovered === undefined
             ? eb.ref('admitted_url_count')
@@ -359,8 +412,9 @@ async function persist(
 export async function runSiteSetup(
   ctx: SiteTaskContext,
   claimed: SiteTask,
-  settings = setupSettings(),
+  configured = setupSettings(),
 ) {
+  const settings = withinLimits(configured, ctx.settings.setupLimits);
   const scope = await prepareTask(ctx, claimed);
   if (!scope) return;
   const { crawl, task } = scope;
@@ -398,7 +452,7 @@ export async function runSiteSetup(
       await trx
         .updateTable('site_crawls')
         .set({
-          site_facts: JSON.stringify(evidence),
+          site_facts: jsonbText(evidence),
           robots_snapshot_id: snapshot?.id ?? null,
           robots_observed_at: new Date(observed.facts.robots.observed_at),
           updated_at: new Date(),
@@ -436,13 +490,31 @@ async function walkThenPersist(input: WalkInput) {
     : new Set<string>();
   if (!tracked) return;
   const untracked = listed.filter(({ item }) => !tracked.has(item.hash));
+  const kept = await listToStore(input, listing, untracked);
   if (
     input.crawl.discovery_status === 'pending' &&
-    !(await saveInventory(input.ctx, input.claimed, untracked))
+    !(await saveInventory(input.ctx, input.claimed, kept.stored))
   )
     return;
-  await persist(input.ctx, input.claimed, listing, input.settings);
+  await persist(input.ctx, input.claimed, kept.listing, input.settings);
 }
+
+const COMPLETE_LIST: Record<ListEnd, 'sitemap' | 'address_limit' | null> = {
+  read_in_full: 'sitemap',
+  address_limit: 'address_limit',
+  no_sitemap: null,
+  cut_short: null,
+};
+
+function knownSeeds(facts: SiteFacts) {
+  const { status, sitemaps } = record(facts.robots);
+  const { fetched, not_found: missing } = crawlPolicy.robots_statuses;
+  const declared = Array.isArray(sitemaps) ? sitemaps.length : 0;
+  return (status === fetched || status === missing) && declared < crawlPolicy.max_declared_sitemaps;
+}
+
+const wholeMap = ({ listed, facts }: Awaited<ReturnType<typeof mapListing>>) =>
+  facts.state === 'mapped' && !facts.partial && listed.length > 0;
 
 async function fullListing(input: WalkInput): Promise<Listing> {
   const { ctx, crawl, origin, settings } = input;
@@ -465,8 +537,17 @@ async function fullListing(input: WalkInput): Promise<Listing> {
       invalid_documents: walk.invalid,
     },
   };
-  if (crawl.discovery_status !== 'pending' || (walk.listed.length && !walk.unread))
+  if (crawl.discovery_status !== 'pending')
     return { listed: walk.listed, discovered: walk.discovered, facts };
+  const asked = knownSeeds(input.facts);
+  if (walk.listed.length && !walk.unread) {
+    const complete_list = asked ? COMPLETE_LIST[walk.listEnd] : null;
+    return {
+      listed: walk.listed,
+      discovered: walk.discovered,
+      facts: { ...facts, complete_list },
+    };
+  }
   const map = await mapListing(ctx, crawl, {
     origin,
     limit: settings.maxDiscovery,
@@ -476,6 +557,10 @@ async function fullListing(input: WalkInput): Promise<Listing> {
   return {
     listed: [...walk.listed, ...map.listed],
     discovered: walk.discovered + map.listed.length,
-    facts: { ...facts, url_map: map.facts },
+    facts: {
+      ...facts,
+      url_map: map.facts,
+      complete_list: asked && walk.listEnd === 'no_sitemap' && wholeMap(map) ? 'map' : null,
+    },
   };
 }

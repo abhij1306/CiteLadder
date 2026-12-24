@@ -136,6 +136,8 @@ function measure({ route }: { route: string }) {
       element.getAttribute('aria-haspopup') === 'listbox'
     )
       continue;
+    add('control.font-size', element, px(style.fontSize));
+    if (element.closest('[data-segmented-track]')) continue;
     const rect = element.getBoundingClientRect();
     add('button.height', element, rect.height);
     const text = Array.from(element.childNodes).some(
@@ -147,7 +149,6 @@ function measure({ route }: { route: string }) {
           !node.matches('[class*="rounded-full"]')),
     );
     add(text ? 'button.padding-x.text' : 'button.padding-x.icon', element, px(style.paddingLeft));
-    add('control.font-size', element, px(style.fontSize));
   }
   for (const input of all(
     'input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="file"]), textarea',
@@ -168,8 +169,10 @@ function measure({ route }: { route: string }) {
     add('page-tab.height', element, element.getBoundingClientRect().height);
   for (const element of all('[role="tab"][data-tab-face="line"]'))
     add('tab.padding-x', element, px(getComputedStyle(element).paddingLeft));
-  for (const element of all('[data-tab-face="pill"]'))
+  for (const element of all('[data-tab-face="pill"], [data-segmented-track] button'))
     add('segment.padding-x', element, px(getComputedStyle(element).paddingLeft));
+  for (const element of all('[data-segmented-track] button'))
+    add('segment.height', element, element.getBoundingClientRect().height);
   for (const element of all('[role="tablist"]'))
     add('tab.gap', element, px(getComputedStyle(element).columnGap));
   for (const element of all('[data-segmented-track] > [role="radiogroup"]'))
@@ -608,7 +611,7 @@ const ROUTE_GROUPS: Readonly<Record<string, readonly PageState[]>> = {
     { route: '/site' },
     { route: '/issues' },
     { route: '/search-intelligence' },
-    { route: '/performance' },
+    { route: '/performance', required: ['segment.height', 'segment.padding-x'] },
     { route: '/products' },
   ],
   visibility: [

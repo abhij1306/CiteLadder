@@ -19,6 +19,22 @@ export const strings = (value: unknown): string[] =>
 
 export const plainJson = (value: unknown): unknown => JSON.parse(JSON.stringify(value)); // NOSONAR
 
+const REFUSED_BY_JSONB = /\\u(?:0000|d[89a-f])/u;
+
+function storable(value: unknown): unknown {
+  if (typeof value === 'string') return value.replaceAll('\0', '').toWellFormed();
+  if (Array.isArray(value)) return value.map(storable);
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [String(storable(key)), storable(item)]),
+  );
+}
+
+export function jsonbText(value: unknown): string {
+  const text = JSON.stringify(value);
+  return REFUSED_BY_JSONB.test(text) ? JSON.stringify(storable(JSON.parse(text))) : text;
+}
+
 export function jsonObject(value: unknown, column: string): Record<string, unknown> {
   if (isRecord(value)) return value;
   throw new TypeError(`${column} is not a JSON object`);

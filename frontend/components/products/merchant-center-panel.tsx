@@ -1,12 +1,16 @@
+import { useSourceStep } from '@/components/integrations/data-sources';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { TableCell, TableCellLines, TableRow } from '@/components/ui/table';
 import { TextLink } from '@/components/ui/text-link';
+import { formatCount } from '@/lib/format';
+import { useProjectScope } from '@/lib/project/active-project-scope';
 import type {
   CommerceMerchantCenter,
   CommerceProductDetail,
 } from '@citeladder/contracts/commerce-suite';
 
 type Listed = Extract<CommerceMerchantCenter, { kind: 'listed' }>;
+type Synced = Exclude<CommerceMerchantCenter, { kind: 'not_synced' }>;
 type Offer = Listed['offers'][number];
 
 const SEVERITY_LABELS = {
@@ -32,24 +36,22 @@ const ISSUE_COLUMNS: readonly DataTableColumn[] = [
 
 const countries = (list: readonly string[]) => list.join(', ');
 
-function statusRows(merchant: CommerceMerchantCenter) {
+function statusRows(merchant: Synced) {
   if (merchant.kind !== 'listed') return [];
   return merchant.offers.flatMap((offer) =>
     offer.destinations.map((destination) => ({ offer: offer.offer_id, ...destination })),
   );
 }
 
-function issueRows(merchant: CommerceMerchantCenter) {
+function issueRows(merchant: Synced) {
   if (merchant.kind !== 'listed') return [];
   return merchant.offers.flatMap((offer) =>
     offer.issues.map((issue) => ({ offer: offer.offer_id, ...issue })),
   );
 }
 
-function emptyMessage(merchant: CommerceMerchantCenter) {
+function emptyMessage(merchant: Synced) {
   switch (merchant.kind) {
-    case 'not_synced':
-      return 'No Merchant Center sync yet.';
     case 'not_listed':
       return 'Not listed in the latest Merchant Center sync.';
     case 'listed':
@@ -61,7 +63,7 @@ function emptyMessage(merchant: CommerceMerchantCenter) {
   }
 }
 
-function MerchantTables({ merchant }: Readonly<{ merchant: CommerceMerchantCenter }>) {
+function MerchantTables({ merchant }: Readonly<{ merchant: Synced }>) {
   const statuses = statusRows(merchant);
   const issues = issueRows(merchant);
   return (
@@ -126,8 +128,27 @@ function MerchantTables({ merchant }: Readonly<{ merchant: CommerceMerchantCente
   );
 }
 
+function UnreachedProduct() {
+  const { workspaceId, projectId } = useProjectScope();
+  const source = useSourceStep(workspaceId, projectId, 'merchant_center');
+  const partial = source?.kind === 'ready' ? source.mapping.partial_catalog : null;
+  if (!partial) return null;
+  return (
+    <DataTable
+      title="Merchant Center"
+      columns={STATUS_COLUMNS}
+      state={{
+        kind: 'empty',
+        inline: true,
+        message: `Not reached: the latest sync read ${formatCount(partial.products_read)} products, then stopped at the catalog limit.`,
+      }}
+    />
+  );
+}
+
 export function MerchantCenterPanel({ detail }: Readonly<{ detail: CommerceProductDetail }>) {
   const merchant = detail.merchant_center;
-  if (!merchant || merchant.kind === 'not_synced') return null;
+  if (!merchant) return null;
+  if (merchant.kind === 'not_synced') return <UnreachedProduct />;
   return <MerchantTables merchant={merchant} />;
 }

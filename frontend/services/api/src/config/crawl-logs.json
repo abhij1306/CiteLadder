@@ -99,6 +99,7 @@
   "max_line_bytes": 16384,
   "max_sources_per_project": 20,
   "batches_per_source_per_hour": 600,
+  "uploads_per_project_per_day": 500,
   "accepted_lines_per_project_per_day": 1000000,
   "received_bytes_per_project_per_day": 2147483648,
   "stalled_after_hours": 24,
@@ -131,6 +132,8 @@
   "max_export_rows": 100000,
   "export_batch_rows": 2000,
   "worker_timeout_ms": 5000,
+  "worker_retries": 2,
+  "worker_retry_seconds": 5,
   "worker_flush_seconds": 60,
   "worker_batch_lines": 300
 }

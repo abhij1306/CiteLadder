@@ -182,15 +182,36 @@ describe('StatusStrip — lifecycle content', () => {
   });
 });
 
+describe('StatusStrip — finished crawl', () => {
+  it('calls the crawl the address names selected, not the latest', () => {
+    const finished = { phase: 'dashboard', crawl: crawl({ status: 'completed' }) } as const;
+    const latest = renderStrip(finished);
+    expect(screen.getByText(/^Latest crawl · /u)).toBeInTheDocument();
+    latest.unmount();
+    renderStrip({ ...finished, selected: true });
+    expect(screen.getByText(/^Selected crawl · /u)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['dashboard', { status: 'partially_completed', partial_reason: 'analysis_incomplete' }],
+    ['terminal', { status: 'failed', score_summary: null }],
+    ['terminal', { status: 'cancelled', score_summary: null }],
+  ] as const)('dates a selected crawl that ended early (%s, %o)', (phase, ended) => {
+    const latest = renderStrip({ phase, crawl: crawl(ended) });
+    expect(screen.queryByText(/Selected crawl/u)).toBeNull();
+    latest.unmount();
+    renderStrip({ phase, crawl: crawl(ended), selected: true });
+    expect(screen.getByText(/^Selected crawl · .+\. (Some|This crawl)/u)).toBeInTheDocument();
+  });
+});
+
 describe('StatusStrip — failed crawl recovery', () => {
   it('announces a partial crawl as an alert and a cancelled one as a status', () => {
     const { rerender } = renderStrip({
       phase: 'dashboard',
       crawl: crawl({ status: 'partially_completed', partial_reason: 'analysis_incomplete' }),
     });
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Partially CompletedSome pages could not be analyzed.',
-    );
+    expect(screen.getByRole('alert')).toHaveTextContent('PartialSome pages could not be analyzed.');
     expect(screen.queryByRole('status')).toBeNull();
 
     rerender(

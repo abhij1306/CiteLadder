@@ -7,6 +7,7 @@ import { Icon } from '@/components/ui/icon';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { choiceFilter } from '@/components/ui/all-filters';
 import type { TableToolbarProps } from '@/components/ui/filter-bar';
+import { Notice } from '@/components/ui/notice';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { TableCell, TableRow, UrlText } from '@/components/ui/table';
 import { Absence } from '@/components/ui/absence';
@@ -29,7 +30,12 @@ import { useUrlParam } from '@/lib/navigation/url-params';
 import { stringUrlCodec, useUrlState, type UrlCodec } from '@/lib/navigation/url-state';
 import { PAGE_KINDS } from '@/lib/site-health/page-kinds';
 import { useCursorTableQuery } from '@/lib/table/use-cursor-table-query';
-import { DEFAULT_PAGES_SORT, statusLabel, type InventoryMode } from '@/lib/site-health/status';
+import {
+  DEFAULT_PAGES_SORT,
+  statusLabel,
+  urlListMessage,
+  type InventoryMode,
+} from '@/lib/site-health/status';
 import { StateBlock } from '@/components/ui/state-block';
 
 export function InventorySection({
@@ -274,12 +280,14 @@ function ScoredInventoryState({
   // render ONLY on the Errors & Blocked view, above the table, as a distinct
   // non-clickable block — the `error_or_blocked` filter keeps its real-page
   // semantics (a root failure never created a page row).
+  const urlListNote = view === 'all' ? urlListMessage(page?.url_list) : null;
   const rootErrors = view === 'errors' ? (page?.root_errors ?? []) : [];
 
   return (
     <PageDrawerHost workspaceId={crawl.workspace_id}>
-      <Section data-testid="inventory-section" tray={rootErrors.length === 0}>
+      <Section data-testid="inventory-section" tray={rootErrors.length === 0 && !urlListNote}>
         <RootErrorsBlock errors={rootErrors} />
+        {urlListNote ? <Notice tone="info">{urlListNote}</Notice> : null}
         <PagesTable
           toolbar={toolbar}
           pages={page?.items ?? []}

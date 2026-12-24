@@ -9,6 +9,8 @@ export function admitToolCall(db: Database, grantId: string, userId: string) {
   ]);
 }
 
-async function admitBudgets(db: Database, budgets: readonly (readonly [Budget, string])[]) {
+type Admission = readonly [Budget, string];
+
+async function admitBudgets(db: Database, budgets: readonly Admission[]) {
   for (const [limit, subject] of budgets) await spendBudget(db, limit, subject); // NOSONAR
 }

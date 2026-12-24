@@ -1,10 +1,15 @@
-import { siteHealthDashboardSchema, TERMINAL_DISCOVERY } from '@citeladder/contracts/site-health';
+import {
+  isActiveCrawl,
+  siteHealthDashboardSchema,
+  TERMINAL_DISCOVERY,
+} from '@citeladder/contracts/site-health';
 
 import type { Database } from '../../db/database.ts';
 import { WorkspaceScope } from '../../db/workspace-scope.ts';
-import { dashboardCrawl, rootFailure, type Crawl } from './crawl.ts';
+import { currentSiteCrawl, dashboardCrawl, rootFailure, type Crawl } from './crawl.ts';
 import { crawlCounters } from './crawl-counters.ts';
 import { projectCrawl, scoreSummary } from './crawl-projection.ts';
+import { crawlUrlList } from '../url-list.ts';
 import { monitoredQuota } from './runtime.ts';
 
 type Phase = 'empty' | 'discovering' | 'analyzing' | 'dashboard' | 'terminal';
@@ -26,6 +31,18 @@ export function resolvePhase(
   return TERMINAL_DISCOVERY.has(crawl.discovery_status) ? 'analyzing' : 'discovering';
 }
 
+async function resultBefore(db: Database, running: Crawl | null) {
+  if (!running || !isActiveCrawl(running.status)) return null;
+  const crawl = await currentSiteCrawl(db, running.workspace_id, running.project_id);
+  return (
+    crawl && {
+      crawl_id: crawl.id,
+      completed_at: crawl.completed_at?.toISOString() ?? null,
+      score_summary: scoreSummary(crawl),
+    }
+  );
+}
+
 export async function dashboard(
   db: Database,
   workspaceId: string,
@@ -34,9 +51,11 @@ export async function dashboard(
 ) {
   const crawl = await dashboardCrawl(db, workspaceId, projectId, crawlId);
   const workspace = new WorkspaceScope(workspaceId);
-  const [quota, details, snapshot] = await Promise.all([
+  const [quota, details, snapshot, last] = await Promise.all([
     monitoredQuota(db, workspaceId),
-    crawl ? Promise.all([rootFailure(db, crawl), crawlCounters(db, crawl)]) : null,
+    crawl
+      ? Promise.all([rootFailure(db, crawl), crawlCounters(db, crawl), crawlUrlList(db, crawl)])
+      : null,
     crawl
       ? workspace
           .selectFrom(db, 'site_health_snapshots')
@@ -44,17 +63,21 @@ export async function dashboard(
           .where('crawl_id', '=', crawl.id)
           .executeTakeFirst()
       : undefined,
+    crawlId === null ? resultBefore(db, crawl) : null,
   ]);
   const summary = crawl ? scoreSummary(crawl) : null;
-  const [root, counters] = details ?? [{ summary: null, errors: [] }, null];
+  const [root, counters, urlList] = details ?? [{ summary: null, errors: [] }, null, null];
   return siteHealthDashboardSchema.parse({
     project_id: projectId,
     crawl:
-      crawl && counters ? projectCrawl(crawl, counters, { failureSummary: root.summary }) : null,
+      crawl && counters && urlList
+        ? projectCrawl(crawl, { counters, urlList }, { failureSummary: root.summary })
+        : null,
     score_summary: summary,
     snapshot_id: snapshot?.id ?? null,
     phase: resolvePhase(crawl, summary, (counters?.selected ?? 0) > 0),
     quota,
     root_errors: root.errors,
+    last_result: last,
   });
 }

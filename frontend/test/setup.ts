@@ -37,28 +37,20 @@ function installLocalStorage() {
 
 if (typeof window !== 'undefined' && !window.localStorage) installLocalStorage();
 
-if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
-  window.matchMedia = ((query: string) => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addListener: () => {},
-    removeListener: () => {},
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    dispatchEvent: () => false,
-  })) as unknown as typeof window.matchMedia;
-}
-
 installResizeObserver();
 
 installIntersectionObserver();
 
+function acceptCaptureOfDispatchedPointers() {
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.setPointerCapture = () => {};
+  Element.prototype.releasePointerCapture = () => {};
+}
+
 if (typeof Element !== 'undefined') {
-  Element.prototype.hasPointerCapture ??= () => false;
-  Element.prototype.setPointerCapture ??= () => {};
-  Element.prototype.releasePointerCapture ??= () => {};
+  acceptCaptureOfDispatchedPointers();
   Element.prototype.scrollIntoView ??= () => {};
+  Range.prototype.getClientRects ??= () => document.createElement('div').getClientRects();
 }
 
 afterEach(() => {

@@ -1,3 +1,4 @@
+import { projectLive } from '../projects/live.ts';
 import type { RecordKindName } from '@citeladder/contracts/record-kinds';
 import { sql, type RawBuilder } from 'kysely';
 import { policy } from '../config.ts';
@@ -238,6 +239,7 @@ async function searchActions({
     .select(['id', 'project_id', 'target_label', 'approach', 'effective_status'])
     .where('workspace_id', 'in', workspaces)
     .where(LISTED_ACTION)
+    .where(projectLive('actions.project_id'))
     .where((eb) => eb.or([like('target_label'), like('approach'), like('target_url')]));
   if (projectId) actions = actions.where('project_id', '=', projectId);
   for (const row of await actions
@@ -269,6 +271,7 @@ async function searchPrompts({
     .innerJoin('projects as project', 'project.id', 's.project_id')
     .select(['p.id', 's.project_id', 'p.text', 'p.theme'])
     .where('project.workspace_id', 'in', workspaces)
+    .where('project.deletion_requested_at', 'is', null)
     .where((eb) => eb.or([like('p.text'), like('p.theme')]));
   if (projectId) prompts = prompts.where('project.id', '=', projectId);
   for (const row of await prompts

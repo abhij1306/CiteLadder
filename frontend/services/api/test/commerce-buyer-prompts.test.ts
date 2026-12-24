@@ -11,7 +11,7 @@ import { importCatalog } from './commerce-support.ts';
 import { createModelGateway, gatewaySettings } from '../src/models/gateway.ts';
 import { reviewCandidates } from '../src/prompts/candidates.ts';
 import { candidate, generationRun, topic } from './prompt-fixtures.ts';
-import { testDatabase } from './support.ts';
+import { testDatabase, holdClock } from './support.ts';
 import { VisibilityFixtures } from './visibility-fixtures.ts';
 
 const db = testDatabase(),
@@ -458,6 +458,7 @@ describe('category matrix and hero products', () => {
   });
 
   it('reserves the workspace model-call quota before any model call', async () => {
+    holdClock();
     const category = await jacketCategory();
     const calls = budget('agent_provider_call', {});
     await spendBudget(db, calls, scope.workspaceId, { amount: calls.limit });

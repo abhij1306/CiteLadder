@@ -1,10 +1,12 @@
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { OneRefreshNotice, StaleNotice } from '@/components/ui/retained-read';
+import { QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
 import { ApiError } from '@/lib/api/errors';
+import { createAppQueryClient } from '@/lib/api/query-client';
 
 import { Button } from './button';
 import { Section } from './section';
@@ -18,14 +20,20 @@ type MeasuredCoverage = Readonly<{ crawled_pages: number }>;
 const isMeasured = (data: Coverage): data is MeasuredCoverage => data.crawled_pages !== null;
 
 function CoverageScreen({ load }: Readonly<{ load: () => Promise<Coverage> }>) {
-  const read = screenState(useQuery({ queryKey: ['coverage'], queryFn: load }), {
+  const query = useQuery({ queryKey: ['coverage'], queryFn: load });
+  const read = screenState(query, {
     subject: 'crawl coverage',
     shape: { kind: 'figures', count: 1 },
     hasMeasurement: isMeasured,
     notMeasured: { description: 'Coverage appears after the first crawl finishes.' },
   });
   if (read.kind === 'state') return <StateBlock {...read.state} />;
-  return <p>{`${read.data.crawled_pages} pages crawled`}</p>;
+  return (
+    <>
+      <StaleNotice read={query} subject="crawl coverage" />
+      <p>{`${read.data.crawled_pages} pages crawled`}</p>
+    </>
+  );
 }
 
 function inTurn(...outcomes: Array<() => Promise<Coverage>>) {
@@ -34,7 +42,8 @@ function inTurn(...outcomes: Array<() => Promise<Coverage>>) {
 }
 
 function renderScreen(load: () => Promise<Coverage>) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = createAppQueryClient();
+  client.setDefaultOptions({ queries: { retry: false } });
   render(
     <QueryClientProvider client={client}>
       <CoverageScreen load={load} />
@@ -48,6 +57,77 @@ describe('screenState with StateBlock', () => {
     renderScreen(() => new Promise<Coverage>(() => {}));
 
     expect(await screen.findByRole('status', { name: 'Loading crawl coverage…' })).toBeVisible();
+  });
+
+  it('keeps what it read when a refresh fails, until the server refuses it', async () => {
+    const failing = (status: number) => () =>
+      Promise.reject(new ApiError({ message: 'Refused', status, body: '' }));
+    const client = renderScreen(
+      inTurn(
+        () => Promise.resolve({ crawled_pages: 12 }),
+        failing(503),
+        () => Promise.resolve({ crawled_pages: 13 }),
+        failing(403),
+        failing(503),
+      ),
+    );
+    const refresh = () => act(() => client.refetchQueries({ queryKey: ['coverage'] }));
+    expect(await screen.findByText('12 pages crawled')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await refresh();
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't refresh crawl coverage");
+    expect(screen.getByText('12 pages crawled')).toBeVisible();
+
+    await refresh();
+    expect(await screen.findByText('13 pages crawled')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await refresh();
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load crawl coverage");
+    expect(screen.queryByText('13 pages crawled')).toBeNull();
+
+    await refresh();
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load crawl coverage");
+    expect(screen.queryByText('13 pages crawled')).toBeNull();
+  });
+
+  it('shows one notice for a screen where several refreshes failed, and retries them all', async () => {
+    const down = () => Promise.reject(new ApiError({ message: 'Down', status: 503, body: '' }));
+    const reads = ['topics', 'prompts'].map((subject) => ({
+      subject,
+      load: vi.fn().mockResolvedValueOnce(1).mockImplementationOnce(down).mockResolvedValue(2),
+    }));
+    function Read({ subject, load }: (typeof reads)[number]) {
+      const query = useQuery({ queryKey: [subject], queryFn: load });
+      return (
+        <>
+          <StaleNotice read={query} subject={subject} />
+          <p>{`${query.data} ${subject}`}</p>
+        </>
+      );
+    }
+    const client = createAppQueryClient();
+    client.setDefaultOptions({ queries: { retry: false } });
+    render(
+      <QueryClientProvider client={client}>
+        <OneRefreshNotice>
+          {reads.map((read) => (
+            <Read key={read.subject} {...read} />
+          ))}
+        </OneRefreshNotice>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('1 prompts')).toBeVisible();
+    await act(() => client.refetchQueries());
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent("Couldn't refresh everything here"),
+    );
+
+    await userEvent.setup().click(screen.getByRole('button', { name: /retry|try again/i }));
+    expect(await screen.findByText('2 topics')).toBeVisible();
+    expect(await screen.findByText('2 prompts')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says what failed to load and retries exactly that read', async () => {
@@ -89,20 +169,6 @@ describe('screenState with StateBlock', () => {
 
     expect(await screen.findByText('0 pages crawled')).toBeVisible();
     expect(screen.queryByText('No measurements yet')).not.toBeInTheDocument();
-  });
-
-  it('reports a failed refetch instead of the stale answer', async () => {
-    const load = inTurn(
-      () => Promise.resolve({ crawled_pages: 4 }),
-      () => Promise.reject(new Error('Network down')),
-    );
-    const client = renderScreen(load);
-    expect(await screen.findByText('4 pages crawled')).toBeVisible();
-
-    await client.refetchQueries({ queryKey: ['coverage'] });
-
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load crawl coverage");
-    expect(screen.queryByText('4 pages crawled')).not.toBeInTheDocument();
   });
 });
 

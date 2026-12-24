@@ -1,3 +1,4 @@
+import { AUDIT_ROW } from './audit-row.ts';
 import { sql } from 'kysely';
 import { inTransaction, type Database } from '../db/database.ts';
 import type { RecordScope } from '../db/workspace-scope.ts';
@@ -10,8 +11,10 @@ import { ownedAuditTask, type AuditTask } from '../queue/audit-queue.ts';
 import { leasedStatuses } from '../queue/next-due.ts';
 import { auditPolicy } from './config.ts';
 import { auditEvent, transitionAudit } from './state.ts';
+import { recordCancelledSubmission } from './result-persistence.ts';
 
 const batchSize = auditPolicy.constants.audit_lease_sweep_batch_size;
+const { statuses } = policy.task_queue;
 type Parent = { workspaceId: string; auditId: string };
 function expiredLeaseStatus(
   pending: 'submission_uncertain' | 'awaiting_provider_result' | null,
@@ -22,7 +25,7 @@ function expiredLeaseStatus(
   if (!failed) return 'retry_wait';
   return auditStatus === 'cancelled' ? 'cancelled' : 'failed';
 }
-function pendingSubmission(task: AuditTask) {
+export function pendingSubmission(task: AuditTask) {
   if (task.provider_task_id) return 'awaiting_provider_result';
   return task.provider_submission_ref ? 'submission_uncertain' : null;
 }
@@ -92,7 +95,7 @@ export async function cancelAudit(
   return inTransaction(db, async (trx) => {
     const query = trx
       .selectFrom('audits')
-      .selectAll()
+      .select(AUDIT_ROW)
       .where('workspace_id', '=', workspaceId)
       .where('id', '=', auditId);
     const audit = await (
@@ -103,7 +106,7 @@ export async function cancelAudit(
     if (!audit) throw notFound('Audit');
     if (!auditPolicy.constants.audit_active_statuses.includes(audit.status))
       throw new ApiError(409, 'Only active audits can be cancelled');
-    await trx
+    const tasks = await trx
       .updateTable('audit_tasks')
       .set({
         status: 'cancelled',
@@ -117,7 +120,9 @@ export async function cancelAudit(
       .where('workspace_id', '=', workspaceId)
       .where('audit_id', '=', auditId)
       .where('status', 'not in', policy.task_queue.terminal)
+      .returningAll()
       .execute();
+    for (const task of tasks) await recordCancelledSubmission(trx, task, at); // NOSONAR
     const answered = await trx
       .selectFrom('audit_tasks')
       .select('id')
@@ -169,7 +174,7 @@ export class AuditMaintenance {
       const terminal = await /* NOSONAR */ this.db.transaction().execute(async (trx) => {
         const audit = await trx
           .selectFrom('audits')
-          .selectAll()
+          .select(AUDIT_ROW)
           .where('workspace_id', '=', candidate.workspace_id)
           .where('id', '=', candidate.audit_id)
           .where('project_id', '=', candidate.project_id)
@@ -328,4 +333,28 @@ export class AuditMaintenance {
       }
     }
   }
+}
+
+const waitingTasks = (task: AuditTask) => sql`
+  select id, available_at from audit_tasks
+  where audit_id = ${task.audit_id} and workspace_id = ${task.workspace_id} and id <> ${task.id}
+    and status in (${statuses.queued}, ${statuses.retry_wait})
+    and provider_submission_ref = '' and provider_task_id = ''
+  order by available_at, id for update skip locked`;
+
+export async function holdWaitingTasks(
+  db: Database,
+  task: AuditTask,
+  until: Readonly<{ probe: Date; rest: Date }>,
+) {
+  const held = await sql`
+    with waiting as materialized (${waitingTasks(task)}),
+      probe as (select id from waiting order by available_at, id limit 1)
+    update audit_tasks t
+    set available_at = greatest(t.available_at,
+      case when w.id = p.id then ${until.probe}::timestamptz else ${until.rest}::timestamptz end)
+    from waiting w cross join probe p where t.id = w.id and t.workspace_id = ${task.workspace_id}`.execute(
+    db,
+  );
+  return Number(held.numAffectedRows) > 0;
 }

@@ -1,5 +1,7 @@
 import { policy } from '../config.ts';
 import { WorkspaceScope } from '../db/workspace-scope.ts';
+import { loadProjectedCrawl } from '../site-health/reads/crawl.ts';
+import { scoreSummary } from '../site-health/reads/crawl-projection.ts';
 import { issueHistory } from '../site-health/reads/issue-history.ts';
 import {
   aeoReadiness,
@@ -79,6 +81,18 @@ export async function siteChangeList(read: ProjectRead, args: Page): Promise<Evi
   };
 }
 
+async function pageKindScores({ db, scope }: ProjectRead, crawlId: string | null) {
+  if (!crawlId) return [];
+  const summary = scoreSummary(await loadProjectedCrawl(db, scope.workspaceId, crawlId));
+  return Object.entries(summary?.by_page_kind ?? {})
+    .map(([page_kind, { analyzed_count, aeo_readiness_score }]) => ({
+      page_kind,
+      pages: analyzed_count,
+      aeo_readiness_score,
+    }))
+    .toSorted((a, b) => b.pages - a.pages);
+}
+
 export async function aeoReadinessView(
   read: ProjectRead,
   args: { snapshot_id?: string | null },
@@ -101,6 +115,7 @@ export async function aeoReadinessView(
     state: 'available',
     view: 'aeo_readiness',
     readiness_state: state,
+    page_kinds: await pageKindScores(read, rest.crawl_id),
     ...rest,
     dimensions: withoutQueryDeep(rest.dimensions),
     artifact_refs: rest.crawl_id ? [reference('site_crawl', rest.crawl_id)] : [],

@@ -1,3 +1,4 @@
+import { StaleNotice } from '@/components/ui/retained-read';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -175,7 +176,12 @@ function ProjectAlerts({ projectId }: Readonly<{ projectId: string }>) {
         <StateBlock {...state.state} />
       </SettingsGroup>
     );
-  return <AlertEditor projectId={projectId} settings={state.data} />;
+  return (
+    <>
+      <StaleNotice read={query} subject="alert settings" />
+      <AlertEditor projectId={projectId} settings={state.data} />
+    </>
+  );
 }
 
 export function AlertSettingsPanel() {

@@ -197,6 +197,7 @@ export class VisibilityFixtures extends Fixtures {
     tenant: Tenant,
     options: {
       completedAt?: Date | null;
+      createdAt?: Date;
       status?: string;
       configuration?: Json;
       scope?: string;
@@ -227,7 +228,7 @@ export class VisibilityFixtures extends Fixtures {
           ...record(options.configuration),
         }),
         completed_at: options.completedAt === undefined ? now() : options.completedAt,
-        created_at: now(),
+        created_at: options.createdAt ?? options.completedAt ?? now(),
         updated_at: now(),
       })
       .execute();

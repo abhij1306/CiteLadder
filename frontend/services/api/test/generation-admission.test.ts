@@ -414,6 +414,23 @@ describe('JEV judgments', () => {
     expect(cached.candidates[0]!.jev_decision).toEqual(stored);
   });
 
+  it('offers the judge a bounded list of topics that keeps the planned one', async () => {
+    const max = policy.models.quality.topic_options_max;
+    const [own] = context.selected;
+    const others = Array.from({ length: max * 2 }, (_, at) => ({ ...own!, id: `other-${at}` }));
+    const wide = { ...context, selected: [...others, own!] };
+    const decide = vi.fn<JevClient['decide']>(async () => ({
+      model: 'jev-test',
+      answers: { ...answers, topic: { choice: 't1', probabilities: { t1: 0.9 } } },
+    }));
+    const drafts = [draft()];
+    await judgeDrafts(wide, drafts, judge(decide));
+    expect(decide.mock.calls[0]![1]).toMatchObject({ topic: { criteria: { t1: own!.name } } });
+    const { criteria } = decide.mock.calls[0]![1].topic as { criteria: Record<string, string> };
+    expect(Object.keys(criteria)).toHaveLength(max);
+    expect(drafts[0]!.slot.topic_id).toBe(own!.id);
+  });
+
   it('reports the call cap as partial unavailability without marking unjudged rows', async () => {
     vi.stubEnv('JEV_MAX_CALLS_PER_GENERATION', '1');
     const drafts = [draft(), { ...draft(), text: 'Which maxi dresses suit a beach wedding?' }];

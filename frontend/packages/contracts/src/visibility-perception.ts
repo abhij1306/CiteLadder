@@ -144,6 +144,7 @@ const perceptionRecommendedSchema = responseObject({
 
 const perceptionTrendPointSchema = responseObject({
   audit_id: uuid(),
+  created_at: z.string().optional().describe('When the run was launched.'),
   completed_at: z.string(),
   score: perceptionScoreSchema,
   mentions: z.number().int(),
@@ -172,11 +173,6 @@ export const perceptionResponseSchema = responseObject({
     .describe('Sources cited alongside negative aspects of the brand.'),
   recommended: perceptionRecommendedSchema,
   trend: z.array(perceptionTrendPointSchema),
-});
-
-export const perceptionQuotePageSchema = responseObject({
-  items: z.array(perceptionQuoteSchema),
-  next_cursor: z.string().nullable(),
 });
 
 export const executionPerceptionSchema = responseObject({

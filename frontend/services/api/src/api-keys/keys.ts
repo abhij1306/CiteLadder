@@ -109,6 +109,7 @@ export async function createApiKey(
         .select('id')
         .where('workspace_id', '=', workspaceId)
         .where('id', 'in', projectIds)
+        .where('deletion_requested_at', 'is', null)
         .execute();
       if (owned.length !== projectIds.length)
         throw new ApiError(422, 'Every project must belong to this workspace');

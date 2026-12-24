@@ -161,10 +161,10 @@ for (const width of [1280])
     await expect(page.getByRole('button', { name: /^Done, / })).toBeVisible();
     await check('Status all');
 
-    await choose(/^Group by/, 'Impact');
+    await choose(/^Group: /, 'Impact');
     await expect(page.getByRole('button', { name: /^High impact, / })).toBeVisible();
     await check('Group by impact');
-    await choose(/^Group by/, 'Goal');
+    await choose(/^Group: /, 'Goal');
     await expect(page.getByRole('button', { name: /^Let AI read your site, / })).toBeVisible();
     await check('Group by goal');
 
@@ -199,6 +199,65 @@ for (const width of [1280])
     await check('Accept a row');
 
     expect(shifts).toEqual([]);
+  });
+
+test('at 768px no Actions toolbar button covers another', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await stubActions(page);
+  await page.goto(fixtureProjectPath('/actions'));
+  const toolbar = page.locator('[data-filter-bar]');
+  await expect(toolbar.getByRole('button', { name: /^Accept / })).toBeVisible();
+
+  const buttons = await toolbar.getByRole('button').all();
+  const boxes = await Promise.all(buttons.map((button) => button.boundingBox()));
+  const covered = boxes.flatMap((one, index) =>
+    boxes
+      .slice(index + 1)
+      .filter(
+        (other) =>
+          one &&
+          other &&
+          one.x < other.x + other.width &&
+          other.x < one.x + one.width &&
+          one.y < other.y + other.height &&
+          other.y < one.y + one.height,
+      ),
+  );
+  expect(boxes.length).toBeGreaterThan(4);
+  expect(covered).toEqual([]);
+});
+
+for (const width of [768, 982, 1440])
+  test(`at ${width}px set Actions filters keep the toolbar still, and Clear and every tab stop in sight`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await stubActions(page);
+    const boxes = async (query: string) => {
+      await page.goto(fixtureProjectPath(`/actions${query}`));
+      const toolbar = page.locator('[data-filter-bar]');
+      await expect(toolbar.getByRole('button', { name: /^Accept / })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      return toolbar.getByRole('button').evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const { x, y, width: across, height } = button.getBoundingClientRect();
+          const inSight = [x + 2, x + across - 2].every((edge) =>
+            button.contains(document.elementFromPoint(edge, y + height / 2)),
+          );
+          const name = button.textContent ?? '';
+          const box: Box = [x, y, across, height];
+          return { clear: name === 'Clear', inSight, box };
+        }),
+      );
+    };
+    const rest = await boxes('');
+    const set = await boxes('?impact=medium&source=site_health');
+    expect(rest.filter((button) => button.clear)).toEqual([]);
+    expect(set.filter((button) => button.clear)).toHaveLength(1);
+    expect(set.filter((button) => !button.inSight)).toEqual([]);
+    const still = set.filter((button) => !button.clear);
+    expect(still).toHaveLength(rest.length);
+    expect(still.filter((button, at) => moved(rest[at]?.box ?? null, button.box))).toEqual([]);
   });
 
 const hitArea = (control: Locator) =>
@@ -242,6 +301,34 @@ test('at 390px an Action title keeps 180px, a goal keeps its title and count who
   const tick = aeoRows.getByRole('checkbox').first();
   expect(await hitArea(tick)).toEqual([44, 44]);
   expect((await tick.boundingBox())?.width).toBe(20);
+});
+
+test('at 320px the selection bar covers nothing at the page end and clearing it moves nothing', async ({
+  page,
+}) => {
+  accepted.clear();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await stubActions(page);
+  await page.goto(fixtureProjectPath('/actions'));
+  const tick = page
+    .getByRole('table', { name: /^\d+ actions$/ })
+    .first()
+    .getByRole('checkbox')
+    .first();
+  await tick.click();
+  const dock = page.getByRole('toolbar', { name: 'Selected actions' });
+  await expect(dock).toBeVisible();
+  await page.getByRole('main').evaluate((main) => main.scrollTo(0, main.scrollHeight));
+  const last = page.locator('[data-page-body] section').last();
+  const before = await last.boundingBox();
+  const bar = await dock.boundingBox();
+  if (!before || !bar) throw new Error('the last section and the dock are drawn');
+  expect(bar.height).toBeGreaterThan(80);
+  expect(before.y + before.height).toBeLessThanOrEqual(bar.y);
+  await dock.getByRole('button', { name: 'Clear selection' }).click();
+  await expect(dock).toHaveCount(0);
+  expect(await last.boundingBox()).toEqual(before);
 });
 
 test.describe('under a coarse pointer at 1280px', () => {

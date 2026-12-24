@@ -13,6 +13,7 @@ import type { Visibility } from '@citeladder/contracts';
 import type { VerdictOverrideRequest } from '@citeladder/contracts/project-requests';
 import { visibilityApi, type ProjectVisibilityParams } from './visibility';
 import { afterMutation } from './mutation-callbacks';
+import { scoped } from './request';
 
 type Api = typeof visibilityApi;
 type ParamsOf<Read extends keyof Api> = Parameters<Api[Read]>[1];
@@ -21,11 +22,6 @@ const hasCode = (error: unknown, code: string) => error instanceof ApiError && e
 
 export const isMetricsPending = (error: unknown) => hasCode(error, 'visibility_metrics_pending');
 export const isNotMeasured = (error: unknown) => hasCode(error, 'visibility_not_measured');
-
-const scoped = (scope: ProjectScope, signal?: AbortSignal) => ({
-  signal,
-  workspaceId: scope.workspaceId,
-});
 
 export const visibilityQueries = {
   project: (scope: ProjectScope, params: ProjectVisibilityParams) =>

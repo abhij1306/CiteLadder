@@ -14,8 +14,8 @@ import {
   FilterChip,
   FilterOptions,
   FilterTrigger,
+  fieldRaisesKeyboard,
   focusFieldOnEntry,
-  ValueChip,
 } from '@/components/ui/filter-chip';
 import { Icon } from '@/components/ui/icon';
 import {
@@ -56,16 +56,21 @@ function inlineOrder(filters: readonly FilterDefinition[]): readonly FilterDefin
   return [...inline.filter((filter) => filter.icon), ...inline.filter((filter) => !filter.icon)];
 }
 
-function dataWindow(chips: readonly FilterDefinition[]): string | undefined {
-  const period = chips.find((filter) => filter.icon === 'period' && filter.isDefault);
-  return period ? (period.windowLabel ?? period.valueLabel) : undefined;
+function endValues(
+  filters: readonly FilterDefinition[],
+  folded: readonly FilterDefinition[],
+): string | undefined {
+  const icons = filters.filter((filter) => filter.icon);
+  const period = icons.find((filter) => filter.icon === 'period');
+  const set = icons.filter((filter) => filter !== period && !filter.isDefault);
+  const window = period?.isDefault ? (period.windowLabel ?? period.valueLabel) : period?.valueLabel;
+  const values = [window, ...set.map((filter) => filter.valueLabel)].filter(Boolean);
+  if (values.length === 0) return undefined;
+  return [...values, ...folded.map((filter) => filter.valueLabel)].join(' · ');
 }
 
 export function FilterBar({ view, filters = [], status, actions }: FilterBarProps) {
-  const label = dataWindow(inlineOrder(filters));
-  const inBand = useContext(PageFilterBandContext);
-  const leads = Boolean(view) && !inBand;
-  const windowLabel = leads ? undefined : label;
+  const afterView = Boolean(view);
   return (
     <fieldset
       data-filter-bar=""
@@ -81,13 +86,14 @@ export function FilterBar({ view, filters = [], status, actions }: FilterBarProp
         )}
       >
         {filters.length > 0 ? (
-          <ChipGroup filters={filters} end={Boolean(view)} lead={leads ? label : undefined} />
-        ) : null}
-        {windowLabel || status !== undefined ? (
-          <StripMeta windowLabel={windowLabel} status={status} afterView={Boolean(view)} />
-        ) : null}
+          <ChipGroup filters={filters} end={afterView} inBar>
+            {(values) => <StripMeta values={values} status={status} afterView={afterView} />}
+          </ChipGroup>
+        ) : (
+          <StripMeta status={status} afterView={afterView} />
+        )}
         {actions ? (
-          <div className="phone:ms-0 phone:justify-start phone:flex-wrap ms-auto flex max-w-full min-w-0 shrink-0 items-center justify-end gap-2">
+          <div className="phone:ms-0 phone:justify-start ms-auto flex max-w-full min-w-0 shrink-0 flex-wrap items-center justify-end gap-2">
             {actions}
           </div>
         ) : null}
@@ -139,90 +145,101 @@ export const hasHeadControls = ({ view, filters, status, actions }: FilterBarPro
 function ChipGroup({
   filters,
   end = false,
-  lead,
-}: Readonly<{ filters: readonly FilterDefinition[]; end?: boolean; lead?: string }>) {
+  inBar = false,
+  children,
+}: Readonly<{
+  filters: readonly FilterDefinition[];
+  end?: boolean;
+  inBar?: boolean;
+  children?: (values: string | undefined) => ReactNode;
+}>) {
   const grouped = filters.filter((filter) => filter.inFilters);
   const pinned = grouped.length > 1 ? grouped : [];
-  const inline = [...inlineOrder(filters), ...grouped.filter((filter) => !pinned.includes(filter))];
+  const lone = pinned.length > 0 ? [] : grouped;
+  const inline = inlineOrder(filters);
   const { ref, kept } = useKeptFilters(inline, pinned.length > 0);
   const chips = inline.slice(0, kept);
   const menu = [...inline.slice(kept), ...pinned];
   const [soloMenu] = menu.length === 1 ? menu : [];
   const set = filters.filter((filter) => !filter.isDefault);
+  const folded = menu.filter(
+    (filter) => set.includes(filter) && filter !== soloMenu && !filter.icon,
+  );
   const align = end ? 'end' : 'start';
   return (
-    <div
-      ref={ref}
-      data-filter-chips=""
-      className={cn(
-        'phone:flex-nowrap phone:overflow-x-auto phone:min-w-[min(100%,12rem)] phone:-m-1 phone:p-1 flex min-w-0 grow basis-0 flex-wrap items-center gap-2',
-        end && 'phone:justify-start justify-end',
-      )}
-    >
-      {lead ? (
-        <span
-          data-filter-trailing=""
-          className={cn(textRoleClass('caption'), 'shrink-0 whitespace-nowrap')}
-        >
-          {lead}
-        </span>
-      ) : null}
-      {chips.map((filter) => (
-        <div key={filter.id} data-filter-slot={filter.id} className="flex min-w-0 shrink-0">
-          <FilterChip filter={filter} align={align} />
-        </div>
-      ))}
-      {menu.length > 0 ? (
-        <div
-          data-filter-menu=""
-          data-filter-solo={soloMenu ? '' : undefined}
-          className="flex min-w-0 shrink-0"
-        >
-          <FilterControls filters={menu} align={align} />
-        </div>
-      ) : null}
-      {menu
-        .filter((filter) => !filter.isDefault && filter !== soloMenu)
-        .map((filter) => (
-          <div
-            key={filter.id}
-            {...(pinned.includes(filter)
-              ? { 'data-filter-trailing': '' }
-              : { 'data-filter-value': filter.id })}
-            className="flex min-w-0 shrink-0"
-          >
-            <ValueChip filter={filter} />
+    <>
+      <div
+        ref={ref}
+        data-filter-chips=""
+        onFocus={({ target }) => {
+          if (target.matches(':focus-visible'))
+            target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+        }}
+        className={cn(
+          'phone:flex-nowrap phone:overflow-x-auto phone:-m-1 phone:p-1 relative flex desktop:min-w-[min(100%,13rem)] min-w-[min(100%,16rem)] grow basis-0 flex-wrap items-center gap-2',
+          end && 'phone:justify-start justify-end',
+        )}
+      >
+        {chips.map((filter) => (
+          <div key={filter.id} data-filter-slot={filter.id} className="flex min-w-0 shrink-0">
+            <FilterChip filter={filter} align={align} iconOnly={inBar} />
           </div>
         ))}
-      {set.length > 0 ? (
-        <div data-filter-trailing="" className="flex shrink-0">
-          <Button
-            variant="quiet"
-            onClick={() =>
-              batchUrlWrites(() => {
-                for (const filter of set) filter.reset();
-              })
-            }
+        {menu.length > 0 ? (
+          <div
+            data-filter-menu=""
+            data-filter-solo={soloMenu ? '' : undefined}
+            className="flex min-w-0 shrink-0"
           >
-            Clear
-          </Button>
+            <FilterControls filters={menu} align={align} iconOnly={inBar} />
+          </div>
+        ) : null}
+        {lone.map((filter) => (
+          <div key={filter.id} className="flex min-w-0 shrink-0">
+            <FilterChip filter={filter} align={align} iconOnly={inBar} />
+          </div>
+        ))}
+        <div
+          data-filter-clear=""
+          aria-hidden={set.length === 0 || undefined}
+          className={cn(
+            'flex shrink-0',
+            end && 'phone:order-none order-first',
+            set.length === 0 && 'invisible absolute start-0',
+          )}
+        >
+          <div className="-mx-2 flex">
+            <Button
+              variant="quiet"
+              onClick={() =>
+                batchUrlWrites(() => {
+                  for (const filter of set) filter.reset();
+                })
+              }
+            >
+              Clear
+            </Button>
+          </div>
         </div>
-      ) : null}
-    </div>
+      </div>
+      {children?.(endValues(filters, folded))}
+    </>
   );
 }
 
 function StripMeta({
-  windowLabel,
+  values,
   status,
   afterView,
-}: Readonly<{ windowLabel: string | undefined; status: ReactNode; afterView: boolean }>) {
+}: Readonly<{ values?: string; status: ReactNode; afterView: boolean }>) {
   const inBand = useContext(PageFilterBandContext);
+  const phone = useMediaQuery(MEDIA.phone);
+  if (!values && status === undefined) return null;
   const content = (
     <>
-      {windowLabel ? (
-        <span className={cn(textRoleClass('caption'), 'min-w-0 shrink truncate')}>
-          {windowLabel}
+      {values ? (
+        <span title={values} className={cn(textRoleClass('caption'), 'min-w-0 shrink truncate')}>
+          {values}
           {status ? ' ·' : null}
         </span>
       ) : null}
@@ -234,6 +251,8 @@ function StripMeta({
     <div
       className={cn(
         afterView ? 'rail:-order-1 rail:grow rail:basis-0' : 'rail:ms-auto rail:max-w-1/2',
+        values &&
+          'phone:basis-full phone:shrink phone:justify-start rail:basis-1/3 basis-1/4 shrink-0 justify-end',
         'rail:justify-end rail:overflow-hidden flex min-w-0 items-center gap-1 whitespace-nowrap',
         hidden,
       )}
@@ -241,7 +260,7 @@ function StripMeta({
       {content}
     </div>
   );
-  if (!inBand) return row;
+  if (!inBand || (phone && values)) return row;
   return (
     <PageTabEnd fallback={row}>
       <div className={cn('flex min-w-0 items-center gap-1', hidden)}>{content}</div>
@@ -252,11 +271,12 @@ function StripMeta({
 export function FilterControls({
   filters,
   align = 'start',
-}: Readonly<{ filters: readonly FilterDefinition[]; align?: MenuAlign }>) {
+  iconOnly = false,
+}: Readonly<{ filters: readonly FilterDefinition[]; align?: MenuAlign; iconOnly?: boolean }>) {
   const [only, ...rest] = filters;
   if (!only) return null;
   if (rest.length > 0) return <AllFiltersMenu filters={filters} align={align} />;
-  return <FilterChip filter={only} align={align} />;
+  return <FilterChip filter={only} align={align} iconOnly={iconOnly} />;
 }
 
 export function FilterChoice<T extends string>({
@@ -273,12 +293,14 @@ export function FilterChoice<T extends string>({
   onChange: (value: T) => void;
 }>) {
   const align = useContext(ChoiceAlignContext);
+  const labelOf = (key?: T) => options.find((option) => option.value === key)?.label;
   return (
     <Menu>
       <MenuTrigger asChild>
         <FilterTrigger
           label={label}
-          value={options.find((option) => option.value === value)?.label ?? label}
+          value={labelOf(value) ?? label}
+          values={options.map((option) => option.label)}
           active={defaultValue !== undefined && value !== defaultValue}
         />
       </MenuTrigger>
@@ -318,9 +340,14 @@ export function AllFiltersMenu({
           aria-label={active > 0 ? `${ALL_FILTERS} (${active})` : ALL_FILTERS}
         >
           <Icon icon={ListFilter} />
-          <span>
-            {ALL_FILTERS}
-            {active > 0 ? <ControlCount count={active} /> : null}
+          <span
+            data-widest={`${ALL_FILTERS} (${filters.length})`}
+            className="grid text-start after:invisible after:h-0 after:overflow-hidden after:tabular-nums after:content-[attr(data-widest)]"
+          >
+            <span>
+              {ALL_FILTERS}
+              {active > 0 ? <ControlCount count={active} /> : null}
+            </span>
           </span>
         </Button>
       </MenuTrigger>
@@ -352,8 +379,12 @@ function DrillInFilters({ filters }: Readonly<{ filters: readonly FilterDefiniti
   useEffect(() => {
     const root = panel.current;
     if (!root) return;
+    const entry = fieldRaisesKeyboard()
+      ? (root.querySelector<HTMLElement>('[role="menuitemradio"]') ??
+        root.querySelector<HTMLElement>('[role="menuitem"]'))
+      : root.querySelector<HTMLElement>('input, [role="menuitemradio"]');
     const target = open
-      ? root.querySelector<HTMLElement>('input, [role="menuitemradio"]')
+      ? entry
       : root.querySelector<HTMLElement>(`[data-filter-id="${returnTo ?? ''}"]`);
     target?.focus();
   }, [open, returnTo]);
@@ -398,7 +429,6 @@ function DrillInFilters({ filters }: Readonly<{ filters: readonly FilterDefiniti
 
 type FilterFit = Readonly<{
   widths: readonly number[];
-  values: readonly number[];
   available: number;
   gap: number;
   trailing: number;
@@ -413,7 +443,6 @@ function spanOf(widths: readonly number[], gap: number): number {
 
 export function keptFilterCount({
   widths,
-  values,
   available,
   gap,
   trailing,
@@ -428,25 +457,13 @@ export function keptFilterCount({
     return rest > 1 ? menu : 0;
   };
   const span = (count: number) =>
-    spanOf(
-      [
-        ...widths.slice(0, count),
-        menuSpan(count),
-        ...(widths.length - count === 1 && !menuAlways ? [] : values.slice(count)),
-        trailing,
-      ],
-      gap,
-    );
+    spanOf([...widths.slice(0, count), menuSpan(count), trailing], gap);
   for (let count = widths.length; count > 0; count -= 1) if (span(count) <= available) return count;
   return 0;
 }
 
 const CHIP_GAP = 8;
 const MENU_FALLBACK = 96;
-
-function widthsOf(node: HTMLElement, selector: string): number[] {
-  return [...node.querySelectorAll<HTMLElement>(selector)].map((item) => item.offsetWidth);
-}
 
 function contentWidth(node: HTMLElement): number {
   const style = getComputedStyle(node);
@@ -455,13 +472,10 @@ function contentWidth(node: HTMLElement): number {
   );
 }
 
-function useKeptFilters(
-  filters: readonly Readonly<{ id: string; isDefault: boolean }>[],
-  menuAlways: boolean,
-) {
+function useKeptFilters(filters: readonly Readonly<{ id: string }>[], menuAlways: boolean) {
+  const phone = useMediaQuery(MEDIA.phone);
   const ref = useRef<HTMLDivElement>(null);
   const widths = useRef(new Map<string, number>());
-  const values = useRef(new Map<string, number>());
   const menu = useRef(MENU_FALLBACK);
   const measure = useRef(() => {});
   const [kept, setKept] = useState(filters.length);
@@ -471,20 +485,17 @@ function useKeptFilters(
       if (!node) return;
       for (const slot of node.querySelectorAll<HTMLElement>('[data-filter-slot]'))
         widths.current.set(slot.dataset.filterSlot ?? '', slot.offsetWidth);
-      for (const chip of node.querySelectorAll<HTMLElement>('[data-filter-value]'))
-        values.current.set(chip.dataset.filterValue ?? '', chip.offsetWidth);
       const trigger = node.querySelector<HTMLElement>('[data-filter-menu]');
       if (trigger?.offsetWidth && trigger.dataset.filterSolo === undefined)
         menu.current = trigger.offsetWidth;
       setKept(
         keptFilterCount({
           widths: filters.map((filter) => widths.current.get(filter.id) ?? 0),
-          values: filters.map((filter) =>
-            filter.isDefault ? 0 : (values.current.get(filter.id) ?? 0),
-          ),
           available: contentWidth(node),
           gap: CHIP_GAP,
-          trailing: spanOf(widthsOf(node, '[data-filter-trailing]'), CHIP_GAP),
+          trailing: phone
+            ? 0
+            : (node.querySelector<HTMLElement>('[data-filter-clear]')?.offsetWidth ?? 0),
           menu: menu.current,
           menuAlways,
         }),

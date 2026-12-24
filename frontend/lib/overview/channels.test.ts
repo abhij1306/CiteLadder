@@ -40,7 +40,7 @@ function inputs(overrides: Partial<ChannelInputs> = {}): ChannelInputs {
     search: loaded({
       selected: { evidence_state: 'not_run' },
     }) as unknown as ChannelInputs['search'],
-    analytics: loaded({ connected: false, visits: null, day: null }),
+    analytics: loaded({ connected: false, volume: [] }),
     traffic: loaded({
       crawl: { connection: 'not_connected' },
     }) as unknown as ChannelInputs['traffic'],
@@ -144,6 +144,30 @@ describe('channelRows', () => {
     expect(stateOf(unscored, 'perception')).toEqual({ kind: 'failed' });
   });
 
+  it('keeps the last completed crawl on the Website row until the running one ends', () => {
+    const website = (last: unknown) =>
+      stateOf(
+        channelRows(
+          inputs({
+            site: loaded({
+              phase: 'dashboard',
+              crawl: { status: 'running', completed_at: null },
+              score_summary: { web_fundamentals_score: 20, aeo_readiness_score: 16 },
+              last_result: last,
+            }) as unknown as ChannelInputs['site'],
+          }),
+        ),
+        'website',
+      );
+    expect(website(null)).toEqual({ kind: 'working', label: 'Crawling' });
+    expect(
+      website({
+        completed_at: RUN_AT,
+        score_summary: { web_fundamentals_score: 70, aeo_readiness_score: 61 },
+      }),
+    ).toMatchObject({ value: '70 · 61', stamp: { at: RUN_AT } });
+  });
+
   it('reads connected sources with their imported day and the shelf leader', () => {
     const rows = channelRows(
       inputs({
@@ -163,7 +187,14 @@ describe('channelRows', () => {
           },
           coverage: { latest_date: '2026-12-01' },
         }) as unknown as ChannelInputs['search'],
-        analytics: loaded({ connected: true, visits: 1, day: '2026-12-02' }),
+        analytics: loaded({
+          connected: true,
+          volume: [
+            { date: '2026-11-30', value: 4 },
+            { date: '2026-12-01', value: null },
+            { date: '2026-12-02', value: 1 },
+          ],
+        }),
         traffic: loaded({
           crawl: { connection: 'awaiting_data', last_processed_at: null },
         }) as unknown as ChannelInputs['traffic'],
@@ -181,7 +212,27 @@ describe('channelRows', () => {
       leader: null,
       stamp: { kind: 'day', verb: 'Imported', day: '2026-12-01' },
     });
-    expect(stateOf(rows, 'referrals')).toMatchObject({ kind: 'live', value: '1 session' });
+    expect(stateOf(rows, 'referrals')).toEqual({
+      kind: 'live',
+      value: '5 sessions',
+      leader: null,
+      stamp: { kind: 'window', days: 3, measured: 2 },
+    });
+    const referrals = (value: number | null) =>
+      stateOf(
+        channelRows(
+          inputs({
+            analytics: loaded({ connected: true, volume: [{ date: '2026-12-02', value }] }),
+          }),
+        ),
+        'referrals',
+      );
+    expect(referrals(null)).toEqual({
+      kind: 'missing',
+      absence: 'unavailable',
+      action: null,
+    });
+    expect(referrals(0)).toMatchObject({ value: '0 sessions' });
     expect(stateOf(rows, 'crawlers')).toEqual({ kind: 'working', label: 'Awaiting data' });
   });
 });

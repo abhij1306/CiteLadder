@@ -2,7 +2,8 @@ import type { Selectable } from 'kysely';
 import type { Database } from '../db/database.ts';
 import type { AuditTasks } from '../generated/db-schema.ts';
 import { record } from '../db/json.ts';
-import { normalizeDomain } from '../analysis/domains.ts';
+import { linkDomain } from '../analysis/domains.ts';
+import { withKnownSources } from '../analysis/unresolved-sources.ts';
 import { withInlineLinks } from '../analysis/inline-citations.ts';
 import { executionFrozenProvenance, modelProvenanceFor } from '../analysis/provenance.ts';
 import { tableCsv } from '../http/table-export.ts';
@@ -68,7 +69,25 @@ const md = (value: unknown) =>
     .replaceAll('|', String.raw`\|`)
     .replaceAll(/[\r\n]/gu, ' ');
 
-type ExportTask = Selectable<AuditTasks>;
+const taskColumns = [
+  'prompt_index',
+  'prompt_text',
+  'repetition',
+  'randomized_position',
+  'logical_engine',
+  'transport_model',
+  'request_snapshot',
+  'provider_route_snapshot',
+  'status',
+  'search_used',
+  'search_events',
+  'score',
+  'citations',
+  'answer_text',
+  'latency_ms',
+  'error_code',
+] as const satisfies readonly (keyof AuditTasks)[];
+type ExportTask = Pick<Selectable<AuditTasks>, (typeof taskColumns)[number]>;
 type ExportAudit = Awaited<ReturnType<typeof authorizedAudit>>;
 function csvExport(tasks: ExportTask[], audit: ExportAudit) {
   return tableCsv(
@@ -106,7 +125,7 @@ function csvExport(tasks: ExportTask[], audit: ExportAudit) {
         citation_count: score.citation_count,
         citation_domains: joined(
           withInlineLinks(array(task.citations).map(record), task.answer_text)
-            .map((value) => scalarText(value.domain) || normalizeDomain(value.url))
+            .map(({ url, domain }) => linkDomain({ url, domain }))
             .filter(Boolean),
         ),
         competitors_mentioned: joined(score.competitors_mentioned),
@@ -138,9 +157,19 @@ function competitorComparison(
     '',
   ];
 }
+const ownedCited = (row: Record<string, unknown>) =>
+  row.owned_cited_count === null
+    ? '—'
+    : `${scalarText(row.owned_cited_count)}/${scalarText(row.citation_repetitions ?? row.repetitions ?? 0)}`;
+
+async function knownSummary(db: Database, audit: ExportAudit) {
+  const row = { audit_id: audit.id, metrics: audit.summary };
+  const [known] = await withKnownSources(db, { workspaceId: audit.workspace_id }, [row]);
+  return known?.metrics;
+}
 async function markdownExport(db: Database, tasks: ExportTask[], audit: ExportAudit) {
   const config = record(audit.configuration),
-    summary = record(audit.summary),
+    summary = record(await knownSummary(db, audit)),
     cost = record(summary.cost);
   const routes = await engineSnapshots(db, audit.workspace_id, [audit.id]);
   const provenance = modelProvenanceFor(routes.get(audit.id) ?? [], config);
@@ -210,7 +239,7 @@ async function markdownExport(db: Database, tasks: ExportTask[], audit: ExportAu
   for (const value of array(summary.per_prompt)) {
     const row = record(value);
     lines.push(
-      `| ${scalarText(row.prompt_index)} | ${md(row.prompt_text)} | ${md(row.theme)} | ${scalarText(row.brand_mentioned_count)}/${scalarText(row.repetitions ?? 0)} | ${scalarText(row.owned_cited_count)}/${scalarText(row.repetitions ?? 0)} | ${pct(row.mention_stability)} |`,
+      `| ${scalarText(row.prompt_index)} | ${md(row.prompt_text)} | ${md(row.theme)} | ${scalarText(row.brand_mentioned_count)}/${scalarText(row.repetitions ?? 0)} | ${ownedCited(row)} | ${pct(row.mention_stability)} |`,
     );
   }
   lines.push('');
@@ -259,7 +288,7 @@ export async function exportAudit(
   const audit = await authorizedAudit(db, workspaceId, auditId);
   const tasks = await db
     .selectFrom('audit_tasks')
-    .selectAll()
+    .select(taskColumns)
     .where('workspace_id', '=', workspaceId)
     .where('audit_id', '=', auditId)
     .orderBy('prompt_index')

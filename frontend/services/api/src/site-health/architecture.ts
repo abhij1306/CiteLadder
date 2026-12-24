@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { sql } from 'kysely';
+import { sql, type RawBuilder } from 'kysely';
 import { readFactsOnce } from './facts-sql.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
@@ -8,7 +8,7 @@ import { record } from '../db/json.ts';
 import { canonicalUrl } from './url-identity.ts';
 import type { ArchitecturePage } from './architecture-model.ts';
 import { architectureOf, type BuiltArchitecture } from './architecture-rules.ts';
-import { landIssueCatalog, prepareIssueCatalog } from './issue-catalog.ts';
+import { landIssueCatalog, persistPageFacts, prepareIssueCatalog } from './issue-catalog.ts';
 import { landIssueStates } from './issue-states.ts';
 import { addArchitectureIssues } from './snapshot.ts';
 import type { SiteTask } from '../queue/task-queue.ts';
@@ -30,6 +30,16 @@ function indexability(outcome: string): boolean | null {
   if (outcome === 'missing') return false;
   return null;
 }
+const placingBlocks = (blocks: RawBuilder<unknown>) => sql`(
+  select jsonb_agg(placed.block order by placed.position)
+  from (
+    select blocks.position, jsonb_strip_nulls(jsonb_build_object(
+      'breadcrumb_items', nullif(blocks.block->'breadcrumb_items', '[]'::jsonb),
+      'is_part_of_url', nullif(blocks.block->'is_part_of_url', '""'::jsonb))) as block
+    from jsonb_array_elements(case when jsonb_typeof(${blocks}) = 'array'
+      then ${blocks} else '[]'::jsonb end) with ordinality as blocks(block, position)
+  ) placed
+  where placed.block <> '{}'::jsonb)`;
 const architectureFacts = readFactsOnce(
   'artifact.normalized_facts',
   (facts) => sql`(
@@ -40,7 +50,8 @@ const architectureFacts = readFactsOnce(
       'canonical_declarations', ${facts}->'canonical_declarations',
       'canonical_url', ${facts}->'canonical_url',
       'extraction', ${facts}->'extraction',
-      'structured_data', ${facts}->'structured_data',
+      'structured_data', jsonb_build_object(
+        'blocks', ${placingBlocks(sql`${facts}->'structured_data'->'blocks'`)}),
       'commerce', case when ${facts}->'commerce' ? 'breadcrumb_links'
         then jsonb_build_object('breadcrumb_links', ${facts}->'commerce'->'breadcrumb_links') end
     )) as fact
@@ -71,6 +82,7 @@ async function architecturePages(db: Database, crawl: Crawl) {
       'url.id',
       'url.normalized_url',
       'analysis.id as analysisId',
+      sql<string>`coalesce(analysis.supersedes_analysis_id, analysis.id)`.as('ownerAnalysisId'),
       'analysis.page_kind',
       'analysis.source_evaluation_ids',
       'artifact.id as artifactId',
@@ -103,7 +115,7 @@ async function architecturePages(db: Database, crawl: Crawl) {
   const selected = rows.slice(0, policy.site_health.architecture.max_pages);
   const owners = new Map(
     selected.flatMap((row) =>
-      (row.source_evaluation_ids ?? []).map((id) => [id, row.analysisId] as const),
+      (row.source_evaluation_ids ?? []).map((id) => [id, row.ownerAnalysisId] as const),
     ),
   );
   const evaluations = owners.size
@@ -139,7 +151,7 @@ async function architecturePages(db: Database, crawl: Crawl) {
         inbound: row.inbound_count,
         outbound: row.outbound_count,
         contentOutbound: row.main_content_outbound_count,
-        indexable: verdicts.get(row.analysisId) ?? null,
+        indexable: verdicts.get(row.ownerAnalysisId) ?? null,
         facts,
       },
     ];
@@ -331,7 +343,9 @@ export async function runArchitecture(ctx: SiteTaskContext, claimed: SiteTask) {
     (await landArchitecture(ctx, claimed, scope.crawl));
   const catalog = landed ? await prepareIssueCatalog(ctx.db, scope.crawl) : null;
   await runInTransaction(ctx, claimed, async (trx, crawl) => {
-    if (catalog) await landIssueCatalog(trx, crawl, catalog);
+    if (!catalog) return;
+    await landIssueCatalog(trx, crawl, catalog);
+    await persistPageFacts(trx, crawl);
   });
 }
 
@@ -347,6 +361,6 @@ function buildOf(ctx: SiteTaskContext, input: ArchitectureInput) {
     : computeOffThread<BuiltArchitecture>(
         new URL('./architecture-thread.ts', import.meta.url),
         build,
-        { memoryMb, signal: ctx.signal },
+        { memoryMb, timeoutMs: ctx.settings.compute.timeoutMs, signal: ctx.signal },
       );
 }

@@ -3,7 +3,7 @@ import { observedCompetitorSchema } from '@citeladder/contracts/visibility';
 import type { Selectable } from 'kysely';
 import { z } from 'zod';
 
-import { domainMatches } from '../analysis/domains.ts';
+import { domainIn } from '../analysis/domains.ts';
 import { lockSuggestions, suggestionRows } from '../analysis/observed-competitors.ts';
 import { policy } from '../config.ts';
 import { inTransaction, type Database } from '../db/database.ts';
@@ -23,6 +23,7 @@ const {
   status_pending: PENDING,
   status_accepted: ACCEPTED,
   status_rejected: REJECTED,
+  excluded_research_domains,
 } = policy.audits.observed_competitors;
 const ids = z.array(z.string());
 const strings = z.array(z.string());
@@ -59,12 +60,11 @@ const keyOf = (row: Pick<Row, 'kind' | 'domain' | 'name_key'>) =>
 
 type RosterRow = { name: string; aliases: unknown; domains: unknown };
 
-function tracks(row: RosterRow, candidate: Pick<Row, 'name' | 'domain'>): boolean {
-  const { domain } = candidate;
-  return (
-    isTracked(candidate.name, [{ name: row.name, aliases: strings.parse(row.aliases) }]) ||
-    (domain !== null && strings.parse(row.domains).some((own) => domainMatches(domain, own)))
-  );
+function trackerOf(row: RosterRow) {
+  const names = [{ name: row.name, aliases: strings.parse(row.aliases) }];
+  const domains = strings.parse(row.domains);
+  return ({ name, domain }: Pick<Row, 'name' | 'domain'>) =>
+    isTracked(name, names) || (domain !== null && domainIn(domain, domains));
 }
 
 export async function listSuggestions(db: Database, scope: ProjectScope): Promise<Suggestion[]> {
@@ -84,8 +84,10 @@ export async function listSuggestions(db: Database, scope: ProjectScope): Promis
   ]);
   const latest = new Map<string, Row>();
   for (const row of rows) if (!latest.has(keyOf(row))) latest.set(keyOf(row), row);
+  const trackers = roster.map(trackerOf);
   return [...latest.values()]
-    .filter((row) => !roster.some((competitor) => tracks(competitor, row)))
+    .filter((row) => !(row.domain && domainIn(row.domain, excluded_research_domains)))
+    .filter((row) => !trackers.some((tracks) => tracks(row)))
     .sort(
       (a, b) =>
         b.prompt_count - a.prompt_count ||
@@ -146,7 +148,7 @@ export function acceptSuggestion(
       .orderBy('id')
       .execute();
     const competitor =
-      competitors.find((row) => tracks(row, candidate)) ??
+      competitors.find((row) => trackerOf(row)(candidate)) ??
       (await insertCompetitor(trx, {
         scope: decision,
         tracked: competitors.length,

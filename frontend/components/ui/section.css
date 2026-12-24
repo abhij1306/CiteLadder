@@ -92,6 +92,7 @@
   white-space: nowrap;
   &::before {
     content: '';
+    height: 100%;
   }
 }
 
@@ -101,6 +102,10 @@
   margin-top: calc(var(--panel-top) * -1 * var(--spacing-panel-inset));
   margin-bottom: calc(var(--panel-bottom) * -1 * var(--spacing-panel-inset));
   border-top: calc((1 - var(--panel-top)) * var(--rule-width)) solid var(--color-rule);
+}
+
+[data-bleed]:has(> [data-data-table-frame] thead) {
+  border-top-width: 0;
 }
 
 [data-bleed-rows] > * {
@@ -114,7 +119,7 @@
 }
 
 :root:not([data-public-surface]) [data-bleed-rows] > [data-notice-tone] {
-  padding-block: var(--spacing-row-inset);
+  padding: var(--spacing-row-inset) var(--spacing-panel-inset);
 }
 
 [data-bleed] .table-frame tr > :first-child {

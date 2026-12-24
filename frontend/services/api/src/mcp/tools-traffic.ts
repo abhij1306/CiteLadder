@@ -194,10 +194,10 @@ export const trafficTools = {
   read_performance: projectTool({
     title: 'Read search performance',
     description:
-      "Read the site's organic search performance from Search Console and GA4: clicks, impressions, CTR, position, sessions and key events, with a series and an optional comparison. Pass dimension for rows by query, page, country, device or day.",
+      'Read organic search performance from Search Console and GA4: clicks, impressions, CTR, position, sessions and key events, in total, over time or by dimension. For all GA4 traffic use read_web_analytics; for queries by page, read_query_evidence.',
     notes: [
       `The range defaults to ${policy.traffic.PERFORMANCE_DEFAULT_RANGE}, all imported data; most custom windows have no saved snapshot, so prefer the preset ranges.`,
-      'Use read_query_evidence for queries matched to crawled pages and read_ai_referrals for traffic from AI assistants.',
+      'Use read_ai_referrals for traffic from AI assistants.',
     ],
     schema: z.strictObject({
       ...project,

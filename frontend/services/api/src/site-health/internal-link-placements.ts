@@ -1,6 +1,7 @@
 import type { InternalLinkPage, InternalLinkPlacement } from '@citeladder/contracts/site-health';
 
 import { policy } from '../config.ts';
+import { indexOfLinear } from '../text-order.ts';
 
 const limits = policy.internal_links;
 const stopSets = new Map<string, ReadonlySet<string>>(
@@ -27,7 +28,7 @@ function proseRanges(text: string, headings: string[]) {
   let cursor = 0;
   for (const heading of headings) {
     if (!heading.trim()) continue;
-    const index = text.indexOf(heading, cursor);
+    const index = indexOfLinear(text, heading, cursor);
     if (index < 0) continue;
     ranges.push({ start: cursor, end: index });
     cursor = index + heading.length;
@@ -106,15 +107,14 @@ export function acceptsAnchor(anchor: string, names: ReadonlySet<string>, rules:
 }
 
 const escaped = (value: string) => value.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
-const queryPattern = (query: string) =>
-  new RegExp(
-    `(?<![\\p{L}\\p{N}])${query
-      .trim()
-      .split(/\s+/u)
-      .map(escaped)
-      .join(String.raw`\s+`)}(?![\\p{L}\\p{N}])`,
-    'iu',
-  );
+function queryPattern(query: string) {
+  const words = query
+    .trim()
+    .split(/\s+/u)
+    .map(escaped)
+    .join(String.raw`\s+`);
+  return new RegExp(String.raw`(?<![\p{L}\p{N}])${words}(?![\p{L}\p{N}])`, 'iu');
+}
 
 function queryPlacements(
   passages: SourcePassages,

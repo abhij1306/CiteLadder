@@ -79,38 +79,6 @@ async function audit(
   return page;
 }
 
-async function notFound(seed: SiteSeed, siteUrlId: string) {
-  const taskId = await fixtures.task(seed, 'analyze');
-  await db
-    .updateTable('site_crawl_tasks')
-    .set({ status: 'failed', error_code: 'http_4xx', site_url_id: siteUrlId })
-    .where('id', '=', taskId)
-    .execute();
-  const attemptId = randomUUID();
-  await db
-    .insertInto('site_fetch_attempts')
-    .values({
-      id: attemptId,
-      task_id: taskId,
-      crawl_id: seed.crawlId,
-      workspace_id: seed.workspaceId,
-      attempt_number: 1,
-      request_ordinal: 0,
-      method: 'GET',
-      target_host: 'example.test',
-      outcome: 'error',
-      error_code: 'http_4xx',
-      status_code: 404,
-      acquisition_transport: 'recorded',
-      acquisition_trigger: 'fixture',
-      impersonation_profile: '',
-      acquisition_policy_version: 'fixture',
-      created_at: new Date(),
-    })
-    .execute();
-  return attemptId;
-}
-
 async function states(seed: SiteSeed) {
   const rows = await db
     .selectFrom('site_issue_states')
@@ -246,7 +214,7 @@ describe('issue state and trend', () => {
     await land(full);
 
     const rerun = await crawlAt(seed, minutes(10), true);
-    const attemptId = await notFound(rerun, page.id);
+    const { attemptId } = await fixtures.failedPage(rerun, page.id, 404);
     await land(rerun);
     expect(await states(seed)).toEqual({
       [SITEMAP]: 'page_unavailable',

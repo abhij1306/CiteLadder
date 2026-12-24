@@ -75,6 +75,8 @@ export const performanceWindowSchema = responseObject({
   series: performanceSeriesSchema,
 });
 
+const oversizedWindowSchema = responseObject({ start: z.string(), end: z.string() });
+
 const performanceCoverageSchema = responseObject({
   earliest_date: z.string().nullable(),
   latest_date: z.string().nullable(),
@@ -87,6 +89,7 @@ const performanceCoverageSchema = responseObject({
       ),
     )
     .default({}),
+  oversized_window: oversizedWindowSchema.nullable().default(null),
 });
 
 const performanceDimensionCountsSchema = responseObject({
@@ -171,6 +174,7 @@ export type PerformanceRangeTaskStatus = z.infer<typeof performanceRangeTaskStat
 export const performanceRangeTaskSchema = responseObject({
   task_id: uuid(),
   status: performanceRangeTaskStatusSchema,
+  failure_reason: z.enum(['too_large']).nullable().default(null),
   window_start: z.string(),
   window_end: z.string(),
 });

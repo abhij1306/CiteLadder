@@ -113,8 +113,9 @@ export function storeApi(
       ? new Response('{}', { status: 404 })
       : new Response(JSON.stringify(body), { status: 200 });
   };
-  const fetch = vi.fn((input: string | URL | Request, init?: RequestInit) =>
-    Promise.resolve(respond(input, init)),
-  );
+  const fetch = vi.fn((input: string | URL | Request, init?: RequestInit) => {
+    init?.signal?.throwIfAborted();
+    return Promise.resolve(respond(input, init));
+  });
   return { fetch, calls, io: { fetch: fetch as typeof globalThis.fetch, sleep: async () => {} } };
 }

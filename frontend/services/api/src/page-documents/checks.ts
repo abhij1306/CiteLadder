@@ -1,6 +1,9 @@
 import { policy } from '../config.ts';
 import { factSettings } from '../site-health/analysis/facts.ts';
-import { analyzePageAsync, extractFactsAsync } from '../site-health/analysis/off-thread.ts';
+import {
+  interactiveAnalysisAsync,
+  interactiveFactsAsync,
+} from '../site-health/analysis/off-thread.ts';
 import type { RuleEvaluation } from '../site-health/analysis/rules.ts';
 import type { FetchedPage } from '../safe-fetch.ts';
 
@@ -28,9 +31,9 @@ export async function pageLocalChecks(
   page: FetchedPage,
   fetched: { at: Date; latencyMs: number },
 ): Promise<{ pageKind: string; checks: PageCheck[] }> {
-  const facts = await extractFactsAsync(
-    page.body,
-    {
+  const facts = await interactiveFactsAsync({
+    body: page.body,
+    delivery: {
       finalUrl: page.url,
       contentType: page.contentType,
       charset: page.charset,
@@ -42,9 +45,9 @@ export async function pageLocalChecks(
       wireBytes: page.wireBytes,
       decodedBytes: page.body.length,
     },
-    factSettings(),
-  );
-  const result = await analyzePageAsync(facts, {
+    settings: factSettings(),
+  });
+  const result = await interactiveAnalysisAsync(facts, {
     sitemapMember: false,
     siteFacts: null,
     auditTime: fetched.at.toISOString(),

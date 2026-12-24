@@ -65,6 +65,21 @@ describe('loadConfig', () => {
       expect(() => loadConfig({ APP_ENV: 'test', JEV_BASE_URL: baseUrl })).toThrow(ConfigError);
     expect(() => loadConfig({ APP_ENV: 'test', JEV_TIMEOUT_SECONDS: '61' })).toThrow(ConfigError);
   });
+  it('reads only the variable a setting names, because reading the process environment is slow', () => {
+    const read: string[] = [];
+    const env = new Proxy<Record<string, string>>(
+      { OTHER_ONE: '1', abuse_competitor_host_check_limit: '7', OTHER_TWO: '2' },
+      {
+        get: (target, name) => {
+          read.push(String(name));
+          return target[String(name)];
+        },
+      },
+    );
+    expect(resolveSettingSpec(policy.abuse.competitor_host_check_limit, env)).toBe(7);
+    expect(new Set(read)).toEqual(new Set(['abuse_competitor_host_check_limit']));
+  });
+
   it('resolves native abuse budgets with case-insensitive aliases and positive integer bounds', () => {
     const spec = policy.abuse.site_health_full_crawl_limit;
     expect(resolveSettingSpec(spec, { abuse_site_health_full_crawl_limit: '7' })).toBe(7);

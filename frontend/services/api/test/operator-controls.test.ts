@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { setAcquisitionControl, acquisitionDomain } from '../src/web-evidence/control.ts';
 import { authorizeAcquisition } from '../src/web-evidence/acquisition.ts';
 import { sql } from 'kysely';
 import { setLogSink } from '../src/logging.ts';
-import { Fixtures, testDatabase } from './support.ts';
+import { databaseFaultRetrySeconds, withTaskCalls } from '../src/queue/task-calls.ts';
+import { databaseFault, Fixtures, testDatabase } from './support.ts';
 
 const db = testDatabase(),
   fixtures = new Fixtures(db);
@@ -102,4 +104,25 @@ it('fails closed and logs why when the operator stop list cannot be read', async
   expect(records.filter((entry) => entry.event === 'web_acquisition_control_unreadable')).toEqual([
     expect.objectContaining({ level: 'warning', error_class: expect.any(String) }),
   ]);
+});
+
+it('tells a stop list our database could not serve from one that says stop', async () => {
+  const at = new Date();
+  const wait = async (code: string) => {
+    const down = db.withPlugin({
+      transformQuery: () => {
+        throw databaseFault(code);
+      },
+      transformResult: async (args) => args.result,
+    });
+    const refused = await authorizeAcquisition(down, new URL('https://other.test')).catch(
+      (error: unknown) => error,
+    );
+    expect(refused).toMatchObject({ code: 'acquisition_unavailable' });
+    return withTaskCalls(randomUUID(), async () =>
+      databaseFaultRetrySeconds(refused, { since: at, at }),
+    );
+  };
+  expect(await wait('57P01')).toBe(30);
+  expect(await wait('42P01')).toBeNull();
 });

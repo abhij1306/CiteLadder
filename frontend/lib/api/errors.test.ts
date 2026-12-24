@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { ApiError, humanizeApiError, httpErrorStatus, isTimeoutError } from './errors';
+import { ApiError, humanizeApiError, httpErrorStatus, isRefusal, isTimeoutError } from './errors';
 
 describe('ApiError', () => {
   it('carries the envelope code / retryable classification when given', () => {
@@ -95,5 +95,18 @@ describe('isTimeoutError', () => {
     expect(isTimeoutError(new DOMException('The operation timed out.', 'TimeoutError'))).toBe(true);
     expect(isTimeoutError(new DOMException('Aborted', 'AbortError'))).toBe(false);
     expect(isTimeoutError(new Error('nope'))).toBe(false);
+  });
+});
+
+describe('isRefusal', () => {
+  it.each([
+    [403, undefined, true],
+    [404, true, true],
+    [409, undefined, true],
+    [409, true, false],
+    [429, undefined, false],
+    [503, false, false],
+  ])('status %s, retryable %s: %s', (status, retryable, refused) => {
+    expect(isRefusal(new ApiError({ message: 'No', status, body: '', retryable }))).toBe(refused);
   });
 });

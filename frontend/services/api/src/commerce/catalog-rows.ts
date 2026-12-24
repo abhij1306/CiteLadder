@@ -1,10 +1,13 @@
+import type { ApiErrorCode } from '@citeladder/contracts/error-codes';
 import { z } from 'zod';
 
 import { policy } from '../config.ts';
 import { fitsIndexKey } from '../db/index-key.ts';
 import { ApiError } from '../errors.ts';
 import { canonicalUrl } from '../site-health/url-identity.ts';
+import { MarkupLimitError } from '../web-evidence/html.ts';
 import { categoryKey, isCategoryName } from './projection-facts.ts';
+import { boundedText } from './shelf-parsing.ts';
 
 const limits = policy.commerce.catalog_sources;
 
@@ -52,8 +55,8 @@ export type CatalogItem =
 
 export class RowError extends Error {}
 
-export function refuse(message: string): never {
-  throw new ApiError(422, message, { code: 'commerce_invalid' });
+export function refuse(message: string, code: ApiErrorCode = 'commerce_invalid'): never {
+  throw new ApiError(422, message, { code });
 }
 
 export const text = (value: unknown): string => {
@@ -68,7 +71,7 @@ export function parsePrice(value: string): { amount: number; currency: string } 
   );
   if (!match)
     throw new RowError(
-      `Price "${value.slice(0, 40)}" is not a number with an optional currency code`,
+      `Price "${boundedText(value, 40)}" is not a number with an optional currency code`,
     );
   const [, before, number, after] = match;
   if (before && after && before !== after) throw new RowError('Price names two currencies');
@@ -94,6 +97,9 @@ export function pathsOf(values: readonly string[]): CategoryPath[] {
   const paths = new Map<string, CategoryPath>();
   for (const path of values.map(categoryPath))
     if (path.length) paths.set(path.map(categoryKey).join(' > '), path);
+  const names = new Set([...paths.values()].flat().map(categoryKey));
+  if (names.size > limits.product_category_max)
+    throw new RowError(`The product lists more than ${limits.product_category_max} categories`);
   return [...paths.values()];
 }
 
@@ -110,28 +116,40 @@ export function validValues(values: Record<string, unknown>): CatalogValues {
   return url ? { ...parsed.data, canonical_url: canonicalUrl(url) ?? url } : parsed.data;
 }
 
+const tooLong = ({ title, sku, gtin, url }: CatalogVariant) =>
+  [title, sku, gtin, url].some((value) => value.length > limits.variant_text_max_chars);
+
 export function rowItem(
   rowNumber: number,
   build: () => Omit<Extract<CatalogItem, { kind: 'item' }>, 'kind' | 'row_number'>,
 ): CatalogItem {
   try {
-    return { kind: 'item', row_number: rowNumber, ...build() };
+    const item = build();
+    if (item.variants.some(tooLong))
+      throw new RowError(
+        `A variant has a title, SKU, GTIN or link of more than ${limits.variant_text_max_chars} characters`,
+      );
+    return { kind: 'item', row_number: rowNumber, ...item };
   } catch (error) {
-    if (!(error instanceof RowError)) throw error;
+    if (!(error instanceof RowError || error instanceof MarkupLimitError)) throw error;
     return { kind: 'rejected', row_number: rowNumber, detail: error.message.slice(0, 500) };
   }
 }
 
+export const refuseRows = (): never =>
+  refuse(`The file has more than ${policy.commerce.import_max_rows} products`, 'catalog_too_large');
+
+export const refuseEmpty = (): never => refuse('No products were found to import', 'catalog_empty');
+
 export function boundedRows<T>(rows: T[]): T[] {
-  if (!rows.length) refuse('The file has no products');
-  if (rows.length > policy.commerce.import_max_rows)
-    refuse(`The file has more than ${policy.commerce.import_max_rows} products`);
+  if (!rows.length) refuseEmpty();
+  if (rows.length > policy.commerce.import_max_rows) refuseRows();
   return rows;
 }
 
 export function priceSpan(prices: readonly number[]) {
   if (!prices.length) return { price: undefined, price_max: undefined };
-  const low = Math.min(...prices);
-  const high = Math.max(...prices);
+  const low = prices.reduce((a, b) => Math.min(a, b));
+  const high = prices.reduce((a, b) => Math.max(a, b));
   return { price: low, price_max: high === low ? undefined : high };
 }

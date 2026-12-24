@@ -190,6 +190,7 @@ export const quality = {
   topic_instructions:
     "Which topic is `candidate.question` mainly about: the kind of product or service it asks for options of? A question about a single item belongs to that item's topic, not to a bundle, package or accessory topic the item could be part of.",
   topic_refile_at: 0.6,
+  topic_options_max: 100,
   core_noul_questions: {
     names_a_business: {
       instructions:

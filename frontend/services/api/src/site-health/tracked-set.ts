@@ -10,21 +10,24 @@
  */
 import { sql } from 'kysely';
 import { policy } from '../config.ts';
+import { forEachYielding } from '../event-loop.ts';
 import type { Database } from '../db/database.ts';
 import { record } from '../db/json.ts';
 import { compareText } from '../text-order.ts';
 import { joinTrackedSet, upsertSiteUrls } from './admission-writes.ts';
 import type { Candidate } from './frontier.ts';
-import type { Crawl } from './site-task.ts';
-import { hostTwinHash } from './url-identity.ts';
+import { mergeCrawlConfiguration, type Crawl } from './site-task.ts';
+import { hostTwin, hostTwinHash } from './url-identity.ts';
 
 export const trackedOrder = (a: Pick<Candidate, 'priority' | 'hash'>, b: typeof a) =>
   b.priority - a.priority || compareText(a.hash, b.hash);
 
-export function orderedUnique(candidates: Candidate[]) {
+const twinOf = (item: Candidate) => hostTwinHash(item.url);
+
+export function orderedUnique(candidates: Candidate[], twinHash = twinOf) {
   const unique = new Map<string, Candidate>();
   for (const item of candidates.toSorted(trackedOrder)) {
-    const twin = hostTwinHash(item.url);
+    const twin = twinHash(item);
     if (!unique.has(item.hash) && !(twin && unique.has(twin))) unique.set(item.hash, item);
   }
   return [...unique.values()];
@@ -39,8 +42,25 @@ const shareOf = (kind: string) => SHARE_BY_KIND.get(kind) ?? KINDS.other.tracked
 type Lane = { head: Candidate; rest: Iterator<Candidate>; share: number; taken: number };
 const due = (lane: Lane) => (lane.taken + 1) / lane.share;
 
-export function trackedFillOrder(candidates: Candidate[]) {
-  const eligible = orderedUnique(candidates).filter((item) => item.disposition === 'analyze');
+export async function listedFillOrder(candidates: Candidate[], signal: AbortSignal) {
+  const hosts = new Set<string>();
+  const readHost = (item: Candidate) => {
+    hosts.add(new URL(item.url).hostname);
+  };
+  await forEachYielding(candidates, readHost, signal);
+  const twins = new Map<string, string | null>();
+  const readTwin = (item: Candidate) => {
+    if (hosts.has(hostTwin(new URL(item.url).hostname))) twins.set(item.hash, twinOf(item));
+  };
+  if ([...hosts].some((host) => hosts.has(hostTwin(host))))
+    await forEachYielding(candidates, readTwin, signal);
+  return trackedFillOrder(candidates, (item) => twins.get(item.hash) ?? null);
+}
+
+function trackedFillOrder(candidates: Candidate[], twinHash = twinOf) {
+  const eligible = orderedUnique(candidates, twinHash).filter(
+    (item) => item.disposition === 'analyze',
+  );
   const lanes: Lane[] = [...Map.groupBy(eligible, (item) => item.valueKind)].flatMap(
     ([kind, items]) => {
       const rest = items.values();
@@ -78,6 +98,18 @@ function trackedTarget(crawl: Crawl) {
   );
 }
 
+export const limitedByAllowance = (crawl: Pick<Crawl, 'configuration'>) =>
+  record(crawl.configuration).allowance_page_limit !== undefined;
+
+function awaitsAllowanceNote(crawl: Pick<Crawl, 'configuration'>) {
+  const { allowance_left_out: leftOut, allowance_reached: reached } = record(crawl.configuration);
+  return limitedByAllowance(crawl) && leftOut === undefined && reached !== true;
+}
+
+export async function trackingEnded(trx: Database, crawl: Crawl) {
+  return !awaitsAllowanceNote(crawl) && (await trackedRoom(trx, crawl)) <= 0;
+}
+
 async function trackedPages(trx: Database, crawl: Crawl, hashes: string[]) {
   const active = await trx
     .selectFrom('monitored_site_urls')
@@ -113,9 +145,12 @@ export async function joinInFillOrder(trx: Database, crawl: Crawl, ordered: Cand
     crawl,
     ordered.map((item) => item.hash),
   );
-  const room = trackedTarget(crawl) - tracked.active;
-  if (room <= 0) return [];
-  const picked = ordered.filter((item) => !tracked.hashes.has(item.hash)).slice(0, room);
+  const room = Math.max(0, trackedTarget(crawl) - tracked.active);
+  const untracked = ordered.filter((item) => !tracked.hashes.has(item.hash));
+  const planRoom = Number(record(crawl.configuration).monitored_url_limit) - tracked.active;
+  if (awaitsAllowanceNote(crawl) && Math.min(untracked.length, planRoom) > room)
+    await mergeCrawlConfiguration(trx, crawl, { allowance_reached: true });
+  const picked = untracked.slice(0, room);
   if (!picked.length) return [];
   const ids = await upsertSiteUrls(trx, crawl, picked);
   const joined = new Set(
@@ -131,6 +166,6 @@ export async function joinInFillOrder(trx: Database, crawl: Crawl, ordered: Cand
   });
 }
 
-export async function trackedRoom(trx: Database, crawl: Crawl) {
+async function trackedRoom(trx: Database, crawl: Crawl) {
   return trackedTarget(crawl) - (await trackedPages(trx, crawl, [])).active;
 }

@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { ContentMarkdown } from './markdown';
-import { leavesForUnknownHost, linkHost, safeUrlTransform } from './safe-url';
+import { leavesTrustedLinks, linkHost, safeUrlTransform } from './safe-url';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -20,32 +20,39 @@ describe('linkHost', () => {
   });
 });
 
-describe('leavesForUnknownHost', () => {
-  const known = ['acme.com', 'news.example'];
+describe('leavesTrustedLinks', () => {
+  const known = { hosts: ['acme.com'], urls: ['https://news.example/story?id=1'] };
 
   it('lets known hosts and their subdomains, app paths and inert links open directly', () => {
-    expect(leavesForUnknownHost('https://acme.com/pricing', known)).toBe(false);
-    expect(leavesForUnknownHost('https://www.acme.com/', known)).toBe(false);
-    expect(leavesForUnknownHost('https://blog.acme.com/post', known)).toBe(false);
-    expect(leavesForUnknownHost('https://news.example/story', known)).toBe(false);
-    expect(leavesForUnknownHost('/agent/chats', known)).toBe(false);
-    expect(leavesForUnknownHost('#user-content-fn-1', known)).toBe(false);
-    expect(leavesForUnknownHost('', known)).toBe(false);
+    expect(leavesTrustedLinks('https://acme.com/pricing', known)).toBe(false);
+    expect(leavesTrustedLinks('https://www.acme.com/', known)).toBe(false);
+    expect(leavesTrustedLinks('https://blog.acme.com/post', known)).toBe(false);
+    expect(leavesTrustedLinks('https://news.example/story?id=1', known)).toBe(false);
+    expect(leavesTrustedLinks('/agent/chats', known)).toBe(false);
+    expect(leavesTrustedLinks('#user-content-fn-1', known)).toBe(false);
+    expect(leavesTrustedLinks('', known)).toBe(false);
   });
 
   it('asks before any other host, look-alike hosts and mail links', () => {
-    expect(leavesForUnknownHost('https://evil.example/?data=secret', known)).toBe(true);
-    expect(leavesForUnknownHost('https://acme.com.evil.example/', known)).toBe(true);
-    expect(leavesForUnknownHost('https://notacme.com/', known)).toBe(true);
-    expect(leavesForUnknownHost('https://acme.com@evil.example/', known)).toBe(true);
-    expect(leavesForUnknownHost('mailto:x@acme.com?body=secret', known)).toBe(true);
+    expect(leavesTrustedLinks('https://evil.example/?data=secret', known)).toBe(true);
+    expect(leavesTrustedLinks('https://acme.com.evil.example/', known)).toBe(true);
+    expect(leavesTrustedLinks('https://notacme.com/', known)).toBe(true);
+    expect(leavesTrustedLinks('https://acme.com@evil.example/', known)).toBe(true);
+    expect(leavesTrustedLinks('mailto:x@acme.com?body=secret', known)).toBe(true);
+  });
+
+  it('asks before any address on a source host that is not the source itself', () => {
+    expect(leavesTrustedLinks('https://news.example/story?id=1&more=2', known)).toBe(true);
+    expect(leavesTrustedLinks('https://news.example/story?id=1#more', known)).toBe(true);
+    expect(leavesTrustedLinks('https://news.example/', known)).toBe(true);
+    expect(leavesTrustedLinks('https://www.news.example/story?id=1', known)).toBe(true);
   });
 
   it('judges a path the browser reads as another host by that host', () => {
     const app = 'https://app.citeladder.example';
-    expect(leavesForUnknownHost('/\\evil.example/path?d=1', known, app)).toBe(true);
-    expect(leavesForUnknownHost('/agent/chats', known, app)).toBe(false);
-    expect(leavesForUnknownHost('https://app.citeladder.example/agent', known, app)).toBe(false);
+    expect(leavesTrustedLinks('/\\evil.example/path?d=1', known, app)).toBe(true);
+    expect(leavesTrustedLinks('/agent/chats', known, app)).toBe(false);
+    expect(leavesTrustedLinks('https://app.citeladder.example/agent', known, app)).toBe(false);
   });
 });
 
@@ -160,7 +167,7 @@ describe('ContentMarkdown', () => {
     render(
       <ContentMarkdown
         markdown={'[Pricing](https://acme.com/pricing)'}
-        knownHosts={['acme.com']}
+        trustedLinks={{ hosts: ['acme.com'], urls: [] }}
       />,
     );
     const link = screen.getByRole('link', { name: 'Pricing' });
@@ -174,7 +181,12 @@ describe('ContentMarkdown', () => {
   it('confirms a link to an unknown host, showing its full address, before opening it', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     const url = 'https://evil.example/collect?brand=Acme&notes=private';
-    render(<ContentMarkdown markdown={`[See more](${url})`} knownHosts={['acme.com']} />);
+    render(
+      <ContentMarkdown
+        markdown={`[See more](${url})`}
+        trustedLinks={{ hosts: ['acme.com'], urls: [] }}
+      />,
+    );
 
     expect(fireEvent.click(screen.getByRole('link', { name: 'See more' }))).toBe(false);
     const dialog = screen.getByRole('dialog', { name: 'Leave CiteLadder?' });
@@ -189,7 +201,10 @@ describe('ContentMarkdown', () => {
   it('opens nothing when the leave confirm is cancelled, including after a middle click', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     render(
-      <ContentMarkdown markdown={'[x](https://evil.example/?q=1)'} knownHosts={['acme.com']} />,
+      <ContentMarkdown
+        markdown={'[x](https://evil.example/?q=1)'}
+        trustedLinks={{ hosts: ['acme.com'], urls: [] }}
+      />,
     );
 
     expect(fireEvent(screen.getByRole('link', { name: 'x' }), auxClick())).toBe(false);

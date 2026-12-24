@@ -9,6 +9,7 @@
 import type { Database } from '../db/database.ts';
 import { record } from '../db/json.ts';
 import {
+  projectWebsiteRoot,
   robotsDecisionSchema,
   type CrawlAdmission,
   type RobotsDecision,
@@ -38,6 +39,15 @@ export async function crawlRequest(
   const latest = await dashboardCrawl(db, workspaceId, projectId, null);
   const frozen = record(latest?.configuration);
   if (frozen.robots !== 'ignore') return { project_id: projectId, robots: 'respect' };
+  const { website_url: website } = await db
+    .selectFrom('projects')
+    .select('website_url')
+    .where('workspace_id', '=', workspaceId)
+    .where('id', '=', projectId)
+    .forNoKeyUpdate()
+    .executeTakeFirstOrThrow();
+  if (projectWebsiteRoot(website).domain !== projectWebsiteRoot(latest?.root_url ?? '').domain)
+    return { project_id: projectId, robots: 'respect' };
   return {
     project_id: projectId,
     robots: 'ignore',

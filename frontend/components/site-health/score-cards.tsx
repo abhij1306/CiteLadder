@@ -139,17 +139,13 @@ export function AeoScoreCard({
   );
 }
 
-export function WebFundamentalsScoreCard({
-  data,
-  actions,
-}: Readonly<{ data: SiteHealthOverview; actions?: ReactNode }>) {
+export function WebFundamentalsScoreCard({ data }: Readonly<{ data: SiteHealthOverview }>) {
   return (
     <ScoreCard
       title="Web fundamentals"
       score={data.web_fundamentals_score}
       state={data.web_fundamentals_state}
       rows={data.web_fundamentals.areas.map(areaRow)}
-      actions={actions}
     />
   );
 }
@@ -160,10 +156,7 @@ const SEVERITIES = [
   { key: 'low', label: 'Low', tone: 'ink' },
 ] as const;
 
-export function SeverityCard({
-  data,
-  actions,
-}: Readonly<{ data: SiteHealthOverview; actions?: ReactNode }>) {
+export function SeverityCard({ data }: Readonly<{ data: SiteHealthOverview }>) {
   const severities = SEVERITIES.map((severity) => ({
     ...severity,
     count: severityCount(data.severity_counts, severity.key),
@@ -178,7 +171,7 @@ export function SeverityCard({
     tone: 'ink',
   });
   return (
-    <TitledSection title="Issues by severity" actions={actions}>
+    <TitledSection title="Issues by severity">
       <Stack gap="item">
         <Text variant="figure">{formatCount(data.issue_count)}</Text>
         <BarRows

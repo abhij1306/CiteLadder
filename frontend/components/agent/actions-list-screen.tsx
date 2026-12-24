@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocation } from 'react-router-dom';
@@ -23,10 +24,12 @@ import { listJumpSchema, type ListJump } from '@/lib/agent/action-crumbs';
 import type { ActionStatus, ActionTree } from '@/lib/api/actions';
 import { formatCount } from '@/lib/format';
 import { useProjectScope } from '@/lib/project/active-project-scope';
+import { useWorkspaceCapability } from '@/lib/project/project-context';
 import type { ActionGoal } from '@citeladder/contracts/actions';
 
 export function ActionsScreen() {
   const scope = useProjectScope();
+  const mayWrite = useWorkspaceCapability('write');
   const view = useActionFilters();
   const location = useLocation();
   const lead: ActionStatus = view.statuses.includes('open') ? 'open' : (view.statuses[0] ?? 'open');
@@ -69,26 +72,33 @@ export function ActionsScreen() {
   return (
     <ActionsPageContext value={{ scope, view, levels, selection }}>
       <ReportPage
-        filters={actionsToolbar({ scope, view, newCount: counts?.open, create: !neverHad })}
+        filters={actionsToolbar({
+          scope,
+          view,
+          newCount: counts?.open,
+          create: !neverHad,
+          mayWrite,
+        })}
       >
         {neverHad ? (
           <StateBlock
             kind="empty"
             icon={ListChecks}
             heading="No actions yet"
-            action={<CreateMenu />}
+            action={mayWrite ? <CreateMenu /> : undefined}
           />
         ) : (
           <>
-            <GoalStrip goals={primary.data?.goals} failed={primary.isError} onJump={jump} />
+            <StaleNotice read={primary} subject="the actions" />
+            <GoalStrip goals={primary.data?.goals} failed={isUnread(primary)} onJump={jump} />
             <Section>
               <SectionContent>
-                {view.statuses.map((status) => (
+                {(primary.isPending ? [lead] : view.statuses).map((status) => (
                   <StatusSection key={status} status={status} count={counts?.[status]} />
                 ))}
               </SectionContent>
             </Section>
-            <BulkBar />
+            {mayWrite ? <BulkBar /> : null}
           </>
         )}
       </ReportPage>

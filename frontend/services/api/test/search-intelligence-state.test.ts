@@ -13,6 +13,7 @@ import { ProviderError } from '../src/providers/errors.ts';
 import { reconcileResearch } from '../src/search-intelligence/maintenance.ts';
 import { pageEstimateMicrousd } from '../src/search-intelligence/requests.ts';
 import { policy } from '../src/config.ts';
+import { recordingRows } from './query-rows.ts';
 import { testDatabase } from './support.ts';
 import { VisibilityFixtures } from './visibility-fixtures.ts';
 
@@ -23,8 +24,8 @@ afterAll(async () => {
   await fixtures.cleanup();
   await db.destroy();
 });
-async function run(depth = 2) {
-  const t = await fixtures.tenant({ websiteUrl: 'https://www.example.com' }),
+async function run(depth = 2, site: { websiteUrl?: string; scope?: string } = {}) {
+  const t = await fixtures.tenant({ websiteUrl: site.websiteUrl ?? 'https://www.example.com' }),
     at = new Date(),
     connectionId = randomUUID();
   await db
@@ -56,7 +57,10 @@ async function run(depth = 2) {
     scope,
     t.userId,
     'review',
-    reviewBody.parse({ datasets: [{ kind: 'ranking_keywords', depth }] }),
+    reviewBody.parse({
+      research_scope: site.scope,
+      datasets: [{ kind: 'ranking_keywords', depth }],
+    }),
     key,
   );
   await confirmRun(db, scope, review.id);
@@ -333,6 +337,73 @@ describe('durable paid acquisition boundaries', () => {
       status: 'failed',
       error_code: 'normalization_failed',
       response_sha256: response.hash,
+    });
+  });
+  it('steps, adds up a late receipt and recovers without reading stored plans or responses', async () => {
+    const answeredPage = async () => {
+      const t = await run(3000);
+      const first = dispatched(await t.state.prepare(t.plans[0]!, 0));
+      await t.state.dispatch(first);
+      await t.state.saveResponse(first.call.id, response);
+      await db
+        .updateTable('search_intelligence_calls')
+        .set({ status: 'succeeded' })
+        .where('id', '=', first.call.id)
+        .execute();
+      await db
+        .updateTable('search_intelligence_runs')
+        .set({ completed_calls: 1, provider_reported_cost_usd: response.cost })
+        .where('id', '=', t.runId)
+        .execute();
+      const recorder = recordingRows(db);
+      const state = new AcquisitionState(recorder.db, t.task, t.runId);
+      const second = dispatched(await state.prepare(t.plans[1]!, 1));
+      await state.dispatch(second);
+      return { t, recorder, state, second };
+    };
+    const late = await answeredPage();
+    await db
+      .updateTable('search_intelligence_runs')
+      .set({ status: 'cancelled' })
+      .where('id', '=', late.t.runId)
+      .execute();
+    await late.state.saveResponse(late.second.call.id, { ...response, cost: '0.00000003' });
+    expect(await late.state.run().executeTakeFirst()).toMatchObject({
+      status: 'cancelled',
+      provider_reported_cost_usd: '0.01200003',
+    });
+
+    const lost = await answeredPage();
+    await db
+      .updateTable('analytics_tasks')
+      .set({ status: 'failed', lease_owner: null, lease_expires_at: null })
+      .where('id', '=', lost.t.task.id)
+      .execute();
+    await reconcileResearch(lost.recorder.db);
+    expect(await lost.state.run().executeTakeFirst()).toMatchObject({
+      status: 'uncertain',
+      completed_calls: 1,
+      uncertain_calls: 1,
+      provider_reported_cost_usd: '0.01200000',
+    });
+
+    for (const { recorder } of [late, lost]) {
+      expect(recorder.reads('account_identity')).toBeGreaterThan(1);
+      expect(recorder.reads('sanitized_response')).toBe(0);
+    }
+    expect(late.recorder.reads('call_plan')).toBe(0);
+  });
+  it('researches the exact host of a website saved with a port', async () => {
+    const t = await run(2, { websiteUrl: 'https://www.example.com:8443', scope: 'exact_host' }),
+      plan = t.plans[0]!,
+      prep = dispatched(await t.state.prepare(plan, 0));
+    expect(prep.dataset.target_origin).toBe('https://www.example.com');
+    await t.state.dispatch(prep);
+    await t.state.saveResponse(prep.call.id, response);
+    expect(await t.state.publish(plan, prep.call.id, [])).toBe(false);
+    expect(await t.state.run().executeTakeFirst()).toMatchObject({
+      completed_calls: 1,
+      received_rows: 1,
     });
   });
   it('never sends a call that could pass the confirmed estimate', async () => {

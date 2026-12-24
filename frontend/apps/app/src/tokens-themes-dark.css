@@ -15,9 +15,9 @@
   --color-negative: var(--ramp-red-74_8);
   --color-warning: var(--ramp-amber-81_4);
   --color-info: var(--ramp-blue-76_6);
-  --color-data-rival-2: var(--ramp-blue-74_2);
+  --color-data-rival-2: var(--ramp-teal-75);
   --color-data-rival-3: var(--ramp-violet-66_3);
-  --color-data-rival-4: var(--ramp-teal-75);
+  --color-data-rival-4: var(--ramp-blue-74_2);
 }
 
 :root[data-color-theme='oled'][data-theme='dark']:not([data-public-surface]) {

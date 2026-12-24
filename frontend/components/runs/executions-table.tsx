@@ -7,7 +7,7 @@ import { Inline } from '@/components/ui/layout';
 import { ClampText } from '@/components/ui/clamp-text';
 import { TableActionsCell, TableCell, TableCellLines, TableRow } from '@/components/ui/table';
 import { Absence } from '@/components/ui/absence';
-import type { RefreshError } from '@/components/ui/state-block';
+import type { RefreshError } from '@/components/ui/retained-read';
 import { FileSearch, ICONS } from '@/lib/icons';
 import { formatCount } from '@/lib/format';
 import { useEngineCatalog } from '@/lib/providers/engines';
@@ -45,6 +45,7 @@ export function ExecutionsTable({
 }>) {
   const engines = useEngineCatalog();
   const filters = useExecutionFilters(executions);
+  const asked = executions.map((execution) => execution.logical_engine);
   const { page, setPage, pageCount, from, to, pageSize, pageSizeControl } = useResizableTablePage(
     filters.rows.length,
     { resetKey: filters.key, urlKey: 'page' },
@@ -83,7 +84,7 @@ export function ExecutionsTable({
             <TableCell>
               <TableCellLines
                 primary={engines.label(execution.logical_engine)}
-                secondary={engines.provider(execution.logical_engine)}
+                secondary={engines.provider({ key: execution.logical_engine, among: asked })}
               />
             </TableCell>
             <TableCell>

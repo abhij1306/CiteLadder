@@ -7,6 +7,10 @@ import type { Database } from '../db/database.ts';
 import { holderRows, scopedSlots } from './products.ts';
 import type { CommerceScope } from './reads.ts';
 
+const HOLDER = sql.lit(0);
+const PLACED = sql.lit(1);
+const FIRST = sql.lit(2);
+
 const rowSchema = z.object({
   executions: z.number().int(),
   prompt_total: z.number().int(),
@@ -15,12 +19,9 @@ const rowSchema = z.object({
   prompts: commerceMarketplacesSchema.shape.prompts,
 });
 
-export async function marketplaces(
-  db: Database,
-  scope: CommerceScope,
-  query: { windowDays: number },
-) {
-  const limits = policy.commerce.marketplaces;
+const limits = policy.commerce.marketplaces;
+
+export function marketplacesSql(scope: CommerceScope, query: { windowDays: number }) {
   const ws = scope.workspaceId;
   const slotsInScope = scopedSlots(scope, {
     windowDays: query.windowDays,
@@ -28,7 +29,7 @@ export async function marketplaces(
     promptSet: null,
   });
   const holders = holderRows(scope, { source: 'all', category: null });
-  const result = await sql<unknown>`
+  return sql<unknown>`
     WITH ${slotsInScope},
     holders AS (${holders}),
     asked AS (
@@ -39,45 +40,73 @@ export async function marketplaces(
       LEFT JOIN prompts pr ON pr.id = s.prompt_id AND pr.workspace_id = ${ws}
       LEFT JOIN topics tp ON tp.id = pr.topic_id AND tp.workspace_id = ${ws}
     ),
-    placed AS (
-      SELECT o.task_id, o.merchant_domain AS domain, h.kind,
-             CASE WHEN o.order_observable THEN o.rank END AS rank
-      FROM observed o JOIN holders h ON h.holder_id = o.holder_id
-      WHERE o.merchant_domain <> '' AND EXISTS (
-        SELECT 1 FROM unnest(${sql.val(limits.retailer_domains)}::text[]) AS r(domain)
-        WHERE o.merchant_domain = r.domain OR o.merchant_domain LIKE '%.' || r.domain
-      )
+    -- A fresh audit is estimated at one row, and joining its rows to the holders then rescans
+    -- the catalog once per row. A window over both sets is linear whatever the estimate.
+    named_holders AS (
+      SELECT holder_id, kind, nullif(min(btrim(brand)) OVER same_brand, '') AS brand,
+             bool_or(kind = 'owned') OVER same_brand AS brand_owned
+      FROM holders WINDOW same_brand AS (PARTITION BY lower(btrim(brand)))
+    ),
+    held AS (
+      SELECT f.source, f.task_id, f.domain, f.rank, max(f.kind) OVER same_holder AS kind,
+             max(f.brand) OVER same_holder AS brand,
+             bool_or(f.brand_owned) OVER same_holder AS brand_owned
+      FROM (
+        SELECT ${HOLDER}::int AS source, holder_id, kind, brand, brand_owned, NULL::uuid AS task_id,
+               NULL::text AS domain, NULL::int AS rank
+        FROM named_holders
+        UNION ALL
+        SELECT ${PLACED}, o.holder_id, NULL, NULL, NULL, o.task_id, o.merchant_domain,
+               CASE WHEN o.order_observable THEN o.rank END
+        FROM observed o
+        WHERE o.holder_id IS NOT NULL AND o.merchant_domain <> '' AND EXISTS (
+          SELECT 1 FROM unnest(${sql.val(limits.retailer_domains)}::text[]) AS r(domain)
+          WHERE o.merchant_domain = r.domain OR o.merchant_domain LIKE '%.' || r.domain
+        )
+        UNION ALL
+        SELECT ${FIRST}, s.holder_id, NULL, NULL, NULL, s.task_id, NULL, s.best_rank
+        FROM slots s WHERE s.best_rank = 1
+      ) f
+      WINDOW same_holder AS (PARTITION BY f.holder_id)
+    ),
+    placed AS MATERIALIZED (
+      SELECT f.*, max(f.asked_key) OVER (PARTITION BY f.task_id) AS prompt_key
+      FROM (
+        SELECT h.*, NULL::text AS asked_key FROM held h
+        WHERE h.source <> ${HOLDER} AND h.kind IS NOT NULL
+        UNION ALL
+        SELECT ${HOLDER}, a.task_id, NULL, NULL, NULL, NULL, NULL, a.prompt_key FROM asked a
+      ) f
     ),
     merchants AS (
       SELECT domain, count(DISTINCT task_id)::int AS answers FROM placed
+      WHERE source = ${PLACED}
       GROUP BY domain ORDER BY answers DESC, domain LIMIT ${limits.merchant_limit}
     ),
-    cells AS (
-      SELECT a.prompt_key, p.domain, min(p.rank)::int AS rank
-      FROM placed p JOIN asked a ON a.task_id = p.task_id
-      WHERE p.kind = 'owned' AND p.domain IN (SELECT domain FROM merchants)
-      GROUP BY a.prompt_key, p.domain
+    cells AS MATERIALIZED (
+      SELECT p.prompt_key, p.domain, min(p.rank)::int AS rank
+      FROM placed p
+      WHERE p.source = ${PLACED} AND p.kind = 'owned'
+        AND p.domain IN (SELECT domain FROM merchants)
+      GROUP BY p.prompt_key, p.domain
     ),
-    brand_names AS (
-      SELECT lower(btrim(brand)) AS brand_key, min(btrim(brand)) AS brand,
-             bool_or(kind = 'owned') AS owned
-      FROM holders WHERE btrim(brand) <> '' GROUP BY 1
+    leaders AS MATERIALIZED (
+      SELECT DISTINCT ON (p.prompt_key) p.prompt_key, p.brand, p.brand_owned AS owned
+      FROM placed p
+      WHERE p.source = ${FIRST} AND p.brand IS NOT NULL
+      GROUP BY p.prompt_key, p.brand, p.brand_owned
+      ORDER BY p.prompt_key, count(DISTINCT p.task_id) DESC, p.brand
     ),
-    leaders AS (
-      SELECT DISTINCT ON (a.prompt_key) a.prompt_key, n.brand, n.owned
-      FROM slots s
-      JOIN holders h ON h.holder_id = s.holder_id
-      JOIN asked a ON a.task_id = s.task_id
-      JOIN brand_names n ON n.brand_key = lower(btrim(h.brand))
-      WHERE s.best_rank = 1
-      GROUP BY a.prompt_key, n.brand, n.owned
-      ORDER BY a.prompt_key, count(DISTINCT s.task_id) DESC, n.brand
-    ),
-    prompt_rows AS (
-      SELECT a.prompt_key, (array_agg(a.prompt_id))[1] AS prompt_id, min(a.text) AS text,
-             min(a.topic) AS topic, count(DISTINCT a.task_id)::int AS answers,
-             (SELECT min(c.rank) FROM cells c WHERE c.prompt_key = a.prompt_key) AS best
-      FROM asked a GROUP BY a.prompt_key
+    prompt_rows AS MATERIALIZED (
+      SELECT f.prompt_key,
+             (array_agg(f.prompt_id) FILTER (WHERE f.task_id IS NOT NULL))[1] AS prompt_id,
+             min(f.text) AS text, min(f.topic) AS topic,
+             count(DISTINCT f.task_id)::int AS answers, min(f.rank) AS best
+      FROM (
+        SELECT prompt_key, prompt_id, text, topic, task_id, NULL::int AS rank FROM asked
+        UNION ALL
+        SELECT prompt_key, NULL, NULL, NULL, NULL, rank FROM cells
+      ) f GROUP BY f.prompt_key
     )
     SELECT e.n AS executions,
       (SELECT count(*) FROM prompt_rows)::int AS prompt_total,
@@ -97,7 +126,15 @@ export async function marketplaces(
               ORDER BY best NULLS LAST, answers DESC, text LIMIT ${limits.prompt_limit}) r)
         AS prompts
     FROM executions e
-  `.execute(db);
+  `;
+}
+
+export async function marketplaces(
+  db: Database,
+  scope: CommerceScope,
+  query: { windowDays: number },
+) {
+  const result = await marketplacesSql(scope, query).execute(db);
   const row = rowSchema.parse(result.rows[0]);
   return commerceMarketplacesSchema.parse({
     window_days: query.windowDays,

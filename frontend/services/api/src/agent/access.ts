@@ -17,6 +17,7 @@ export async function authorize(db: Database, scope: Scope, write = true) {
     .select('id')
     .where('id', '=', scope.projectId)
     .where('workspace_id', '=', scope.workspaceId)
+    .where('deletion_requested_at', 'is', null)
     .executeTakeFirst();
   if (!project) throw notFound('Project');
   if (write && !member.allows('run')) throw new AgentError('access_revoked');

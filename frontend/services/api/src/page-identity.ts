@@ -24,15 +24,18 @@ export function ignoredQueryKey(key: string): boolean {
 const UNRESERVED = /[A-Za-z0-9\-._~]/u;
 const SUB_DELIMITER = /[:@!$&'()*+,;=]/u;
 
+export const literalSubDelimiters = (path: string) =>
+  path.replaceAll(/%([0-9A-F]{2})/giu, (escaped, hex: string) => {
+    const char = String.fromCodePoint(Number.parseInt(hex, 16));
+    return SUB_DELIMITER.test(char) ? char : escaped;
+  });
+
 export function canonicalCitedPage(input: string): string | null {
   const page = canonicalPage(input);
   if (!page) return null;
   const cut = page.indexOf('?');
   const path = cut < 0 ? page : page.slice(0, cut);
-  const literal = path.replaceAll(/%([0-9A-F]{2})/gu, (escaped, hex: string) => {
-    const char = String.fromCodePoint(Number.parseInt(hex, 16));
-    return SUB_DELIMITER.test(char) ? char : escaped;
-  });
+  const literal = literalSubDelimiters(path);
   return cut < 0 ? literal : literal + page.slice(cut);
 }
 
@@ -80,24 +83,44 @@ export function canonicalPage(input: string, origin?: string | null): string | n
   }
 }
 
+const MAX_CANONICAL_URL = 4096;
+
+function decodedPath(canonical: string): string | null {
+  try {
+    const path = decodeURIComponent(new URL(canonical).pathname);
+    return path.includes('\0') ? null : path;
+  } catch {
+    return null;
+  }
+}
+
+function redactSecrets(path: string) {
+  let text = path,
+    redacted = false;
+  for (const pattern of crawlLogs.secret_path_patterns)
+    text = text.replace(new RegExp(pattern, 'giu'), () => {
+      redacted = true;
+      return '[redacted]';
+    });
+  return { text, redacted };
+}
+
+export function redactedPath(path: string): string {
+  const decoded = path.replaceAll(/(?:%[0-9a-f]{2})+/giu, (bytes) =>
+    Buffer.from(bytes.replaceAll('%', ''), 'hex').toString('utf8'),
+  );
+  const { text, redacted } = redactSecrets(decoded);
+  return redacted ? text.replaceAll('\0', '') : path;
+}
+
 export function pathIdentity(path: string, origin: string) {
   const withoutQuery = path.split(/[?#]/u)[0]!;
   const canonical = canonicalPage(withoutQuery, origin);
   if (!canonical) return null;
-  let display = new URL(canonical).pathname;
-  try {
-    display = decodeURIComponent(display);
-  } catch {
-    return null;
-  }
-  let redacted = false;
-  for (const pattern of crawlLogs.secret_path_patterns) {
-    display = display.replace(new RegExp(pattern, 'giu'), () => {
-      redacted = true;
-      return '[redacted]';
-    });
-  }
-  if (display.length > 2048) return null;
+  const decoded = decodedPath(canonical);
+  if (decoded === null) return null;
+  const { text: display, redacted } = redactSecrets(decoded);
+  if (display.length > 2048 || (!redacted && canonical.length > MAX_CANONICAL_URL)) return null;
   const folder =
     '/' + display.split('/').filter(Boolean).slice(0, crawlLogs.folder_depth).join('/');
   const lower = display.toLowerCase();

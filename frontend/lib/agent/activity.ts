@@ -19,6 +19,8 @@ const VERB = {
   edit: { running: 'Editing', done: 'Edited', failed: 'Couldn’t edit' },
   suggest: { running: 'Suggesting', done: 'Suggested', failed: 'Couldn’t suggest' },
   show: { running: 'Placing', done: 'Placed', failed: 'Couldn’t place' },
+  change: { running: 'Changing', done: 'Changed', failed: 'Couldn’t change' },
+  use: { running: 'Using', done: 'Used', failed: 'Couldn’t use' },
 } as const satisfies Record<string, Verb>;
 
 const TOOL_ACTIVITY: Record<string, { verb: Verb; noun: string }> = {
@@ -71,12 +73,17 @@ const TOOL_ACTIVITY: Record<string, { verb: Verb; noun: string }> = {
 const OTHER_READ = { verb: VERB.read, noun: 'CiteLadder data' };
 const CONNECTOR_TOOL = /^([a-z][a-z0-9]{1,15})__/u;
 
-function readActivity(tool: string) {
+function connectorVerb(writes: boolean | undefined): Verb {
+  if (writes === undefined) return VERB.use;
+  return writes ? VERB.change : VERB.read;
+}
+
+function toolActivity({ tool, writes }: { tool: string; writes?: boolean }) {
   const known = TOOL_ACTIVITY[tool];
   if (known) return known;
   const connector = CONNECTOR_TOOL.exec(tool)?.[1];
   if (!connector) return OTHER_READ;
-  return { verb: VERB.read, noun: connector[0]?.toUpperCase() + connector.slice(1) };
+  return { verb: connectorVerb(writes), noun: connector[0]?.toUpperCase() + connector.slice(1) };
 }
 
 type ActivityState = 'running' | 'done' | 'unavailable' | 'failed' | 'unknown';
@@ -94,6 +101,7 @@ const CALL_STATES = new Map<string, ActivityState | null>([
   ['unavailable', 'unavailable'],
   ['failed', 'failed'],
   ['refused', null],
+  ['unknown', 'unknown'],
 ]);
 
 function callState(status: string): ActivityState | null {
@@ -101,20 +109,30 @@ function callState(status: string): ActivityState | null {
   return state === undefined ? 'unknown' : state;
 }
 
+function rowVerb(state: ActivityState, verb: Verb) {
+  if (state === 'running' || state === 'failed') return verb[state];
+  return state === 'unknown' && verb === VERB.change ? 'Tried to change' : verb.done;
+}
+
 function callRow(
   key: string,
-  { tool, status, target }: { tool: string; status: string; target: string | null },
+  {
+    tool,
+    status,
+    target,
+    writes,
+  }: { tool: string; status: string; target: string | null; writes?: boolean },
 ): ActivityRow[] {
   const state = callState(status);
   if (!state) return [];
-  const { verb, noun } = readActivity(tool);
+  const { verb, noun } = toolActivity({ tool, writes });
   let outcome = '';
   if (state === 'unavailable') outcome = 'no data yet';
   else if (state === 'unknown') outcome = 'outcome unknown';
   return [
     {
       key,
-      verb: state === 'running' || state === 'failed' ? verb[state] : verb.done,
+      verb: rowVerb(state, verb),
       noun,
       detail: [target, outcome].filter(Boolean).join(' · ') || null,
       state,
@@ -128,10 +146,11 @@ export function callStep(call: {
   status: string;
   call_id: string | null;
   target: string | null;
+  writes?: boolean;
 }): AgentStep {
-  const { ordinal, tool, status, target } = call;
+  const { ordinal, tool, status, target, writes } = call;
   if (tool === null) return { kind: 'model', ordinal };
-  return { kind: 'tool', ordinal, tool, status, call_id: call.call_id ?? '', target };
+  return { kind: 'tool', ordinal, tool, status, call_id: call.call_id ?? '', target, writes };
 }
 
 export function activityLabel(row: Pick<ActivityRow, 'verb' | 'noun'>) {

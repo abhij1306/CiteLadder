@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 
@@ -171,7 +172,7 @@ function PromptRows({
   pending: boolean;
   onToggle?: (id: string, approved: boolean) => void;
 }>) {
-  if (query.isError)
+  if (isUnread(query))
     return (
       <Notice
         kind="read"
@@ -184,29 +185,35 @@ function PromptRows({
     return <StateBlock kind="loading" label="Loading prompts" shape={{ kind: 'list' }} />;
   if (!rows.length) {
     return (
-      <StateBlock
-        kind="empty"
-        icon={MessageSquare}
-        heading="No prompts written for this category yet"
-        headingLevel={3}
-      />
+      <>
+        <StaleNotice read={query} subject="prompts" />
+        <StateBlock
+          kind="empty"
+          icon={MessageSquare}
+          heading="No prompts written for this category yet"
+          headingLevel={3}
+        />
+      </>
     );
   }
   return (
-    <LedgerList>
-      {rows.map((row) => (
-        <LedgerItem
-          key={row.id}
-          title={row.text}
-          meta={
-            <PromptApproval
-              enabled={row.enabled}
-              disabled={pending}
-              onDecide={onToggle ? (approved) => onToggle(row.id, approved) : undefined}
-            />
-          }
-        />
-      ))}
-    </LedgerList>
+    <>
+      <StaleNotice read={query} subject="prompts" />
+      <LedgerList>
+        {rows.map((row) => (
+          <LedgerItem
+            key={row.id}
+            title={row.text}
+            meta={
+              <PromptApproval
+                enabled={row.enabled}
+                disabled={pending}
+                onDecide={onToggle ? (approved) => onToggle(row.id, approved) : undefined}
+              />
+            }
+          />
+        ))}
+      </LedgerList>
+    </>
   );
 }

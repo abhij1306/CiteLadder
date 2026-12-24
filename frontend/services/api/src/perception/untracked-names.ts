@@ -1,5 +1,4 @@
-import { normalizeAlias } from '../analysis/aliases.ts';
-import { countedMatches } from '../analysis/aliases.ts';
+import { countedMatches, normalizeAlias } from '../analysis/aliases.ts';
 import type { PerceptionPolicy } from '../config/perception.ts';
 import type { PerceptionPackage } from './passages.ts';
 
@@ -15,14 +14,27 @@ export type NameDropReason =
 
 type Tracked = readonly { name: string; aliases: readonly string[] }[];
 
+type Spellings = { names: string[]; keys: ReadonlySet<string> };
+const spellings = new WeakMap<Tracked[number], Spellings>();
+function spellingsOf(entity: Tracked[number]): Spellings {
+  let found = spellings.get(entity);
+  if (!found) {
+    const names = [entity.name, ...entity.aliases].filter(Boolean);
+    found = { names, keys: new Set(names.map(normalizeAlias)) };
+    spellings.set(entity, found);
+  }
+  return found;
+}
+
 export function isTracked(name: string, tracked: Tracked): boolean {
   const key = normalizeAlias(name);
-  return tracked.some(({ name: own, aliases }) => {
-    const names = [own, ...aliases].filter(Boolean);
+  const named = [name];
+  return tracked.some((entity) => {
+    const { names, keys } = spellingsOf(entity);
     return (
-      names.some((alias) => normalizeAlias(alias) === key) ||
+      keys.has(key) ||
       countedMatches(names, name).length > 0 ||
-      names.some((alias) => countedMatches([name], alias).length > 0)
+      names.some((alias) => countedMatches(named, alias).length > 0)
     );
   });
 }

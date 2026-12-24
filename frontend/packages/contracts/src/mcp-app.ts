@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { visibilitySourcesSchema } from './visibility-evidence.ts';
 
 export const analyticsSelectionSchema = z.strictObject({
   project_id: z.uuid().describe('A project id that list_projects returned.'),
@@ -24,11 +23,11 @@ export const analyticsSelectionSchema = z.strictObject({
     .describe('core is the scored prompts (the default); comparison is reported separately.'),
   from_at: z.iso
     .datetime({ offset: true })
-    .describe('Trends only, required there: start of the window.')
+    .describe('Trends only: start of the window; omitted, the default window before to_at.')
     .nullish(),
   to_at: z.iso
     .datetime({ offset: true })
-    .describe('Trends only, required there: end of the window.')
+    .describe('Trends only: end of the window; omitted, now.')
     .nullish(),
   transport_model: z
     .string()
@@ -88,7 +87,7 @@ const applicationUrl = z.url().refine((value) => {
   return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password;
 });
 
-export const analyticsResultSchema = z.object({
+const analyticsResultSchema = z.object({
   surface: z.literal('citeladder_analytics'),
   selection: analyticsSelectionSchema,
   evidence: z.record(z.string(), z.json()),
@@ -96,20 +95,41 @@ export const analyticsResultSchema = z.object({
 });
 export type AnalyticsResult = z.infer<typeof analyticsResultSchema>;
 
-export const mcpUnavailableSchema = z.object({
-  state: z.literal('unavailable'),
-  reason: z.string(),
+const rankedBrandSchema = z.object({
+  name: z.string(),
+  is_brand: z.boolean(),
+  mention_rate: z.number().nullable(),
 });
+
+export const mcpVisibilityOverviewSchema = z.object({
+  created_at: z.string(),
+  visibility_rate: z.number().nullable().optional(),
+  owned_citation_rate: z.number().nullable().optional(),
+  rankings: z.array(rankedBrandSchema),
+});
+export type McpVisibilityOverview = z.input<typeof mcpVisibilityOverviewSchema>;
+
+export const mcpVisibilityTrendSchema = z.array(
+  z.object({
+    audit_id: z.uuid().nullable(),
+    completed_at: z.string(),
+    comparison_key: z.string().nullable().optional(),
+    brand_mention_rate: z.number().nullable(),
+    rankings: z.array(rankedBrandSchema),
+    analyzer_versions: z.array(z.string()),
+    scoring_rule_versions: z.array(z.string()),
+    spans_version_boundary: z.boolean(),
+  }),
+);
+export type McpVisibilityTrend = z.input<typeof mcpVisibilityTrendSchema>;
 
 export const mcpVisibilitySourcesSchema = z.object({
   state: z.literal('available'),
-  items: z.array(
-    visibilitySourcesSchema.shape.items.element.pick({ key: true, annotations: true }),
-  ),
+  items: z.array(z.object({ key: z.string(), annotations: z.number().int() })),
 });
 export type McpVisibilitySources = z.input<typeof mcpVisibilitySourcesSchema>;
 
-export const mcpSiteSnapshotSchema = z.object({
+const mcpSiteSnapshotSchema = z.object({
   state: z.literal('available'),
   observed_at: z.string(),
   scores: z.object({

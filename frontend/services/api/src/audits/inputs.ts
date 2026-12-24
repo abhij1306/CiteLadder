@@ -28,6 +28,7 @@ export const auditInput = auditFields
   .extend({
     audit_scope: auditScopeSchema.default('brand'),
     probe_web_search: z.boolean().optional(),
+    probe_questions: z.int().positive().optional(),
   })
   .refine(selectedPrompts, 'Select a prompt set or prompt IDs');
 export const auditLaunchInput = auditFields

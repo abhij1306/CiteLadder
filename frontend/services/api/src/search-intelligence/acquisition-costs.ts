@@ -1,11 +1,8 @@
-import type { Selectable } from 'kysely';
-import type { SearchIntelligenceCalls, SearchIntelligenceRuns } from '../generated/db-schema.ts';
 import { policy } from '../config.ts';
+import { ChargedFailure } from '../providers/dataforseo.ts';
 import type { ProviderError } from '../providers/errors.ts';
+import type { CallState as Call, RunState as Run } from './acquisition-reads.ts';
 import { si, usdUnits } from './requests.ts';
-
-type Run = Selectable<SearchIntelligenceRuns>;
-type Call = Selectable<SearchIntelligenceCalls>;
 
 const REFUSED_CODES = new Set([
   'auth_failure',
@@ -77,8 +74,11 @@ export function rejectedCost(run: Run, call: Call, at: Date) {
   };
   return { missingCost, update };
 }
-export const summedCost = (calls: { provider_reported_cost_usd: string | null }[]) =>
-  amount(calls.reduce((sum, item) => sum + money(item.provider_reported_cost_usd), 0));
+export function failedCost(run: Run, error: ProviderError) {
+  if (!(error instanceof ChargedFailure) || error.chargeMicrousd === null) return null;
+  const charge = error.chargeMicrousd * 100;
+  return { call: amount(charge), run: amount(money(run.provider_reported_cost_usd) + charge) };
+}
 export const stoppedRun = (run: Run, code: string, at: Date) => ({
   status: run.completed_calls ? 'partial' : 'failed',
   error_code: code,

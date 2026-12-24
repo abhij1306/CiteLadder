@@ -1,3 +1,4 @@
+import { retryAfterSeconds } from '@citeladder/contracts/retry-after';
 import type { z } from 'zod';
 
 import type { MeteredFeature } from '../models/pricing.ts';
@@ -5,6 +6,10 @@ import type { Meter } from '../models/metering.ts';
 import { policy } from '../config.ts';
 import { ConfigError } from '../config/config-error.ts';
 import { resolveSettingSpec, settingValues, type SettingSource } from '../config/settings.ts';
+import { providerRetries } from '../config/provider-retries.ts';
+import { freeCallRetryStatus } from '../models/http.ts';
+import { bodyFailure, boundedJson, discardBody } from '../providers/response.ts';
+import { neverSent, withRetries } from '../providers/retry.ts';
 import { assertMetered } from '../models/meter-scope.ts';
 
 const config = policy.web_map;
@@ -22,17 +27,45 @@ type NimbleRequest<T> = Readonly<{
   url: string;
   failure: string;
   schema: z.ZodType<T>;
+  maxBytes: number;
   body?: unknown;
   signal?: AbortSignal;
 }>;
 
-export async function nimbleRequest<T>(
-  client: NimbleClient,
-  request: NimbleRequest<T>,
-): Promise<T> {
+class NimbleRefusal extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly retryAfterSeconds: number | undefined;
+  constructor(failure: string, response: Response) {
+    super(failure);
+    this.code = `http_${response.status}`;
+    this.status = response.status;
+    this.retryAfterSeconds = retryAfterSeconds(response.headers.get('retry-after'));
+  }
+}
+
+const submitRetry = (error: unknown) => {
+  if (error instanceof NimbleRefusal) return error.status === 429 ? error : null;
+  return neverSent(error) ? {} : null;
+};
+const readRetry = (error: unknown) => {
+  if (error instanceof NimbleRefusal) return freeCallRetryStatus(error.status) ? error : null;
+  return bodyFailure(error) === 'connection' ? {} : null;
+};
+
+export function nimbleRequest<T>(client: NimbleClient, request: NimbleRequest<T>): Promise<T> {
+  return withRetries(() => sendNimble(client, request), {
+    policy: providerRetries.web_evidence,
+    advise: request.body === undefined ? readRetry : submitRetry,
+    signal: request.signal,
+  });
+}
+
+async function sendNimble<T>(client: NimbleClient, request: NimbleRequest<T>): Promise<T> {
   const { settings, transport } = client;
   const timeout = AbortSignal.timeout(settings.web_map_request_timeout_seconds * 1000);
   const posting = request.body !== undefined;
+  const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
   const response = await transport(request.url, {
     method: posting ? 'POST' : 'GET',
     headers: {
@@ -42,10 +75,13 @@ export async function nimbleRequest<T>(
     },
     ...(posting ? { body: JSON.stringify(request.body) } : {}),
     redirect: 'error',
-    signal: request.signal ? AbortSignal.any([request.signal, timeout]) : timeout,
+    signal,
   });
-  if (!response.ok) throw new Error(request.failure);
-  return request.schema.parse(await response.json());
+  if (!response.ok) {
+    discardBody(response);
+    throw new NimbleRefusal(request.failure, response);
+  }
+  return request.schema.parse(await boundedJson(response, request.maxBytes, signal));
 }
 
 export function meteredNimbleRequest<T>(

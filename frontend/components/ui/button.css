@@ -127,6 +127,9 @@
 :root:not([data-public-surface]) .face:not([data-button-variant], :focus-visible) {
   box-shadow: 0 0 0 var(--rule-width) var(--color-edge-field);
 }
+:root:not([data-public-surface]) .face[data-icon-only][data-active] {
+  background: var(--color-state-selected);
+}
 @media (hover: hover) {
   :root:not([data-public-surface]) button.face:not([data-button-variant]):hover:not(:disabled) {
     background-color: var(--color-state-hover);

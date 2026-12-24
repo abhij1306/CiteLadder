@@ -33,12 +33,14 @@ function architecture(overrides: Record<string, unknown> = {}) {
         page_kind: 'product',
         page_count: 2,
         indexable_count: 2,
+        indexable_checked_count: 2,
         orphan_count: 1,
       },
       {
         page_kind: 'homepage',
         page_count: 1,
         indexable_count: 1,
+        indexable_checked_count: 1,
         orphan_count: 0,
       },
     ],
@@ -166,6 +168,33 @@ describe('Architecture panel', () => {
     expect(
       within(controlled!).getByRole('link', { name: 'https://acme.test/shop/boots' }),
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ indexable_count: null, indexable_checked_count: 0 }, '—Not measured'],
+    [{ indexable_count: 0, indexable_checked_count: 1 }, '0 / 1 checked'],
+    [{ indexable_count: 1, indexable_checked_count: 2 }, '1 / 2'],
+  ])('shows indexable pages %j as %s', async (counts, shown) => {
+    const [product] = architecture().page_kinds;
+    stubArchitecture({ page_kinds: [{ ...product, ...counts }] });
+    renderWithProviders(<ArchitecturePanel projectId={PROJECT} crawlId={CRAWL} />);
+
+    const table = await screen.findByRole('table', { name: 'Page kinds' });
+    expect(within(table).getAllByRole('cell')[2]!.textContent).toBe(shown);
+  });
+
+  it('keeps an open page kind open when another one opens', async () => {
+    stubArchitecture();
+    renderWithProviders(<ArchitecturePanel projectId={PROJECT} crawlId={CRAWL} />);
+
+    const table = await screen.findByRole('table', { name: 'Page kinds' });
+    const kind = (name: RegExp) => within(table).getByRole('button', { name });
+    await userEvent.click(kind(/product/iu));
+    await userEvent.click(kind(/homepage/iu));
+    expect(within(table).getByRole('link', { name: /shop\/bags/u })).toBeInTheDocument();
+    expect(kind(/homepage/iu)).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(kind(/product/iu));
+    expect(within(table).queryByRole('link', { name: /shop\/bags/u })).toBeNull();
   });
 
   it('states the orphan count in the linking summary and per kind, not a third time', async () => {

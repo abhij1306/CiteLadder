@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { CRAWL_ONLY_TABS, TRAFFIC_TABS } from '@/lib/ai-traffic/tabs';
 import { useUrlState, type UrlCodec } from '@/lib/navigation/url-state';
 import { useProjectScope } from '@/lib/project/active-project-scope';
@@ -102,7 +103,7 @@ function TrafficDataView({
         <StateBlock kind="loading" label="Loading AI traffic…" shape={{ kind: 'chart' }} />
       </ReportPage>
     );
-  if (tab === 'overview' && summary.isError)
+  if (tab === 'overview' && isUnread(summary))
     return (
       <ReportPage {...frame}>
         <StateBlock
@@ -164,6 +165,7 @@ function TrafficTabContent({
   };
   return (
     <>
+      {tab === 'overview' ? <StaleNotice read={summary} subject="AI traffic" /> : null}
       <TrafficStatus model={model} />
       {tab === 'overview' && summary.data ? (
         <TrafficOverview

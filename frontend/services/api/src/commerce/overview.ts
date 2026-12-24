@@ -2,6 +2,7 @@ import { commerceShoppingOverviewSchema } from '@citeladder/contracts/commerce-s
 import { sql } from 'kysely';
 import { z } from 'zod';
 
+import { DAY_MS } from '../calendar-days.ts';
 import { policy } from '../config.ts';
 import { answerEvidence } from '../config/answer-evidence.ts';
 import type { Database } from '../db/database.ts';
@@ -35,6 +36,7 @@ const productSchema = z.object({
 });
 const rowSchema = z.object({
   executions: z.number().int(),
+  brand_executions: z.number().int(),
   slots: z.number().int(),
   holding: z.number().int(),
   searched: z.number().int(),
@@ -70,7 +72,7 @@ type Counts = { appearances: number; ordered: number; wins: number; position: nu
 function metrics(
   row: Counts,
   executions: number,
-  change: { previous: number | undefined; baseline: PreviousShelf | null },
+  change: { previous: number | undefined; baseline: Pick<PreviousShelf, 'executions'> | null },
 ) {
   return {
     visibility: executions ? row.appearances / executions : null,
@@ -141,7 +143,8 @@ export async function shoppingOverview(db: Database, scope: CommerceScope, query
              count(x.task_id)::int AS appearances, count(x.best_rank)::int AS ordered,
              count(*) FILTER (WHERE x.best_rank = 1)::int AS wins,
              avg(x.best_rank)::float8 AS position
-      FROM holders h LEFT JOIN held x ON x.holder_id = h.holder_id
+      -- Every held slot has its holder, so this is a left join that reads each side once.
+      FROM holders h FULL JOIN held x ON x.holder_id = h.holder_id
       GROUP BY h.holder_id, h.kind, h.name, h.brand
     ),
     -- A product no answer named is not visible at all; it ranks only among the least.
@@ -156,7 +159,7 @@ export async function shoppingOverview(db: Database, scope: CommerceScope, query
     ),
     brand_best AS (
       SELECT DISTINCT ON (brand_key, task_id) brand_key, task_id, best_rank
-      FROM brand_hits WHERE brand_key <> ''
+      FROM brand_hits WHERE brand_key <> '' AND task_id IN (SELECT task_id FROM brand_passes)
       ORDER BY brand_key, task_id, (best_rank IS NOT NULL) DESC,
                (surface_kind = 'shopping_result') DESC, best_rank
     ),
@@ -183,26 +186,27 @@ export async function shoppingOverview(db: Database, scope: CommerceScope, query
     ),
     day_runs AS (
       SELECT DISTINCT sp.task_id, to_char(sp.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date
-      FROM scoped_passes sp
+      FROM brand_passes sp
     ),
     trend_brands AS (
       (SELECT brand_key FROM brand_metrics WHERE NOT owned
-       ORDER BY appearances DESC, brand_key LIMIT ${limits.trend_rival_limit})
+       ORDER BY appearances DESC, slots DESC, brand_key LIMIT ${limits.trend_rival_limit})
       UNION SELECT brand_key FROM brand_metrics WHERE owned
     ),
     ${merchantSeen()},
     merchants AS (
       SELECT ${MERCHANT_LABEL} AS name, count(DISTINCT m.task_id)::int AS answers,
              count(DISTINCT m.holder_id)::int AS products
-      FROM (SELECT m.* FROM merchant_seen m JOIN holders h ON h.holder_id = m.holder_id) m
+      FROM (SELECT * FROM merchant_seen
+            WHERE (holder_id IN (SELECT holder_id FROM holders)) IS TRUE) m
       GROUP BY m.key
     ),
     holding AS (SELECT DISTINCT task_id FROM held),
     analyses AS (
       SELECT DISTINCT ON (ra.artifact_id) ra.task_id, ra.fanout_state, ra.fanout_queries
       FROM response_analyses ra
-      JOIN scoped_passes sp ON sp.artifact_id = ra.artifact_id AND sp.task_id = ra.task_id
       WHERE ra.workspace_id = ${scope.workspaceId}
+        AND ((ra.artifact_id, ra.task_id) IN (SELECT artifact_id, task_id FROM scoped_passes)) IS TRUE
         AND ra.task_id IN (SELECT task_id FROM holding)
       ORDER BY ra.artifact_id, ra.created_at DESC, ra.id DESC
     ),
@@ -215,12 +219,12 @@ export async function shoppingOverview(db: Database, scope: CommerceScope, query
     formats AS (
       SELECT DISTINCT ON (ra.artifact_id) ra.task_id, ra.answer_format_state, ra.answer_formats
       FROM response_analyses ra
-      JOIN scoped_passes sp ON sp.artifact_id = ra.artifact_id AND sp.task_id = ra.task_id
       WHERE ra.workspace_id = ${scope.workspaceId}
+        AND ((ra.artifact_id, ra.task_id) IN (SELECT artifact_id, task_id FROM scoped_passes)) IS TRUE
         AND ra.logical_engine = ${answerEvidence.shopping_rate_engine}
       ORDER BY ra.artifact_id, ra.created_at DESC, ra.id DESC
     )
-    SELECT e.n AS executions,
+    SELECT e.n AS executions, (SELECT n FROM brand_executions) AS brand_executions,
       (SELECT coalesce(json_agg(json_build_object('date', d.date, 'executions', d.n)
               ORDER BY d.date), '[]'::json)
         FROM (SELECT date, count(*)::int AS n FROM day_runs GROUP BY date) d) AS days,
@@ -246,9 +250,9 @@ export async function shoppingOverview(db: Database, scope: CommerceScope, query
       (SELECT coalesce(json_agg(json_build_object('brand', m.brand, 'brand_key', m.brand_key,
                 'owned', m.owned, 'slots', m.slots, 'appearances', m.appearances, 'ordered', m.ordered,
                 'wins', m.wins, 'position', m.position)
-              ORDER BY m.appearances DESC, m.brand_key), '[]'::json)
+              ORDER BY m.appearances DESC, m.slots DESC, m.brand_key), '[]'::json)
         FROM ((SELECT * FROM brand_metrics
-               ORDER BY appearances DESC, brand_key LIMIT ${limits.ranking_limit})
+               ORDER BY appearances DESC, slots DESC, brand_key LIMIT ${limits.ranking_limit})
               UNION SELECT * FROM brand_metrics WHERE owned) m) AS brands,
       (SELECT coalesce(json_agg(${product} ORDER BY m.appearances DESC, m.name_key, m.holder_id),
                 '[]'::json)
@@ -270,7 +274,7 @@ export async function shoppingOverview(db: Database, scope: CommerceScope, query
     FROM executions e
   `.execute(db);
   const row = rowSchema.parse(result.rows[0]);
-  const { executions } = row;
+  const { executions, brand_executions: brandExecutions } = row;
   const before = await previousShelf(db, scope, {
     period: previousPeriod(current),
     category: query.category,
@@ -280,6 +284,7 @@ export async function shoppingOverview(db: Database, scope: CommerceScope, query
     executions,
     previousExecutions: before.executions,
   });
+  const leftOut = await catalogLeftOut(db, scope, current);
   const baseline = status === 'comparable' ? before : null;
   const productOf = ({
     appearances,
@@ -298,13 +303,15 @@ export async function shoppingOverview(db: Database, scope: CommerceScope, query
     window_days: query.windowDays,
     category: query.category,
     executions,
+    brand_executions: brandExecutions,
+    ...(leftOut ? { catalog_left_out: leftOut } : {}),
     comparison: { status, previous_executions: before.executions },
     slots: row.slots,
     brands: row.brands.map(({ appearances, ordered, wins, position, brand_key, ...brand }) => ({
       ...brand,
-      ...metrics({ appearances, ordered, wins, position }, executions, {
+      ...metrics({ appearances, ordered, wins, position }, brandExecutions, {
         previous: before.brands.get(brand_key),
-        baseline,
+        baseline: baseline && { executions: before.brandExecutions },
       }),
       share_of_shelf: row.slots ? brand.slots / row.slots : null,
     })),
@@ -330,6 +337,30 @@ export async function shoppingOverview(db: Database, scope: CommerceScope, query
       brands: trendBrands(row),
     },
   });
+}
+
+async function catalogLeftOut(
+  db: Database,
+  { workspaceId, projectId }: CommerceScope,
+  { until, windowDays }: { until: Date; windowDays: number },
+) {
+  const latest = db
+    .selectFrom('audits')
+    .select('id')
+    .where('workspace_id', '=', workspaceId)
+    .where('project_id', '=', projectId)
+    .where('audit_scope', '=', 'brand')
+    .where('completed_at', '>=', new Date(until.getTime() - windowDays * DAY_MS))
+    .orderBy('completed_at', 'desc')
+    .orderBy('id', 'desc')
+    .limit(1);
+  const run = await db
+    .selectFrom('audits')
+    .select(sql<unknown>`configuration -> 'catalog_left_out'`.as('reason'))
+    .where('workspace_id', '=', workspaceId)
+    .where('id', '=', latest)
+    .executeTakeFirst();
+  return run?.reason;
 }
 
 function trendBrands({ brands, days, brand_days, trend_keys }: z.infer<typeof rowSchema>) {

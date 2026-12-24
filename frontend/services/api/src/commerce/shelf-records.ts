@@ -3,20 +3,29 @@ import type { Insertable } from 'kysely';
 import type { Database } from '../db/database.ts';
 import type { CommerceRecommendationObservations } from '../generated/db-schema.ts';
 import type { ShoppingResult } from '../search-surfaces/scraper-parsing.ts';
-import { findOrCreateCandidate, type Candidate } from './competitor-identity.ts';
+import { chunksOf } from '../lists.ts';
+import {
+  findOrCreateCandidate,
+  type Candidate,
+  type KnownCandidates,
+} from './competitor-identity.ts';
 import type { ShelfTargetRef } from './catalog-revisions.ts';
-import { storeName } from './card-facts.ts';
+import { storedPrice, storeName } from './card-facts.ts';
 import {
   boundedText,
   competitorPageUrl,
-  matchPageUrl,
   NO_MATCH,
   nonSellerHost,
   shelfPolicy,
   type ShelfCatalog,
   type ShelfMatch,
 } from './shelf-parsing.ts';
-import { creditedHolders, matchRecommendation, type BrandRules } from './shelf-names.ts';
+import {
+  creditedHolders,
+  matchPageUrl,
+  matchRecommendation,
+  type BrandRules,
+} from './shelf-names.ts';
 
 export type SlotFields = Omit<
   Insertable<CommerceRecommendationObservations>,
@@ -48,7 +57,7 @@ export type PassContext = {
   brands: BrandRules;
   ownBrands: string[];
 };
-export type Pass = PassContext & { passId: string };
+export type Pass = PassContext & { passId: string; candidates: KnownCandidates };
 export type StoredAnswer = {
   artifactId: string;
   answerText: string;
@@ -100,31 +109,29 @@ export function holderFields(
     match_confidence: matched.confidence,
   };
 }
-export async function insertObservation(
+export async function insertObservations(
   db: Database,
   pass: Pass,
-  { artifactId, slot }: { artifactId: string; slot: SlotFields },
-) {
-  const id = randomUUID();
-  await db
-    .insertInto('commerce_recommendation_observations')
-    .values({
-      id,
-      workspace_id: pass.workspaceId,
-      project_id: pass.projectId,
-      audit_id: pass.auditId,
-      task_id: pass.taskId,
-      artifact_id: artifactId,
-      pass_id: pass.passId,
-      target_kind: pass.target?.target_kind ?? null,
-      target_id: pass.target?.target_id ?? null,
-      parser_version: pass.versions.parser,
-      matcher_version: pass.versions.matcher,
-      created_at: new Date(),
-      ...slot,
-    })
-    .execute();
-  return id;
+  { artifactId, slots }: { artifactId: string; slots: readonly SlotFields[] },
+): Promise<string[]> {
+  const rows = slots.map((slot) => ({
+    id: randomUUID(),
+    workspace_id: pass.workspaceId,
+    project_id: pass.projectId,
+    audit_id: pass.auditId,
+    task_id: pass.taskId,
+    artifact_id: artifactId,
+    pass_id: pass.passId,
+    target_kind: pass.target?.target_kind ?? null,
+    target_id: pass.target?.target_id ?? null,
+    parser_version: pass.versions.parser,
+    matcher_version: pass.versions.matcher,
+    created_at: new Date(),
+    ...slot,
+  }));
+  for (const batch of chunksOf(rows, shelfPolicy.write_rows))
+    await db.insertInto('commerce_recommendation_observations').values(batch).execute(); // NOSONAR
+  return rows.map((row) => row.id);
 }
 type CardHolder = { matched: ShelfMatch; candidate: Candidate | null };
 async function rememberedHolder(
@@ -155,8 +162,9 @@ async function rememberedHolder(
       .where('pass_id', '=', earlier.pass_id)
       .where('observed_external_product_id', '=', externalProductId)
       .execute();
+    const creditedIds = new Set(credited.map((seen) => seen.product_id));
     const twins = catalog.products.filter(
-      (row) => row.id !== product.id && credited.some((seen) => seen.product_id === row.id),
+      (row) => row.id !== product.id && creditedIds.has(row.id),
     );
     return { matched: { product, competitor: null, confidence: 1, twins }, candidate: null };
   }
@@ -183,7 +191,7 @@ const candidatePage = (card: ShoppingResult, owned: string[], nameOnly: boolean)
 
 async function cardHolder(
   db: Database,
-  ctx: PassContext,
+  ctx: Pass,
   { card, capturedAt, nameOnly }: { card: ShoppingResult; capturedAt: Date; nameOnly: boolean },
 ): Promise<CardHolder> {
   const byUrl = card.url ? matchPageUrl(card.url, ctx.catalog) : NO_MATCH;
@@ -221,8 +229,6 @@ function cardMerchant({ url, domain }: ShoppingResult) {
     ? { merchant_url: '', merchant_domain: '' }
     : { merchant_url: url, merchant_domain: boundedText(domain, 512) };
 }
-const cardPrice = (price: number | null) =>
-  price !== null && price < 1e12 ? price.toFixed(2) : null;
 export async function recordCard(
   db: Database,
   pass: Pass,
@@ -234,27 +240,26 @@ export async function recordCard(
     nameOnly,
   });
   const bounded = (value: string | null) => (value === null ? null : boundedText(value, 255));
-  for (const holder of creditedHolders(matched))
-    await insertObservation(db, pass, {
-      artifactId: answer.artifactId,
-      slot: {
-        ...holderFields(holder, candidate, { title: card.title, brand: '' }),
-        observed_title: boundedText(card.title, 512),
-        observed_price: cardPrice(card.price),
-        observed_currency: card.currency,
-        ...cardMerchant(card),
-        observed_tag: bounded(card.tag),
-        observed_merchant_name: bounded(storeName(card.merchant_name) || null),
-        observed_rating: card.rating === null ? null : String(card.rating),
-        observed_review_count: card.rating === null ? null : card.reviews,
-        observed_external_product_id: bounded(card.external_product_id),
-        observed_image_url: card.image_url,
-        model_version: '',
-        resolver_outcome: 'not_needed',
-        resolver_template_version: null,
-        rank: card.position,
-        order_observable: true,
-        surface_kind: 'shopping_result',
-      },
-    });
+  await insertObservations(db, pass, {
+    artifactId: answer.artifactId,
+    slots: creditedHolders(matched).map((holder) => ({
+      ...holderFields(holder, candidate, { title: card.title, brand: '' }),
+      observed_title: boundedText(card.title, 512),
+      observed_price: storedPrice(card.price),
+      observed_currency: card.currency,
+      ...cardMerchant(card),
+      observed_tag: bounded(card.tag),
+      observed_merchant_name: bounded(storeName(card.merchant_name) || null),
+      observed_rating: card.rating === null ? null : String(card.rating),
+      observed_review_count: card.rating === null ? null : card.reviews,
+      observed_external_product_id: bounded(card.external_product_id),
+      observed_image_url: card.image_url,
+      model_version: '',
+      resolver_outcome: 'not_needed',
+      resolver_template_version: null,
+      rank: card.position,
+      order_observable: true,
+      surface_kind: 'shopping_result',
+    })),
+  });
 }

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { itemRevenueProjection } from '../src/referrals/item-revenue.ts';
+import { ItemRevenueDay } from '../src/referrals/item-revenue.ts';
 
 const day = '2026-10-02';
 
@@ -22,12 +22,15 @@ it('leaves an item day incomplete while a purchase row’s session source is unc
     dimension_key: ['SKU', source, 'referral', day].join(' | '),
     metrics: { itemRevenue, itemsPurchased: 1 },
   });
-  const project = (rows: ReturnType<typeof item>[]) =>
-    itemRevenueProjection({ rows, quality: [quality], classifications });
+  const project = (rows: ReturnType<typeof item>[]) => {
+    const projected = new ItemRevenueDay(quality);
+    for (const row of rows) projected.add(row, classifications);
+    return projected;
+  };
   const known = [item('chatgpt.com', 9), item('ordinary.example', 4)];
   expect([
-    project(known).days[0]?.complete,
-    project([...known, item('pending.example', 3)]).days[0]?.complete,
-    project(known).items.map((i) => i.ai_item_revenue),
+    project(known).day.complete,
+    project([...known, item('pending.example', 3)]).day.complete,
+    [...project(known).items.values()].map((i) => i.ai_item_revenue),
   ]).toEqual([true, false, [9]]);
 });

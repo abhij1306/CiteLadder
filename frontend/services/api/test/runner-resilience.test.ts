@@ -78,7 +78,8 @@ describe('runner resilience', () => {
     );
     expect(tasks).toBe(1);
     expect(calls).toEqual(['failed', 'retried', 'retried']);
-    expect(clock).toBe(laneRetryDelay(1));
+    expect(clock).toBeGreaterThanOrEqual(laneRetryDelay(1) / 2);
+    expect(clock).toBeLessThanOrEqual(laneRetryDelay(1));
   });
 
   it('fails a lane on a non-transient error, or on its third transient error in a row', async () => {
@@ -115,7 +116,7 @@ describe('runner resilience', () => {
     }
   });
 
-  it('answers at the tick budget while a slow phase runs on, and skips it until it ends', async () => {
+  it('answers at the tick budget while a slow phase runs on, reports it, and skips it until it ends', async () => {
     const slow = Promise.withResolvers<void>();
     const later = vi.fn(async () => undefined);
     const phases = [
@@ -128,15 +129,78 @@ describe('runner resilience', () => {
         deadline: 1,
         now: () => 0,
       });
-    expect(await tick()).toEqual([]);
-    expect(later).not.toHaveBeenCalled();
-    expect(await tick()).toEqual([]);
+    expect(await tick()).toEqual({ failures: [], unfinished: ['slow'] });
     expect(later).toHaveBeenCalledTimes(1);
+    expect(await tick()).toEqual({ failures: [], unfinished: ['slow'] });
+    expect(later).toHaveBeenCalledTimes(2);
     slow.resolve();
     await slow.promise;
     await turn();
-    expect(await tick()).toEqual([]);
-    expect(later).toHaveBeenCalledTimes(2);
+    expect(await tick()).toEqual({ failures: [], unfinished: [] });
+    expect(later).toHaveBeenCalledTimes(3);
+  });
+
+  it('logs one error when a phase stays unfinished tick after tick', async () => {
+    const lines: { event?: string; severity?: string; phase?: string; phases?: string[] }[] = [];
+    const restore = setLogSink((line) => lines.push(JSON.parse(line)));
+    const stuck = Promise.withResolvers<void>();
+    const phases = [
+      { name: 'stuck', run: () => stuck.promise },
+      { name: 'fine', run: async () => undefined },
+    ];
+    try {
+      for (let tick = 0; tick < 8; tick++)
+        await runPeriodic(phases, {
+          signal: new AbortController().signal,
+          deadline: 1,
+          now: () => 0,
+        });
+    } finally {
+      stuck.resolve();
+      setLogSink(restore);
+    }
+    const warned = lines.filter((line) => line.severity === 'WARNING');
+    expect(warned.map((line) => line.phases)).toEqual(Array.from({ length: 8 }, () => ['stuck']));
+    const errors = lines.filter((line) => line.severity === 'ERROR');
+    expect(errors.map((line) => [line.event, line.phase])).toEqual([['tick_phase_stuck', 'stuck']]);
+  });
+
+  it('repeats an interrupted phase once after the others, and leaves an overloaded or broken one', async () => {
+    const restore = setLogSink(() => {});
+    const order: string[] = [];
+    const failing = (name: string, error: Error, times: number) => ({
+      name,
+      run: async () => {
+        order.push(name);
+        if (times-- > 0) throw error;
+      },
+    });
+    const restarting = Object.assign(new Error('starting up'), { code: '57P03' });
+    const timeout = Object.assign(new Error('statement timeout'), { code: '57014' });
+    try {
+      const { failures } = await runPeriodic(
+        [
+          failing('healed', restarting, 1),
+          failing('still-down', restarting, 9),
+          failing('slow', timeout, 1),
+          failing('broken', new TypeError('bad state'), 1),
+          failing('last', restarting, 0),
+        ],
+        { ...options(), pause: async () => undefined },
+      );
+      expect(failures.map((failure) => failure.phase)).toEqual(['still-down', 'slow', 'broken']);
+    } finally {
+      setLogSink(restore);
+    }
+    expect(order).toEqual([
+      'healed',
+      'still-down',
+      'slow',
+      'broken',
+      'last',
+      'healed',
+      'still-down',
+    ]);
   });
 
   it('returns a Site Health task stopped with its runner to the queue without charging an attempt', async () => {

@@ -79,7 +79,7 @@ export async function enqueuePostSyncProjections(
     });
   const chained = artifacts.some((artifact) => referralDatasets.has(artifact.dataset));
   if (!chained && (failed || artifacts.some((a) => referralExtraDatasets.has(a.dataset))))
-    await enqueueTask(trx, {
+    await enqueueCoalesced(trx, {
       workspaceId: run.workspace_id,
       projectId: run.project_id,
       kind: 'ai_referrals_snapshot_refresh',
@@ -87,6 +87,8 @@ export async function enqueuePostSyncProjections(
         window_start: run.window_start.slice(0, 10),
         window_end: run.window_end.slice(0, 10),
       },
+      coalesceOn: ['window_start', 'window_end'],
+      delaySeconds: 0,
       keyParts: [run.project_id, run.id, failed ? 'failed' : 'ga4-extras'],
     });
 }

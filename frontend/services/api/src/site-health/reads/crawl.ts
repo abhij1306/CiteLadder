@@ -16,7 +16,7 @@ import { isPageRerun, pageRerunSql } from '../page-rerun.ts';
 import { canonicalIdentity } from '../url-identity.ts';
 import { CRAWL_COLUMNS, type Crawl, type ProjectedCrawl } from '../site-task.ts';
 import { siteLevelRuleOf } from './rules.ts';
-import { botBlockCounts, botBlockShareReached } from '../task-outcome.ts';
+import { botBlockCounts, botBlockShareReached, failedAs } from '../task-outcome.ts';
 
 const reads = policy.site_health.reads;
 
@@ -120,25 +120,36 @@ function trackedPage(crawl: ViewCrawl, siteUrlId: RawBuilder<unknown>) {
       and m.site_url_id = ${siteUrlId} and m.active and m.fill_order is not null)`;
 }
 
-export function pageAuditsSql(crawl: ViewCrawl, page?: RawBuilder<unknown>) {
+function ownAudits(crawl: ViewCrawl, onePage: RawBuilder<unknown>) {
+  return sql`select a.site_url_id, a.crawl_id, a.id as analysis_id, a.status, a.created_at
+    from site_page_analyses a
+    where a.workspace_id = ${crawl.workspace_id} and a.crawl_id = ${crawl.id} and a.is_current
+      ${onePage}`;
+}
+
+export function pageAuditsSql(
+  crawl: ViewCrawl,
+  page?: RawBuilder<unknown>,
+  facts?: RawBuilder<unknown>,
+) {
   const onePage = (column: string) => (page ? sql`and ${sql.ref(column)} = ${page}` : sql``);
+  const audits = ownAudits(crawl, onePage('a.site_url_id'));
+  const own = facts
+    ? sql`select site_url_id, ${crawl.id}::uuid as crawl_id, analysis_id, status,
+          ${crawl.created_at}::timestamptz as created_at from ${facts} f
+        union all
+        select * from (${audits}) a where not exists (select 1 from ${facts} f)`
+    : audits;
   if (isPageRerun(crawl))
-    return sql`select distinct on (a.site_url_id) a.site_url_id, a.crawl_id, a.id as analysis_id, a.status
-      from site_page_analyses a
-      where a.workspace_id = ${crawl.workspace_id} and a.crawl_id = ${crawl.id} and a.is_current
-        ${onePage('a.site_url_id')}
-      order by a.site_url_id, a.created_at desc, a.id desc`;
+    return sql`select distinct on (a.site_url_id) a.site_url_id, a.crawl_id, a.analysis_id, a.status
+      from (${own}) a order by a.site_url_id, a.created_at desc, a.analysis_id desc`;
   const before = sql`coalesce(${nextSiteAudit(crawl)}, 'infinity'::timestamptz)`;
   const began = sql`(select ${auditAt('x')} from site_crawls x
     where x.workspace_id = ${crawl.workspace_id} and x.id = ${crawl.id})`;
   return sql`select distinct on (v.site_url_id) v.site_url_id, v.crawl_id, v.analysis_id, v.status
     from (
       -- The crawl's own analyses.
-      select a.site_url_id, a.crawl_id, a.id as analysis_id, a.status, a.created_at,
-        ${began} as audit_at
-      from site_page_analyses a
-      where a.workspace_id = ${crawl.workspace_id} and a.crawl_id = ${crawl.id} and a.is_current
-        ${onePage('a.site_url_id')}
+      select a.*, ${began} as audit_at from (${own}) a
       union all
       -- Audits of tracked pages since the crawl began. Led by the crawls that
       -- began since, so the newest crawl reads nothing here.
@@ -160,9 +171,13 @@ export function pageAuditsSql(crawl: ViewCrawl, page?: RawBuilder<unknown>) {
         where m.workspace_id = ${crawl.workspace_id} and m.project_id = ${crawl.project_id}
           and m.active and m.fill_order is not null ${onePage('m.site_url_id')}
         except
-        select own.site_url_id from site_page_analyses own
-        where own.workspace_id = ${crawl.workspace_id} and own.crawl_id = ${crawl.id}
-          and own.is_current ${onePage('own.site_url_id')}
+        select own.site_url_id from (${own}) own
+        except
+        -- The crawl found these pages removed, so their earlier audit no longer describes them.
+        select t.site_url_id from site_crawl_tasks t
+        where t.workspace_id = ${crawl.workspace_id} and t.crawl_id = ${crawl.id}
+          and t.task_kind = 'analyze' and t.status = 'failed' and ${failedAs('t', ['gone'])}
+          ${onePage('t.site_url_id')}
       ) m
       cross join lateral (
         select a.site_url_id, a.crawl_id, a.id as analysis_id, a.status, a.created_at,
@@ -372,6 +387,8 @@ const FAILURE_MESSAGES: Record<string, string> = {
     "Access blocked: the site answered robots.txt with 401/403, so the crawler stopped rather than work around the site's access controls",
   robots_unavailable:
     "The site's robots.txt could not be read (server error, rate limit or network failure), so fetching paused (a temporary disallow)",
+  robots_rules_limit: "The site's robots.txt has more rules than the crawler can check",
+  analysis_timeout: 'The start URL took too long to analyze',
   bot_blocked: 'The site answered the start URL with a bot-protection challenge',
   ssrf_blocked: 'The start URL is not permitted by the crawl safety policy',
   redirect_limit: 'The start URL redirected too many times',

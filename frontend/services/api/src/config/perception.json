@@ -20,11 +20,11 @@
   "max_classifications_per_workspace_per_day": 2000,
   "max_attempts": 2,
   "task_max_attempts": 3,
-  "quotes_default_limit": 20,
-  "quotes_max_limit": 100,
   "project_themes": {
     "fallback": "Other",
     "name_max_chars": 80,
+    "user_max": 50,
+    "prompt_max": 100,
     "research_max": 8,
     "research_max_words": 3,
     "research_min_confidence": 0.4,

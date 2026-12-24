@@ -414,6 +414,30 @@ describe('GET /visibility/prompts/{prompt_id}/history', () => {
     ]).toEqual(['brand_diagnostic', [[auditId, 1]], auditId]);
   });
 
+  it('orders runs by launch, names the engines each asked, and keeps the last to finish as latest', async () => {
+    const tenant = await fixtures.tenant();
+    const promptId = await trackedPrompt(db, await promptSet(db, tenant.projectId), 'best crm');
+    const asked = (day: string, engine: string) =>
+      measuredRun(tenant, promptId, { day, answers: [{ mentioned: true, cited: true, engine }] });
+    const quick = await asked('2026-03-02', 'gemini');
+    const slow = await asked('2026-03-03', 'claude');
+    await db
+      .updateTable('audits')
+      .set({ created_at: new Date('2026-03-01T00:00:00Z') })
+      .where('id', '=', slow)
+      .execute();
+
+    const { body } = await get(tenant, history(tenant, promptId));
+
+    expect(
+      (body.points as Row[]).map((point) => [point.audit_id, point.created_at, point.engines]),
+    ).toEqual([
+      [slow, '2026-03-01T00:00:00Z', ['claude']],
+      [quick, '2026-03-02T00:00:00Z', ['gemini']],
+    ]);
+    expect(record(body.latest).audit_id).toBe(slow);
+  });
+
   it('reads mention and owned citation rates per run, keeping unavailable apart from zero', async () => {
     const tenant = await fixtures.tenant();
     const promptId = await trackedPrompt(db, await promptSet(db, tenant.projectId), 'best crm');

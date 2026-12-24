@@ -1,5 +1,6 @@
 export const auditSchedules = {
   default_timezone: 'UTC',
+  max_per_workspace: 200,
   settings: {
     lease_ttl_seconds: {
       env: ['AUDIT_SCHEDULE_LEASE_TTL_SECONDS'],

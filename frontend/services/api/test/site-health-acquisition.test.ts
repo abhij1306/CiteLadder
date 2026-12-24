@@ -6,7 +6,7 @@ import { record } from '../src/db/json.ts';
 import { setLogSink } from '../src/logging.ts';
 import { FetchError } from '../src/safe-fetch.ts';
 import { admitSample, candidate, lockRuntime } from '../src/site-health/frontier.ts';
-import { orderedUnique } from '../src/site-health/tracked-set.ts';
+import { listedFillOrder, orderedUnique } from '../src/site-health/tracked-set.ts';
 import { crawlCoverage, valueKindCoverage } from '../src/site-health/coverage.ts';
 import { crawlCadences } from '../src/site-health/refresh-cadence.ts';
 import { runSiteSetup, setupSettings } from '../src/site-health/site-setup-task.ts';
@@ -207,6 +207,49 @@ describe('site setup', () => {
     expect((await crawlCoverage(db, await crawlRow(seed))).evidence).toMatchObject({
       reasons: ['sitemap_limit_reached', 'tracked_pages_below_site'],
       sitemap: { discovered: 4, limitReached: true, unreadDocuments: 0, tracked: 2 },
+    });
+  });
+
+  it.each(['sitemap', 'map'] as const)(
+    'covers a site whose %s lists a document it never reads, not one with an unread page',
+    async (source) => {
+      const coverage = async (other: string) => {
+        const seed = await crawl({ discovery: 'pending', config: { automatic_monitor_limit: 1 } });
+        const setup = await queued(seed, 'site_setup');
+        const listed = [url('/products/a'), url(other)];
+        const site =
+          source === 'sitemap'
+            ? worker({ '/robots.txt': robots, '/index.xml': urlset(...listed) })
+            : worker({ '/robots.txt': plainRobots }, [], mapOf(listed, []));
+        await run(site, setup);
+        return (await crawlCoverage(db, await crawlRow(seed))).state;
+      };
+      expect(await coverage('/agents.md')).toBe('complete');
+      expect(await coverage('/about')).toBe('partial');
+    },
+  );
+
+  it('ends a sitemap walk at its time limit and reports the listing as partial', async () => {
+    const seed = await crawl({ discovery: 'pending', config: { automatic_monitor_limit: 2 } });
+    const setup = await queued(seed, 'site_setup');
+    const site = worker({
+      '/robots.txt': robots,
+      '/index.xml': {
+        body: '',
+        onFetch: () => new Promise<void>(() => {}),
+      },
+    });
+    await lease(setup, site.owner);
+    await runSiteTask(runnerOf(site), await task(setup), {
+      kind: 'acquire',
+      run: (ctx, claimed) =>
+        runSiteSetup(ctx, claimed, { ...setupSettings({}), walkSeconds: 0.05 }),
+    });
+    expect((await task(setup)).status).toBe('succeeded');
+    expect(record(record((await crawlRow(seed)).site_facts).sitemap)).toMatchObject({
+      discovered_complete: false,
+      limit_reached: true,
+      unread_count: 0,
     });
   });
 
@@ -436,6 +479,40 @@ describe('site setup', () => {
     ]);
   });
 
+  it('stores a site and a page whose text holds characters the database refuses', async () => {
+    const seed = await crawl({ discovery: 'pending', config: { automatic_monitor_limit: 1 } });
+    const setup = await queued(seed, 'site_setup');
+    const page = {
+      body: `<title>Shoes</title><main><h1>${'x'.repeat(511)}\u{1F600}</h1>
+        <a href="mailto:a%00b@example.test">Write to us</a>
+        <script type="application/ld+json">{"@type":"Product","name":"Trail\\u0000 shoe"}</script></main>`,
+    };
+    const site = worker({
+      '/robots.txt': {
+        body: `User-agent: *\nDisallow: /a\0b\nSitemap: ${url('/s\0.xml')}\nSitemap: ${url('/index.xml')}\n`,
+        contentType: 'text/plain',
+      },
+      '/index.xml': urlset(url('/shoes')),
+      '/shoes': page,
+    });
+    await run(site, setup);
+    const analyze = (await tasks(seed, 'analyze'))[0]!.id;
+    await run(site, analyze);
+    expect(await task(setup)).toMatchObject({ status: 'succeeded', attempt_count: 1 });
+    expect(await task(analyze)).toMatchObject({ status: 'succeeded', attempt_count: 1 });
+    const { normalized_facts } = await db
+      .selectFrom('site_fetch_artifacts')
+      .select('normalized_facts')
+      .where('task_id', '=', analyze)
+      .executeTakeFirstOrThrow();
+    const facts = record(normalized_facts);
+    expect(facts.contact_points).toEqual([
+      expect.objectContaining({ channel: 'email', value: 'ab@example.test' }),
+    ]);
+    expect(record(facts.headings).h1_texts).toEqual([`${'x'.repeat(511)}\uFFFD`]);
+    expect(JSON.stringify(facts.structured_data)).toContain('Trail shoe');
+  });
+
   it('preserves an overlong sitemap declaration without fetching a truncated URL', async () => {
     const declared = url(`/${'a'.repeat(policy.site_health.crawl.max_url_chars)}.xml`);
     const seed = await crawl();
@@ -554,6 +631,15 @@ describe('sample admission', () => {
     expect(order(reversed)).toEqual(order(pages));
     const twin = candidates(['/page-0'])[0]!;
     expect(orderedUnique([twin, twinOf(twin)])).toHaveLength(1);
+  });
+
+  it('fills the tracked set with one of two www/apex twins, and with both of two other pages', async () => {
+    const [guide, other] = candidates(['/guide', '/other']);
+    const filled = async (...items: ReturnType<typeof candidates>) =>
+      (await listedFillOrder(items, new AbortController().signal)).length;
+    expect(await filled(guide!, other!)).toBe(2);
+    expect(await filled(guide!, twinOf(guide!))).toBe(1);
+    expect(await filled(guide!, twinOf(other!))).toBe(2);
   });
 
   it('samples one www/apex twin per crawl', async () => {

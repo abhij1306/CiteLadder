@@ -108,7 +108,7 @@ describe('PromptLibrary first load', () => {
       'Visibility',
       'Change',
       expect.stringMatching(/^Mentions/),
-      expect.stringMatching(/^Citations/),
+      expect.stringMatching(/^Own pages/),
       expect.stringMatching(/^Sources/),
       expect.stringMatching(/^Position/),
       expect.stringMatching(/^Share of voice/),
@@ -118,6 +118,13 @@ describe('PromptLibrary first load', () => {
     ]);
     const row = within(table).getByRole('row', { name: new RegExp(prompt.text.slice(0, 20)) });
     expect(within(row).getByText('50.0%')).toBeVisible();
+  });
+
+  it('says there are no archived prompts instead of blaming a filter', async () => {
+    libraryReads(async () => HttpResponse.json([metric(0.5)]));
+    renderLibrary();
+    await userEvent.setup().click(await screen.findByRole('tab', { name: /^Archived/ }));
+    expect(await screen.findByText('No archived prompts')).toBeVisible();
   });
 
   it("opens a measured prompt's evidence on the latest run's succeeded answer", async () => {

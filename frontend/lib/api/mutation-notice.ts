@@ -38,12 +38,12 @@ export function isTransientMutationError(error: unknown): boolean {
 
 export function mutationNoticeForError(
   error: unknown,
-  options: { action: string },
+  options: { action: string; unanswered?: string },
 ): MutationNotice {
   const humanized = humanizeApiError(error);
   const retryable = isTransientMutationError(error);
   return {
-    message: retryable ? transientMessage(error, options.action) : humanized.message,
+    message: retryable ? transientMessage(error, options) : humanized.message,
     retryable,
     code: humanized.code,
     requestId: humanized.requestId,
@@ -52,7 +52,13 @@ export function mutationNoticeForError(
 
 const _GENERIC_TRANSIENT_CODES = new Set(['internal_error', 'request_timeout', 'http_error']);
 
-function transientMessage(error: unknown, action: string): string {
+const UNANSWERED_STATUS: ReadonlySet<number | undefined> = new Set([undefined, 502, 504]);
+
+function transientMessage(
+  error: unknown,
+  { action, unanswered }: { action: string; unanswered?: string },
+): string {
+  if (unanswered && UNANSWERED_STATUS.has(httpErrorStatus(error))) return unanswered;
   const generic = `Could not ${action}. The request failed or timed out. This is usually temporary; try again.`;
   return serverMessage(error) ?? generic;
 }

@@ -26,6 +26,9 @@
     "entity_matching_version": "entity-matching-1",
     "context_window_tokens": 12,
     "alias_connector_part_min_chars": 3,
+    "alias_suggestion_domains_max": 200,
+    "alias_suggestion_products_max": 200,
+    "spaced_name_max_words": 6,
     "entity_terms_max": 20,
     "inline_link_skip_hosts": ["google.com", "images.openai.com", "localhost", "127.0.0.1"],
     "common_word": {
@@ -57,6 +60,7 @@
     "max_candidates_per_audit": 20,
     "excluded_research_domains": [
       "facebook.com",
+      "google.com",
       "instagram.com",
       "linkedin.com",
       "reddit.com",
@@ -248,6 +252,7 @@
     "error_run_deadline": "run_deadline_exceeded",
     "error_cancelled": "cancelled",
     "error_no_connection": "provider_connection_missing",
+    "error_database_interrupted": "database_interrupted",
     "localized_instruction": "Answer for a shopper in the market identified by ISO country code {country_code}, using language {language_code}. Prioritize retailers that serve that market and sources relevant to that market.",
     "forced_grounded_instruction": "Answer the shopping question using current web information. Cite the sources supporting your recommendations.",
     "audit_status_draft": "draft"
@@ -282,7 +287,7 @@
   "commerce_versions": {
     "template_version": "commerce-buyer-prompts-1",
     "parser_version": "commerce-recommendation-parser-5",
-    "matcher_version": "commerce-recommendation-matcher-3",
+    "matcher_version": "commerce-recommendation-matcher-4",
     "formula_version": "commerce-shelf-formulas-1",
     "resolver_template_version": "commerce-shelf-resolver-2"
   }

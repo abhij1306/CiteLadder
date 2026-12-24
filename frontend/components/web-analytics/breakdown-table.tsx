@@ -1,12 +1,9 @@
-import type { ReactNode } from 'react';
-
 import {
   DataTable,
   type DataTableColumn,
   type DataTableSelection,
 } from '@/components/ui/data-table';
-import { Inline } from '@/components/ui/layout';
-import { CellMeter } from '@/components/ui/meter';
+import { MeterFigure } from '@/components/ui/meter';
 import { TableCell, TableRow, TableSelectCell } from '@/components/ui/table';
 import type {
   WebAnalyticsBreakdown,
@@ -56,7 +53,6 @@ export function BreakdownTable({
   kind,
   breakdown,
   title,
-  actions,
   limit,
   picker,
   compact = false,
@@ -64,7 +60,6 @@ export function BreakdownTable({
   kind: WebAnalyticsBreakdownKind;
   breakdown: WebAnalyticsBreakdown;
   title?: string;
-  actions?: ReactNode;
   limit?: number;
   picker?: RowPicker;
   compact?: boolean;
@@ -76,7 +71,6 @@ export function BreakdownTable({
       <DataTable
         title={title}
         label={label}
-        actions={actions}
         columns={columns}
         state={{
           kind: 'not_measured',
@@ -91,7 +85,6 @@ export function BreakdownTable({
       paging={{ noun: 'rows' }}
       title={title}
       label={label}
-      actions={actions}
       columns={columns}
       selection={picker ? pickerSelection(picker, rows) : undefined}
       state={
@@ -172,16 +165,14 @@ function BreakdownRow({
       <TableCell>{row.label}</TableCell>
       <TableCell numeric>{countOrAbsent(row.visitors)}</TableCell>
       <TableCell numeric>
-        <Inline as="span" justify="end">
-          <CellMeter
-            label={`${row.label} visits`}
-            value={row.visits}
-            max={maxVisits}
-            valueText={formatCount(row.visits)}
-            tone="accent"
-          />
-          <span>{formatCount(row.visits)}</span>
-        </Inline>
+        <MeterFigure
+          label={`${row.label} visits`}
+          value={row.visits}
+          max={maxVisits}
+          figure={formatCount(row.visits)}
+          figures={[formatCount(maxVisits)]}
+          tone="accent"
+        />
       </TableCell>
       {compact ? null : (
         <>

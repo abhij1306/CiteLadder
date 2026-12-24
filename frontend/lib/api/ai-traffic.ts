@@ -2,6 +2,7 @@ import { mutationOptions, queryOptions, skipToken, type QueryClient } from '@tan
 import type { z } from 'zod';
 
 import { apiClient, type ApiRequestOptions } from './client';
+import { expecting, scoped } from './request';
 import { retainPreviousDataForScope } from './query-client';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
@@ -30,7 +31,6 @@ import type {
   CrawlUploadCompleteRequest,
   CrawlUploadCreateRequest,
 } from '@citeladder/contracts/crawl-log-requests';
-import { strictValidate } from '@citeladder/contracts/validation';
 import { definedQuery, withQuery } from './shared';
 import { afterMutation } from './mutation-callbacks';
 
@@ -245,8 +245,7 @@ export const aiTrafficApi = {
     options?: ApiRequestOptions,
   ) => {
     const path = withQuery(`/projects/${projectId}/ai-traffic/referrals`, definedQuery(params));
-    const response = await apiClient.get<AiReferrals>(path, options);
-    return strictValidate(aiReferralsSchema, response, 'aiReferrals.getDashboard');
+    return expecting(aiReferralsSchema, 'aiReferrals.getDashboard').get(path, options);
   },
 };
 export type TrafficFilters = Record<string, string | number | undefined | null>;
@@ -255,11 +254,6 @@ export type TrafficTableScope = Readonly<{
   projectId: string;
   filters: TrafficFilters;
 }>;
-
-const scoped = (scope: ProjectScope, signal?: AbortSignal) => ({
-  signal,
-  workspaceId: scope.workspaceId,
-});
 
 export const aiTrafficQueries = {
   sources: (scope: ProjectScope) =>
@@ -375,13 +369,9 @@ async function read<T>(
   }: Readonly<{ projectId: string; path: string; schema: z.ZodType<T>; filters: TrafficFilters }>,
   options?: ApiRequestOptions,
 ): Promise<T> {
-  return strictValidate(
-    schema,
-    await apiClient.get(
-      withQuery('/projects/' + projectId + '/' + path, definedQuery(filters)),
-      options,
-    ),
-    path,
+  return expecting(schema, path).get(
+    withQuery('/projects/' + projectId + '/' + path, definedQuery(filters)),
+    options,
   );
 }
 async function write<T>(
@@ -398,9 +388,5 @@ async function write<T>(
   }>,
   options?: ApiRequestOptions,
 ): Promise<T> {
-  return strictValidate(
-    schema,
-    await apiClient.post('/projects/' + projectId + '/' + path, input, options),
-    path,
-  );
+  return expecting(schema, path).post('/projects/' + projectId + '/' + path, input, options);
 }

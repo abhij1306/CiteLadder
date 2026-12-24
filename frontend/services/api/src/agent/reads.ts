@@ -14,13 +14,18 @@ import {
   agentStepSchema,
   type AgentChatOrigin,
 } from '@citeladder/contracts/agent';
-import type { Database } from '../db/database.ts';
+import { asApiErrorCode } from '@citeladder/contracts/error-codes';
+import { subjectTryXactLock } from '../db/advisory-lock.ts';
+import { inTransaction, type Database } from '../db/database.ts';
+import { isQueryTimeout } from '../db/errors.ts';
 import { jsonObject } from '../db/json.ts';
 import { containsPattern } from '../db/like.ts';
+import { ApiError } from '../errors.ts';
 import { agentPolicy, type Chat, type Run, type Scope } from './contracts.ts';
 import { chatDocuments, latestDocument, revisionRefs, revisionWebSources } from './outputs.ts';
 import { active } from './queue.ts';
-import { chatConnectorsOff, workspaceChat } from './messages.ts';
+import { chatConnectorsOff } from './connector-choices.ts';
+import { workspaceChat } from './messages.ts';
 import { manifestSchema } from './context.ts';
 import { pageFetchView } from '../page-documents/reads.ts';
 import { statusView } from '../opportunities/action-status.ts';
@@ -61,6 +66,7 @@ function summary(chat: Chat, outputKind: string | null, label: string | null, ru
 export function runView(run: Run, steps: z.input<typeof agentRunStepSchema>[] = []) {
   return agentRunSchema.parse({
     ...run,
+    requested_by: run.user_id,
     skill_id: run.skill_id ?? run.requested_skill_id,
     skill_source: run.skill_source ?? run.requested_skill_source,
     created_at: iso(run.created_at),
@@ -185,10 +191,10 @@ async function referencedActions(
 
 export async function readChat(
   db: Database,
-  workspace: Pick<Scope, 'workspaceId'>,
+  viewer: Pick<Scope, 'workspaceId' | 'userId'>,
   chatId: string,
 ) {
-  const { chat, scope } = await chatIn(db, workspace, chatId);
+  const { chat, scope } = await chatIn(db, viewer, chatId);
   const [messages, run, documents, locked, outcomes] = await Promise.all([
     db
       .selectFrom('agent_messages')
@@ -269,8 +275,9 @@ export async function readChat(
       web_sources: revisionWebSources(message.web_sources),
       steps: messageSteps(message.steps),
       proposals: proposalViews(
-        message.proposals,
+        message,
         outcomes.filter((outcome) => outcome.message_id === message.id),
+        viewer,
       ),
     }),
   );
@@ -308,7 +315,7 @@ export async function readChat(
     actions: await referencedActions(db, scope, thread),
     latest_run: run ? runView(run, await progress(db, run)) : null,
     page_fetch: await pageFetchView(db, chat),
-    connectors_off: chatConnectorsOff(chat),
+    connectors_off: chatConnectorsOff(chat, viewer.userId),
     outputs: documents.map(({ output, revision }) =>
       agentOutputSchema.parse({
         ...output,
@@ -349,11 +356,40 @@ export async function listRevisions(
     items: revisions.map((revision) => revisionView(revision)),
   });
 }
-export async function listChats(
+type ChatListOptions = { limit?: number; cursor?: string; actionId?: string; query?: string };
+type ChatListScope = Pick<Scope, 'workspaceId' | 'projectId'>;
+
+async function searchSlot(trx: Database, workspaceId: string) {
+  for (let slot = 0; slot < agentPolicy.history_search_slots; slot++)
+    if (await subjectTryXactLock(trx, `agent-history-search:${workspaceId}:${slot}`)) return true; // NOSONAR
+  return false;
+}
+
+export function searchChats(
   db: Database,
-  scope: Pick<Scope, 'workspaceId' | 'projectId'>,
-  options: { limit?: number; cursor?: string; actionId?: string; query?: string } = {},
+  scope: ChatListScope,
+  options: ChatListOptions & { timeoutMs?: number },
 ) {
+  const { timeoutMs = agentPolicy.history_search_timeout_ms, ...listed } = options;
+  if (!listed.query) return listChats(db, scope, listed);
+  return inTransaction(db, async (trx) => {
+    if (!(await searchSlot(trx, scope.workspaceId)))
+      throw new ApiError(429, 'Several chat searches are running. Try again in a moment.', {
+        code: asApiErrorCode('agent_search_busy'),
+        headers: { 'Retry-After': '1' },
+      });
+    await sql`select set_config('statement_timeout', ${String(timeoutMs)}, true)`.execute(trx);
+    try {
+      return await listChats(trx, scope, listed);
+    } catch (error) {
+      if (!isQueryTimeout(error)) throw error;
+      throw new ApiError(422, 'This chat search took too long. Search for a more exact phrase.', {
+        code: asApiErrorCode('agent_search_slow'),
+      });
+    }
+  });
+}
+export async function listChats(db: Database, scope: ChatListScope, options: ChatListOptions = {}) {
   const limit = z
     .number()
     .int()

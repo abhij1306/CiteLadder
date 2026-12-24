@@ -136,9 +136,13 @@ export function parseLogLine(line: string, format: string, mapping: LogMapping):
       return fallbackTimestamp(read(fallback.date), read(fallback.time));
     return read(mapping[key]);
   };
+  const sentNoUserAgent =
+    format !== 'combined' && absent.has(String(row.get(mapping.user_agent) ?? ''));
   const missing = (['timestamp', 'path', 'user_agent'] as const).filter(
     (key) =>
-      typeof field(key) !== 'string' && !(key === 'timestamp' && typeof field(key) === 'number'),
+      typeof field(key) !== 'string' &&
+      !(key === 'timestamp' && typeof field(key) === 'number') &&
+      !(key === 'user_agent' && sentNoUserAgent),
   );
   if (missing.length) throw new UnsupportedLogFormat(missing);
   const iso = format === 'combined' || usesFallback;
@@ -148,7 +152,7 @@ export function parseLogLine(line: string, format: string, mapping: LogMapping):
   const text = (key: MappedField) => (typeof field(key) === 'string' ? String(field(key)) : null);
   const path = text('path');
   const method = text('method');
-  const userAgent = text('user_agent');
+  const userAgent = sentNoUserAgent ? '' : text('user_agent');
   if (!method || !/^[A-Z]{1,16}$/u.test(method) || !path || userAgent === null) return null;
   return {
     timestamp,

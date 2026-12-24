@@ -13,7 +13,10 @@ import type { z } from 'zod';
 import { createApp } from '../src/app.ts';
 import { policy } from '../src/config.ts';
 import { WorkspaceScope } from '../src/db/workspace-scope.ts';
+import { preferencesBody } from '../src/routes/search-intelligence-contracts.ts';
 import { contentHandoff } from '../src/search-intelligence/reads.ts';
+import { savePreferences } from '../src/search-intelligence/runs.ts';
+import { insertResearchRun } from './search-intelligence-fixtures.ts';
 import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
 import { VisibilityFixtures, type Tenant } from './visibility-fixtures.ts';
 
@@ -80,7 +83,7 @@ async function connection(tenant: Tenant, options: { active?: boolean; tested?: 
   return id;
 }
 
-async function review(
+function review(
   tenant: Tenant,
   connectionId: string,
   options: {
@@ -93,40 +96,19 @@ async function review(
     confirmedAt?: Date;
   } = {},
 ) {
-  const id = randomUUID();
-  await db
-    .insertInto('search_intelligence_runs')
-    .values({
-      id,
-      workspace_id: tenant.workspaceId,
-      project_id: tenant.projectId,
-      actor_user_id: tenant.userId,
-      connection_id: connectionId,
-      connection_revision: options.revision ?? REVISION,
-      account_identity: 'account',
-      credential_source: 'byok',
-      status: options.status ?? 'reviewed',
-      action: 'analysis',
-      idempotency_key: id,
-      frozen_scope: JSON.stringify({}),
-      call_plan: JSON.stringify(options.callPlan ?? [{ page: 0 }]),
-      reused_datasets: JSON.stringify([]),
-      pricing_version: options.pricingVersion ?? si.price_version,
-      estimated_cost_usd: '0.14412',
-      planned_calls: 1,
-      completed_calls: 0,
-      planned_rows: 1,
-      received_rows: 0,
-      uncertain_calls: 0,
-      error_code: '',
-      error_detail: '',
-      expires_at: options.expiresAt ?? new Date(Date.now() + 600_000),
-      confirmed_at: options.confirmedAt ?? null,
-      created_at: options.createdAt ?? now(),
-      updated_at: now(),
-    })
-    .execute();
-  return id;
+  return insertResearchRun(db, tenant, connectionId, {
+    connection_revision: options.revision ?? REVISION,
+    status: options.status ?? 'reviewed',
+    call_plan: JSON.stringify(options.callPlan ?? [{ page: 0 }]),
+    pricing_version: options.pricingVersion ?? si.price_version,
+    estimated_cost_usd: '0.14412',
+    completed_calls: 0,
+    planned_rows: 1,
+    received_rows: 0,
+    expires_at: options.expiresAt ?? new Date(Date.now() + 600_000),
+    confirmed_at: options.confirmedAt ?? null,
+    created_at: options.createdAt ?? now(),
+  });
 }
 
 async function dataset(
@@ -253,11 +235,9 @@ describe('Search Intelligence authorization', () => {
     const datasetId = await dataset(t, runId);
     const routes: [string, string, unknown?][] = [
       ['GET', ''],
-      ['PUT', '/preferences', {}],
       ['POST', `/runs/${runId}/confirm`],
       ['POST', `/runs/${runId}/cancel`],
       ['GET', '/runs'],
-      ['GET', `/runs/${runId}`],
       ['GET', `/datasets/${datasetId}/rows`],
       ['POST', '/citation-matches', { backlink_dataset_id: datasetId, audit_ids: [randomUUID()] }],
     ];
@@ -430,12 +410,21 @@ describe('Search Intelligence readiness and preferences', () => {
   });
 
   it('saves validated preferences, which readiness returns', async () => {
-    const saved = await call<Readiness['preferences']>('/preferences', {
-      method: 'PUT',
-      body: { research_scope: 'exact_host', location_code: 2840, depths: { backlinks: 500 } },
+    const save = (projectId: string) =>
+      savePreferences(
+        db,
+        { workspace: new WorkspaceScope(t.workspaceId), projectId },
+        preferencesBody.parse({
+          research_scope: 'exact_host',
+          location_code: 2840,
+          depths: { backlinks: 500 },
+        }),
+      );
+    expect(await save(t.projectId)).toMatchObject({
+      research_scope: 'exact_host',
+      competitor_ids: [],
     });
-    expect(saved.status).toBe(200);
-    expect(saved.body).toMatchObject({ research_scope: 'exact_host', competitor_ids: [] });
+    await expect(save((await tenant()).projectId)).rejects.toMatchObject({ status: 404 });
     const read = await call<Readiness>('');
     expect(read.body.preferences).toMatchObject({
       location_code: 2840,
@@ -446,10 +435,8 @@ describe('Search Intelligence readiness and preferences', () => {
       { depths: { footprint: 5 } },
       { depths: { backlinks: 0 } },
       { location_code: 0 },
-    ]) {
-      const invalid = await call<ErrorBody>('/preferences', { method: 'PUT', body });
-      expect([invalid.status, invalid.body.error.code]).toEqual([422, 'validation_error']);
-    }
+    ])
+      expect(preferencesBody.safeParse(body).success).toBe(false);
   });
 });
 
@@ -573,15 +560,17 @@ describe('Search Intelligence run confirmation and cancellation', () => {
     await review(t, connectionId);
     const page = await call<Run[]>('/runs?limit=1&offset=1');
     expect(page.body.map((row) => row.id)).toEqual([first]);
-    const detail = await call<Run>(`/runs/${second}`);
-    expect(Number(detail.body.estimated_cost_usd)).toBe(0.14412);
+    const newest = await call<Run[]>('/runs?limit=1');
+    expect(newest.body.map((row) => [row.id, Number(row.estimated_cost_usd)])).toEqual([
+      [second, 0.14412],
+    ]);
 
     const outsider = await tenant();
-    const own = await call<ErrorBody>(`/runs/${second}`, {
+    const own = await call<Run[]>('/runs', {
       project: outsider.projectId,
       user: outsider.userId,
     });
-    expect([own.status, own.body.error.code]).toEqual([404, 'not_found']);
+    expect(own.body).toEqual([]);
   });
 });
 
@@ -775,6 +764,22 @@ describe('Search Intelligence citation matches', () => {
     const citationIds = (derived.provider_filters as { citation_ids: string[] }).citation_ids;
     const identity = `{"audit_ids":["${auditId}"],"citation_ids":${JSON.stringify(citationIds)},"parent_dataset_id":"${parent}"}`;
     expect(derived.scope_hash).toBe(createHash('sha256').update(identity).digest('hex'));
+
+    const match = async (audit_ids: string[]) => {
+      const body = { ...request, audit_ids };
+      const made = await call<Dataset>('/citation-matches', { method: 'POST', body });
+      const overview = (await call<Readiness>('')).body.datasets;
+      const shown = overview.filter((row) => row.dataset_kind === 'citation_matches');
+      expect(shown.map((row) => row.id)).toEqual([made.body.id]);
+      expect(shown[0]!.acquisition).toEqual({ audit_ids, research_scope: 'domain_subdomains' });
+      return made.body.id;
+    };
+    expect(await match([auditId])).toBe(first!.body.id);
+    const both = await match([auditId, await fixtures.audit(t)].sort());
+    const again = await match([auditId]);
+    expect(new Set([first!.body.id, both, again]).size).toBe(3);
+    const saved = await call<Page>(`/datasets/${first!.body.id}/rows`);
+    expect(saved.body.dataset.acquisition).toMatchObject({ citation_ids: citationIds });
 
     const outsider = await tenant();
     const foreignAudit = await call<ErrorBody>('/citation-matches', {

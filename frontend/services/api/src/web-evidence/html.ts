@@ -1,11 +1,84 @@
-import { parse, parseFragment, type DefaultTreeAdapterTypes } from 'parse5';
+import {
+  defaultTreeAdapter,
+  parse,
+  parseFragment,
+  type DefaultTreeAdapterTypes,
+  type TreeAdapter,
+} from 'parse5';
+
+import { policy } from '../config.ts';
 
 export type HtmlNode = DefaultTreeAdapterTypes.Node;
 export type HtmlElement = DefaultTreeAdapterTypes.Element;
 export type HtmlText = DefaultTreeAdapterTypes.TextNode;
-const excluded = new Set(['script', 'style', 'noscript', 'template', 'svg', 'iframe']);
+export const NOT_READ: ReadonlySet<string> = new Set([
+  'script',
+  'style',
+  'noscript',
+  'template',
+  'svg',
+  'iframe',
+]);
 const META_CHARSET = /<meta[^>]+charset\s*=\s*["']?([\w-]+)/iu;
 const SNIFF_BYTES = 1024;
+
+const { markup_max_depth: maxDepth, markup_max_nodes: maxNodes } = policy.web_fetch;
+
+export class MarkupLimitError extends Error {
+  constructor() {
+    super('Markup exceeds the size limit for one document');
+    this.name = 'MarkupLimitError';
+  }
+}
+
+type Tree = TreeAdapter<DefaultTreeAdapterTypes.DefaultTreeAdapterMap>;
+function boundedTree(): Tree {
+  let nodes = 0;
+  let depth = 0;
+  const count = (added: number) => {
+    nodes += added;
+    if (nodes > maxNodes) throw new MarkupLimitError();
+  };
+  return {
+    ...defaultTreeAdapter,
+    createElement(tagName, namespace, attrs) {
+      count(1 + attrs.length);
+      return defaultTreeAdapter.createElement(tagName, namespace, attrs);
+    },
+    createCommentNode(data) {
+      count(1);
+      return defaultTreeAdapter.createCommentNode(data);
+    },
+    insertText(parent, text) {
+      const before = parent.childNodes.length;
+      defaultTreeAdapter.insertText(parent, text);
+      count(parent.childNodes.length - before);
+    },
+    insertTextBefore(parent, text, reference) {
+      const before = parent.childNodes.length;
+      defaultTreeAdapter.insertTextBefore(parent, text, reference);
+      count(parent.childNodes.length - before);
+    },
+    onItemPush() {
+      if (++depth > maxDepth) throw new MarkupLimitError();
+    },
+    onItemPop() {
+      depth--;
+    },
+  };
+}
+export const parseDocument = (html: string) => parse(html, { treeAdapter: boundedTree() });
+
+function parsePrefix(html: string) {
+  const root = defaultTreeAdapter.createDocument();
+  try {
+    parse(html, { treeAdapter: { ...boundedTree(), createDocument: () => root } });
+    return { root, complete: true };
+  } catch (error) {
+    if (error instanceof MarkupLimitError) return { root, complete: false };
+    throw error;
+  }
+}
 
 function decoder(label: string | undefined) {
   if (!label) return undefined;
@@ -15,10 +88,12 @@ function decoder(label: string | undefined) {
     return undefined;
   }
 }
-export function document(body: Buffer, charset = '') {
+function markup(body: Buffer, charset: string) {
   const declared = META_CHARSET.exec(body.subarray(0, SNIFF_BYTES).toString('latin1'))?.[1];
-  return parse((decoder(charset) ?? decoder(declared) ?? new TextDecoder('utf-8')).decode(body));
+  return (decoder(charset) ?? decoder(declared) ?? new TextDecoder('utf-8')).decode(body);
 }
+export const document = (body: Buffer, charset = '') => parseDocument(markup(body, charset));
+export const documentPrefix = (body: Buffer, charset = '') => parsePrefix(markup(body, charset));
 export const isElement = (node: HtmlNode): node is HtmlElement => 'tagName' in node;
 const isText = (node: HtmlNode): node is HtmlText => node.nodeName === '#text';
 function pushReversed<T, U>(stack: U[], items: readonly T[], map: (item: T) => U) {
@@ -50,10 +125,14 @@ export function* anchorElements(
     pushReversed(pending, children, (child) => ({ node: child, inTemplate: nested }));
   }
 }
-export function* textNodes(root: HtmlNode): Generator<HtmlText> {
+export function* textNodes(
+  root: HtmlNode,
+  enters: (node: HtmlNode) => boolean = () => true,
+): Generator<HtmlText> {
   const pending: HtmlNode[] = [root];
   while (pending.length) {
     const node = pending.pop()!;
+    if (!enters(node)) continue;
     if (isText(node)) yield node;
     if ('childNodes' in node) pushReversed(pending, node.childNodes, same);
   }
@@ -80,13 +159,25 @@ export function visibleText(root: HtmlNode, prune = true): string {
   const pending: HtmlNode[] = [root];
   while (pending.length) {
     const node = pending.pop()!;
-    if (isElement(node) && prune && excluded.has(node.tagName)) continue;
+    if (isElement(node) && prune && NOT_READ.has(node.tagName)) continue;
     if (isText(node)) fragments.push(node.value);
     if ('childNodes' in node) pushReversed(pending, node.childNodes, same);
   }
   return fragments.join(' ').replaceAll(/\s+/gu, ' ').trim();
 }
-export const fragmentText = (html: string) => visibleText(parseFragment(html));
+export function openingText(root: HtmlNode, maxChars: number, skipped = NOT_READ): string {
+  const words: string[] = [];
+  let size = 0;
+  for (const { value } of textNodes(root, (node) => !skipped.has(node.nodeName)))
+    for (const [word] of value.matchAll(/\S+/gu)) {
+      words.push(word);
+      size += word.length + 1;
+      if (size > maxChars) return words.join(' ').slice(0, maxChars);
+    }
+  return words.join(' ');
+}
+export const fragmentText = (html: string) =>
+  visibleText(parseFragment(html, { treeAdapter: boundedTree() }));
 export function documentBaseUrl(root: HtmlNode, documentUrl: string): string {
   for (const base of elements(root, 'base')) {
     if (!hasAttribute(base, 'href')) continue;

@@ -2,18 +2,22 @@ import { sql } from 'kysely';
 import { isActiveCrawl } from '@citeladder/contracts/site-health';
 
 import { policy } from '../config.ts';
-import type { Database } from '../db/database.ts';
+import { matchesAsFilter, matchesUnseen, type Database } from '../db/database.ts';
+import { isTransientDatabaseError } from '../db/errors.ts';
 import { timeOrderedId } from '../db/ids.ts';
-import { asyncCommit, type SiteTask } from '../queue/task-queue.ts';
+import { forEachYielding } from '../event-loop.ts';
+import { logLaneFailure } from '../queue/lane-log.ts';
+import { asyncCommit, SITE_HEALTH_LANE, type SiteTask } from '../queue/task-queue.ts';
 import { insertEvaluations, type EvaluationGroup } from './analysis-rows.ts';
 import { duplicateAliases, markDuplicates } from './canonical-alias.ts';
 import { assessCrawl } from './crawl-assessment.ts';
 import { syncIssueCurrency } from './issue-currency.ts';
-import { prepareFinalization, type Finalization } from './lifecycle-finalize.ts';
+import { prepareFinalization, type Finalization, type Judged } from './lifecycle-finalize.ts';
 import {
   Abandoned,
   cancelTask,
   heldBySlot,
+  InterruptedProgress,
   loadScope,
   lockSiteTask,
   settleTask,
@@ -81,9 +85,9 @@ async function stillPending(db: Database, crawl: Crawl, ids: string[]) {
   const rows = await db
     .selectFrom('site_page_analyses')
     .select('id')
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('project_id', '=', crawl.project_id)
-    .where('crawl_id', '=', crawl.id)
+    .where(matchesAsFilter('workspace_id', crawl.workspace_id))
+    .where(matchesAsFilter('project_id', crawl.project_id))
+    .where(matchesUnseen('crawl_id', crawl.id))
     .where('id', '=', sql<string>`any(${ids}::uuid[])`)
     .where('is_current', '=', true)
     .where('finalized_at', 'is', null)
@@ -95,13 +99,17 @@ async function stillPending(db: Database, crawl: Crawl, ids: string[]) {
 async function freshEvaluations(
   db: Database,
   crawl: Crawl,
-  ids: string[],
-  prepared: Finalization,
+  { ids, prepared, signal }: { ids: string[]; prepared: Finalization; signal: AbortSignal },
 ): Promise<EvaluationGroup[]> {
-  const groups = ids.flatMap((analysisId) => {
-    const judged = prepared.judge(analysisId);
-    return judged ? [{ analysisId, ...judged }] : [];
-  });
+  const groups: ({ analysisId: string } & Judged)[] = [];
+  await forEachYielding(
+    ids,
+    (analysisId) => {
+      const judged = prepared.judge(analysisId);
+      if (judged) groups.push({ analysisId, ...judged });
+    },
+    signal,
+  );
   if (!groups.length) return [];
   const recorded = await db
     .selectFrom('site_rule_evaluations')
@@ -120,6 +128,27 @@ async function freshEvaluations(
 }
 
 export async function runFinalize(ctx: SiteTaskContext, claimed: SiteTask) {
+  const progress = { batches: 0 };
+  try {
+    await finalizeCrawl(ctx, claimed, progress);
+  } catch (error) {
+    if (!progress.batches || !isTransientDatabaseError(error)) throw error;
+    logLaneFailure(SITE_HEALTH_LANE.table, claimed, {
+      phase: claimed.task_kind,
+      startedAt: ctx.startedAt,
+      outcome: 'retry',
+      error,
+      facts: { committed_batches: progress.batches },
+    });
+    throw new InterruptedProgress(error);
+  }
+}
+
+async function finalizeCrawl(
+  ctx: SiteTaskContext,
+  claimed: SiteTask,
+  progress: { batches: number },
+) {
   ctx.signal.throwIfAborted();
   const scope = await loadScope(ctx.db, claimed);
   if (!scope || !heldBySlot(scope.task, claimed, ctx.owner)) return;
@@ -133,6 +162,7 @@ export async function runFinalize(ctx: SiteTaskContext, claimed: SiteTask) {
   const prepared = await prepareFinalization(ctx.db, crawl, {
     crossPage: mode === 'drained',
     retiring: new Set(aliases),
+    signal: ctx.signal,
   });
   let siteSources: SiteSources | null = null;
   const size = FINALIZE.batch_pages;
@@ -144,7 +174,11 @@ export async function runFinalize(ctx: SiteTaskContext, claimed: SiteTask) {
       const pending = await stillPending(trx, held.crawl, batch);
       if (mode === 'drained')
         await insertEvaluations(trx, held.crawl, {
-          groups: await freshEvaluations(trx, held.crawl, pending, prepared),
+          groups: await freshEvaluations(trx, held.crawl, {
+            ids: pending,
+            prepared,
+            signal: ctx.signal,
+          }),
         });
       sources ??= await crawlSiteSources(trx, held.crawl);
       await appendFinalRevisions(trx, held.crawl, pending, sources);
@@ -152,6 +186,7 @@ export async function runFinalize(ctx: SiteTaskContext, claimed: SiteTask) {
     };
     const committed = await commit(ctx, claimed, { mode, body: write, crawl: 'share' }); // NOSONAR
     if (!committed) return;
+    progress.batches++;
     aliases = [];
     siteSources = sources;
   }

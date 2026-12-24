@@ -6,6 +6,7 @@ import {
   type AnswerRequest,
 } from '../src/answer-engines/contracts.ts';
 import { answerPayload, executeAnswer } from '../src/answer-engines/execute.ts';
+import { UnusableAnswer } from '../src/answer-engines/unusable-answer.ts';
 import { projectCost, rateCard } from '../src/audits/costs.ts';
 import recordedPerplexity from './fixtures/answer-engines/perplexity-live.json' with { type: 'json' };
 
@@ -129,6 +130,23 @@ describe('Perplexity answers through DataForSEO LLM Responses', () => {
       projected_total_cost_microusd: 6221,
       provider_reported_cost_microusd: 6221,
     });
+  });
+
+  it.each([
+    ['a fault that may be billed', 40103, 0.0006, { retryable: false }, 600],
+    ['a fault the provider does not bill', 40107, undefined, { retryable: true }, undefined],
+    ['an uncharged code that still reports a cost', 40107, 0.0006, { retryable: false }, 600],
+    ['an unreadable result', 20000, 0.0006, { code: 'parse_error', retryable: false }, 600],
+  ])('keeps the reported cost of %s', async (_, status_code, cost, expected, charged) => {
+    for (const envelope of [
+      { status_code: 20000, tasks: [{ status_code, cost, result: null }] },
+      { status_code, cost, tasks: null },
+    ]) {
+      const failure: unknown = await run(envelope).catch((error: unknown) => error);
+      expect(failure).toMatchObject(expected);
+      const paid = failure instanceof UnusableAnswer ? failure.reply.normalized_usage : null;
+      expect(paid?.provider_cost_microusd).toBe(charged);
+    }
   });
 
   it('strips citation markers that resolve to no source and keeps the ones that do', async () => {

@@ -1,4 +1,4 @@
-import { lookup } from 'node:dns/promises';
+import { lookup, Resolver } from 'node:dns/promises';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
@@ -9,6 +9,7 @@ import ipaddr from 'ipaddr.js';
 import { siteDomain } from './analysis/domains.ts';
 import { policy } from './config.ts';
 import { isNonEmpty } from './lists.ts';
+import { failureFacts, getLogger } from './logging.ts';
 
 export class FetchError extends Error {
   readonly code: string;
@@ -22,6 +23,7 @@ export class FetchError extends Error {
 export type FetchOptions = {
   maxBytes: number;
   timeoutSeconds: number;
+  deadlineSeconds?: number;
   redirects: number;
   contentTypes: readonly string[];
   domain?: string;
@@ -76,7 +78,8 @@ export const EVIDENCE_HEADERS = [
 ];
 const LINE_SCOPED_HEADERS = new Set(['x-robots-tag']);
 export type WebsiteFetcher = (url: string, options: FetchOptions) => Promise<FetchedPage>;
-type Dns = (host: string) => Promise<readonly { address: string; family: number }[]>;
+type Address = { address: string; family: number };
+type Dns = (host: string, signal: AbortSignal) => Promise<readonly Address[]>;
 
 export function publicUrl(value: string, base?: string): URL {
   let url: URL;
@@ -250,18 +253,131 @@ export async function pinnedRequest(
       },
     );
     request.on('error', reject);
+    request.on('upgrade', (_response, socket) => {
+      socket.destroy();
+      reject(new FetchError('unexpected_upgrade'));
+    });
+    request.on('close', () =>
+      setImmediate(reject, new Error('Connection closed without a response')),
+    );
     request.end();
   });
 }
 
+type DirectBounds = { timeout: number; tries: number };
+type NameServices = {
+  direct: (bounds: DirectBounds) => Pick<Resolver, 'resolve4' | 'resolve6' | 'cancel'>;
+  system: (host: string) => Promise<Address[]>;
+};
+
+const {
+  dns_timeout_ms: dnsTimeout,
+  dns_tries: dnsTries,
+  dns_first_answer_ms: firstAnswerTimeout,
+  dns_system_lookups: systemLookups,
+} = policy.web_fetch;
+const log = getLogger('app.website_dns');
+const nameServices: NameServices = {
+  direct: (bounds) => new Resolver(bounds),
+  system: (host) => lookup(host, { all: true, order: 'ipv4first' }),
+};
+
+function boundedLookup(system: NameServices['system']): Dns {
+  let running = 0;
+  let waiting: (() => void)[] = [];
+  const release = () => {
+    running--;
+    const woken = waiting;
+    waiting = [];
+    for (const wake of woken) wake();
+  };
+  return async (host, signal) => {
+    while (running >= systemLookups)
+      await abortable(
+        new Promise<void>((wake) => {
+          waiting.push(wake);
+        }),
+        signal,
+      );
+    signal.throwIfAborted();
+    running++;
+    return abortable(system(host).finally(release), signal);
+  };
+}
+
+const REFUSED_WITHOUT_ASKING = /\.onion\.?$/iu;
+
+async function queryDirectly(
+  host: string,
+  signal: AbortSignal,
+  resolver: ReturnType<NameServices['direct']>,
+) {
+  const cancel = () => resolver.cancel();
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    const answers = await Promise.allSettled([resolver.resolve4(host), resolver.resolve6(host)]);
+    signal.throwIfAborted();
+    const addresses = answers.flatMap((answer, index) =>
+      answer.status === 'fulfilled'
+        ? answer.value.map((address) => ({ address, family: index === 0 ? 4 : 6 }))
+        : [],
+    );
+    const reasons = answers.flatMap((answer) =>
+      answer.status === 'rejected' ? [answer.reason] : [],
+    );
+    const codes = reasons.map((reason) => failureFacts(reason).error_code);
+    const missing = codes.includes('ENOTFOUND') && !REFUSED_WITHOUT_ASKING.test(host);
+    return {
+      addresses,
+      answered: reasons.length < answers.length || missing || codes.includes('ENODATA'),
+      failure: reasons.find((_reason, index) => codes[index] !== 'ENODATA') ?? reasons[0],
+    };
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
+export function createAddressResolver(services: NameServices = nameServices): Dns {
+  let serversAnswer = false;
+  let warned = false;
+  const standIn = boundedLookup(services.system);
+  const query = async (host: string, signal: AbortSignal, bounds: DirectBounds) => {
+    const result = await queryDirectly(host, signal, services.direct(bounds));
+    serversAnswer ||= result.answered;
+    return result;
+  };
+  return async (host, signal) => {
+    signal.throwIfAborted();
+    if (!serversAnswer) {
+      const first = await query(host, signal, { timeout: firstAnswerTimeout, tries: 1 });
+      if (first.addresses.length) return first.addresses;
+      if (!serversAnswer) {
+        if (!warned) log.warning('website_dns.system_lookup_used', failureFacts(first.failure));
+        warned = true;
+        return standIn(host, signal);
+      }
+    }
+    const { addresses, failure } = await query(host, signal, {
+      timeout: dnsTimeout,
+      tries: dnsTries,
+    });
+    if (addresses.length) return addresses;
+    if (failureFacts(failure).error_code === 'ECONNREFUSED') return services.system(host);
+    if (failure) throw failure;
+    return addresses;
+  };
+}
+export const resolveAddresses = createAddressResolver();
+
 export function createWebsiteFetcher(
-  dns: Dns = (host) => lookup(host, { all: true }),
+  dns: Dns = resolveAddresses,
   send = pinnedRequest,
 ): WebsiteFetcher {
   return async (value, options) => {
-    const timeout = options.gate
-      ? new AbortController().signal
-      : AbortSignal.timeout(options.timeoutSeconds * 1000);
+    const deadlineSeconds =
+      options.deadlineSeconds ??
+      (options.gate ? policy.web_fetch.deadline_seconds : options.timeoutSeconds);
+    const timeout = AbortSignal.timeout(deadlineSeconds * 1000);
     const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
     let url = publicUrl(value);
     const redirects: string[] = [];
@@ -280,12 +396,12 @@ export function createWebsiteFetcher(
         const host = url.hostname.replaceAll(/[[\]]/gu, '');
         const addresses = isIP(host)
           ? [{ address: host, family: isIP(host) }]
-          : await abortable(dns(host), hopSignal);
+          : await abortable(dns(host, hopSignal), hopSignal);
         if (!isNonEmpty(addresses)) throw new FetchError('dns_resolution_failed');
         for (const target of addresses) validateAddress(target.address);
         const started = performance.now();
         try {
-          const response = await send(url, addresses[0], options, hopSignal);
+          const response = await abortable(send(url, addresses[0], options, hopSignal), hopSignal);
           options.onCall?.({
             url: url.href,
             status: response.status,
@@ -309,7 +425,10 @@ export function createWebsiteFetcher(
           throw error;
         }
       };
-      const result = options.gate ? await options.gate(url, sendHop, signal) : await sendHop();
+      const result = await abortable(
+        options.gate ? options.gate(url, sendHop, signal) : sendHop(),
+        signal,
+      );
       if (!result.location)
         return {
           url: url.href,
@@ -332,10 +451,10 @@ export function createWebsiteFetcher(
     throw new FetchError('redirect_limit');
   };
 }
-async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  signal.throwIfAborted();
+export async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const aborted = () => reject(signal.reason);
+    if (signal.aborted) aborted();
     signal.addEventListener('abort', aborted, { once: true });
     promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', aborted));
   });

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { sql } from 'kysely';
 import type { z } from 'zod';
 import type { Database } from '../db/database.ts';
 import { WorkspaceScope } from '../db/workspace-scope.ts';
@@ -22,42 +23,56 @@ export type Classification = {
   classifier_version: string;
   override_id: string | null;
 };
-function classifyQuery(
-  query: string,
-  brand: { brand_name: string; aliases: string[]; owned_domains: string[] },
-): Classification {
-  const normalized = normalizeQuery(query);
-  const domains = new Set<string>();
-  for (const value of brand.owned_domains) {
-    const host = normalizeDomain(value);
-    const term = normalizeQuery(host.split('.')[0] ?? '');
-    if (term) {
-      domains.add(term);
-      domains.add(term.replaceAll(' ', ''));
+type BrandNames = Readonly<{ brand_name: string; aliases: string[]; owned_domains: string[] }>;
+
+export class BrandVocabulary {
+  private readonly canonical: string;
+  private readonly domains = new Set<string>();
+  private readonly terms: Set<string>;
+  private readonly lengths: number[];
+
+  constructor(brand: BrandNames) {
+    for (const value of brand.owned_domains) {
+      const term = normalizeQuery(normalizeDomain(value).split('.')[0] ?? '');
+      if (!term) continue;
+      this.domains.add(term);
+      this.domains.add(term.replaceAll(' ', ''));
     }
+    this.canonical = normalizeQuery(brand.brand_name);
+    this.terms = new Set([this.canonical, ...brand.aliases.map(normalizeQuery), ...this.domains]);
+    this.terms.delete('');
+    this.lengths = [...new Set([...this.terms].map((term) => term.split(' ').length))];
   }
-  const vocabulary = new Set(
-    [brand.brand_name, ...brand.aliases].map(normalizeQuery).filter(Boolean),
-  );
-  for (const term of domains) vocabulary.add(term);
-  const matched = [...vocabulary]
-    .filter((term) => ` ${normalized} `.includes(` ${term} `))
-    .sort(compareText);
-  const canonical = normalizeQuery(brand.brand_name);
-  const ambiguous =
-    canonical.split(' ').length === 1 &&
-    matched.includes(canonical) &&
-    !matched.some((term) => domains.has(term));
-  let classification: 'non_branded' | 'ambiguous' | 'branded' = 'branded';
-  if (!matched.length) classification = 'non_branded';
-  else if (ambiguous) classification = 'ambiguous';
-  return {
-    normalized_query: normalized,
-    classification,
-    matched_terms: matched,
-    classifier_version: policy.demand.BRANDED_QUERY_CLASSIFIER_VERSION,
-    override_id: null,
-  };
+
+  matches(normalized: string): string[] {
+    const words = normalized.split(' ');
+    const matched = new Set<string>();
+    for (const length of this.lengths)
+      for (let at = 0; at + length <= words.length; at += 1) {
+        const phrase = words.slice(at, at + length).join(' ');
+        if (this.terms.has(phrase)) matched.add(phrase);
+      }
+    return [...matched].sort(compareText);
+  }
+
+  classify(query: string): Classification {
+    const normalized = normalizeQuery(query);
+    const matched = this.matches(normalized);
+    const ambiguous =
+      this.canonical.split(' ').length === 1 &&
+      matched.includes(this.canonical) &&
+      !matched.some((term) => this.domains.has(term));
+    let classification: 'non_branded' | 'ambiguous' | 'branded' = 'branded';
+    if (!matched.length) classification = 'non_branded';
+    else if (ambiguous) classification = 'ambiguous';
+    return {
+      normalized_query: normalized,
+      classification,
+      matched_terms: matched,
+      classifier_version: policy.demand.BRANDED_QUERY_CLASSIFIER_VERSION,
+      override_id: null,
+    };
+  }
 }
 
 export async function classifyProjectQueries(
@@ -97,11 +112,16 @@ export async function classifyProjectQueries(
     .selectFrom(db, 'branded_query_overrides')
     .selectAll()
     .where('project_id', '=', projectId)
-    .where('normalized_query', 'in', values)
+    .where(sql<boolean>`normalized_query = any(${values}::text[])`)
     .distinctOn('normalized_query')
     .orderBy('normalized_query')
     .orderBy('ordinal', 'desc')
     .execute();
+  const vocabulary = new BrandVocabulary({
+    brand_name: brand?.name ?? project.brand_name,
+    aliases: aliases.map((r) => r.alias),
+    owned_domains: domains.map((r) => r.domain),
+  });
   const byQuery = new Map(overrides.map((r) => [r.normalized_query, r]));
   for (const query of values) {
     const override = byQuery.get(query);
@@ -115,11 +135,7 @@ export async function classifyProjectQueries(
             classifier_version: override.classifier_version,
             override_id: override.id,
           }
-        : classifyQuery(query, {
-            brand_name: brand?.name ?? project.brand_name,
-            aliases: aliases.map((r) => r.alias),
-            owned_domains: domains.map((r) => r.domain),
-          }),
+        : vocabulary.classify(query),
     );
   }
   return result;

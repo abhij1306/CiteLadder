@@ -71,6 +71,7 @@ export function useSelectionPageFilters({
   filters: Filters;
   queries: Queries;
 }>): readonly FilterDefinition[] {
+  const { visibilityQuery } = queries;
   const topical = placesTopic(view);
   const topicsQuery = useQuery({
     ...topicsQueries.list({ workspaceId: queries.workspaceId, projectId: queries.projectId }),
@@ -91,6 +92,9 @@ export function useSelectionPageFilters({
     onSelectMeasurement: filters.selectMeasurement,
     engine: filters.engine,
     onChangeEngine: filters.setEngine,
+    measuredEngines: visibilityQuery.isLoading
+      ? 'loading'
+      : (visibilityQuery.data?.per_engine?.map((row) => row.logical_engine) ?? null),
     promptOptions: queries.promptOptions,
     promptId: filters.promptId,
     onChangePrompt: filters.setPromptId,

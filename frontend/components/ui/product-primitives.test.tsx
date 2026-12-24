@@ -255,7 +255,7 @@ describe('TextLink', () => {
 });
 
 describe('Table head', () => {
-  it('keeps every filter inline while they fit and folds the overflow into All filters with its set values beside it', () => {
+  it('keeps every filter inline while they fit and folds the overflow into All filters, whose count and the end text name what is set', () => {
     const filter = (id: string, value = 'all', icon?: FilterIcon) =>
       choiceFilter({
         id,
@@ -286,16 +286,64 @@ describe('Table head', () => {
     expect(screen.queryByRole('button', { name: /^All filters/ })).toBeNull();
     unmount();
 
-    const restore = measuredRow(600);
+    const restore = measuredRow(330);
     render(row);
     restore();
     expect(screen.getByRole('button', { name: 'Period: All' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Engines: All' })).toBeNull();
     expect(screen.getByRole('button', { name: 'All filters (2)' })).toBeInTheDocument();
-    for (const name of ['Remove Topic filter', 'Remove Kind filter'])
-      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+    expect(screen.getByText('All · One · One')).toBeVisible();
   });
-  it('clears every set filter at once, and a value chip resets its own', async () => {
+  it('names the value of an icon filter that sits alone after the menu', () => {
+    const icon = (id: string, picked: string, glyph: FilterIcon, inFilters: boolean) => ({
+      ...singleFilter({
+        id,
+        label: id,
+        allLabel: `Any ${id}`,
+        value: picked,
+        options: [{ value: picked, label: picked }],
+        onChange: () => undefined,
+        icon: glyph,
+      }),
+      inFilters,
+    });
+    render(
+      <FilterBar
+        filters={[
+          icon('Topic', 'Pricing', 'topic', false),
+          icon('Market', 'India', 'market', true),
+        ]}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Market: India' }).textContent).toBe('');
+    expect(screen.getByText('Pricing · India')).toBeVisible();
+  });
+  it('folds the same filters whether or not a value is set', () => {
+    const row = (value: string | null) => (
+      <FilterBar
+        filters={['Kind', 'Status', 'Source'].map((label) =>
+          singleFilter({
+            id: label,
+            label,
+            allLabel: `Any ${label}`,
+            value,
+            options: [{ value: 'one', label: 'One' }],
+            onChange: () => undefined,
+          }),
+        )}
+      />
+    );
+    const restore = measuredRow(330);
+    const { rerender } = render(row(null));
+    const names = () => screen.getAllByRole('button').map((button) => button.ariaLabel);
+    expect(names()).toEqual(['Kind: Any Kind', 'All filters']);
+    rerender(row('one'));
+    restore();
+    expect(names()).toEqual(['Kind: One', 'All filters (2)', null]);
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+  });
+  it('clears every set filter at once, folded ones too', async () => {
     function Row() {
       const [period, setPeriod] = useState('30d');
       const [kind, setKind] = useState<string | null>('faq');
@@ -337,13 +385,12 @@ describe('Table head', () => {
     const restore = measuredRow(150);
     render(<Row />);
     restore();
-    await user.click(screen.getByRole('button', { name: 'Remove Kind filter' }));
-    expect(screen.getByTestId('state')).toHaveTextContent('30d null open');
+    expect(screen.getByText('Last 30 days · FAQ · Open')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     expect(screen.getByTestId('state')).toHaveTextContent('90d null null');
     expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
   });
-  it('prints only the icon of an icon filter at its default, and the value once set or on a plain chip', () => {
+  it('keeps an icon filter to its icon and prints its value at the end of the row; a plain chip prints its own', () => {
     const status = (value: string | null) =>
       singleFilter({
         id: 'status',
@@ -371,10 +418,10 @@ describe('Table head', () => {
     );
 
     rerender(<FilterBar filters={[period('7d'), status('open')]} />);
-    expect(screen.getByRole('button', { name: 'Period: Last 7 days' })).toHaveTextContent(
-      'Last 7 days',
-    );
-    expect(screen.getAllByText(/Last 7 days/)).toHaveLength(1);
+    const set = screen.getByRole('button', { name: 'Period: Last 7 days' });
+    expect(set.textContent).toBe('');
+    expect(set).toHaveAttribute('data-active');
+    expect(screen.getByText('Last 7 days')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Status: Open' })).toHaveAttribute('data-active');
   });
 });

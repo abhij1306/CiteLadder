@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { parsePrice, type CatalogItem } from '../src/commerce/catalog-rows.ts';
+import { parsePrice, priceSpan, type CatalogItem } from '../src/commerce/catalog-rows.ts';
+import { policy } from '../src/config.ts';
 import { catalogItems, keptCategories, treeProposal } from '../src/commerce/catalog-sources.ts';
 import { catalogPayload, storeProducts } from './bigcommerce-fixtures.ts';
 
@@ -10,6 +11,60 @@ const fixture = (name: string) =>
 const shopify = (store: string) =>
   JSON.stringify({ store, pages: [fixture('shopify-products.json')] });
 const items = (list: CatalogItem[]) => list.filter((item) => item.kind === 'item');
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('the work a catalog file can ask for', () => {
+  it('stops reading a delimited file just past the row limit', () => {
+    const limit = policy.commerce.import_max_rows;
+    policy.commerce.import_max_rows = 2;
+    try {
+      const rows = ['A', 'B', 'C', 'D'].map((name) => `${name},Acme,${name}-1`);
+      expect(() => catalogItems('csv', ['title,brand,sku', ...rows, 'E"x,'].join('\n'))).toThrow(
+        expect.objectContaining({
+          message: 'The file has more than 2 products',
+          code: 'catalog_too_large',
+        }),
+      );
+    } finally {
+      policy.commerce.import_max_rows = limit;
+    }
+  });
+  it('reads only the known columns of a wide file', () => {
+    const extra = Array.from({ length: 200 }, (_, at) => `note_${at}`);
+    const rows = Array.from({ length: 100 }, (_, at) => `Lamp ${at},Acme${',x'.repeat(200)}`);
+    const trims = vi.spyOn(String.prototype, 'trim');
+    const read = catalogItems('csv', [`title,brand,${extra.join(',')}`, ...rows].join('\n'));
+    expect(trims.mock.calls.length).toBeLessThan(2000);
+    expect(read).toHaveLength(100);
+    expect(read[99]).toMatchObject({ kind: 'item', values: { name: 'Lamp 99', brand: 'Acme' } });
+  });
+  it('joins a long chain of categories without walking it again for every link', () => {
+    const rows = Array.from({ length: 400 }, (_, at) => `Lamp ${at},Acme,c${at} > c${at + 1}`);
+    const chained = catalogItems('csv', `title,brand,category\n${rows.join('\n')}\n`);
+    const reads = vi.spyOn(Map.prototype, 'get');
+    const tree = treeProposal(chained, new Set());
+    expect(reads.mock.calls.length).toBeLessThan(10_000);
+    expect(tree).toHaveLength(401);
+    expect(tree.at(-1)).toMatchObject({ name: 'c400', depth: 400, parent_key: 'c399' });
+  });
+  it('never links a category under its own descendant', () => {
+    const [looped] = catalogItems(
+      'csv',
+      'title,brand,category\nLamp,Acme,a > b|b > c|c > a|d > a\n',
+    );
+    expect(treeProposal([looped!], new Set()).map((row) => [row.key, row.parent_key])).toEqual([
+      ['d', null],
+      ['a', 'd'],
+      ['b', 'a'],
+      ['c', 'b'],
+    ]);
+  });
+  it('spans the prices of a product with very many variants', () => {
+    const prices = Array.from({ length: 200_000 }, (_, at) => 1 + (at % 500));
+    expect(priceSpan(prices)).toEqual({ price: 1, price_max: 500 });
+  });
+});
 
 describe('the CSV template', () => {
   it('maps the template columns, parses prices and category paths, and rejects rows with their reason', () => {
@@ -60,7 +115,12 @@ describe('the CSV template', () => {
     expect(() => catalogItems('csv', 'title,price\nShoe,10\n')).toThrow(
       'The CSV template needs these columns: brand',
     );
-    expect(() => catalogItems('csv', 'title,brand\n')).toThrow('The file has no products');
+    expect(() => catalogItems('csv', 'title,brand\n')).toThrow(
+      expect.objectContaining({
+        message: 'No products were found to import',
+        code: 'catalog_empty',
+      }),
+    );
     expect(() => catalogItems('csv', '  ')).toThrow('The file is empty');
   });
 });

@@ -4,6 +4,7 @@
   "engine": "google_ai_overview",
   "task_kind": "rank_tracking_checks",
   "parser_version": "rank-serp-v1",
+  "unresolved_sources_version": "rank-serp-v1-unresolved-sources",
   "serp_depth": 100,
   "top_position": 10,
   "max_keywords": 500,

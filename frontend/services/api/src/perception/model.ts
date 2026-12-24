@@ -66,9 +66,10 @@ export function perceptionPrompt(
   const slots: Record<string, string> = {
     '{prompt}': pkg.prompt,
     '{language}': pkg.language || 'unknown',
-    '{categories}': [...pkg.themes.map((theme) => theme.name), policy.project_themes.fallback].join(
-      ', ',
-    ),
+    '{categories}': [
+      ...pkg.themes.slice(0, policy.project_themes.prompt_max).map((theme) => theme.name),
+      policy.project_themes.fallback,
+    ].join(', '),
     '{max_brand_aspects}': String(policy.max_aspects_per_brand),
     '{max_aspects}': String(policy.max_aspects_per_entity),
     '{entities}': JSON.stringify(entities, null, 2),

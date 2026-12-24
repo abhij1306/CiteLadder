@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { policy } from '../src/config.ts';
-import { classifyProjectQueries } from '../src/demand/classification.ts';
+import { enqueueManualDemand } from '../src/demand/admission.ts';
+import { classifyProjectQueries, overrideClassification } from '../src/demand/classification.ts';
 import { resolveOwnedPages } from '../src/demand/page-equivalence.ts';
 import { buildQueryEvidence } from '../src/demand/query-evidence.ts';
+import { queryEvidencePage } from '../src/demand/reads.ts';
 import { recomputeDemand } from '../src/demand/snapshot.ts';
 import { hash } from '../src/crypto-text.ts';
 import { queryEvidence } from '../src/mcp/evidence-traffic.ts';
@@ -39,6 +41,24 @@ const scope = () => ({
   windowStart: WINDOW[0],
   windowEnd: WINDOW[1],
 });
+const evidence = (
+  options: Partial<Parameters<typeof queryEvidencePage>[2]> = {},
+  project: Partial<ReturnType<typeof scope>> = {},
+) =>
+  queryEvidencePage(
+    db,
+    { ...scope(), ...project },
+    {
+      limit: 100,
+      cursor: null,
+      query: null,
+      site_url_id: null,
+      resolution_outcome: null,
+      ...options,
+    },
+  );
+const classify = (query: string, classification: 'branded' | 'non_branded', owner = t) =>
+  overrideClassification(db, owner, { query, classification });
 async function demand(window = WINDOW, owner = t) {
   const row = await task(db, owner, 'demand_snapshot_refresh', window);
   await recomputeDemand(row, context);
@@ -157,10 +177,7 @@ describe('demand projections and admission', () => {
     expect(linked.filter((r) => r.action_id !== null).map((r) => [r.id, r.action_id])).toEqual([
       [signal.id, live],
     ]);
-    const query = await request(
-      `demand/query-evidence?window_start=${WINDOW[0]}&window_end=${WINDOW[1]}`,
-    );
-    expect(query.body.items[0]).toMatchObject({
+    expect((await evidence()).items[0]).toMatchObject({
       source_metric_row_id: sourceId,
       site_url_id: page,
       resolution_outcome: 'exact',
@@ -221,10 +238,8 @@ describe('demand projections and admission', () => {
 
   it('keeps unavailable and recorded zero distinct, and invalid source rows out of evidence', async () => {
     await demand();
-    let page = await request(
-      `demand/query-evidence?window_start=${WINDOW[0]}&window_end=${WINDOW[1]}`,
-    );
-    expect(page.body.snapshot.state).toBe('unavailable');
+    let page = await evidence();
+    expect(page.snapshot.state).toBe('unavailable');
     const seed = await importSeed(db, t, 'gsc_query_page_daily');
     await asOwner((owner) =>
       owner
@@ -241,30 +256,22 @@ describe('demand projections and admission', () => {
       metrics: { impressions: true, clicks: 0 },
     });
     await demand();
-    page = await request(`demand/query-evidence?window_start=${WINDOW[0]}&window_end=${WINDOW[1]}`);
-    expect(page.body.snapshot.state).toBe('unavailable');
-    expect(page.body.items).toEqual([]);
-    expect(page.body.snapshot.limitations).toContain('malformed_source_rows_excluded');
+    page = await evidence();
+    expect(page.snapshot.state).toBe('unavailable');
+    expect(page.items).toEqual([]);
+    expect(page.snapshot.limitations).toContain('malformed_source_rows_excluded');
   });
 
   it('appends branded overrides, selects the newest, and leaves saved projections unchanged until requested', async () => {
     await demand();
     const before = (await request('demand/latest')).body;
-    const url = 'demand/query-classification-overrides';
-    const first = await request(url, {
-      method: 'POST',
-      body: { query: ' AI! Software ', classification: 'branded' },
-    });
-    const second = await request(url, {
-      method: 'POST',
-      body: { query: 'ai software', classification: 'non_branded' },
-    });
-    expect(first.response.status).toBe(201);
-    expect(second.body.override_id).not.toBe(first.body.override_id);
+    const first = await classify(' AI! Software ', 'branded');
+    const second = await classify('ai software', 'non_branded');
+    expect(second.override_id).not.toBe(first.override_id);
     const resolved = await classifyProjectQueries(db, t.workspaceId, t.projectId, ['AI software']);
     expect(resolved.get('ai software')).toMatchObject({
       classification: 'non_branded',
-      override_id: second.body.override_id,
+      override_id: second.override_id,
     });
     expect(
       await db
@@ -274,32 +281,22 @@ describe('demand projections and admission', () => {
         .execute(),
     ).toHaveLength(2);
     expect((await request('demand/latest')).body).toEqual(before);
-    const invalid = await request(url, {
-      method: 'POST',
-      body: { query: '!!!', classification: 'branded' },
-    });
-    expect(invalid.response.status).toBe(422);
-    expect(invalid.body.error.details.errors[0]).toMatchObject({
-      loc: ['query'],
-      type: 'value_error',
+    await expect(classify('!!!', 'branded')).rejects.toMatchObject({
+      status: 422,
+      details: { errors: [{ loc: ['query'], type: 'value_error' }] },
     });
   });
 
   it('serializes manual admission, dedupes identical retries and rolls back capacity rejection', async () => {
     await demand();
     await demand(['2026-06-01', '2026-06-28']);
-    const body = { window_start: WINDOW[0], window_end: WINDOW[1] };
-    const responses = await Promise.all([
-      request('demand/recompute', { method: 'POST', body }),
-      request('demand/recompute', { method: 'POST', body }),
-    ]);
-    expect(responses.map((r) => r.body.status).sort()).toEqual(['already_queued', 'queued']);
-    const rejected = await request('demand/recompute', {
-      method: 'POST',
-      body: { window_start: '2026-06-01', window_end: '2026-06-28' },
-    });
-    expect(rejected.response.status).toBe(429);
-    expect(rejected.response.headers.get('retry-after')).toBeTruthy();
+    const admit = (window: Partial<ReturnType<typeof scope>> = {}) =>
+      db.transaction().execute((trx) => enqueueManualDemand(trx, { ...scope(), ...window }));
+    const admitted = await Promise.all([admit(), admit()]);
+    expect(admitted.filter((id) => id === null)).toHaveLength(1);
+    await expect(
+      admit({ windowStart: '2026-06-01', windowEnd: '2026-06-28' }),
+    ).rejects.toMatchObject({ status: 429, headers: { 'Retry-After': expect.any(String) } });
     const pending = await db
       .selectFrom('analytics_tasks')
       .select('id')
@@ -315,17 +312,10 @@ describe('demand projections and admission', () => {
       kind: 'demand_snapshot_refresh',
       payload: { window_start: '2026-06-01', window_end: '2026-06-28', manual: false },
     });
-    const isolated = await request('demand/recompute', {
-      method: 'POST',
-      body,
-      project: second.projectId,
-    });
-    expect(isolated.body.status).toBe('queued');
-    const unsaved = await request('demand/recompute', {
-      method: 'POST',
-      body: { window_start: '2020-01-01', window_end: '2020-01-28' },
-    });
-    expect(unsaved.body.error.code).toBe('demand_window_not_saved');
+    expect(await admit({ projectId: second.projectId })).not.toBeNull();
+    await expect(
+      admit({ windowStart: '2020-01-01', windowEnd: '2020-01-28' }),
+    ).rejects.toMatchObject({ status: 422, code: 'demand_window_not_saved' });
   });
 
   it('gives the tool each query and page totalled over the window, with the daily rows on request and no snapshot id lists', async () => {
@@ -403,19 +393,18 @@ describe('demand projections and admission', () => {
     ).toMatchObject({ state: 'unavailable', reason: 'exact_query_evidence_window_not_projected' });
   });
 
-  it('scopes query paging, resolution and override writes to membership/project, and validates 422 locations', async () => {
+  it('scopes query paging, resolution and override writes to the project, and refuses a cursor it did not issue', async () => {
     const foreign = await tenant(db, fixtures);
     await siteUrl(foreign, 'https://example.test/page');
     const seed = await importSeed(db, t, 'gsc_query_page_daily');
     for (let i = 0; i < 3; i++)
       await metric(db, seed, { values: [`q${i}`, 'https://example.test/page', WINDOW[1]] });
     await demand();
-    const prefix = `demand/query-evidence?window_start=${WINDOW[0]}&window_end=${WINDOW[1]}`;
-    const first = await request(`${prefix}&limit=2`),
-      second = await request(`${prefix}&limit=2&cursor=${first.body.next_cursor}`);
-    expect([...first.body.items, ...second.body.items]).toHaveLength(3);
+    const first = await evidence({ limit: 2 }),
+      second = await evidence({ limit: 2, cursor: first.next_cursor });
+    expect([...first.items, ...second.items]).toHaveLength(3);
     expect(
-      first.body.items.every(
+      first.items.every(
         (r: { resolution_outcome: string }) => r.resolution_outcome === 'unresolved',
       ),
     ).toBe(true);
@@ -424,42 +413,18 @@ describe('demand projections and admission', () => {
         'https://example.test/page',
       )?.outcome,
     ).toBe('unresolved');
-    const invalid = await request(`${prefix}&cursor=bad`);
-    expect(invalid.body.error.code).toBe('query_evidence_cursor_invalid');
-    expect((await request('demand/query-evidence')).body.error.details.errors[0]).toMatchObject({
-      loc: ['window_start'],
-      type: 'missing',
+    await expect(evidence({ cursor: 'bad' })).rejects.toMatchObject({
+      code: 'query_evidence_cursor_invalid',
     });
-    for (const url of [
-      'demand/latest',
-      prefix,
-      'demand/query-evidence/summary?window_start=2026-07-01&window_end=2026-07-28',
-    ])
-      expect((await request(url, { project: foreign.projectId })).response.status).toBe(404);
-    const viewer = await fixtures.user();
-    await fixtures.member(t.workspaceId, viewer, 'viewer');
-    for (const suffix of ['recompute', 'query-classification-overrides'])
-      expect(
-        (await request(`demand/${suffix}`, { method: 'POST', user: viewer, body: {} })).response
-          .status,
-      ).toBe(403);
-    expect(
-      (
-        await request('demand/query-classification-overrides', {
-          method: 'POST',
-          project: foreign.projectId,
-          body: { query: 'test', classification: 'branded' },
-        })
-      ).response.status,
-    ).toBe(404);
-    const extra = await request('demand/recompute', {
-      method: 'POST',
-      body: { window_start: WINDOW[0], window_end: WINDOW[1], extra: 1 },
+    await expect(evidence({}, { projectId: foreign.projectId })).rejects.toMatchObject({
+      status: 404,
     });
-    expect(extra.body.error.details.errors[0]).toMatchObject({
-      loc: ['extra'],
-      type: 'extra_forbidden',
-    });
+    await expect(
+      classify('test', 'branded', { ...t, projectId: foreign.projectId }),
+    ).rejects.toMatchObject({ code: '23503' });
+    expect((await request('demand/latest', { project: foreign.projectId })).response.status).toBe(
+      404,
+    );
   });
 
   it('supersedes query evidence for re-syncs and recomputes classification without rewriting history', async () => {
@@ -469,8 +434,7 @@ describe('demand projections and admission', () => {
     await metric(db, seed, { values, metrics: { impressions: 100, clicks: 0, position: 5 } });
     await metric(db, seed, { values: ['Other tools', values[1]!, WINDOW[1]] });
     await demand();
-    const path = `demand/query-evidence?window_start=${WINDOW[0]}&window_end=${WINDOW[1]}&limit=1`;
-    const before = (await request(path)).body;
+    const before = await evidence({ limit: 1 });
     const oldDemand = (await request('demand/latest')).body;
     const revisionId = await metric(db, seed, {
       values,
@@ -478,22 +442,21 @@ describe('demand projections and admission', () => {
       metrics: { impressions: 200, clicks: 2, position: 5 },
     });
     await demand();
-    const revised = (await request(`${path}&query=AI%20tools`)).body;
+    const revised = await evidence({ limit: 1, query: 'AI tools' });
     expect(revised.snapshot.supersedes_snapshot_id).toBe(before.snapshot.id);
     expect(revised.items).toMatchObject([
       { impressions: 200, clicks: 2, source_metric_row_id: revisionId },
     ]);
-    expect((await request(`${path}&cursor=${before.next_cursor}`)).response.status).toBe(422);
+    await expect(evidence({ limit: 1, cursor: before.next_cursor })).rejects.toMatchObject({
+      status: 422,
+    });
     const priorSignals = await db
       .selectFrom('demand_signals')
       .selectAll()
       .where('snapshot_id', '=', oldDemand.id)
       .execute();
     expect(priorSignals.some((r) => r.signal_type === 'striking_distance')).toBe(true);
-    await request('demand/query-classification-overrides', {
-      method: 'POST',
-      body: { query: 'AI tools', classification: 'branded' },
-    });
+    await classify('AI tools', 'branded');
     await demand();
     const latest = (await request('demand/latest')).body;
     expect(
@@ -509,62 +472,21 @@ describe('demand projections and admission', () => {
         .where('snapshot_id', '=', oldDemand.id)
         .execute(),
     ).toEqual(priorSignals);
-    expect((await request(path)).body.snapshot.id).toBe(revised.snapshot.id);
+    expect((await evidence({ limit: 1 })).snapshot.id).toBe(revised.snapshot.id);
   });
 
   it.each([
     ['bad', 'date_parsing'],
     ['2026-02-30', 'date_parsing'],
     ['2026-07-01T12:00:00Z', 'date_parsing'],
-    [null, 'date_type'],
-  ])('preserves date validation location and type for %s', async (date, type) => {
-    const result = await request('demand/recompute', {
+    ['', 'missing'],
+  ])('names the refused date parameter %s', async (date, type) => {
+    const from = date && `from=${encodeURIComponent(date)}&`;
+    const { response, body } = await request(`performance/range?${from}to=${WINDOW[1]}`, {
       method: 'POST',
-      body: { window_start: date, window_end: WINDOW[1] },
     });
-    expect(result.response.status).toBe(422);
-    expect(result.body.error).toMatchObject({
-      code: 'validation_error',
-      details: { errors: [{ loc: ['window_start'], type }] },
-    });
-    if (date !== null)
-      expect(
-        (
-          await request(
-            `demand/query-evidence?window_start=${encodeURIComponent(date)}&window_end=${WINDOW[1]}`,
-          )
-        ).body.error.details.errors[0],
-      ).toMatchObject({ loc: ['window_start'], type });
-  });
-
-  it.each([
-    ['', [], 'missing'],
-    ['null', [], 'missing'],
-    ['{', ['1'], 'json_invalid'],
-  ] as const)('validates raw body %s before projecting', async (rawBody, loc, type) => {
-    const result = await request('demand/recompute', { method: 'POST', rawBody });
-    expect(result.response.status).toBe(422);
-    expect(result.body.error.details.errors).toMatchObject([{ loc, type }]);
-  });
-
-  it('reports missing enum fields as missing, not as invalid enum values', async () => {
-    const result = await request('demand/query-classification-overrides', {
-      method: 'POST',
-      body: { query: 'tools' },
-    });
-    expect(result.response.status).toBe(422);
-    expect(result.body.error.details.errors).toMatchObject([
-      { loc: ['classification'], type: 'missing' },
-    ]);
-  });
-
-  it('accepts ISO midnight dates without losing the requested calendar window', async () => {
-    await demand();
-    const result = await request('demand/recompute', {
-      method: 'POST',
-      body: { window_start: `${WINDOW[0]}T00:00:00Z`, window_end: `${WINDOW[1]}T00:00:00+05:30` },
-    });
-    expect(result.response.status).toBe(202);
+    expect(response.status).toBe(422);
+    expect(body.error.details.errors).toMatchObject([{ loc: ['from'], type }]);
   });
 
   it('caps rows before projection, keeping the highest-impression and newest rows', async () => {

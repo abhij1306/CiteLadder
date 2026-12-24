@@ -17,7 +17,10 @@ afterAll(async () => {
   await db.destroy();
 });
 
-const { crawl, queued, task, crawlRow } = acquisitionHarness(db, fixtures);
+const { crawl, queued, task, crawlRow, observations, entries, worker, run } = acquisitionHarness(
+  db,
+  fixtures,
+);
 const noMap = (): MapSite => async () => {
   throw new Error('web_map_unavailable');
 };
@@ -44,6 +47,7 @@ function setUp(seed: SiteSeed, pages: Record<string, Served>, budgetMs?: number)
     { workspace_id: seed.workspaceId, id: seed.crawlId },
     {
       settings: {},
+      userId: seed.userId,
       signal: new AbortController().signal,
       budgetMs,
       worker: {
@@ -87,10 +91,31 @@ it('hands an unfinished setup back to the runner when the budget runs out', asyn
     },
     50,
   );
-  expect(await task(setup)).toMatchObject({
+  const handed = await task(setup);
+  expect(handed).toMatchObject({
     status: 'retry_wait',
     lease_owner: null,
+    attempt_count: 0,
     error_code: policy.task_queue.runner_stopped_error,
   });
+  expect(handed.available_at).toEqual(handed.updated_at);
   expect((await crawlRow(seed)).site_facts).toBeNull();
+});
+
+it('leaves a large sitemap to the runner, which reads all of it', async () => {
+  const robots = { body: 'User-agent: *\n', contentType: 'text/plain' };
+  const listed = Array.from({ length: 10_001 }, (_, index) => url(`/p${index}`));
+  const padded = { ...urlset(url('/a'), url('/b')) };
+  padded.body = `${String(padded.body)}<!--${'x'.repeat(4 * 1024 * 1024)}-->`;
+  for (const sitemap of [urlset(...listed), padded]) {
+    const { seed, setup } = await newCrawl();
+    const pages = { '/robots.txt': robots, '/sitemap.xml': sitemap };
+    await setUp(seed, pages); // NOSONAR
+    expect(await task(setup)).toMatchObject({ status: 'retry_wait', attempt_count: 0 });
+    expect(await observations(seed)).toEqual([]);
+    if (sitemap !== padded) continue;
+    await run(worker(pages), setup); // NOSONAR
+    expect(await task(setup)).toMatchObject({ status: 'succeeded' });
+    expect((await entries(seed)).map((entry) => entry.listed_url)).toEqual([url('/a'), url('/b')]);
+  }
 });

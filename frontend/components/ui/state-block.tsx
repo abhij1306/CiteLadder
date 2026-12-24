@@ -1,3 +1,4 @@
+import { isUnread, refreshErrorOf, type RefreshError } from '@/components/ui/retained-read';
 import {
   Children,
   Fragment,
@@ -15,7 +16,7 @@ import {
   readErrorProps,
   type RetryableRead,
 } from '@/components/ui/notice-message';
-import { Section, useOnPage } from '@/components/ui/section';
+import { Section, SectionBleed, useOnPage } from '@/components/ui/section';
 import { ShapeSkeleton, type LoadingShape } from '@/components/ui/skeleton-block';
 import { StateHeadingLevelContext, type HeadingLevel } from '@/components/ui/state-heading-level';
 
@@ -89,7 +90,7 @@ export type StateBlockProps =
 type ScreenRead<T> = RetryableRead &
   (
     | Readonly<{ status: 'pending' }>
-    | Readonly<{ status: 'error' }>
+    | Readonly<{ status: 'error'; data?: T | undefined }>
     | Readonly<{ status: 'success'; data: T }>
   );
 
@@ -125,7 +126,8 @@ export function screenState<T, M extends T>(
       state: { kind: 'loading', label: `Loading ${options.subject}…`, shape: options.shape },
     };
   }
-  if (read.status === 'error') {
+  const { data } = read;
+  if (data === undefined || isUnread({ ...read, data, isError: read.status === 'error' })) {
     return {
       kind: 'state',
       state: {
@@ -136,8 +138,8 @@ export function screenState<T, M extends T>(
       },
     };
   }
-  if (!('hasMeasurement' in options) || options.hasMeasurement(read.data)) {
-    return { kind: 'ready', data: read.data };
+  if (!('hasMeasurement' in options) || options.hasMeasurement(data)) {
+    return { kind: 'ready', data };
   }
   return { kind: 'state', state: { kind: 'not_measured', ...options.notMeasured } };
 }
@@ -147,14 +149,6 @@ export type TableRead<T> = RetryableRead &
     isError: boolean;
     data: T | undefined;
   }>;
-
-export type RefreshError = Readonly<{
-  error: unknown;
-  fallback: string;
-  onRetry: () => void;
-  pending?: boolean;
-  title: string;
-}>;
 
 type TableState = Exclude<StateBlockProps, { inline: true }>;
 
@@ -178,11 +172,14 @@ export function queryTableState<T, S extends StateBlockProps = TableState>(
   const failure = read.isError
     ? { title: `Couldn't load ${subject}`, fallback: READ_FAILED, ...readErrorProps(read) }
     : undefined;
-  if (read.data === undefined) {
+  if (read.data === undefined || isUnread(read)) {
     if (failure) return { state: { kind: 'error', ...failure } };
     return { state: { kind: 'loading', label: loading } };
   }
-  return { state: empty?.(read.data), refreshError: failure };
+  return {
+    state: empty?.(read.data),
+    refreshError: read.isError ? refreshErrorOf(read, subject) : undefined,
+  };
 }
 
 export function StateBlock(props: StateBlockProps) {
@@ -194,7 +191,8 @@ export function StateBlock(props: StateBlockProps) {
     ) : (
       <FramedState {...props} onPage={onPage} />
     );
-  if (!onPage || !framedKind(props)) return block;
+  if (!onPage || props.kind === 'error') return block;
+  if (!framedKind(props)) return <SectionBleed>{block}</SectionBleed>;
   return (
     <Section>
       <StateHeadingLevelContext value={level}>{block}</StateHeadingLevelContext>

@@ -8,7 +8,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['test/**/*.test.ts'],
-    setupFiles: ['test/environment.ts', 'test/queue-isolation.ts'],
+    setupFiles: ['test/environment.ts', 'test/queue-isolation.ts', 'test/record-answers.ts'],
     fileParallelism: workerDatabases > 0,
     ...(workerDatabases > 0 && { maxWorkers: workerDatabases }),
     coverage: {

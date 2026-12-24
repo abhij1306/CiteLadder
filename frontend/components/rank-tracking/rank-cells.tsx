@@ -36,6 +36,8 @@ export function RankAio({ check }: Readonly<{ check: RankCheck }>) {
       return <StatusMark tone="positive">Cited</StatusMark>;
     case 'not_cited':
       return <StatusMark tone="warning">Not cited</StatusMark>;
+    case 'unresolved':
+      return <StatusMark tone="neutral">Sources hidden by Google</StatusMark>;
     default: {
       const unreachable: never = check.aio;
       return unreachable;

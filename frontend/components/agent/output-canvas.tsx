@@ -19,7 +19,8 @@ import {
   useSectionDraft,
 } from '@/lib/agent/section-drafts';
 import { agentMutations, type AgentDocumentRef, type AgentRevision } from '@/lib/api/agent';
-import { useAgentLinkHosts } from '@/lib/agent/link-hosts';
+import { useAgentTrustedLinks } from '@/lib/agent/trusted-links';
+import type { TrustedLinks } from '@/lib/markdown/safe-url';
 import { ContentMarkdown } from '@/lib/markdown/markdown';
 import { Notice } from '@/components/ui/notice';
 
@@ -46,7 +47,7 @@ export function OutputCanvas({
   const [opened, setOpened] = useState<SectionMode | null>(null);
   const active = opened?.revisionId === revision.id ? opened : null;
   const titled = sections.filter((section) => section.heading !== null);
-  const knownHosts = useAgentLinkHosts(revision.web_sources);
+  const trustedLinks = useAgentTrustedLinks(revision.web_sources);
   return (
     <>
       {titled.length >= CONTENTS_MIN_SECTIONS ? (
@@ -73,7 +74,7 @@ export function OutputCanvas({
           key={`${revision.id}-${section.start}`}
           id={sectionId(revision.id, index)}
           section={section}
-          knownHosts={knownHosts}
+          trustedLinks={trustedLinks}
           draftKey={sectionDraftKey(target.outputId, revision.id, index)}
           mode={active?.index === index ? active.mode : null}
           locked={locked}
@@ -116,7 +117,7 @@ function SectionBlock({
   id,
   draftKey,
   section,
-  knownHosts,
+  trustedLinks,
   mode: requestedMode,
   locked,
   canSend,
@@ -127,7 +128,7 @@ function SectionBlock({
   id: string;
   draftKey: string;
   section: OutputSection;
-  knownHosts: readonly string[];
+  trustedLinks: TrustedLinks;
   mode: 'revise' | 'edit' | null;
   locked: boolean;
   canSend: boolean;
@@ -143,7 +144,7 @@ function SectionBlock({
       {mode === 'edit' ? (
         editor
       ) : (
-        <ContentMarkdown markdown={section.text} density="compact" knownHosts={knownHosts} />
+        <ContentMarkdown markdown={section.text} density="compact" trustedLinks={trustedLinks} />
       )}
       {locked || mode === 'edit' ? null : (
         <HoverActions>

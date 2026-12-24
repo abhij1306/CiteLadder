@@ -9,13 +9,11 @@ import { textRoleClass } from '@/components/ui/text-role';
 
 export function FieldGroup({
   label,
-  help,
   count,
   note,
   children,
 }: Readonly<{
   label: string;
-  help?: ReactNode;
   count?: string;
   note?: ReactNode;
   children: ReactNode;
@@ -34,7 +32,6 @@ export function FieldGroup({
             </span>
           ) : null}
         </div>
-        {help ? <p className={textRoleClass('description')}>{help}</p> : null}
       </div>
       {children}
       {note ? <p className={textRoleClass('caption', 'warning')}>{note}</p> : null}
@@ -68,7 +65,6 @@ export type ChecklistEditor<K extends string> = Readonly<{
 
 export function ChecklistField<K extends string>({
   label,
-  help,
   count,
   note,
   items,
@@ -80,7 +76,6 @@ export function ChecklistField<K extends string>({
   footer,
 }: Readonly<{
   label: string;
-  help?: ReactNode;
   count?: string;
   note?: ReactNode;
   items: readonly ChecklistItem[];
@@ -93,7 +88,7 @@ export function ChecklistField<K extends string>({
 }>) {
   const tall = items.some((item) => item.description);
   return (
-    <FieldGroup label={label} help={help} count={count} note={note}>
+    <FieldGroup label={label} count={count} note={note}>
       {items.length === 0 ? (
         <p className={textRoleClass('description')}>{empty}</p>
       ) : (
@@ -139,12 +134,7 @@ function CheckRow({
   onEdit?: { label: string; start: () => void };
 }>) {
   return (
-    <li
-      className={cn(
-        'desktop:pl-4 flex items-center gap-3 pr-2 pl-3',
-        tall ? 'min-h-17' : 'min-h-13',
-      )}
-    >
+    <li className={cn('flex items-center gap-3', tall ? 'min-h-17' : 'min-h-13')}>
       <Checkbox
         checked={item.checked}
         onCheckedChange={onToggle}
@@ -188,7 +178,7 @@ function EditRow<K extends string>({
     onDone();
   };
   return (
-    <li className="desktop:pl-4 flex min-h-13 flex-wrap items-center gap-2 py-2 pr-2 pl-3">
+    <li className="flex min-h-13 flex-wrap items-center gap-2 py-2">
       {editor.fields.map((field, index) => (
         <Input
           key={field.key}

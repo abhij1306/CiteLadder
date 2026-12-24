@@ -46,8 +46,6 @@ export const SHARE_OF_VOICE_HINT =
 export const WIN_RATE_HINT =
   'Of the answers that name at least one brand you track, the share that name this brand first. A brand you do not track is not counted.';
 
-export const PERCEPTION_MIN_CLASSIFIED = 20;
-
 export const PERCEPTION_MIN_THEME_JUDGING = 5;
 
 export const ANSWER_OUTCOMES = [

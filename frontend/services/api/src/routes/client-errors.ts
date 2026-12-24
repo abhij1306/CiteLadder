@@ -32,7 +32,7 @@ async function reporter(c: Context<AppEnv>, config: ServiceConfig, db: Database)
     await sessionUser(
       config,
       db,
-      named ? activeWorkspaceMembership() : undefined,
+      named ? activeWorkspaceMembership({ path: {}, query: {} }) : undefined,
     )(c, () => {
       if (!named) return Promise.resolve();
       seen.workspaceId = c.get('workspace').workspaceId;

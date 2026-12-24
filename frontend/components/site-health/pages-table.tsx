@@ -6,9 +6,9 @@ import type { TableToolbarProps } from '@/components/ui/filter-bar';
 import { Inline } from '@/components/ui/layout';
 import { ClampText } from '@/components/ui/clamp-text';
 import { TableCell, TableCellStack, TableRow, TableTime, UrlText } from '@/components/ui/table';
-import { sharedOrigin } from '@/lib/format';
+import { formatCount, sharedOrigin } from '@/lib/format';
 import { Absence } from '@/components/ui/absence';
-import type { RefreshError } from '@/components/ui/state-block';
+import type { RefreshError } from '@/components/ui/retained-read';
 import { PageLink } from '@/components/site-health/page-link';
 import { PageOpenContext } from '@/components/site-health/page-open-context';
 import type { PagesSort } from '@/lib/api/site-health';
@@ -55,7 +55,6 @@ function pagesColumns(
 }
 
 export function PagesTable({
-  title,
   pages,
   sort = DEFAULT_PAGES_SORT,
   onSortChange,
@@ -66,7 +65,6 @@ export function PagesTable({
   pageSize,
   busy,
 }: Readonly<{
-  title?: string;
   pages: PageSummary[];
   sort?: PagesSort;
   onSortChange?: (sort: PagesSort) => void;
@@ -83,7 +81,6 @@ export function PagesTable({
   const origin = sharedOrigin(pages.map((page) => page.display_url));
   return (
     <DataTable
-      title={title}
       label="Pages"
       columns={pagesColumns(sort, onSortChange)}
       toolbar={toolbar}
@@ -143,7 +140,13 @@ export function PagesTable({
                 state={page.aeo_measurement_state}
               />
             </TableCell>
-            <TableCell numeric>{page.inbound_count ?? <Absence state="not_measured" />}</TableCell>
+            <TableCell numeric>
+              {page.inbound_count === null ? (
+                <Absence state="not_measured" />
+              ) : (
+                formatCount(page.inbound_count)
+              )}
+            </TableCell>
             <TableCell>
               <TableTime value={page.last_audited} fallback={<Absence state="not_measured" />} />
             </TableCell>

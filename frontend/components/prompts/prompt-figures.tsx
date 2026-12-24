@@ -12,6 +12,7 @@ import { useDisplayTimeZone } from '@/lib/display-timezone';
 import { formatCount, formatDisplayDate, formatMean, formatPercent } from '@/lib/format';
 import { POSITION_HINT } from '@/lib/config/visibility';
 import { ANSWER_STATES } from '@/lib/prompts/history';
+import { launchedAt } from '@/lib/visibility/run-dates';
 import type { AnswerStates, PromptHistory, PromptMetricItem } from '@citeladder/contracts';
 
 export const NOT_MEASURED = <Absence state="not_measured" />;
@@ -26,11 +27,11 @@ export function positionAbsence(visibility: number | null): ReactNode {
 
 export function PromptKeyFigures({ history }: Readonly<{ history: PromptHistory }>) {
   const timeZone = useDisplayTimeZone();
-  const point = history.points.at(-1);
-  const latest = history.latest;
+  const { latest, points } = history;
+  const point = points.find((run) => run.audit_id === latest?.audit_id) ?? points.at(-1);
   const baselineAt = latest?.comparison?.baseline_at ?? null;
   const delta = latest?.visibility_delta;
-  const runDate = point ? `Latest run ${formatDisplayDate(point.completed_at, timeZone)}` : null;
+  const runDate = point ? `Latest run ${formatDisplayDate(launchedAt(point), timeZone)}` : null;
   const states = latest?.answer_states ?? null;
   const segments: FigureSegment[] = [
     {
@@ -135,7 +136,10 @@ export function PromptEngineCoverage({ latest }: Readonly<{ latest: PromptMetric
               <Inline gap="item">
                 <EngineBrandMark engine={outcome.logical_engine} />
                 <span>
-                  <EngineName engine={outcome.logical_engine} />
+                  <EngineName
+                    engine={outcome.logical_engine}
+                    among={outcomes.map((other) => other.logical_engine)}
+                  />
                 </span>
               </Inline>
             </TableCell>

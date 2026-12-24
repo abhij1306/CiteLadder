@@ -5,8 +5,7 @@ import type { Database } from '../db/database.ts';
 import { record } from '../db/json.ts';
 import { ApiError } from '../errors.ts';
 import { LIFECYCLE_KINDS } from './crawl-assessment.ts';
-import { mergeCrawlConfiguration } from './planner.ts';
-import type { Crawl } from './site-task.ts';
+import { mergeCrawlConfiguration, type Crawl } from './site-task.ts';
 
 const startBudgets = {
   full: { name: 'site_health_full_crawl', noun: 'full crawls' },

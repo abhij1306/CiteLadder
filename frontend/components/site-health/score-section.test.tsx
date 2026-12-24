@@ -1,5 +1,6 @@
 import { screen } from '@testing-library/react';
 import { figureText } from '@/test/figures';
+import { makeSiteCrawl } from '@/test/fixtures/site-health';
 import { renderWithProviders as render } from '@/test/render';
 import { describe, expect, it } from 'vite-plus/test';
 
@@ -63,6 +64,15 @@ describe('ScoreSection', () => {
 
     expect(figureText('Web fundamentals')).toBe('73');
     expect(figureText('AEO readiness')).toBe('61');
-    expect(figureText('AEO checklist completion')).toBe('70%');
+    expect(figureText('Pages with an AEO score')).toBe('70%');
+  });
+
+  it.each([
+    { kind: 'capped', found: 45_210, kept: 10_000 } as const,
+    { kind: 'removed', found: 45_210 } as const,
+  ])('counts every page found when the list is $kind', (url_list) => {
+    const crawl = makeSiteCrawl({ visible_url_count: 10_000, url_list });
+    render(<ScoreSection crawl={crawl} dashboard={undefined} />);
+    expect(figureText('Pages discovered')).toBe('45,210');
   });
 });

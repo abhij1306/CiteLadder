@@ -19,7 +19,6 @@
     "services/api/test/audit-result-persistence.test.ts": 1,
     "services/api/test/billing-boundaries.test.ts": 1,
     "services/api/test/crawl-log-config.test.ts": 1,
-    "services/api/test/demand.test.ts": 1,
     "services/api/test/internal-links-routes.test.ts": 1,
     "services/api/test/internal-links.test.ts": 1,
     "services/api/test/models.test.ts": 1,

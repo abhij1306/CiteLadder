@@ -21,7 +21,6 @@ const listedSchema = z.object({
 const beyondProject: Record<string, Record<string, unknown>> = {
   search: { query: 'pricing' },
   fetch: { id: 'citeladder://visibility_result/00000000-0000-4000-8000-000000000000' },
-  read_visibility_trends: { from_at: '2026-01-01T00:00:00Z', to_at: '2026-02-01T00:00:00Z' },
   read_search_dataset: { dataset_id: '00000000-0000-4000-8000-000000000000' },
   read_source_url: { url: 'https://example.test/pricing' },
   read_ai_traffic_url: { url: 'https://example.test/pricing' },
@@ -70,6 +69,8 @@ it('answers every listed tool and view for a project with no data, or names the 
     list_projects: 'answered',
     'read_visibility_overview summary': 'unavailable',
     'read_site_health summary': 'unavailable',
+    read_visibility_trends: 'unavailable',
+    'render_visibility trends': 'answered',
     'read_prompt_metrics history': 'refused: view history needs prompt_id',
   });
 });

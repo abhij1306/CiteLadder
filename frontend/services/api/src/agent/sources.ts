@@ -4,7 +4,7 @@ import { policy } from '../config.ts';
 import { ruleTitle } from '../site-health/reads/rules.ts';
 import { agentPolicy } from './contracts.ts';
 
-const LINKED_REF = /\[([^[\]\n]+)\]\(\s*citeladder:\/\/[^)]*\)/giu;
+const LINKED_REF = /\[([^[\]\n]+)\]\(\s*citeladder:\/\/[^)[]*\)/giu;
 const BARE_REF = /\(?citeladder:\/\/[^\s<>()[\]"']*[^\s<>()[\]"'.,;:!?]\)?/giu;
 const UUID_TEXT = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const UUID = new RegExp(String.raw`(\(?)\b(${UUID_TEXT})\b(\)?)`, 'giu');
@@ -19,7 +19,10 @@ const RULE_IDS = [
   .map((id) => id.replaceAll('.', String.raw`\.`))
   .join('|');
 const RULE_ID = String.raw`(?<![\w./-])\x60?(${RULE_IDS})\x60?(?![\w/-]|\.\w)`;
-const NAMED_RULE = new RegExp(String.raw`\s*\(\s*(?:(?:rule|check)\s+)?${RULE_ID}\s*\)`, 'giu');
+const NAMED_RULE = new RegExp(
+  String.raw`(?:(?<!\s)\s+)?\(\s*(?:(?:rule|check)\s+)?${RULE_ID}\s*\)`,
+  'giu',
+);
 const BARE_RULE = new RegExp(String.raw`(?:\b(?:rule|check)\s+)?${RULE_ID}`, 'giu');
 const ANY_REF = new RegExp(String.raw`citeladder:\/\/|[0-9a-f]{8}-[0-9a-f]{4}-|${RULE_ID}`, 'iu');
 const ruleLabel = (id: string) => {

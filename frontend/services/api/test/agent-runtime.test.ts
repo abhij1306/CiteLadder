@@ -1723,6 +1723,9 @@ describe('Agent runtime on PostgreSQL', () => {
     expect(
       scrubRecordRefs('Read CITELADDER://Audit/x and [the run]( citeladder://audit/y ).'),
     ).toBe('Read and the run.');
+    const gap = ' '.repeat(300_000);
+    expect(scrubRecordRefs(`technical.title_present (${gap}x)`)).toBe('Missing page title ( x)');
+    expect(scrubRecordRefs(`technical.title_present${gap}x`)).toBe('Missing page title x');
     expect(
       scrubRecordRefs(
         [

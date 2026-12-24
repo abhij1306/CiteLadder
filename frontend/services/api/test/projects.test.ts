@@ -13,12 +13,18 @@ import {
   listProjectSummaries,
   updateProject,
 } from '../src/projects/service.ts';
-import { deleteProject, finishProjectDeletion } from '../src/projects/deletion.ts';
+import {
+  deleteProject,
+  finishProjectDeletion,
+  purgeDeletedProjects,
+} from '../src/projects/deletion.ts';
+import { policy } from '../src/config.ts';
 import { appendCostProjection } from '../src/audits/costs.ts';
 import { commandCenter } from '../src/projects/command-center.ts';
 import { prompt, promptSet } from './prompt-fixtures.ts';
 import { COMPETITORS_WRITE } from '../src/commands/competitors.ts';
 import { flagCommonWords } from '../src/analysis/common-words.ts';
+import { storedCommonWords } from '../src/analysis/entity-matching.ts';
 import { createJevClient, jevSettings } from '../src/models/jev.ts';
 import {
   TEST_SESSION_COOKIE,
@@ -193,6 +199,110 @@ describe('project owner', () => {
 
     expect(await analyses()).toEqual([]);
   });
+  it('leaves the rest of the tick to other owners when a deletion is large', async () => {
+    const t = await tenant();
+    const created = await createProject(
+      db,
+      t.workspaceId,
+      t.userId,
+      projectCreate.parse({ name: 'Large' }),
+    );
+    const scope = { workspaceId: t.workspaceId, projectId: created.id };
+    await deleteProject(db, scope);
+    const times = [0, policy.projects.deletion.tick_ms];
+    expect(
+      await purgeDeletedProjects(
+        db,
+        () => true,
+        () => times.shift() ?? Infinity,
+      ),
+    ).toBe(0);
+    expect(await finishProjectDeletion(db, scope)).toBe('removed');
+  });
+  it('refuses longer domain lists while a list over the limit can still shrink', async () => {
+    const t = await tenant();
+    const domains = (count: number) => Array.from({ length: count }, (_, at) => `d${at}.example`);
+    const stored = { owned_domains: domains(5), unintended_domains: domains(5) };
+    const created = await createProject(
+      db,
+      t.workspaceId,
+      t.userId,
+      projectCreate.parse({
+        name: 'Lists',
+        ...stored,
+        competitors: [{ name: 'Globex', domains: domains(5) }],
+      }),
+    );
+    const [globex] = created.competitors;
+    const update = (input: object) =>
+      updateProject(
+        db,
+        ownerActor(t.workspaceId, t.userId, COMPETITORS_WRITE),
+        created.id,
+        projectUpdate.parse(input),
+      );
+    const rival = (count: number) => ({
+      competitors: [{ id: globex?.id, name: 'Globex', domains: domains(count) }],
+    });
+    const bound = policy.brand_identity.max_domains_per_list;
+    policy.brand_identity.max_domains_per_list = 3;
+    try {
+      for (const input of [
+        { owned_domains: domains(6) },
+        { unintended_domains: domains(6) },
+        rival(6),
+        { competitors: [{ name: 'Initech', domains: domains(4) }] },
+      ])
+        await expect(update(input)).rejects.toMatchObject({ status: 422 });
+      await expect(update({ ...stored, ...rival(5) })).resolves.toMatchObject(stored);
+      const shrunk = await update({ owned_domains: domains(4), ...rival(4) });
+      expect([shrunk.owned_domains, shrunk.competitors[0]?.domains]).toEqual([
+        domains(4),
+        domains(4),
+      ]);
+      await expect(update({ owned_domains: domains(5) })).rejects.toMatchObject({ status: 422 });
+    } finally {
+      policy.brand_identity.max_domains_per_list = bound;
+    }
+  });
+  it('rewrites the case of a domain list in one statement and keeps its rows', async () => {
+    const t = await tenant();
+    const domains = Array.from({ length: 30 }, (_, at) => `brand${at}.example`);
+    const created = await createProject(
+      db,
+      t.workspaceId,
+      t.userId,
+      projectCreate.parse({ name: 'Domains', owned_domains: domains }),
+    );
+    const stored = () =>
+      db
+        .selectFrom('owned_domains')
+        .select(['id', 'domain'])
+        .where('project_id', '=', created.id)
+        .orderBy('id')
+        .execute();
+    const before = await stored();
+    let statements = 0;
+    const counted = db.withPlugin({
+      transformQuery: ({ node }) => (statements++, node),
+      transformResult: async ({ result }) => result,
+    });
+    const save = async (owned_domains: string[]) => {
+      statements = 0;
+      await updateProject(
+        counted,
+        ownerActor(t.workspaceId, t.userId, COMPETITORS_WRITE),
+        created.id,
+        projectUpdate.parse({ owned_domains }),
+      );
+      return statements;
+    };
+    const unchanged = await save(domains);
+    expect(await save(domains.map((domain) => domain.toUpperCase()))).toBe(unchanged + 1);
+    expect(await stored()).toEqual(
+      before.map((row) => ({ ...row, domain: row.domain.toUpperCase() })),
+    );
+  });
   it('keeps competitor and domain rows, IDs and logos across repeated editor saves', async () => {
     const t = await tenant();
     const created = await createProject(
@@ -338,7 +448,7 @@ describe('project owner', () => {
     });
     expect(created.competitors[0]!.matching).toMatchObject({ common_word: true });
     const scope = { workspaceId: t.workspaceId, projectId: created.id };
-    const jev = (answer: (name: string) => Response) =>
+    const jev = (answer: (name: string) => Response | Promise<Response>) =>
       createJevClient(
         { ...jevSettings({}), apiKey: 'test-only' },
         {
@@ -396,6 +506,73 @@ describe('project owner', () => {
           .entities,
       ),
     ).toEqual(['globex']);
+    await updateProject(
+      db,
+      ownerActor(t.workspaceId, t.userId, COMPETITORS_WRITE),
+      created.id,
+      projectUpdate.parse({ competitors: [{ name: 'Initech' }] }),
+    );
+    await flagCommonWords(
+      db,
+      scope,
+      jev(() =>
+        Response.json({
+          answers: { common_word: { choice: 'x', probabilities: { common_word: 0.1 } } },
+        }),
+      ),
+    );
+    const { business_context: context } = await db
+      .selectFrom('brand_profiles')
+      .select('business_context')
+      .where('project_id', '=', created.id)
+      .executeTakeFirstOrThrow();
+    expect(context).toMatchObject({
+      entity_matching: { common_words: { target: true, initech: false } },
+    });
+    expect(storedCommonWords(context)).not.toHaveProperty('globex');
+
+    const notCommon = () =>
+      Response.json({
+        answers: { common_word: { choice: 'x', probabilities: { common_word: 0.1 } } },
+      });
+    const track = (...names: string[]) =>
+      updateProject(
+        db,
+        ownerActor(t.workspaceId, t.userId, COMPETITORS_WRITE),
+        created.id,
+        projectUpdate.parse({ competitors: names.map((name) => ({ name })) }),
+      );
+    await track('Initech', 'Hooli');
+    await flagCommonWords(
+      db,
+      scope,
+      jev(async () => {
+        await track('Initech', 'Hooli', 'Umbrella');
+        await flagCommonWords(db, scope, jev(notCommon));
+        return notCommon();
+      }),
+    );
+    const later = await db
+      .selectFrom('brand_profiles')
+      .select('business_context')
+      .where('project_id', '=', created.id)
+      .executeTakeFirstOrThrow();
+    expect(storedCommonWords(later.business_context)).toMatchObject({
+      hooli: false,
+      umbrella: false,
+    });
+
+    await track('Initech', 'Soylent');
+    const asked = vi.fn(notCommon);
+    vi.stubEnv('ABUSE_COMMON_WORD_JUDGE_CALLS_PER_WORKSPACE_DAILY', '1');
+    try {
+      await flagCommonWords(db, scope, jev(asked));
+      expect(asked).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    await flagCommonWords(db, scope, jev(asked));
+    expect(asked).toHaveBeenCalledTimes(1);
   });
   it('resolves project links through membership and keeps viewers read only', async () => {
     const t = await tenant();

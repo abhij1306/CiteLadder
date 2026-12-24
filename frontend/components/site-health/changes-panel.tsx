@@ -7,7 +7,7 @@ import { StatusMark, type StatusTone } from '@/components/ui/status-mark';
 import { ActionButton } from '@/components/ui/actions';
 import { DataTable, type DataTableColumn, type DataTableState } from '@/components/ui/data-table';
 import { Inline } from '@/components/ui/layout';
-import { TableCell, TableRow, UrlText } from '@/components/ui/table';
+import { TableActionsCell, TableCell, TableRow, UrlText } from '@/components/ui/table';
 import { GitCompare } from '@/lib/icons';
 import { readableUrl, sharedOrigin } from '@/lib/format';
 import { PageLink } from '@/components/site-health/page-link';
@@ -162,13 +162,13 @@ function ChangeRow({
           {row.expected ? <Text variant="caption">Expected</Text> : null}
         </Inline>
       </TableCell>
-      <TableCell>
+      <TableActionsCell>
         <ActionButton
           action="viewEvidence"
           onClick={onOpen}
           aria-label={`View evidence: ${field} on ${url}`}
         />
-      </TableCell>
+      </TableActionsCell>
     </TableRow>
   );
 }
@@ -212,5 +212,5 @@ const CHANGE_COLUMNS: readonly DataTableColumn[] = [
   { key: 'page', label: 'Page', kind: 'identity' },
   { key: 'field', label: 'Field', kind: 'text', width: 'category', priority: 'low' },
   { key: 'class', label: 'Class', kind: 'text', width: 'name' },
-  { key: 'evidence', label: 'Evidence', kind: 'text', width: 'category' },
+  { key: 'evidence', label: 'Evidence', kind: 'actions', width: 'button', hideLabel: true },
 ];

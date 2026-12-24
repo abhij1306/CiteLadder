@@ -118,6 +118,19 @@ describe('claim validation', () => {
   });
 });
 
+describe('the themes offered to the model', () => {
+  it('keeps the first themes of a project that holds more than the prompt takes', () => {
+    const { prompt_max: most } = policy.perception.project_themes;
+    const themes = Array.from({ length: most + 1 }, (_, at) => ({
+      id: `t${at}`,
+      name: `Theme#${at}#`,
+    }));
+    const { user } = perceptionPrompt({ ...pkg, themes }, policy.perception);
+    expect(user).toContain(`Theme#${most - 1}#, Other`);
+    expect(user).not.toContain(`Theme#${most}#`);
+  });
+});
+
 describe('claims addendum', () => {
   it('appends the rendered addendum after whatever perception templates are configured', () => {
     const plain = perceptionPrompt(pkg, policy.perception);

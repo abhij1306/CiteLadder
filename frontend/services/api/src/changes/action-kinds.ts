@@ -5,6 +5,7 @@ import {
   actionDeclarationRequestSchema,
   actionUserStatusSchema,
 } from '@citeladder/contracts/actions';
+import { internalLinkSchema } from '@citeladder/contracts/site-health';
 import { opportunityOrderUpdateRequestSchema } from '@citeladder/contracts/opportunities';
 import {
   ACTIONS_WRITE,
@@ -15,7 +16,19 @@ import {
 import { notFound } from '../errors.ts';
 import { updateOrder } from '../opportunities/order.ts';
 import { analyzePage } from '../page-documents/analyze.ts';
-import { changeKind, MEMBER_RUN, MEMBER_WRITE, plural, type PreviewContext } from './kind.ts';
+import {
+  changeKind,
+  given,
+  MEMBER_RUN,
+  MEMBER_WRITE,
+  minuteOf,
+  plural,
+  rowsOf,
+  shownValue,
+  words,
+  type PreviewContext,
+} from './kind.ts';
+import { promptTexts } from './prompt-kinds.ts';
 
 const ACTIONS = { label: 'Open Actions', path: '/actions' };
 
@@ -42,11 +55,60 @@ async function actionLabel(context: PreviewContext, actionId: string) {
   return action?.target_label || 'the Action';
 }
 
+const linksSchema = z.object({ recommendations: internalLinkSchema.array() });
+
+async function declaredLinks(context: PreviewContext, actionId: string, ids: readonly string[]) {
+  if (!ids.length) return [];
+  const members = await context.db
+    .selectFrom('opportunities')
+    .select('evidence')
+    .where('workspace_id', '=', context.workspaceId)
+    .where('project_id', '=', context.projectId)
+    .where('action_id', '=', actionId)
+    .execute();
+  const links = new Map(
+    members
+      .flatMap((member) => linksSchema.safeParse(member.evidence).data?.recommendations ?? [])
+      .map((link) => [link.id, link]),
+  );
+  return ids.map((id) => {
+    const link = links.get(id);
+    return link
+      ? `${link.source.url} to ${link.target.url}, as “${link.anchor}”`
+      : 'A link this Action does not list';
+  });
+}
+
+async function declaredDocument(context: PreviewContext, revisionId: string | null) {
+  if (!revisionId) return null;
+  const revision = await context.db
+    .selectFrom('agent_output_revisions')
+    .select(['title', 'number'])
+    .where('workspace_id', '=', context.workspaceId)
+    .where('project_id', '=', context.projectId)
+    .where('id', '=', revisionId)
+    .executeTakeFirst();
+  return revision ? `${revision.title}, revision ${revision.number}` : 'Unknown document';
+}
+
 const STATUS_VERBS = {
   in_progress: 'Accept',
   dismissed: 'Decline',
   open: 'Restore',
 } as const satisfies Record<z.infer<typeof actionUserStatusSchema>, string>;
+
+function filterRows(filter: Readonly<Record<string, unknown>>) {
+  const { q: search, ...exact } = filter;
+  const rows = [
+    ...given('Search', search),
+    ...Object.entries(exact).flatMap(([field, value]) =>
+      value === null || value === undefined
+        ? []
+        : [{ label: words(field), value: shownValue(value) }],
+    ),
+  ];
+  return rows.length ? rows : [{ label: 'Filter', value: 'None: every Action' }];
+}
 
 const declarationKey = (changeId: string) => `mcp:${changeId}`;
 
@@ -91,14 +153,21 @@ export const actionKinds = {
       };
     },
     async preview(context, payload) {
+      const { declaration } = payload;
       return {
         title: 'Mark an Action implemented',
         rows: [
           { label: 'Action', value: await actionLabel(context, payload.action_id) },
           {
             label: 'Live since',
-            value: payload.declaration.declared_implemented_at.slice(0, 10),
+            value: minuteOf(declaration.declared_implemented_at),
           },
+          ...given('Document', await declaredDocument(context, declaration.output_revision_id)),
+          ...given('Deployment reference', declaration.deployment_reference),
+          ...rowsOf(
+            'Internal link',
+            await declaredLinks(context, payload.action_id, declaration.recommendation_ids),
+          ),
         ],
         spend: null,
         opens: null,
@@ -114,9 +183,10 @@ export const actionKinds = {
       const result = await setActionStatuses(trx, actor, change.projectId, payload);
       return {
         summary: `${plural(result.updated, 'Action')} now ${payload.to}; ${result.skipped} skipped.`,
+        updated: result.updated,
       };
     },
-    async preview(context, payload) {
+    async preview(context, payload, rehearse) {
       const labels = payload.ids ? await projectActionLabels(context, payload.ids) : [];
       return {
         title: payload.ids
@@ -124,7 +194,10 @@ export const actionKinds = {
           : `${STATUS_VERBS[payload.to]} the matching Actions`,
         rows: payload.ids
           ? labels.map((value) => ({ label: 'Action', value }))
-          : [{ label: 'Filter', value: JSON.stringify(payload.filter) }],
+          : [
+              ...filterRows(payload.filter ?? {}),
+              { label: 'Actions changed', value: String((await rehearse()).updated) },
+            ],
         spend: null,
         opens: ACTIONS,
       };
@@ -150,7 +223,8 @@ export const actionKinds = {
         chat: { id: analysis.chatId },
       };
     },
-    async preview(context, payload) {
+    async preview(context, payload, rehearse) {
+      await rehearse();
       const page = await context.db
         .selectFrom('site_urls')
         .select('normalized_url')
@@ -158,11 +232,19 @@ export const actionKinds = {
         .where('project_id', '=', context.projectId)
         .where('id', '=', payload.site_url_id)
         .executeTakeFirst();
+      const topic = await context.db
+        .selectFrom('topics')
+        .select('name')
+        .where('workspace_id', '=', context.workspaceId)
+        .where('project_id', '=', context.projectId)
+        .where('id', '=', payload.topic_id)
+        .executeTakeFirst();
       return {
         title: 'Analyze a page',
         rows: [
           { label: 'Page', value: page?.normalized_url ?? '' },
-          { label: 'Prompts', value: String(payload.prompt_ids.length) },
+          { label: 'Topic', value: topic?.name ?? '' },
+          ...rowsOf('Prompt', await promptTexts(context, payload.prompt_ids)),
         ],
         spend: 'Agent usage for the analysis, as for a chat message',
         opens: { label: 'Open the Agent', path: '/agent' },

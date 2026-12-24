@@ -4,7 +4,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { frozenComparisonKey } from '../src/analysis/comparison.ts';
 import { policy } from '../src/config.ts';
-import { perceivedAnswers, sentimentsOf } from '../src/visibility/perception.ts';
+import { InvalidCursorError } from '../src/http/keyset-cursor.ts';
+import {
+  getPerceptionQuotes,
+  perceivedAnswers,
+  sentimentsOf,
+} from '../src/visibility/perception.ts';
 import { runConfigurations } from '../src/visibility/run-configurations.ts';
 import {
   aspect,
@@ -353,31 +358,38 @@ describe('GET /visibility/perception', () => {
   });
 
   it('pages verified quotes with a cursor and filters by polarity', async () => {
-    const path = `/api/v1/projects/${tenant.projectId}/visibility/perception/quotes`;
-    const first = await get(tenant, path, { audit_id: auditId, limit: '1' });
-    expect(first.status).toBe(200);
-    expect(first.body.items).toHaveLength(1);
-    const second = await get(tenant, path, {
-      audit_id: auditId,
-      limit: '1',
-      cursor: String(first.body.next_cursor),
-    });
-    const texts = [first.body.items, second.body.items].flat().map((item) => (item as Body).text);
+    const quotes = (filters: Partial<Parameters<typeof getPerceptionQuotes>[2]>, owner = tenant) =>
+      getPerceptionQuotes(
+        db,
+        {
+          workspaceId: owner.workspaceId,
+          projectId: owner.projectId,
+          marketId: null,
+          auditId,
+          auditIds: null,
+          logicalEngine: null,
+          cohort: 'core',
+          fromAt: null,
+          toAt: null,
+        },
+        { entity: null, theme: null, polarity: null, cursor: null, limit: 20, ...filters },
+      );
+    const first = await quotes({ limit: 1 });
+    expect(first.items).toHaveLength(1);
+    const second = await quotes({ limit: 1, cursor: first.next_cursor });
+    const texts = [...first.items, ...second.items].map((item) => item.text);
     expect(texts.toSorted()).toEqual(['Acme support is great', 'Acme support is slow']);
-    expect(second.body.next_cursor).toBeNull();
-    const negative = await get(tenant, path, { audit_id: auditId, polarity: 'negative' });
-    expect((negative.body.items as Body[]).map((item) => item.text)).toEqual([
-      'Acme support is slow',
-    ]);
-    const byTheme = async (theme: string) =>
-      ((await get(tenant, path, { audit_id: auditId, theme })).body.items as Body[]).length;
+    expect(second.next_cursor).toBeNull();
+    const negative = await quotes({ polarity: 'negative' });
+    expect(negative.items.map((item) => item.text)).toEqual(['Acme support is slow']);
+    const byTheme = async (theme: string) => (await quotes({ theme })).items.length;
     expect([await byTheme('Support'), await byTheme('Delivery')]).toEqual([2, 0]);
-    const replay = await get(tenant, path, {
-      audit_id: auditId,
-      polarity: 'positive',
-      cursor: String(first.body.next_cursor),
+    await expect(quotes({ polarity: 'positive', cursor: first.next_cursor })).rejects.toThrow(
+      InvalidCursorError,
+    );
+    await expect(quotes({}, await fixtures.tenant())).rejects.toMatchObject({
+      reason: 'not_found',
     });
-    expect(replay.status).toBe(422);
   });
 
   it('labels each named business on the execution evidence', async () => {
@@ -451,6 +463,11 @@ describe('GET /visibility/perception', () => {
       })
       .execute();
     await db.updateTable('audits').set({ market_id: marketId }).where('id', '=', abroad).execute();
+    await db
+      .updateTable('audits')
+      .set({ created_at: new Date('2026-04-01T23:40:00Z') })
+      .where('id', '=', pooled)
+      .execute();
 
     const { status, body } = await get(
       period,
@@ -472,6 +489,10 @@ describe('GET /visibility/perception', () => {
       [pooled, true],
       [other, false],
     ]);
+    expect((body.trend as Body[])[0]).toMatchObject({
+      created_at: '2026-04-01T23:40:00Z',
+      completed_at: '2026-04-02T00:00:00Z',
+    });
   });
 
   it('keeps each run its own frozen versions and comparison key when one read spans two runs', async () => {
@@ -609,19 +630,10 @@ describe('GET /visibility/perception', () => {
         audit_id: auditId,
       },
     );
-    const quotes = await get(
-      outsider,
-      `/api/v1/projects/${outsider.projectId}/visibility/perception/quotes`,
-      {
-        audit_id: auditId,
-      },
-    );
     const evidence = await get(outsider, `/api/v1/executions/${classifiedTask}`);
     const ranking = await get(outsider, `/api/v1/projects/${outsider.projectId}/visibility`, {
       audit_id: auditId,
     });
-    expect([summary.status, quotes.status, evidence.status, ranking.status]).toEqual([
-      404, 404, 404, 404,
-    ]);
+    expect([summary.status, evidence.status, ranking.status]).toEqual([404, 404, 404]);
   });
 });

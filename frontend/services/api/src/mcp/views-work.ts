@@ -2,7 +2,7 @@ import { ACTION_STATUS_ANY } from '@citeladder/contracts/action-status';
 import type { ActionTreeGroupBy } from '@citeladder/contracts/actions';
 import { policy } from '../config.ts';
 import { shoppingOverview } from '../commerce/overview.ts';
-import { catalog } from '../commerce/reads.ts';
+import { catalogSummary } from '../commerce/reads.ts';
 import { actionTree, urlActions } from '../opportunities/action-tree.ts';
 import { cursorOffset, offsetPage, reference, unavailable } from './data.ts';
 import { withoutQuery } from './evidence-site.ts';
@@ -86,7 +86,7 @@ export async function shoppingTotals(
   read: ProjectRead,
   args: { category_id?: string | null; window_days: number },
 ): Promise<Evidence> {
-  const { product_total, categories, projection } = await catalog(read.db, read.scope);
+  const { product_total, categories, projection } = await catalogSummary(read.db, read.scope);
   if (projection.applicability !== 'applicable' && !product_total)
     return noCatalog(projection.applicability);
   if (args.category_id && !categories.some((category) => category.id === args.category_id))

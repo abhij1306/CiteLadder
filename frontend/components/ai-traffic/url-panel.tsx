@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -67,7 +68,7 @@ export function UrlTraffic({
     return (
       <StateBlock kind="loading" label="Loading URL evidence…" shape={{ kind: 'facts', rows: 5 }} />
     );
-  if (query.isError)
+  if (isUnread(query))
     return (
       <StateBlock
         kind="error"
@@ -78,7 +79,10 @@ export function UrlTraffic({
       />
     );
   return query.data ? (
-    <UrlEvidence data={query.data} projectId={projectId} botLabel={botLabel} />
+    <>
+      <StaleNotice read={query} subject="this page's AI traffic" />
+      <UrlEvidence data={query.data} projectId={projectId} botLabel={botLabel} />
+    </>
   ) : null;
 }
 

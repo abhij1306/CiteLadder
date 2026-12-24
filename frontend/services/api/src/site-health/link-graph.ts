@@ -2,7 +2,8 @@ import { policy } from '../config.ts';
 import { compareText } from '../text-order.ts';
 import { onlyOf } from '../lists.ts';
 import { canonicalUrl as canonical } from './url-identity.ts';
-import { anchorDestinations, anchorDiagnostics } from './link-anchors.ts';
+import { AnchorIndex, anchorDiagnostics, keptDiagnostics } from './link-anchors.ts';
+import { SharedBudget } from './shared-budget.ts';
 import {
   FOLLOW,
   LINK_STRIDE,
@@ -209,7 +210,7 @@ function* linkMetricsOf(links: CompactLinks, homeUrl: string, limit: number) {
   const fromHome = reachable(aliases.get(canonical(homeUrl) ?? ''), edges);
   const shares = authority(pages.length, edges);
   const ranks = authorityRanks(pages, shares);
-  const destinations = anchorDestinations(edges);
+  const anchors = new AnchorIndex(edges);
   const count = (list: number[], flag: number) =>
     list.filter((edge) => edges.has(edge, flag)).length;
   for (const [index, page] of pages.entries()) {
@@ -233,47 +234,60 @@ function* linkMetricsOf(links: CompactLinks, homeUrl: string, limit: number) {
       top_inbound: neighbours(ins, { edges, pages, inbound: true }, limit),
       top_outbound: neighbours(outs, { edges, pages, inbound: false }, limit),
       source_artifact_ids: sourceArtifacts(page, pages, ends),
-      anchor_diagnostics: anchorDiagnostics(outs, { edges, pages }, destinations),
+      anchor_diagnostics: anchorDiagnostics(outs, { edges, pages }, anchors),
     };
   }
 }
-export function buildLinkMetrics(
+export async function buildLinkMetrics(
   input: LinkPage[],
   homeUrl: string,
   limit = p.top_neighbour_limit,
 ) {
   const compactor = new LinkCompactor();
-  for (const page of input) compactor.add(page);
+  for (const page of input) await compactor.add(page); // NOSONAR
   return [...linkMetricsOf(compactor.result(), homeUrl, limit)];
 }
 type StoredLinkMetric = ReturnType<typeof stored>;
-const stored = (metric: ReturnType<typeof buildLinkMetrics>[number]) => ({
-  ...metric,
-  anchor_diagnostics: JSON.stringify(metric.anchor_diagnostics),
-  top_inbound: JSON.stringify(metric.top_inbound),
-  top_outbound: JSON.stringify(metric.top_outbound),
-});
+const stored = (
+  metric: Awaited<ReturnType<typeof buildLinkMetrics>>[number],
+  budget: SharedBudget,
+) => {
+  const { rows, counts } = keptDiagnostics(metric.anchor_diagnostics, budget);
+  return {
+    ...metric,
+    anchor_diagnostics: JSON.stringify(rows),
+    anchor_diagnostic_counts: counts && JSON.stringify(counts),
+    top_inbound: JSON.stringify(metric.top_inbound),
+    top_outbound: JSON.stringify(metric.top_outbound),
+  };
+};
 export function encodedLinkMetrics(links: CompactLinks, homeUrl: string) {
   const encoder = new TextEncoder();
-  let bytes = new Uint8Array(1 << 20);
-  let length = 0;
+  const budget = new SharedBudget(p.diagnostic_crawl_bytes, links.pages.length);
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let lines: string[] = [];
+  let chars = 0;
+  const flush = () => {
+    if (lines.length) chunks.push(encoder.encode(lines.join('')));
+    lines = [];
+    chars = 0;
+  };
   for (const metric of linkMetricsOf(links, homeUrl, p.top_neighbour_limit)) {
-    const line = `${JSON.stringify(stored(metric))}\n`;
-    while (bytes.length - length < line.length * 3) {
-      const grown = new Uint8Array(bytes.length * 2);
-      grown.set(bytes.subarray(0, length));
-      bytes = grown;
-    }
-    length += encoder.encodeInto(line, bytes.subarray(length)).written;
+    const line = `${JSON.stringify(stored(metric, budget))}\n`;
+    lines.push(line);
+    chars += line.length;
+    if (chars >= p.encoded_chunk_chars) flush();
   }
-  return bytes.subarray(0, length);
+  flush();
+  return chunks;
 }
-export function* decodedLinkMetrics(bytes: Uint8Array): Generator<StoredLinkMetric> {
+export function* decodedLinkMetrics(chunks: readonly Uint8Array[]): Generator<StoredLinkMetric> {
   const decoder = new TextDecoder();
-  for (let start = 0; start < bytes.length;) {
-    const end = bytes.indexOf(10, start);
-    const metric: StoredLinkMetric = JSON.parse(decoder.decode(bytes.subarray(start, end)));
-    yield metric;
-    start = end + 1;
-  }
+  for (const bytes of chunks)
+    for (let start = 0; start < bytes.length;) {
+      const end = bytes.indexOf(10, start);
+      const metric: StoredLinkMetric = JSON.parse(decoder.decode(bytes.subarray(start, end)));
+      yield metric;
+      start = end + 1;
+    }
 }

@@ -1,5 +1,6 @@
 import { sql } from 'kysely';
 
+import { withKnownSources } from '../analysis/unresolved-sources.ts';
 import type { Database } from '../db/database.ts';
 import { AnalysisNotFoundError } from './selection.ts';
 
@@ -17,13 +18,14 @@ export async function segmentBlock(
   db: Database,
   key: SegmentScope & { workspaceId: string; auditId: string },
 ) {
-  const block = await db
+  const stored = await db
     .selectFrom('audit_segment_metrics as segment')
-    .select(['segment.id', 'segment.visibility_score', 'segment.metrics'])
+    .select(['segment.id', 'segment.audit_id', 'segment.visibility_score', 'segment.metrics'])
     .where('segment.workspace_id', '=', key.workspaceId)
     .where('segment.audit_id', '=', key.auditId)
     .where(segmentMatch('segment', key))
-    .executeTakeFirst();
+    .execute();
+  const [block] = await withKnownSources(db, key, stored);
   if (block === undefined)
     throw new AnalysisNotFoundError(
       key.persona
@@ -34,12 +36,12 @@ export async function segmentBlock(
   return block;
 }
 
-export function topicSegments(
+export async function topicSegments(
   db: Database,
   scope: { workspaceId: string; projectId: string; persona?: string | null },
   auditIds: readonly string[],
 ) {
-  return db
+  const blocks = await db
     .selectFrom('audit_segment_metrics')
     .where('workspace_id', '=', scope.workspaceId)
     .where('project_id', '=', scope.projectId)
@@ -49,6 +51,7 @@ export function topicSegments(
     .select(['id', 'audit_id', 'topic_id', 'topic_name', 'metrics', 'visibility_score'])
     .$narrowType<{ topic_id: string; topic_name: string }>()
     .execute();
+  return withKnownSources(db, scope, blocks);
 }
 
 export async function measuredPersonas(

@@ -1,14 +1,11 @@
-import { chartFill, chartPath, chartStroke, type ChartTone } from '@/components/ui/chart';
-import { CHART_MARKER, SERIES_WEIGHT } from '@/components/ui/chart-geometry';
-import { cn } from '@/lib/utils';
+import { chartFill, chartStroke, type ChartTone } from '@/components/ui/chart';
+import { CHART_MARKER, chartPath, SERIES_WEIGHT } from '@/components/ui/chart-geometry';
 
 const WIDTH = 80;
 const HEIGHT = 24;
 const PAD = 3;
 
-const SPARK_TONE = { accent: 1, ink: 2, muted: 3 } as const satisfies Record<string, ChartTone>;
-
-type SparklineTone = keyof typeof SPARK_TONE;
+const TONE: ChartTone = 2;
 
 function sparkPoints(values: readonly (number | null)[]) {
   const measured = values.filter((value): value is number => value !== null);
@@ -24,18 +21,13 @@ function sparkPoints(values: readonly (number | null)[]) {
 
 export function Sparkline({
   values,
-  tone = 'ink',
   label,
-  className,
 }: Readonly<{
   values: readonly (number | null)[];
-  tone?: SparklineTone;
   label?: string;
-  className?: string;
 }>) {
   const points = sparkPoints(values);
   const last = points.at(-1);
-  const chartTone = SPARK_TONE[tone];
   return (
     <svg // NOSONAR
       role={label ? 'img' : undefined}
@@ -45,7 +37,7 @@ export function Sparkline({
       width={WIDTH}
       height={HEIGHT}
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-      className={cn('inline-block shrink-0 overflow-visible align-middle', className)}
+      className="inline-block shrink-0 overflow-visible align-middle"
     >
       <path
         d={chartPath(points)}
@@ -53,10 +45,10 @@ export function Sparkline({
         strokeWidth={SERIES_WEIGHT.series}
         strokeLinecap="round"
         strokeLinejoin="round"
-        className={chartStroke(chartTone)}
+        className={chartStroke(TONE)}
       />
       {last ? (
-        <circle cx={last[0]} cy={last[1]} r={CHART_MARKER.spark} className={chartFill(chartTone)} />
+        <circle cx={last[0]} cy={last[1]} r={CHART_MARKER.spark} className={chartFill(TONE)} />
       ) : null}
     </svg>
   );

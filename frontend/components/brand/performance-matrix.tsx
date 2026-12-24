@@ -28,6 +28,7 @@ import {
   type CellReading,
 } from '@/lib/visibility/matrix';
 import { todayIso } from '@/lib/iso-day';
+import { StaleNotice } from '@/components/ui/retained-read';
 import { AxisLabel, matrixBodyState, pendingAxisLength, useAxisText } from './matrix-parts';
 
 const DIMENSIONS = MATRIX_DIMENSIONS.map((option) => option.value);
@@ -194,6 +195,7 @@ export function PerformanceMatrix({
       >
         <SectionTitle id="insights-matrix">Performance matrix</SectionTitle>
       </SectionHeader>
+      <StaleNotice read={query} subject="the matrix" />
       {body()}
       <HeatScale note="Up to 10 per axis" />
     </Section>

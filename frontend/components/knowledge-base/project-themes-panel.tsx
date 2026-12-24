@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useMutation, useQuery } from '@tanstack/react-query';
 
 import { AddNameForm, EditableNameRow } from '@/components/knowledge-base/editable-names';
@@ -24,7 +25,7 @@ export function ProjectThemesPanel({
   const pending = create.isPending || rename.isPending || remove.isPending;
   if (themes.isPending)
     return <StateBlock kind="loading" label="Loading themes…" shape={{ kind: 'list' }} />;
-  if (themes.isError)
+  if (isUnread(themes))
     return (
       <StateBlock
         kind="error"
@@ -35,6 +36,7 @@ export function ProjectThemesPanel({
     );
   return (
     <>
+      <StaleNotice read={themes} subject="themes" />
       {failed ? <Notice kind="mutation" error={failed.mutation.error} act={failed.action} /> : null}
       <SettingRows label="Themes">
         {themes.data.map((theme) => (

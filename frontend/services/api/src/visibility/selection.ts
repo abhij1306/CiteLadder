@@ -1,6 +1,7 @@
 import { promptCohortSchema } from '@citeladder/contracts/project';
 import { sql } from 'kysely';
 
+import { citedDomain, citedSourceClass } from '../analysis/unresolved-sources.ts';
 import { policy } from '../config.ts';
 import { surfaceKindOf } from '../config/providers.ts';
 import type { Database } from '../db/database.ts';
@@ -200,6 +201,62 @@ export function selectedRuns(db: Database, selection: RunSelection) {
   return query;
 }
 
+export function citedAnswers(
+  db: Database,
+  selection: RunSelection,
+  only: { url?: string | null; domain?: string | null } = {},
+) {
+  let citations = db
+    .selectFrom('citations')
+    .where('workspace_id', '=', selection.workspaceId)
+    .whereRef('audit_id', '=', sql.ref('run.id'))
+    .select([
+      'id',
+      'analysis_id',
+      'url',
+      'url_hash',
+      'title',
+      citedDomain('citations').as('domain'),
+      citedSourceClass('citations').as('source_class'),
+      'is_owned',
+    ])
+    .offset(sql<number>`0 -- reads each run's citations once instead of probing them answer by answer
+      `);
+  if (only.url) citations = citations.where('url', '=', only.url);
+  if (only.domain) citations = citations.where(citedDomain('citations'), '=', only.domain);
+  const answer = evidenceScope(db, selection)
+    .whereRef('audit.id', '=', sql.ref('run.id'))
+    .select([
+      'ra.id as answer_id',
+      'ra.logical_engine',
+      'ra.transport_model',
+      'ra.brand_mentioned',
+      observedAt.as('observed_at'),
+      'snapshot.text as prompt_text',
+      frozenTopic.as('topic'),
+      'snapshot.prompt_id',
+    ])
+    .offset(sql<number>`0`)
+    .as('answer');
+  const cited = db
+    .selectFrom(citations.as('citation'))
+    .fullJoin(answer, 'answer.answer_id', 'citation.analysis_id')
+    .selectAll(['citation', 'answer'])
+    .offset(sql<number>`0 -- a full join reads each side once, also while a new run's rows are
+      -- missing from the statistics and count as one
+      `)
+    .as('citation');
+  return db
+    .selectFrom(selectedRuns(db, selection).select('audit.id').as('run'))
+    .innerJoinLateral(cited, (join) => join.onTrue())
+    .where('citation.id', 'is not', null)
+    .where('citation.answer_id', 'is not', null);
+}
+
+export const frozenTopic = sql<
+  string | null
+>`coalesce(nullif(snapshot.topic_name, ''), nullif(snapshot.theme, ''))`;
+
 export const observedAt = sql`coalesce(audit.completed_at, audit.created_at)`;
 
 export async function citationsByAnalysis(
@@ -210,7 +267,7 @@ export async function citationsByAnalysis(
   const found = await chunked([...analysisIds], (chunk) =>
     db
       .selectFrom('citations')
-      .select(['analysis_id', 'domain', 'url'])
+      .select(['analysis_id', citedDomain('citations').as('domain'), 'url'])
       .where('workspace_id', '=', workspaceId)
       .where('analysis_id', 'in', chunk)
       .orderBy('ordinal')

@@ -24,7 +24,8 @@ export const internalLinkRoutes = [
       const workspace = c.get('workspace');
       const scope = { workspaceId: workspace.workspaceId, projectId: path.project_id };
       await linkRun(db, scope, path.analysis_id);
-      await executeLinkRun(db, config, scope, path.analysis_id);
+      const userId = c.get('user').id;
+      await executeLinkRun(db, config, { ...scope, runId: path.analysis_id, userId });
       return linkRun(db, scope, path.analysis_id);
     },
   }),

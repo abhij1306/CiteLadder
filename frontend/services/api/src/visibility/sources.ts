@@ -2,6 +2,8 @@ import type { visibilitySourcesSchema } from '@citeladder/contracts/visibility-e
 import { sql } from 'kysely';
 import type { z } from 'zod';
 
+import { googleRedirect } from '../analysis/unresolved-sources.ts';
+import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { record } from '../db/json.ts';
 import { wireUtcOf, wireUtcOrNull, utcText } from '../db/timestamps.ts';
@@ -49,6 +51,17 @@ const UNFILTERED: RowFilters = { domain: null, sourceClass: null, standing: null
 const runsOf = (db: Database, selection: RunSelection) =>
   selectedRuns(db, selection).select(['audit.id', observedAt.as('observed_at')]);
 type Runs = ReturnType<typeof runsOf>;
+
+const onGoogle = sql<boolean>`source.domain ~* ${sql.lit(policy.source_pages.google_host)}`;
+const hidden = sql<boolean>`(source.dimension = 'url' and ${googleRedirect('source.key')}
+  and (source.domain = '' or ${onGoogle}))`;
+const domainRowOrGooglePages = sql<boolean>`source.dimension =
+  case when ${onGoogle} then 'url' else 'domain' end`;
+const siteOf = sql<string>`case when ${hidden} then '' else source.domain end`;
+const pageOf = sql<string>`case when ${hidden} then '' else source.key end`;
+const classOf = sql<
+  string | null
+>`case when ${hidden} then 'unresolved' else source.source_class end`;
 
 function sourcePosition(query: SourceQuery, filters: Record<string, unknown>) {
   if (query.asOf !== null && query.asOf.offsetSeconds === null)
@@ -103,29 +116,29 @@ function sourceRows(
         .on('page.project_id', '=', selection.projectId),
     )
     .where('source.workspace_id', '=', selection.workspaceId)
-    .where('source.dimension', '=', pages ? 'url' : 'domain')
+    .where(pages ? sql<boolean>`source.dimension = 'url'` : domainRowOrGooglePages)
     .where('source.cohort', 'in', selectedCohorts(selection.cohort))
     .where('source.created_at', '<=', sql<Date>`${input.asOf}::timestamptz`);
   if (selection.logicalEngine !== null)
     rows = rows.where('source.logical_engine', '=', selection.logicalEngine);
   if (selection.topicId) rows = rows.where('source.topic_id', '=', selection.topicId);
-  if (filters.domain) rows = rows.where('source.domain', '=', filters.domain);
+  if (filters.domain) rows = rows.where(siteOf, '=', filters.domain);
   if (filters.standing === 'gap')
     rows = rows.where(sql<boolean>`source.url_hash in (${gapPageHashes(selection)})`);
   if (filters.sourceClass)
-    rows = rows.where(pages ? 'page.page_format' : 'source.source_class', '=', filters.sourceClass);
+    rows = rows.where(pages ? sql`page.page_format` : classOf, '=', filters.sourceClass);
   return rows.select([
-    'source.key',
-    'source.url_hash',
+    (pages ? pageOf : siteOf).as('key'),
+    sql<string | null>`case when not ${hidden} then source.url_hash end`.as('url_hash'),
     'source.analysis_ids',
     'source.prompt_keys',
     'source.urls',
     'source.citation_ids',
     'source.classification',
-    'source.source_class',
+    classOf.as('source_class'),
     'source.source_taxonomy_version',
     'run.observed_at',
-    (pages ? sql<string | null>`page.page_format` : sql<string | null>`source.source_class`).as(
+    (pages ? sql<string | null>`case when not ${hidden} then page.page_format end` : classOf).as(
       'category',
     ),
   ]);
@@ -448,7 +461,7 @@ async function applySourceComparison(
     asOf: input.asOf,
     pages: input.pages,
     filters: input.filters,
-  }).where('source.key', 'in', keys);
+  }).where(input.pages ? pageOf : siteOf, 'in', keys);
   const { rows: counted } = await sql<{ key: string; answers: number }>`
     select cited.key, count(distinct answer.id)::int as answers
     from (${cited}) cited, unnest(cited.analysis_ids) as answer(id)

@@ -90,7 +90,10 @@ export function EnginesCard({
       {rows.map((row) => (
         <TableRow key={row.logical_engine}>
           <TableCell>
-            <EngineName engine={row.logical_engine} />
+            <EngineName
+              engine={row.logical_engine}
+              among={rows.map((other) => other.logical_engine)}
+            />
           </TableCell>
           <TableCell numeric>{count(row.retrievals) ?? <Absence />}</TableCell>
         </TableRow>

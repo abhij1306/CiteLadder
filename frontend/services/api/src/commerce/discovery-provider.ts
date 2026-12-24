@@ -4,7 +4,9 @@ import { policy } from '../config.ts';
 import { resolveSettingSpec, type SettingSource } from '../config/settings.ts';
 import { discoverySettings } from '../projects/discovery-inputs.ts';
 import { createResearchClient, ResearchBudget } from '../projects/research-evidence.ts';
-import { boundedJson } from '../providers/response.ts';
+import { ProviderError } from '../providers/errors.ts';
+import { boundedJson, discardBody, reportUnreadable } from '../providers/response.ts';
+import { providerErrorCode } from '../models/http.ts';
 import type { Meter } from '../models/metering.ts';
 import { assertMetered } from '../models/meter-scope.ts';
 import { failureFacts, getLogger } from '../logging.ts';
@@ -41,6 +43,33 @@ function logSearchFailure(provider: string, error: unknown, startedAt: number) {
     ...failureFacts(error),
     elapsed_ms: Math.round(performance.now() - startedAt),
   });
+}
+
+function requireOk(response: Response) {
+  if (response.ok) return;
+  discardBody(response);
+  throw new ProviderError(providerErrorCode(response.status));
+}
+
+function tavilyResults(body: unknown): SearchResult[] {
+  const received = z.object({ results: z.array(z.unknown()) }).parse(body).results;
+  const kept = received.slice(0, p.provider_result_limit);
+  const read = kept.flatMap((item) => {
+    const parsed = result.safeParse(item);
+    if (!parsed.success) return [];
+    const sourceId = createHash('sha256').update(JSON.stringify(item)).digest('hex');
+    return [
+      {
+        ...parsed.data,
+        source_id: parsed.data.source_id ?? sourceId,
+        processing_version: p.provider_version,
+        provider: 'tavily',
+      },
+    ];
+  });
+  if (kept.length && !read.length) throw new ProviderError('parse_error');
+  reportUnreadable('tavily', { received: kept.length, read: read.length });
+  return read;
 }
 
 export function competitorSearch(
@@ -86,33 +115,17 @@ export function competitorSearch(
                 include_raw_content: false,
               }),
             });
+            requireOk(value);
             return { value, usage: null };
           },
         );
-        if (!response.ok) throw new Error('Search failed');
-        const body = z
-          .object({ results: z.array(z.unknown()) })
-          .parse(await boundedJson(response, p.response_max_bytes, signal));
+        const results = tavilyResults(await boundedJson(response, p.response_max_bytes, signal));
         return {
           status: 'succeeded',
           errorCode: '',
           retry: false,
           providerVersion: p.provider_version,
-          results: body.results.slice(0, p.provider_result_limit).flatMap((item) => {
-            const parsed = result.safeParse(item);
-            return parsed.success
-              ? [
-                  {
-                    ...parsed.data,
-                    source_id:
-                      parsed.data.source_id ??
-                      createHash('sha256').update(JSON.stringify(item)).digest('hex'),
-                    processing_version: p.provider_version,
-                    provider: 'tavily',
-                  },
-                ]
-              : [];
-          }),
+          results,
         };
       } catch (error) {
         logSearchFailure('tavily', error, startedAt);

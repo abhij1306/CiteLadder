@@ -1,4 +1,6 @@
-import { BrandMark, type LogoSource } from '@/components/ui/brand-mark';
+import { useReducer } from 'react';
+
+import { BrandMark, hasMark, type LogoSource } from '@/components/ui/brand-mark';
 import { Inline } from '@/components/ui/layout';
 import { Pressable } from '@/components/ui/pressable';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -8,12 +10,23 @@ import { useMediaQuery } from '@/lib/use-media-query';
 
 export type StackedMark = Readonly<{ key: string; tip: string; mark: LogoSource }>;
 
-function More({ more }: Readonly<{ more: number }>) {
+function More({
+  more,
+  names,
+  alone,
+}: Readonly<{ more: number; names: readonly string[]; alone: boolean }>) {
   if (more <= 0) return null;
+  if (alone)
+    return (
+      <Text variant="caption" numeric>
+        {more}
+        {names.length ? <span className="sr-only">, with {names.join(', ')}</span> : null}
+      </Text>
+    );
   return (
     <Text variant="caption" numeric>
       +{more}
-      <span className="sr-only"> more</span>
+      <span className="sr-only"> more{names.length ? `, with ${names.join(', ')}` : ''}</span>
     </Text>
   );
 }
@@ -24,19 +37,26 @@ function stackName(marks: readonly StackedMark[], more: number) {
 }
 
 export function MarkStack({
-  marks,
-  more,
+  marks: given,
+  more: beyond,
 }: Readonly<{ marks: readonly StackedMark[]; more: number }>) {
   const coarse = useMediaQuery(MEDIA.coarse);
+  const [, onFailed] = useReducer((failures: number) => failures + 1, 0);
+  const marks = given.filter(({ mark }) => hasMark(mark, 'inline'));
+  const unseen = given.filter((entry) => !marks.includes(entry));
+  const more = beyond + unseen.length;
+  const rest = (
+    <More more={more} names={unseen.map(({ mark }) => mark.name)} alone={marks.length === 0} />
+  );
   if (coarse && marks.length > 0) {
     return (
       <Tooltip reach="tap" content={marks.map(({ tip }) => tip).join(' · ')}>
         <Pressable box="hit" aria-label={stackName(marks, more)}>
           <Inline as="span" gap="tight">
             {marks.map(({ key, mark }) => (
-              <BrandMark key={key} {...mark} placement="inline" />
+              <BrandMark key={key} {...mark} onFailed={onFailed} placement="inline" />
             ))}
-            <More more={more} />
+            {rest}
           </Inline>
         </Pressable>
       </Tooltip>
@@ -48,11 +68,11 @@ export function MarkStack({
         <Tooltip key={key} content={tip}>
           <Pressable box="inline">
             <span className="sr-only">{mark.name}</span>
-            <BrandMark {...mark} placement="inline" />
+            <BrandMark {...mark} onFailed={onFailed} placement="inline" />
           </Pressable>
         </Tooltip>
       ))}
-      <More more={more} />
+      {rest}
     </Inline>
   );
 }

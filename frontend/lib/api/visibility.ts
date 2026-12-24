@@ -22,8 +22,8 @@ import {
 } from '@citeladder/contracts/visibility-evidence';
 
 import { apiClient, type ApiRequestOptions } from './client';
+import { expecting } from './request';
 import { competitorSchema } from '@citeladder/contracts/project';
-import { strictValidate } from '@citeladder/contracts/validation';
 import {
   observedCompetitorSchema,
   promptHistorySchema,
@@ -55,7 +55,6 @@ import type {
   Competitor,
   PromptHistory,
   PromptMetricItem,
-  Visibility,
   VisibilityEvidenceResponse,
   VisibilityTrendPoint,
 } from '@citeladder/contracts';
@@ -130,13 +129,11 @@ export const visibilityApi = {
       to?: string;
     },
     options?: ApiRequestOptions,
-  ) => {
-    const result = await apiClient.get(
+  ) =>
+    expecting(perceptionResponseSchema, 'visibility.getPerception').get(
       withQuery(`/projects/${projectId}/visibility/perception`, definedQuery(params)),
       options,
-    );
-    return strictValidate(perceptionResponseSchema, result, 'visibility.getPerception');
-  },
+    ),
   getCompetitorFocus: async (
     projectId: string,
     params: {
@@ -150,37 +147,32 @@ export const visibilityApi = {
     options?: ApiRequestOptions,
   ) => {
     const { name, ...selection } = params;
-    const result = await apiClient.get(
+    return expecting(competitorFocusSchema, 'visibility.getCompetitorFocus').get(
       withQuery(
         `/projects/${projectId}/visibility/competitors/${encodeURIComponent(name)}`,
         definedQuery(selection),
       ),
       options,
     );
-    return strictValidate(competitorFocusSchema, result, 'visibility.getCompetitorFocus');
   },
   getAccuracy: async (
     projectId: string,
     params: { audit_id?: string; audit_ids?: string[]; engine?: string; cohort?: string },
     options?: ApiRequestOptions,
-  ) => {
-    const result = await apiClient.get(
+  ) =>
+    expecting(accuracyResponseSchema, 'visibility.getAccuracy').get(
       withQuery(`/projects/${projectId}/visibility/accuracy`, definedQuery(params)),
       options,
-    );
-    return strictValidate(accuracyResponseSchema, result, 'visibility.getAccuracy');
-  },
+    ),
   getAccuracyFacts: async (
     projectId: string,
     params: { audit_id?: string; audit_ids?: string[]; engine?: string; cohort?: string },
     options?: ApiRequestOptions,
-  ) => {
-    const result = await apiClient.get(
+  ) =>
+    expecting(accuracyFactListSchema, 'visibility.getAccuracyFacts').get(
       withQuery(`/projects/${projectId}/visibility/accuracy/facts`, definedQuery(params)),
       options,
-    );
-    return strictValidate(accuracyFactListSchema, result, 'visibility.getAccuracyFacts');
-  },
+    ),
   getAccuracyClaims: async (
     projectId: string,
     params: {
@@ -192,13 +184,11 @@ export const visibilityApi = {
       cursor?: string;
     },
     options?: ApiRequestOptions,
-  ) => {
-    const result = await apiClient.get(
+  ) =>
+    expecting(accuracyClaimPageSchema, 'visibility.getAccuracyClaims').get(
       withQuery(`/projects/${projectId}/visibility/accuracy/claims`, definedQuery(params)),
       options,
-    );
-    return strictValidate(accuracyClaimPageSchema, result, 'visibility.getAccuracyClaims');
-  },
+    ),
   overrideVerdict: async (
     {
       projectId,
@@ -206,14 +196,12 @@ export const visibilityApi = {
       input,
     }: Readonly<{ projectId: string; verdictId: string; input: VerdictOverrideRequest }>,
     options?: ApiRequestOptions,
-  ) => {
-    const result = await apiClient.post(
+  ) =>
+    expecting(verdictOverrideSchema, 'visibility.overrideVerdict').post(
       `/projects/${projectId}/claim-verdicts/${verdictId}/overrides`,
       input,
       options,
-    );
-    return strictValidate(verdictOverrideSchema, result, 'visibility.overrideVerdict');
-  },
+    ),
   exportAccuracyClaims: (
     projectId: string,
     params: {
@@ -242,13 +230,11 @@ export const visibilityApi = {
       cursor?: string;
     },
     options?: ApiRequestOptions,
-  ) => {
-    const result = await apiClient.get(
+  ) =>
+    expecting(visibilityAdsResponseSchema, 'visibility.getAds').get(
       withQuery(`/projects/${projectId}/visibility/ads`, definedQuery(params)),
       options,
-    );
-    return strictValidate(visibilityAdsResponseSchema, result, 'visibility.getAds');
-  },
+    ),
   getFanoutSummary: async (
     projectId: string,
     params: {
@@ -269,13 +255,11 @@ export const visibilityApi = {
       query?: string;
     },
     options?: ApiRequestOptions,
-  ) => {
-    const result = await apiClient.get(
+  ) =>
+    expecting(visibilityFanoutSummarySchema, 'visibility.getFanoutSummary').get(
       withQuery(`/projects/${projectId}/visibility/fanout`, definedQuery(params)),
       options,
-    );
-    return strictValidate(visibilityFanoutSummarySchema, result, 'visibility.getFanoutSummary');
-  },
+    ),
   getSources: async (
     projectId: string,
     params: SourceSelectionParams & {
@@ -289,13 +273,11 @@ export const visibilityApi = {
       limit?: number;
     },
     options?: ApiRequestOptions,
-  ) => {
-    const result = await apiClient.get(
+  ) =>
+    expecting(visibilitySourcesSchema, 'visibility.getSources').get(
       withQuery(`/projects/${projectId}/visibility/sources`, definedQuery(params)),
       options,
-    );
-    return strictValidate(visibilitySourcesSchema, result, 'visibility.getSources');
-  },
+    ),
   getSurfaceRates: async (
     projectId: string,
     params: {
@@ -305,13 +287,11 @@ export const visibilityApi = {
       cohort?: string;
     },
     options?: ApiRequestOptions,
-  ) => {
-    const result = await apiClient.get(
+  ) =>
+    expecting(surfaceRatesSchema, 'visibility.getSurfaceRates').get(
       withQuery(`/projects/${projectId}/visibility/surface-rates`, definedQuery(params)),
       options,
-    );
-    return strictValidate(surfaceRatesSchema, result, 'visibility.getSurfaceRates');
-  },
+    ),
   getSourceSeries: async (
     projectId: string,
     params: SourceSelectionParams & {
@@ -323,28 +303,20 @@ export const visibilityApi = {
       limit?: number;
     },
     options?: ApiRequestOptions,
-  ) => {
-    const result = await apiClient.get(
+  ) =>
+    expecting(visibilitySourceSeriesSchema, 'visibility.getSourceSeries').get(
       withQuery(`/projects/${projectId}/visibility/sources/series`, definedQuery(params)),
       options,
-    );
-    return strictValidate(visibilitySourceSeriesSchema, result, 'visibility.getSourceSeries');
-  },
+    ),
   getSourceNearMisses: async (
     projectId: string,
     params: SourceSelectionParams & { limit?: number },
     options?: ApiRequestOptions,
-  ) => {
-    const result = await apiClient.get(
+  ) =>
+    expecting(visibilitySourceNearMissesSchema, 'visibility.getSourceNearMisses').get(
       withQuery(`/projects/${projectId}/visibility/sources/near-misses`, definedQuery(params)),
       options,
-    );
-    return strictValidate(
-      visibilitySourceNearMissesSchema,
-      result,
-      'visibility.getSourceNearMisses',
-    );
-  },
+    ),
   getSourceMovers: async (
     projectId: string,
     params: {
@@ -358,56 +330,49 @@ export const visibilityApi = {
       limit?: number;
     },
     options?: ApiRequestOptions,
-  ) => {
-    const result = await apiClient.get(
+  ) =>
+    expecting(visibilitySourceMoversSchema, 'visibility.getSourceMovers').get(
       withQuery(`/projects/${projectId}/visibility/sources/movers`, definedQuery(params)),
       options,
-    );
-    return strictValidate(visibilitySourceMoversSchema, result, 'visibility.getSourceMovers');
-  },
+    ),
   getSourceUrl: async (
     projectId: string,
     params: SourceSelectionParams & { url: string },
     options?: ApiRequestOptions,
-  ) => {
-    const result = await apiClient.get(
+  ) =>
+    expecting(visibilitySourceUrlSchema, 'visibility.getSourceUrl').get(
       withQuery(`/projects/${projectId}/visibility/sources/url`, definedQuery(params)),
       options,
-    );
-    return strictValidate(visibilitySourceUrlSchema, result, 'visibility.getSourceUrl');
-  },
+    ),
   getMarketVisibility: async (
     projectId: string,
     params: { cohort?: string; topic?: string; persona?: string },
     options?: ApiRequestOptions,
-  ) => {
-    const result = await apiClient.get(
+  ) =>
+    expecting(visibilityMarketsSchema, 'visibility.getMarketVisibility').get(
       withQuery(`/projects/${projectId}/visibility/markets`, definedQuery(params)),
       options,
-    );
-    return strictValidate(visibilityMarketsSchema, result, 'visibility.getMarketVisibility');
-  },
+    ),
   getVisibilityTopics: async (
     projectId: string,
     params: Omit<ProjectVisibilityParams, 'baseline_id' | 'topic'>,
     options?: ApiRequestOptions,
   ) => {
     const path = withQuery(`/projects/${projectId}/visibility/topics`, definedQuery(params));
-    const res = await apiClient.get(path, options);
-    return strictValidate(visibilityTopicsSchema, res, 'visibility.getVisibilityTopics');
+    return expecting(visibilityTopicsSchema, 'visibility.getVisibilityTopics').get(path, options);
   },
-  getVisibilityPersonas: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get(`/projects/${projectId}/visibility/personas`, options);
-    return strictValidate(visibilityPersonasSchema, res, 'visibility.getVisibilityPersonas');
-  },
+  getVisibilityPersonas: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(visibilityPersonasSchema, 'visibility.getVisibilityPersonas').get(
+      `/projects/${projectId}/visibility/personas`,
+      options,
+    ),
   getVisibilityMatrix: async (
     projectId: string,
     params: Omit<ProjectVisibilityParams, 'baseline_id'>,
     options?: ApiRequestOptions,
   ) => {
     const path = withQuery(`/projects/${projectId}/visibility/matrix`, definedQuery(params));
-    const res = await apiClient.get(path, options);
-    return strictValidate(visibilityMatrixSchema, res, 'visibility.getVisibilityMatrix');
+    return expecting(visibilityMatrixSchema, 'visibility.getVisibilityMatrix').get(path, options);
   },
   getProjectVisibility: async (
     projectId: string,
@@ -415,8 +380,7 @@ export const visibilityApi = {
     options?: ApiRequestOptions,
   ) => {
     const path = withQuery(`/projects/${projectId}/visibility`, definedQuery(params));
-    const res = await apiClient.get<Visibility>(path, options);
-    return strictValidate(visibilitySchema, res, 'visibility.getProjectVisibility');
+    return expecting(visibilitySchema, 'visibility.getProjectVisibility').get(path, options);
   },
 
   getVisibilityTrends: async (
@@ -425,8 +389,10 @@ export const visibilityApi = {
     options?: ApiRequestOptions,
   ): Promise<VisibilityTrendPoint[]> => {
     const path = withQuery(`/projects/${projectId}/visibility/trends`, definedQuery(params));
-    const res = await apiClient.get<VisibilityTrendPoint[]>(path, options);
-    return strictValidate(visibilityTrendListSchema, res, 'visibility.getVisibilityTrends');
+    return expecting(visibilityTrendListSchema, 'visibility.getVisibilityTrends').get(
+      path,
+      options,
+    );
   },
 
   getVisibilityEvidence: async (
@@ -435,11 +401,9 @@ export const visibilityApi = {
     options?: ApiRequestOptions,
   ): Promise<VisibilityEvidenceResponse> => {
     const path = withQuery(`/projects/${projectId}/visibility/evidence`, definedQuery(params));
-    const res = await apiClient.get<VisibilityEvidenceResponse>(path, options);
-    return strictValidate(
-      visibilityEvidenceResponseSchema,
-      res,
-      'visibility.getVisibilityEvidence',
+    return expecting(visibilityEvidenceResponseSchema, 'visibility.getVisibilityEvidence').get(
+      path,
+      options,
     );
   },
   getPromptMetrics: async (
@@ -465,8 +429,7 @@ export const visibilityApi = {
       `/projects/${projectId}/visibility/prompts`,
       definedQuery({ audit_id: auditId, ...filters }),
     );
-    const res = await apiClient.get<PromptMetricItem[]>(path, options);
-    return strictValidate(promptMetricListSchema, res, 'visibility.getPromptMetrics');
+    return expecting(promptMetricListSchema, 'visibility.getPromptMetrics').get(path, options);
   },
   getPromptHistory: async (
     {
@@ -484,45 +447,34 @@ export const visibilityApi = {
       `/projects/${projectId}/visibility/prompts/${promptId}/history`,
       definedQuery(params),
     );
-    const res = await apiClient.get<PromptHistory>(path, options);
-    return strictValidate(promptHistorySchema, res, 'visibility.getPromptHistory');
+    return expecting(promptHistorySchema, 'visibility.getPromptHistory').get(path, options);
   },
   listCompetitorSuggestions: async (
     projectId: string,
     options?: ApiRequestOptions,
-  ): Promise<ObservedCompetitor[]> => {
-    const res = await apiClient.get<ObservedCompetitor[]>(
+  ): Promise<ObservedCompetitor[]> =>
+    expecting(observedCompetitorListSchema, 'visibility.listCompetitorSuggestions').get(
       `/projects/${projectId}/competitor-suggestions`,
       options,
-    );
-    return strictValidate(
-      observedCompetitorListSchema,
-      res,
-      'visibility.listCompetitorSuggestions',
-    );
-  },
+    ),
   acceptCompetitorSuggestion: async (
     projectId: string,
     candidateId: string,
     options?: ApiRequestOptions,
-  ): Promise<Competitor> => {
-    const res = await apiClient.post<Competitor>(
+  ): Promise<Competitor> =>
+    expecting(competitorSchema, 'visibility.acceptCompetitorSuggestion').post(
       `/projects/${projectId}/competitor-suggestions/${candidateId}/accept`,
       undefined,
       options,
-    );
-    return strictValidate(competitorSchema, res, 'visibility.acceptCompetitorSuggestion');
-  },
+    ),
   rejectCompetitorSuggestion: async (
     projectId: string,
     candidateId: string,
     options?: ApiRequestOptions,
-  ): Promise<ObservedCompetitor> => {
-    const res = await apiClient.post<ObservedCompetitor>(
+  ): Promise<ObservedCompetitor> =>
+    expecting(observedCompetitorSchema, 'visibility.rejectCompetitorSuggestion').post(
       `/projects/${projectId}/competitor-suggestions/${candidateId}/reject`,
       undefined,
       options,
-    );
-    return strictValidate(observedCompetitorSchema, res, 'visibility.rejectCompetitorSuggestion');
-  },
+    ),
 };

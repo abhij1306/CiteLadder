@@ -2,6 +2,7 @@ import { policy } from '../config.ts';
 
 const DENOMINATOR_SUCCESSFUL_OBSERVATIONS = 'successful_observations';
 const DENOMINATOR_OBSERVATIONS_WITH_AIO = 'observations_with_ai_overview';
+const DENOMINATOR_OBSERVATIONS_WITH_SOURCES = 'observations_with_known_sources';
 
 const OVERVIEW_PRESENT = policy.visibility.overview_present_outcome;
 const SUCCESSFUL = new Set<string>(policy.visibility.successful_outcomes);
@@ -18,6 +19,7 @@ export type AioObservationCounts = {
   with_overview: number;
   brand_mentioned: number;
   owned_citation: number;
+  sources_known: number;
   excluded: number;
 };
 
@@ -25,7 +27,7 @@ export type AioObservationRow = [
   outcome: string,
   aioPresent: boolean | null,
   namedBrand: boolean,
-  citedOwned: boolean,
+  citedOwned: boolean | null,
 ];
 
 function rate(numerator: number, denominator: number, kind: string): AioRate {
@@ -43,6 +45,7 @@ export function countObservations(rows: readonly AioObservationRow[]): AioObserv
     with_overview: 0,
     brand_mentioned: 0,
     owned_citation: 0,
+    sources_known: 0,
     excluded: 0,
   };
   for (const [outcome, aioPresent, namedBrand, citedOwned] of rows) {
@@ -59,6 +62,7 @@ export function countObservations(rows: readonly AioObservationRow[]): AioObserv
     }
     counts.with_overview += 1;
     if (namedBrand) counts.brand_mentioned += 1;
+    if (citedOwned !== null) counts.sources_known += 1;
     if (citedOwned) counts.owned_citation += 1;
   }
   return counts;
@@ -77,7 +81,11 @@ export function overallBrandVisibility(counts: AioObservationCounts): AioRate {
 }
 
 export function ownedCitationRateWhenPresent(counts: AioObservationCounts): AioRate {
-  return rate(counts.owned_citation, counts.with_overview, DENOMINATOR_OBSERVATIONS_WITH_AIO);
+  const kind =
+    counts.sources_known === counts.with_overview
+      ? DENOMINATOR_OBSERVATIONS_WITH_AIO
+      : DENOMINATOR_OBSERVATIONS_WITH_SOURCES;
+  return rate(counts.owned_citation, counts.sources_known, kind);
 }
 
 export function competitorMentionRate(counts: AioObservationCounts, mentions: number): AioRate {

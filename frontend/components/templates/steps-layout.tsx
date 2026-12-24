@@ -13,7 +13,6 @@ export function StepsLayout<T extends string>({
   steps,
   current,
   onStep,
-  note,
   narrow = false,
   footerStart,
   footerEnd,
@@ -23,7 +22,6 @@ export function StepsLayout<T extends string>({
   steps: readonly StepItem<T>[];
   current: T;
   onStep: (step: T) => void;
-  note?: ReactNode;
   narrow?: boolean;
   footerStart: ReactNode;
   footerEnd: ReactNode;
@@ -39,7 +37,7 @@ export function StepsLayout<T extends string>({
   return (
     <RouteFill>
       <StepsScroller ref={scroller}>
-        <StepsNav label={label} note={note}>
+        <StepsNav label={label}>
           {steps.map((step, position) => (
             <li key={step.value}>
               <StepRow

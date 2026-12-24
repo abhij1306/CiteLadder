@@ -1,18 +1,12 @@
 import { addDays, dayStart, utcDay } from '../calendar-days.ts';
 import { policy } from '../config.ts';
 import { compareText } from '../text-order.ts';
+import { IdSample } from '../traffic/accumulators.ts';
+import type { ReferralDay } from './days.ts';
 
 const { analytics, referrals } = policy;
 
-export type ReferralFact = {
-  classification_id: string | null;
-  is_ai_referral: boolean | null;
-  ai_source: string;
-  occurred_date: string;
-  sessions: number;
-  row_identity: readonly [string, string, string, string, string] | null;
-  resync_seq: number;
-};
+type ReferralFacts = Pick<ReferralDay, 'day' | 'referrals' | 'classificationIds'>;
 
 type SeriesPoint = { date: string; value: number | null };
 type SourceRow = { ai_source: string; sessions: number; share: number | null };
@@ -20,6 +14,8 @@ type SourceRow = { ai_source: string; sessions: number; share: number | null };
 export type AiReferralsProjection = {
   metrics: { referral_volume: SeriesPoint[]; referral_share: SeriesPoint[]; sources: SourceRow[] };
   source_classification_ids: string[];
+  source_classification_count: number;
+  pendingBuckets: ReadonlySet<string>;
 };
 
 class ProjectionError extends Error {}
@@ -50,55 +46,57 @@ function bucketLabels(windowStart: string, windowEnd: string, granularity: strin
   return labels;
 }
 
-function latestFacts(facts: readonly ReferralFact[]): ReferralFact[] {
-  const latest = new Map<string, ReferralFact>();
-  for (const fact of facts) {
-    if (fact.row_identity === null) continue;
-    const key = JSON.stringify(fact.row_identity);
-    const existing = latest.get(key);
-    if (existing === undefined || fact.resync_seq > existing.resync_seq) latest.set(key, fact);
-  }
-  const idKey = (fact: ReferralFact) => fact.classification_id ?? '';
-  return [...latest.values()].sort(
-    (a, b) => compareText(a.occurred_date, b.occurred_date) || compareText(idKey(a), idKey(b)),
-  );
-}
-
 const add = (map: Map<string, number>, key: string, value: number) =>
   map.set(key, (map.get(key) ?? 0) + value);
 
+function windowSums(inWindow: readonly ReferralFacts[], granularity: string) {
+  const bucketAi = new Map<string, number>();
+  const bucketTotal = new Map<string, number>();
+  const unclassified = new Set<string>();
+  const sourceSessions = new Map<string, number>();
+  let windowTotal = 0;
+  const classificationIds = new IdSample();
+  let classificationCount = 0;
+  for (const { day, referrals: totals, classificationIds: ids } of inWindow) {
+    if (!totals.reported) continue;
+    const bucket = bucketStart(day, granularity);
+    add(bucketTotal, bucket, totals.sessions);
+    windowTotal += totals.sessions;
+    if (totals.pending) unclassified.add(bucket);
+    for (const [source, sessions] of totals.ai) {
+      add(bucketAi, bucket, sessions);
+      add(sourceSessions, source, sessions);
+    }
+    classificationCount += ids.total;
+    for (const id of ids.ids()) classificationIds.add(id);
+  }
+  return {
+    bucketAi,
+    bucketTotal,
+    unclassified,
+    sourceSessions,
+    windowTotal,
+    classificationIds: { ids: classificationIds.ids(), total: classificationCount },
+  };
+}
+
 export function buildAiReferralsProjection(options: {
-  facts: readonly ReferralFact[];
+  days: readonly ReferralFacts[];
   windowStart: string;
   windowEnd: string;
   granularity: string;
 }): AiReferralsProjection {
-  const { facts, windowStart, windowEnd, granularity } = options;
+  const { days, windowStart, windowEnd, granularity } = options;
   if (!analytics.snapshot_granularities.includes(granularity)) {
     throw new ProjectionError(`unknown AI Referrals granularity: ${granularity}`);
   }
   if (windowEnd < windowStart) {
     throw new ProjectionError('AI Referrals window_end before window_start');
   }
-  const inWindow = latestFacts(facts).filter(
-    (fact) => windowStart <= fact.occurred_date && fact.occurred_date <= windowEnd,
-  );
+  const inWindow = days.filter(({ day }) => windowStart <= day && day <= windowEnd);
 
-  const bucketAi = new Map<string, number>();
-  const bucketTotal = new Map<string, number>();
-  const unclassified = new Set<string>();
-  const sourceSessions = new Map<string, number>();
-  let windowTotal = 0;
-  for (const fact of inWindow) {
-    const bucket = bucketStart(fact.occurred_date, granularity);
-    add(bucketTotal, bucket, fact.sessions);
-    windowTotal += fact.sessions;
-    if (fact.is_ai_referral === null) unclassified.add(bucket);
-    else if (fact.is_ai_referral) {
-      add(bucketAi, bucket, fact.sessions);
-      add(sourceSessions, fact.ai_source, fact.sessions);
-    }
-  }
+  const { bucketAi, bucketTotal, unclassified, sourceSessions, windowTotal, classificationIds } =
+    windowSums(inWindow, granularity);
 
   const referralVolume: SeriesPoint[] = [];
   const referralShare: SeriesPoint[] = [];
@@ -129,9 +127,8 @@ export function buildAiReferralsProjection(options: {
 
   return {
     metrics: { referral_volume: referralVolume, referral_share: referralShare, sources },
-    // Provenance is the evidence THIS window folded.
-    source_classification_ids: inWindow
-      .flatMap((fact) => (fact.classification_id === null ? [] : [fact.classification_id]))
-      .sort(compareText),
+    source_classification_ids: classificationIds.ids,
+    source_classification_count: classificationIds.total,
+    pendingBuckets: unclassified,
   };
 }

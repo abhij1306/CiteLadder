@@ -4,6 +4,7 @@ import { LinkRow, LinkRows } from '@/components/ui/link-rows';
 import { Section, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { StateBlock } from '@/components/ui/state-block';
 import { StatusMark } from '@/components/ui/status-mark';
+import { actionTarget } from '@/lib/agent/action-title';
 import { ArrowRight } from '@/lib/icons';
 import { severityLabel, severityPriority } from '@/lib/site-health/issues';
 import { QuietLink } from '@/components/ui/actions';
@@ -20,7 +21,11 @@ export function OverviewActions({ actions }: Readonly<{ actions: readonly Opport
             <LinkRow
               key={action.id}
               href={action.action_id ? `/actions/${action.action_id}` : '/actions'}
-              name={action.target_label ?? action.title}
+              name={
+                action.target_label === null
+                  ? action.title
+                  : actionTarget({ target_label: action.target_label })
+              }
               facts={[
                 null,
                 <StatusMark

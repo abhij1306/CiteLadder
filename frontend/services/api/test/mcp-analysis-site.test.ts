@@ -212,6 +212,85 @@ it('reads AEO readiness, architecture and titled top issues apart from not measu
     ).rejects.toThrow('Selected snapshot is unavailable');
 });
 
+it('lists pages lowest AI-readiness score first, unscored pages last, with the score of every page kind', async () => {
+  const seed = await fixtures.crawl();
+  const read = reader(seed);
+  for (const [path, score] of [
+    ['/a', 95.5],
+    ['/b', 32.5],
+    ['/c', null],
+    ['/d', 74.25],
+    ['/e', 74.25],
+  ] as const) {
+    const page = await finalizedPage(seed, path);
+    await db
+      .updateTable('site_page_analyses')
+      .set({ aeo_readiness_score: score })
+      .where('id', '=', page.analysisId)
+      .execute();
+  }
+  const seen: unknown[] = [];
+  const cursors: string[] = [];
+  do {
+    const listed = await read('read_site_pages', {
+      sort: 'aeo_readiness',
+      limit: 2,
+      cursor: cursors.at(-1),
+    });
+    seen.push(
+      ...(listed.items as { aeo_readiness_score: number }[]).map((row) => row.aeo_readiness_score),
+    );
+    const next = (listed.pagination as { next_cursor: string | null }).next_cursor;
+    if (next === null) break;
+    cursors.push(next);
+  } while (cursors.length < 5);
+  expect(seen).toEqual([32.5, 74.25, 74.25, 95.5, null]);
+  await expect(read('read_site_pages', { cursor: cursors[0] })).rejects.toThrow(
+    'cursor is invalid',
+  );
+
+  const snapshot = await fixtures.snapshot(seed, 'complete');
+  await db
+    .updateTable('site_health_snapshots')
+    .set({
+      aeo_readiness_diagnostic: JSON.stringify({
+        state: 'measured',
+        crawl_id: seed.crawlId,
+        score: 74,
+        coverage: 1,
+        profile_version: 'p',
+        schema_contract_version: 's',
+        scoring_version: 'v',
+        presentation_version: 'r',
+        analyzer_version: 'a',
+        analysis_count: 4,
+        affected_page_count: 4,
+        dimensions: [],
+        limitations: [],
+      }),
+    })
+    .where('id', '=', snapshot)
+    .execute();
+  await db
+    .updateTable('site_crawls')
+    .set({
+      score_summary: JSON.stringify({
+        by_page_kind: {
+          article: { analyzed_count: 3, aeo_readiness_score: 95.5 },
+          product: { analyzed_count: 40, aeo_readiness_score: 74.2 },
+          other: { analyzed_count: 2, aeo_readiness_score: null },
+        },
+      }),
+    })
+    .where('id', '=', seed.crawlId)
+    .execute();
+  expect((await read('read_site_health', { view: 'aeo_readiness' })).page_kinds).toEqual([
+    { page_kind: 'product', pages: 40, aeo_readiness_score: 74.2 },
+    { page_kind: 'article', pages: 3, aeo_readiness_score: 95.5 },
+    { page_kind: 'other', pages: 2, aeo_readiness_score: null },
+  ]);
+});
+
 it('reads robots.txt history newest first, apart from never observed', async () => {
   const seed = await fixtures.crawl();
   const read = reader(seed);
@@ -323,7 +402,7 @@ it('lists the Actions on one page and the grouped tree, refusing another project
   expect(await reader(other)('read_actions', { group_by: 'goal' })).toMatchObject({ groups: [] });
 });
 
-it('returns the business map with review states, the themes and the standing instructions', async () => {
+it("returns the business map with review states and the themes, never the Agent's instructions", async () => {
   const seed = await fixtures.crawl();
   const read = reader(seed);
   const empty = await read('get_project_business_context', { sections: ['visibility'] });
@@ -332,7 +411,6 @@ it('returns the business map with review states, the themes and the standing ins
   expect(bare).toMatchObject({
     profile: { state: 'unavailable', reason: 'no_brand_profile' },
     themes: [],
-    agent_instructions: { revision: null, text: '' },
   });
   expect((bare.project as { report_pdf: string }).report_pdf).toBe(
     `${origin}/api/v1/projects/${seed.projectId}/overview/report.pdf?project=${seed.projectId}`,
@@ -364,15 +442,16 @@ it('returns the business map with review states, the themes and the standing ins
       created_at: new Date(),
     })
     .execute();
-  expect(await read('get_project_business_context', { sections: ['profile'] })).toMatchObject({
+  const profiled = await read('get_project_business_context', { sections: ['profile'] });
+  expect(profiled).toMatchObject({
     profile: {
       business_map: { offerings: [{ offering: 'Boots', attributes: [entry] }] },
     },
     themes: [{ name: 'Durability' }],
-    agent_instructions: { revision: 1, text: 'Answer in British English.' },
   });
+  expect(JSON.stringify(profiled)).not.toContain('British English');
   const other = await fixtures.otherProject(seed);
   expect(
     await reader(other)('get_project_business_context', { sections: ['profile'] }),
-  ).toMatchObject({ themes: [], agent_instructions: { revision: null } });
+  ).toMatchObject({ themes: [] });
 });

@@ -132,8 +132,12 @@ it('shows no rows from the previous status tab while the new one loads', async (
     await screen.findByRole('link', { name: 'Aug 4, 2026, 12:00 AM · Brand audit' }),
   ).toBeVisible();
 
-  await user.click(screen.getByRole('tab', { name: /Failed/ }));
+  const failed = screen.getByRole('tab', { name: /Failed/ });
+  await user.click(failed);
   expect(screen.queryByRole('link', { name: 'Aug 4, 2026, 12:00 AM · Brand audit' })).toBeNull();
+  expect(screen.getAllByRole('rowgroup')[1]).toHaveAttribute('aria-busy', 'true');
+  expect(screen.getByRole('tab', { name: /Failed/ })).toBe(failed);
+  expect(failed).toHaveFocus();
   release();
   expect(
     await screen.findByRole('link', { name: 'Aug 1, 2026, 12:00 AM · Brand audit' }),

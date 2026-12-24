@@ -9,6 +9,7 @@ export type EngineKey =
   | 'google'
   | 'perplexity'
   | 'grok'
+  | 'bing'
   | 'meta_ai';
 
 const ENGINE_SVG = {

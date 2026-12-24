@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useQuery } from '@tanstack/react-query';
 
 import type { SiteScoreSummary } from '@citeladder/contracts';
@@ -43,7 +44,7 @@ export function AeoReadinessPanel({
       />
     );
   }
-  if (readiness.isError)
+  if (isUnread(readiness))
     return (
       <StateBlock
         kind="error"
@@ -64,6 +65,7 @@ export function AeoReadinessPanel({
   );
   return (
     <SectionStack data-testid="aeo-readiness">
+      <StaleNotice read={readiness} subject="AEO readiness" />
       {data.limitations.length > 0 ? (
         <Notice tone="info">{data.limitations.join(' ')}</Notice>
       ) : null}

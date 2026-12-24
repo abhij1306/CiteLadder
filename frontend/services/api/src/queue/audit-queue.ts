@@ -1,3 +1,4 @@
+import { AUDIT_ROW } from '../audits/audit-row.ts';
 import { randomBytes } from 'node:crypto';
 import { sql, type Selectable } from 'kysely';
 import type { Database } from '../db/database.ts';
@@ -44,7 +45,7 @@ export const writeAuditLease: LeaseWriter<ClaimValues> = (trx, target, values) =
 export async function ownedAuditTask(db: Database, claimed: AuditTask, owner: string) {
   const audit = await db
     .selectFrom('audits')
-    .selectAll()
+    .select(AUDIT_ROW)
     .where('id', '=', claimed.audit_id)
     .where('workspace_id', '=', claimed.workspace_id)
     .where('project_id', '=', claimed.project_id)
@@ -84,6 +85,15 @@ export function parkAuditTask(
     })
     .where('id', '=', task.id)
     .where('audit_id', '=', task.audit_id)
+    .where('workspace_id', '=', task.workspace_id)
+    .execute();
+}
+
+export function countProviderPoll(db: Database, task: AuditTask) {
+  return db
+    .updateTable(table)
+    .set({ provider_poll_count: task.provider_poll_count + 1 })
+    .where('id', '=', task.id)
     .where('workspace_id', '=', task.workspace_id)
     .execute();
 }

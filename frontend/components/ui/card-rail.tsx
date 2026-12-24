@@ -28,12 +28,12 @@ function useDragScroll() {
       if (!dragged.current && Math.abs(distance) < DRAG_SLOP) return;
       if (!dragged.current) {
         dragged.current = true;
-        rail.setAttribute('data-dragging', '');
+        rail.dataset.dragging = '';
       }
       rail.scrollLeft = startLeft - distance;
     };
     const end = () => {
-      rail.removeAttribute('data-dragging');
+      delete rail.dataset.dragging;
       globalThis.removeEventListener('pointermove', move);
       globalThis.removeEventListener('pointerup', end);
       globalThis.removeEventListener('pointercancel', end);

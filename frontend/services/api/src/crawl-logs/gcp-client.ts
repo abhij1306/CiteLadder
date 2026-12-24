@@ -15,10 +15,14 @@ import { policy } from '../config.ts';
 import { crawlLogs } from '../config/crawl-logs.ts';
 import { resolveSettingSpec, type SettingSource } from '../config/settings.ts';
 import { ApiError } from '../errors.ts';
+import { failureFacts, getLogger } from '../logging.ts';
+import { discardBody } from '../providers/response.ts';
 
 export function crawlLogReaderEmail(env: SettingSource = process.env) {
   return String(resolveSettingSpec(policy.settings.crawl_log_reader_email, env)).trim();
 }
+
+const logger = getLogger('crawl_logs.gcp');
 
 export type GcpFailure = 'permission_denied' | 'not_found' | 'unavailable' | 'invalid';
 export class GcpError extends Error {
@@ -38,16 +42,18 @@ const subscriptionSchema = z.object({
   cloudStorageConfig: z.object({ bucket: z.string().optional() }).loose().optional(),
   ackDeadlineSeconds: z.number().int(),
 });
-const pullSchema = z.object({
-  receivedMessages: z
-    .array(
-      z.object({
-        ackId: z.string().min(1),
-        message: z.object({ messageId: z.string().min(1), data: z.string().default('') }).loose(),
-      }),
-    )
-    .default([]),
-});
+const pullSchema = z
+  .looseObject({
+    receivedMessages: z
+      .array(
+        z.object({
+          ackId: z.string().min(1),
+          message: z.object({ messageId: z.string().min(1), data: z.string().default('') }).loose(),
+        }),
+      )
+      .optional(),
+  })
+  .refine((reply) => reply.receivedMessages || !Object.keys(reply).length);
 export type GcpSubscription = z.infer<typeof subscriptionSchema>;
 export type PulledMessage = { ackId: string; messageId: string; data: string };
 export type PubSubReader = {
@@ -74,7 +80,8 @@ function resourcePath(name: string) {
 async function json(response: Response): Promise<unknown> {
   try {
     return await response.json();
-  } catch {
+  } catch (error) {
+    logger.warning('crawl_logs.gcp_unreadable', failureFacts(error));
     throw new GcpError('unavailable');
   }
 }
@@ -90,13 +97,17 @@ export function pubSubReader(options: {
   let cached: { token: string; refreshAt: number } | null = null;
 
   async function call(url: string, init: RequestInit, timeoutSeconds: number) {
+    const { host } = new URL(url);
     try {
-      return await send(url, {
+      const response = await send(url, {
         ...init,
         redirect: 'error',
         signal: AbortSignal.timeout(timeoutSeconds * 1000),
       });
-    } catch {
+      if (!response.ok) logger.warning('crawl_logs.gcp_refused', { host, status: response.status });
+      return response;
+    } catch (error) {
+      logger.warning('crawl_logs.gcp_unreachable', { host, ...failureFacts(error) });
       throw new GcpError('unavailable');
     }
   }
@@ -154,7 +165,8 @@ export function pubSubReader(options: {
       timeoutSeconds,
     );
     if (!response.ok) {
-      await response.body?.cancel();
+      if (response.status === 401) cached = null;
+      discardBody(response);
       throw new GcpError(failureFor(response.status));
     }
     const result = schema.safeParse(await json(response));
@@ -171,7 +183,7 @@ export function pubSubReader(options: {
         { maxMessages: max },
         settings.pull_wait_seconds,
       );
-      return body.receivedMessages.map((received) => ({
+      return (body.receivedMessages ?? []).map((received) => ({
         ackId: received.ackId,
         messageId: received.message.messageId,
         data: received.message.data,

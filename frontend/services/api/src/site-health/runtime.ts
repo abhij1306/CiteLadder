@@ -1,5 +1,13 @@
 import { policy } from '../config.ts';
 import { resolveSettingSpec, type SettingSource } from '../config/settings.ts';
+import { widen } from '../widen.ts';
+
+export type SetupLimits = {
+  concurrency: number;
+  maxDocuments: number;
+  maxSiteUrls: number;
+  maxDecodedBytes: number;
+};
 
 export function siteWorkerSettings(env: SettingSource = process.env) {
   const spec = policy.site_health.settings;
@@ -12,12 +20,17 @@ export function siteWorkerSettings(env: SettingSource = process.env) {
     if (!Number.isSafeInteger(number(name)) || number(name) <= 0)
       throw new Error(`Site Health ${name} must be a positive integer`);
   return {
+    setupLimits: widen<SetupLimits | null>(null),
     lease,
     heartbeat,
     poll: number('poll_interval_seconds'),
     claimWindow: number('claim_window_seconds'),
     backstopInterval: number('backstop_interval_seconds'),
     concurrency: Math.max(1, Math.min(number('worker_concurrency'), number('global_concurrency'))),
+    hostWait: {
+      maxSeconds: number('max_host_wait_seconds'),
+      maxNextSeconds: number('max_next_host_wait_seconds'),
+    },
     maxAttempts: number('max_attempts'),
     retryBase: number('retry_base_delay_seconds'),
     retryMax: number('retry_max_delay_seconds'),
@@ -30,6 +43,7 @@ export function siteWorkerSettings(env: SettingSource = process.env) {
     dependencyMaxWait: number('analysis_dependency_max_wait_seconds'),
     reclaimBatch: number('lease_reclaim_batch_size'),
     drainBudget: number('drain_budget_seconds'),
+    compute: { timeoutMs: number('compute_timeout_seconds') * 1000 },
     linkMetrics: {
       memoryMb: number('link_metrics_worker_max_old_generation_mb'),
       offThreadAnchors: number('link_metrics_off_thread_min_anchors'),
@@ -44,6 +58,14 @@ export function siteWorkerSettings(env: SettingSource = process.env) {
       noProgressSeconds: number('crawl_no_progress_seconds'),
       batch: number('stalled_crawl_reconcile_batch'),
       pruneBatch: number('cancelled_task_prune_batch'),
+      cancelledWindowSeconds: number('cancelled_crawl_publication_window_seconds'),
+    },
+    urlListPrune: {
+      batch: number('url_list_prune_batch'),
+      batches: number('url_list_prune_batches'),
+      budgetSeconds: number('url_list_prune_budget_seconds'),
+      graceSeconds: number('url_list_prune_grace_seconds'),
+      idleSeconds: number('url_list_prune_idle_seconds'),
       cancelledWindowSeconds: number('cancelled_crawl_publication_window_seconds'),
     },
     scoreRefresh: {

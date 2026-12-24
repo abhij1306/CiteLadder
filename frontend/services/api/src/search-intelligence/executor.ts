@@ -7,7 +7,8 @@ import { acquireCapacity, releaseCapacity, type CapacityRequest } from '../provi
 import { wakeCapacityWaiters } from '../queue/audit-queue.ts';
 import type { Executor } from '../queue/executor.ts';
 import { record } from '../db/json.ts';
-import { AcquisitionState, type PreparedResearch, type ResearchPlan } from './acquisition-state.ts';
+import { AcquisitionState, type PreparedResearch } from './acquisition-state.ts';
+import type { ResearchPlan } from './plan.ts';
 import { connectionSecret } from '../providers/connection-secret.ts';
 import { resolveLive, sendLive, type LiveTarget } from './live.ts';
 import { si } from './requests.ts';
@@ -88,11 +89,10 @@ async function runStep(
   plan: ResearchPlan,
   sequence: number,
   later: ResearchPlan[],
-): Promise<'next' | 'stop'> {
+): Promise<'next' | 'closed' | 'stop'> {
   const { state, task, context } = c;
   const prepared = await state.prepare(plan, sequence);
-  if (prepared.action === 'stop') return 'stop';
-  if (prepared.action === 'skip') return 'next';
+  if (!('call' in prepared)) return prepared.action;
   if (prepared.action === 'publish')
     return (await state.settle(plan, prepared.call.id, later)) ? 'stop' : 'next';
   const target = resolveTarget(prepared, c.encryptionKey, c.options);
@@ -133,9 +133,13 @@ async function acquire(
     resolveSettingSpec(policy.settings.encryption_key, options.env ?? process.env),
   );
   const step: StepContext = { state, task, context, encryptionKey, runtime, options };
+  let closedDataset: unknown;
   for (const [sequence, plan] of plans.entries()) {
+    if (plan.dataset_key === closedDataset) continue;
     await context.checkCancelled('research plan');
-    if ((await runStep(step, plan, sequence, plans.slice(sequence + 1))) === 'stop') return;
+    const outcome = await runStep(step, plan, sequence, plans.slice(sequence + 1));
+    if (outcome === 'stop') return;
+    if (outcome === 'closed') closedDataset = plan.dataset_key;
   }
   await state.finish();
 }

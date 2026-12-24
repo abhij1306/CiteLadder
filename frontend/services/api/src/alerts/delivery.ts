@@ -10,6 +10,7 @@ import { payloadString, type Executor } from '../queue/executor.ts';
 import { alertDetailSchema } from './detail.ts';
 import { alertMessage } from './message.ts';
 import { slackWebhookUrl } from './settings.ts';
+import { discardBody } from '../providers/response.ts';
 
 const { alerts } = policy;
 
@@ -85,6 +86,32 @@ async function sendEmail(): Promise<Outcome> {
   return { status: 'skipped', code: 'mail_not_configured' };
 }
 
+export async function postToSlack(
+  config: ServiceConfig,
+  { url, message }: { url: URL; message: Message },
+): Promise<Outcome> {
+  try {
+    const response = await (config.auth.fetch ?? fetch)(url, {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(alerts.slack.timeout_ms),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: slackText(`*${message.subject}*\n${message.text}`),
+        unfurl_links: false,
+        unfurl_media: false,
+      }),
+    });
+    discardBody(response);
+    return response.ok
+      ? { status: 'sent' }
+      : { status: 'failed', code: `slack_${response.status}` };
+  } catch (error) {
+    getLogger('app.alerts').warning('alerts.slack_failed', failureFacts(error));
+    return { status: 'failed', code: 'slack_unreachable' };
+  }
+}
+
 async function sendSlack(
   db: Database,
   config: ServiceConfig,
@@ -103,24 +130,7 @@ async function sendSlack(
   } catch {
     return { status: 'skipped', code: 'webhook_unreadable' };
   }
-  try {
-    const response = await (config.auth.fetch ?? fetch)(url, {
-      method: 'POST',
-      redirect: 'error',
-      signal: AbortSignal.timeout(alerts.slack.timeout_ms),
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        text: slackText(`*${input.message.subject}*\n${input.message.text}`),
-      }),
-    });
-    await response.body?.cancel();
-    return response.ok
-      ? { status: 'sent' }
-      : { status: 'failed', code: `slack_${response.status}` };
-  } catch (error) {
-    getLogger('app.alerts').warning('alerts.slack_failed', failureFacts(error));
-    return { status: 'failed', code: 'slack_unreachable' };
-  }
+  return postToSlack(config, { url, message: input.message });
 }
 
 export function alertDelivery(deps: DeliveryDependencies = LIVE): Executor {

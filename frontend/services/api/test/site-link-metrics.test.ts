@@ -1,14 +1,22 @@
+import { pageDetailSchema } from '@citeladder/contracts/site-health';
 import { afterAll, expect, it, vi } from 'vitest';
-import { buildLinkMetrics, decodedLinkMetrics } from '../src/site-health/link-graph.ts';
+import {
+  buildLinkMetrics,
+  decodedLinkMetrics,
+  encodedLinkMetrics,
+} from '../src/site-health/link-graph.ts';
 import { LinkCompactor, type LinkPage } from '../src/site-health/link-compact.ts';
-import { computeOffThread } from '../src/workers/compute-thread.ts';
+import { policy } from '../src/config.ts';
+import { computeOffThread, WorkerMemoryLimitError } from '../src/workers/compute-thread.ts';
 import { SiteHealthWorker } from '../src/workers/site-health-worker.ts';
 import { siteWorkerSettings } from '../src/site-health/runtime.ts';
 import { SITE_HEALTH_LANE, TaskQueue } from '../src/queue/task-queue.ts';
 import { record } from '../src/db/json.ts';
 import { pageDetail, pages } from '../src/site-health/reads/pages.ts';
+import { siteLinks } from '../src/mcp/evidence-site.ts';
 import { testConfig, testDatabase } from './support.ts';
 import { SiteFixtures } from './site-health-fixtures.ts';
+import { turnsDuring } from './event-loop-turns.ts';
 
 const anchor = (url: string, region = 'main', rel = '', text = '') => ({
   url,
@@ -34,13 +42,12 @@ function page(
     ...extra,
   };
 }
-function graph(pages: LinkPage[]) {
-  return new Map(
-    buildLinkMetrics(pages, 'https://example.test/').map((row) => [row.site_url_id, row]),
-  );
+async function graph(pages: LinkPage[]) {
+  const metrics = await buildLinkMetrics(pages, 'https://example.test/');
+  return new Map(metrics.map((row) => [row.site_url_id, row]));
 }
-it('collapses repeated destinations, retains off-crawl links and only follows eligible paths', () => {
-  const rows = graph([
+it('collapses repeated destinations, retains off-crawl links and only follows eligible paths', async () => {
+  const rows = await graph([
     page('home', '/', [anchor('/category', 'nav'), anchor('/category'), anchor('/outside')]),
     page('category', '/category', [anchor('/product', 'main', 'nofollow sponsored')]),
     page('product', '/product'),
@@ -56,15 +63,15 @@ it('collapses repeated destinations, retains off-crawl links and only follows el
   ]);
   expect(rows.get('home')!.source_artifact_ids).toEqual(['artifact-category', 'artifact-home']);
 });
-it('links a page through an encoded tracking query, as discovery admitted it', () => {
-  const rows = graph([
+it('links a page through an encoded tracking query, as discovery admitted it', async () => {
+  const rows = await graph([
     page('home', '/', [anchor('https://example.test/swim%3Fintpromo=summer')]),
     page('swim', '/swim'),
   ]);
   expect(rows.get('swim')!.inbound_count).toBe(1);
   expect(rows.get('swim')!.reachable_from_home).toBe(true);
 });
-it('exact nodes win redirect aliases and ambiguous aliases remain unobserved', () => {
+it('exact nodes win redirect aliases and ambiguous aliases remain unobserved', async () => {
   const pages = [
     page('home', '/', [anchor('/new'), anchor('/ambiguous'), anchor('/old-alias')]),
     page('old', '/old', [], {
@@ -73,16 +80,16 @@ it('exact nodes win redirect aliases and ambiguous aliases remain unobserved', (
     }),
     page('new', '/new', [], { aliases: ['https://example.test/ambiguous'] }),
   ];
-  const rows = graph(pages);
+  const rows = await graph(pages);
   expect(rows.get('new')!.inbound_count).toBe(1);
   expect(rows.get('old')!.inbound_count).toBe(1);
   expect(
     rows.get('home')!.top_outbound.find((row) => row.url.endsWith('/ambiguous'))!.site_url_id,
   ).toBeNull();
-  expect(graph([...pages].reverse()).get('home')).toEqual(rows.get('home'));
+  expect((await graph([...pages].reverse())).get('home')).toEqual(rows.get('home'));
 });
-it('mixed follow/nofollow edges retain their individual weights and dangling authority', () => {
-  const rows = graph([
+it('mixed follow/nofollow edges retain their individual weights and dangling authority', async () => {
+  const rows = await graph([
     page('home', '/', [
       anchor('/main'),
       anchor('/nav', 'nav'),
@@ -99,20 +106,20 @@ it('mixed follow/nofollow edges retain their individual weights and dangling aut
   expect(rows.get('disconnected')!.authority_share).toBeGreaterThan(0);
   expect(rows.get('mixed')!.nofollow_inbound_count).toBe(1);
 });
-it('page nofollow stops reachability and empty crawls have no fabricated metrics', () => {
-  const rows = graph([
+it('page nofollow stops reachability and empty crawls have no fabricated metrics', async () => {
+  const rows = await graph([
     page('home', '/', [anchor('/child')], {
       facts: { robots: { nofollow: true }, links: { anchors: [anchor('/child')] } },
     }),
     page('child', '/child'),
   ]);
   expect(rows.get('child')!.reachable_from_home).toBe(false);
-  expect(graph([page('child', '/child')]).get('child')!.reachable_from_home).toBeNull();
-  expect(buildLinkMetrics([], 'https://example.test/')).toEqual([]);
+  expect((await graph([page('child', '/child')])).get('child')!.reachable_from_home).toBeNull();
+  expect(await buildLinkMetrics([], 'https://example.test/')).toEqual([]);
 });
-it('groups generic and reused labels while retaining destination-specific lexical evidence', () => {
+it('groups generic and reused labels while retaining destination-specific lexical evidence', async () => {
   const targetFacts = { title: 'Analytics platform', headings: { h1_texts: ['Analytics'] } };
-  const row = graph([
+  const labels = await graph([
     page('home', '/', [
       anchor('/analytics', 'main', '', 'click here'),
       anchor('/analytics', 'main', '', 'shared label'),
@@ -120,7 +127,8 @@ it('groups generic and reused labels while retaining destination-specific lexica
     ]),
     page('analytics', '/analytics', [], { facts: targetFacts }),
     page('reports', '/reports', [], { facts: targetFacts }),
-  ]).get('home')!;
+  ]);
+  const row = labels.get('home')!;
   expect(row.anchor_diagnostics.find((entry) => entry.kind === 'generic')!.occurrences).toBe(1);
   const reused = row.anchor_diagnostics.find((entry) => entry.kind === 'repeated_destination')!;
   expect(reused.occurrences).toBe(2);
@@ -129,14 +137,15 @@ it('groups generic and reused labels while retaining destination-specific lexica
     { length: 12 },
     (_, index) => `/products/p${String(index).padStart(2, '0')}`,
   );
-  const shop = graph([
+  const shared = await graph([
     page(
       'home',
       '/',
       products.map((path) => anchor(path, 'main', '', 'Shop now')),
     ),
     ...products.map((path, index) => page(`p${index}`, path)),
-  ]).get('home')!;
+  ]);
+  const shop = shared.get('home')!;
   const shopNow = shop.anchor_diagnostics.find((entry) => entry.kind === 'repeated_destination')!;
   expect(shopNow.destination_count).toBe(12);
   expect(shopNow.destinations).toEqual(
@@ -146,9 +155,9 @@ it('groups generic and reused labels while retaining destination-specific lexica
     row.anchor_diagnostics.filter((entry) => entry.kind === 'low_lexical_alignment'),
   ).toHaveLength(3);
 });
-it('counts links in a hidden menu for reachability but never as main content', () => {
+it('counts links in a hidden menu for reachability but never as main content', async () => {
   const menu = (url: string) => ({ url, rel: '', is_internal: true });
-  const rows = graph([
+  const rows = await graph([
     page('home', '/', [], {
       facts: {
         links: {
@@ -179,8 +188,9 @@ it('computes a 200-page storefront link graph inside a 64 MB computation thread'
   const paths = Array.from({ length: 200 }, (_, index) => (index ? `/products/p${index}` : '/'));
   const menu = paths.slice(0, 140);
   const compactor = new LinkCompactor();
-  paths.forEach((path, index) =>
-    compactor.add(
+  for (const [index, path] of paths.entries())
+    await compactor.add(
+      // NOSONAR
       page(`p${String(index).padStart(4, '0')}`, path, [], {
         facts: {
           title: `Product ${index}`,
@@ -195,16 +205,82 @@ it('computes a 200-page storefront link graph inside a 64 MB computation thread'
           },
         },
       }),
-    ),
-  );
-  const encoded = await computeOffThread<Uint8Array>(
+    );
+  const encoded = await computeOffThread<Uint8Array[]>(
     new URL('../src/site-health/link-metrics-thread.ts', import.meta.url),
     { links: compactor.result(), homeUrl: 'https://example.test/' },
-    { memoryMb: 64, signal: new AbortController().signal },
+    { memoryMb: 64, timeoutMs: 30_000 },
   );
   const rows = [...decodedLinkMetrics(encoded)];
   expect(rows).toHaveLength(200);
   expect(rows[0]).toMatchObject({ site_url_id: 'p0000', outbound_count: 140, inbound_count: 200 });
+});
+it('lets other work run between the links of one page, and stops with its task', async () => {
+  const links = Array.from({ length: 20 }, (_, at) => anchor(`/p${at}`));
+  const compactor = new LinkCompactor();
+  expect(await turnsDuring(() => compactor.add(page('home', '/', links)))).toBeGreaterThan(10);
+  expect(compactor.links).toBe(20);
+  const stopped = AbortSignal.abort(new Error('stopped'));
+  await expect(turnsDuring(() => compactor.add(page('home', '/', links), stopped))).rejects.toThrow(
+    'stopped',
+  );
+});
+it('keeps the most repeated anchor findings of a page past its limit, with the full counts', async () => {
+  const settings = policy.site_health.link_metrics;
+  const original = { ...settings };
+  const compactor = new LinkCompactor();
+  const generic = ['click here', 'read more', 'learn more', 'view more'];
+  const anchors = generic.flatMap((text, at) =>
+    Array.from({ length: at + 1 }, (_, to) => anchor(`/${at}-${to}`, 'main', '', text)),
+  );
+  await compactor.add(page('home', '/', anchors));
+  await compactor.add(page('other', '/other', [anchor('/x', 'main', '', 'click here')]));
+  const diagnostics = () =>
+    [...decodedLinkMetrics(encodedLinkMetrics(compactor.result(), 'https://example.test/'))].map(
+      (row) => ({
+        rows: JSON.parse(row.anchor_diagnostics) as unknown,
+        counts: JSON.parse(row.anchor_diagnostic_counts ?? 'null') as unknown,
+      }),
+    );
+  const [whole, other] = diagnostics();
+  expect(whole!.rows).toHaveLength(8);
+  expect(whole!.counts).toBeNull();
+  try {
+    Object.assign(settings, { diagnostic_page_rows: 3, encoded_chunk_chars: 1 });
+    const [cut, unchanged] = diagnostics();
+    expect(cut).toMatchObject({
+      rows: [
+        { kind: 'generic', anchor_text: 'learn more', occurrences: 3 },
+        { kind: 'generic', anchor_text: 'view more', occurrences: 4 },
+        { kind: 'repeated_destination', anchor_text: 'view more', occurrences: 4 },
+      ],
+      counts: { generic: 4, repeated_destination: 4 },
+    });
+    expect(unchanged).toEqual(other);
+    Object.assign(settings, original, { diagnostic_page_bytes: 230 });
+    expect(diagnostics()[0]).toMatchObject({
+      rows: [{ kind: 'generic', anchor_text: 'read more', occurrences: 2 }],
+      counts: { generic: 4, repeated_destination: 4 },
+    });
+  } finally {
+    Object.assign(settings, original);
+  }
+});
+it('refuses a crawl whose distinct link text outgrows its limit, but not one that repeats it', async () => {
+  const settings = policy.site_health.link_metrics;
+  const limit = settings.max_text_chars;
+  settings.max_text_chars = 400;
+  try {
+    const repeated = new LinkCompactor();
+    await repeated.add(page('home', '/', Array(50).fill(anchor('/a', 'main', '', 'Same'))));
+    expect(repeated.links).toBe(50);
+    const distinct = Array.from({ length: 50 }, (_, at) => anchor(`/p${at}`));
+    await expect(new LinkCompactor().add(page('home', '/', distinct))).rejects.toThrow(
+      WorkerMemoryLimitError,
+    );
+  } finally {
+    settings.max_text_chars = limit;
+  }
 });
 
 const db = testDatabase();
@@ -282,6 +358,41 @@ it('persists scoped current-page metrics and admits one architecture successor i
   ).toHaveLength(0);
   expect(await worker.runOnce()).toBe(0);
 });
+it('holds the link graphs of two crawls at once, and the next waits', async () => {
+  const seeds = [await fixtures.crawl(), await fixtures.crawl(), await fixtures.crawl()];
+  const ids: string[] = [];
+  for (const seed of seeds) {
+    await fixtures.page(seed, '/', {}); // NOSONAR
+    ids.push(await fixtures.task(seed)); // NOSONAR
+  }
+  const statuses = async (status: string) =>
+    (
+      await db
+        .selectFrom('site_crawl_tasks')
+        .select('id')
+        .where('id', 'in', ids)
+        .where('status', '=', status)
+        .execute()
+    ).length;
+  const release = Promise.withResolvers<void>();
+  const loaded = vi.spyOn(LinkCompactor.prototype, 'add').mockImplementation(async () => {
+    await release.promise;
+  });
+  try {
+    const runs = seeds.map((seed, at) =>
+      fixtures.worker(seed, { owner: `graph-${at}`, settings: oneAtATime }).runOnce(),
+    );
+    await vi.waitFor(async () => expect(await statuses('running')).toBe(3), 20_000);
+    await vi.waitFor(() => expect(loaded).toHaveBeenCalledTimes(2), 20_000);
+    release.resolve();
+    expect(await Promise.all(runs)).toEqual([1, 1, 1]);
+    expect(await statuses('succeeded')).toBe(3);
+    expect(loaded).toHaveBeenCalledTimes(3);
+  } finally {
+    release.resolve();
+    loaded.mockRestore();
+  }
+});
 it("reads a crawl's link metrics at the formula the crawl wrote, not the current one", async () => {
   const seed = await fixtures.crawl();
   await fixtures.page(seed, '/', { links: { anchors: [anchor('/product')] } }, { observed: true });
@@ -323,6 +434,52 @@ it("reads a crawl's link metrics at the formula the crawl wrote, not the current
   expect(partial.items.map((row) => [row.normalized_url, row.inbound_count])).toEqual([
     ['https://example.test/', null],
     ['https://example.test/product', 1],
+  ]);
+});
+it('reads a page whose anchor findings were cut as partial, with the full counts', async () => {
+  const seed = await fixtures.crawl();
+  const labels = ['click here', 'click here', 'read more'];
+  const anchors = labels.map((text, at) => anchor(`/${at}`, 'main', '', text));
+  const home = await fixtures.page(seed, '/', { links: { anchors } }, { observed: true });
+  await db
+    .updateTable('site_page_analyses')
+    .set({ web_fundamentals_state: 'measured', aeo_measurement_state: 'measured' })
+    .where('crawl_id', '=', seed.crawlId)
+    .execute();
+  await fixtures.task(seed);
+  const limits = policy.site_health.link_metrics;
+  const rows = limits.diagnostic_page_rows;
+  limits.diagnostic_page_rows = 1;
+  try {
+    const worker = fixtures.worker(seed, { owner: 'partial', settings: oneAtATime });
+    expect(await worker.runOnce()).toBe(1);
+  } finally {
+    limits.diagnostic_page_rows = rows;
+  }
+  const partial = {
+    anchor_diagnostics: [{ kind: 'generic', anchor_text: 'click here', occurrences: 2 }],
+    anchor_diagnostic_counts: { generic: 2, repeated_destination: 1 },
+    anchor_diagnostics_truncated: true,
+  };
+  const stored = await db
+    .selectFrom('site_page_link_metrics')
+    .select('anchor_diagnostics')
+    .where('site_url_id', '=', home.id)
+    .executeTakeFirstOrThrow();
+  const list = pageDetailSchema.shape.internal_links.unwrap().shape.anchor_diagnostics;
+  expect(list.parse(stored.anchor_diagnostics)).toMatchObject(partial.anchor_diagnostics);
+  const detail = await pageDetail(db, seed.workspaceId, seed.crawlId, home.id);
+  expect(detail.internal_links).toMatchObject(partial);
+  const read = {
+    db,
+    scope: { workspaceId: seed.workspaceId, projectId: seed.projectId },
+    origin: 'https://app.example.test',
+  };
+  const all = await siteLinks(read, { crawl_id: seed.crawlId });
+  expect(all.items).toMatchObject([partial]);
+  const named = await siteLinks(read, { crawl_id: seed.crawlId, site_url_ids: [home.id] });
+  expect(named.items).toMatchObject([
+    { anchor_diagnostic_counts: partial.anchor_diagnostic_counts },
   ]);
 });
 it('parallel claims are disjoint and give each workspace a turn before another row', async () => {

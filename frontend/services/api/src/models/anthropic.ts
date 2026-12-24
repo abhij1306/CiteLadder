@@ -31,6 +31,7 @@ import {
   ModelError,
   providerErrorCode,
   retryAfterHeader,
+  worthRepeating,
   type Complete,
   type Transport,
 } from './http.ts';
@@ -43,7 +44,7 @@ export function isAnthropicEndpoint(endpoint: URL) {
 
 type Settings = Pick<
   GatewaySettings,
-  'apiKey' | 'model' | 'timeoutSeconds' | 'maxOutputTokens' | 'attempts'
+  'apiKey' | 'model' | 'timeoutSeconds' | 'maxOutputTokens' | 'attempts' | 'maxDelaySeconds'
 >;
 
 function modelError(error: unknown, signal: AbortSignal) {
@@ -65,13 +66,22 @@ function modelError(error: unknown, signal: AbortSignal) {
   return new ModelError(error instanceof APIError ? 'connection' : 'parse');
 }
 
+function limitedRetries(response: Response, maxDelaySeconds: number) {
+  const policy = { maxDelaySeconds, retryStatus: (status: number) => status !== 408 };
+  if (response.ok || worthRepeating(response, policy)) return response;
+  const headers = new Headers(response.headers);
+  headers.set('x-should-retry', 'false');
+  return new Response(response.body, { status: response.status, headers });
+}
+
 function anthropicClient(settings: Settings, transport: Transport, endpoint: URL) {
   return new Anthropic({
     apiKey: settings.apiKey,
     baseURL: endpoint.origin,
     timeout: settings.timeoutSeconds * 1000,
     maxRetries: Math.max(0, settings.attempts - 1),
-    fetch: transport.fetch,
+    fetch: async (...args) =>
+      limitedRetries(await transport.fetch(...args), settings.maxDelaySeconds),
   });
 }
 

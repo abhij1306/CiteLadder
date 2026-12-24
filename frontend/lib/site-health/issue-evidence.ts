@@ -70,6 +70,11 @@ function formControls(evidence: Evidence): string[] {
 }
 
 function schemaProperties(evidence: Evidence): string[] {
+  const expected = textList(evidence.expected_types).join(' or ');
+  if (expected && evidence.reason === 'expected_schema_absent')
+    return [`No ${expected} schema found`];
+  if (expected && evidence.reason === 'expected_schema_other_document')
+    return [`${expected} schema describes another page`];
   const type = text(evidence.schema_type) || textList(evidence.expected_types)[0] || 'Schema';
   return textList(evidence.missing).map((path) => `${type}.${path}`);
 }

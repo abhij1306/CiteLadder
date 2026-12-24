@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { mutationOptions, queryOptions, type QueryClient } from '@tanstack/react-query';
 
-import { apiClient, type ApiRequestOptions } from './client';
+import { type ApiRequestOptions } from './client';
+import { expecting, scoped } from './request';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
 import {
@@ -16,7 +17,6 @@ import type {
   SearchCitationMatchRequest,
   SearchReviewRequest,
 } from '@citeladder/contracts/search-intelligence-requests';
-import { strictValidate } from '@citeladder/contracts/validation';
 import { afterMutation, afterSettled } from './mutation-callbacks';
 
 export type SearchIntelligenceReadiness = z.infer<typeof searchReadinessSchema>;
@@ -38,31 +38,27 @@ export type DatasetRowsParams = Readonly<{
 const root = (projectId: string) => `/projects/${projectId}/search-intelligence`;
 export const searchIntelligenceApi = {
   readiness: async (projectId: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      searchReadinessSchema,
-      await apiClient.get<unknown>(root(projectId), options),
-      'searchIntelligence.readiness',
-    ),
+    expecting(searchReadinessSchema, 'searchIntelligence.readiness').get(root(projectId), options),
   review: async (projectId: string, payload: SearchReviewRequest, options?: ApiRequestOptions) =>
-    strictValidate(
-      searchRunSchema,
-      await apiClient.post<unknown>(`${root(projectId)}/reviews`, payload, {
+    expecting(searchRunSchema, 'searchIntelligence.review').post(
+      `${root(projectId)}/reviews`,
+      payload,
+      {
         ...options,
         idempotencyKey: options?.idempotencyKey ?? `si-review:${globalThis.crypto.randomUUID()}`,
-      }),
-      'searchIntelligence.review',
+      },
     ),
   confirm: async (projectId: string, runId: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      searchRunSchema,
-      await apiClient.post<unknown>(`${root(projectId)}/runs/${runId}/confirm`, {}, options),
-      'searchIntelligence.confirm',
+    expecting(searchRunSchema, 'searchIntelligence.confirm').post(
+      `${root(projectId)}/runs/${runId}/confirm`,
+      {},
+      options,
     ),
   cancel: async (projectId: string, runId: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      searchRunSchema,
-      await apiClient.post<unknown>(`${root(projectId)}/runs/${runId}/cancel`, {}, options),
-      'searchIntelligence.cancel',
+    expecting(searchRunSchema, 'searchIntelligence.cancel').post(
+      `${root(projectId)}/runs/${runId}/cancel`,
+      {},
+      options,
     ),
   rows: async (
     {
@@ -79,13 +75,9 @@ export const searchIntelligenceApi = {
     if (params.search) query.set('search', params.search);
     if (params.min_volume !== undefined) query.set('min_volume', String(params.min_volume));
     if (params.intent) query.set('intent', params.intent);
-    return strictValidate(
-      searchDatasetPageSchema,
-      await apiClient.get<unknown>(
-        `${root(projectId)}/datasets/${datasetId}/rows?${query}`,
-        options,
-      ),
-      'searchIntelligence.rows',
+    return expecting(searchDatasetPageSchema, 'searchIntelligence.rows').get(
+      `${root(projectId)}/datasets/${datasetId}/rows?${query}`,
+      options,
     );
   },
   deriveCitationMatches: async (
@@ -93,17 +85,12 @@ export const searchIntelligenceApi = {
     input: SearchCitationMatchRequest,
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      searchDatasetSchema,
-      await apiClient.post<unknown>(`${root(projectId)}/citation-matches`, input, options),
-      'searchIntelligence.deriveCitationMatches',
+    expecting(searchDatasetSchema, 'searchIntelligence.deriveCitationMatches').post(
+      `${root(projectId)}/citation-matches`,
+      input,
+      options,
     ),
 };
-
-const scoped = (scope: ProjectScope, signal?: AbortSignal) => ({
-  signal,
-  workspaceId: scope.workspaceId,
-});
 
 const DATASET_PAGE_LIMIT = 200;
 

@@ -16,6 +16,7 @@ import { useDisplayTimeZone } from '@/lib/display-timezone';
 import { formatCount, formatDisplayTimestamp } from '@/lib/format';
 import { AUDIT_STATES } from '@/lib/runs/status';
 import { Notice } from '@/components/ui/notice';
+import { CatalogLeftOutNotice } from '@/components/products/catalog-left-out-notice';
 import { ExportAction } from '@/components/ui/export-action';
 import { Text } from '@/components/ui/typography';
 
@@ -170,6 +171,7 @@ export function ProgressPanel({
   return (
     <>
       <RunLine audit={audit} />
+      {audit.catalog_left_out ? <CatalogLeftOutNotice run="This run" /> : null}
       <ProgressNotices
         errorMessage={audit.error_message}
         cancelNotice={cancelNotice}

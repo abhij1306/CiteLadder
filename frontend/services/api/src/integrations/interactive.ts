@@ -2,20 +2,47 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { ServiceConfig } from '../config.ts';
 import { interactiveExecution } from '../config/execution.ts';
 import type { Database } from '../db/database.ts';
+import { interactiveSyncSlots } from '../http/interactive-slots.ts';
 import { leaseSignal } from '../queue/heartbeat.ts';
 import { IntegrationWorker } from '../workers/integration-worker.ts';
 import { IntegrationClient } from './client.ts';
+import { integrationPolicy } from './config.ts';
 import { freshAccessToken } from './tokens.ts';
+
+const runnerOnlyProviders: readonly string[] = integrationPolicy.runner_only_providers;
+
+type SyncTarget = Readonly<{
+  workspaceId: string;
+  userId: string;
+  connectionId: string;
+  provider: string;
+  runId?: string;
+  mappingId?: string;
+}>;
 
 export async function executeInteractiveSyncs(
   db: Database,
   config: ServiceConfig,
-  workspaceId: string,
-  connectionId: string,
-  target: { runId?: string; mappingId?: string },
+  target: SyncTarget,
 ) {
   if (!target.runId && !target.mappingId) return;
-  const signal = AbortSignal.timeout(interactiveExecution.timeoutSeconds * 1000);
+  if (runnerOnlyProviders.includes(target.provider)) return;
+  const slot = interactiveSyncSlots.tryAcquire(target);
+  if (slot === null) return;
+  try {
+    const timeout = AbortSignal.timeout(interactiveExecution.timeoutSeconds * 1000);
+    await runQueuedSyncs(db, config, { ...target, signal: leaseSignal(timeout, slot.signal) });
+  } finally {
+    slot.release();
+  }
+}
+
+async function runQueuedSyncs(
+  db: Database,
+  config: ServiceConfig,
+  target: SyncTarget & { signal: AbortSignal },
+) {
+  const { workspaceId, connectionId, signal } = target;
   const client = new IntegrationClient(config.settings, {
     fetch: (url, init) => fetch(url, { ...init, signal: leaseSignal(signal, init?.signal) }),
     sleep: (ms) => sleep(ms, undefined, { signal }),

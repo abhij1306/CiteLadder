@@ -4,6 +4,8 @@ import { BrandMark } from '@/components/ui/brand-mark';
 import { Inline } from '@/components/ui/layout';
 import { TableCell, TableCellLines } from '@/components/ui/table';
 import { Absence } from '@/components/ui/absence';
+import { siteLogo } from '@/lib/brand/site-logo';
+import { useNavScope } from '@/lib/project/project-scope';
 import type { SortState, SourcesData } from '@/lib/visibility/sources';
 
 export function SourceName({
@@ -11,9 +13,14 @@ export function SourceName({
   host,
   secondary,
 }: Readonly<{ name: string; host: string | null; secondary?: string | null }>) {
+  const { activeProject } = useNavScope();
   return (
     <Inline as="span">
-      <BrandMark name={name} websiteUrl={host ? `https://${host}` : null} />
+      <BrandMark
+        name={name}
+        logoUrl={siteLogo(activeProject, host)}
+        websiteUrl={host ? `https://${host}` : null}
+      />
       <TableCellLines
         primary={name === host ? <HostText host={name} /> : name}
         secondary={secondary}

@@ -5,16 +5,37 @@ import {
   documentBaseUrl,
   elements,
   hasAttribute,
+  isElement,
   parentElement,
-  textContent,
   textNodes,
   type HtmlElement,
   type HtmlNode,
   type HtmlText,
 } from '../../web-evidence/html.ts';
 import { onlyOf } from '../../lists.ts';
+import { compareText, indexOfLinear } from '../../text-order.ts';
 import { regionPolicy as r, limits, squash } from './policy.ts';
 import { comparableUrl } from './indexing.ts';
+import {
+  areAdjacent,
+  chunksOutside,
+  contains,
+  elementDepth,
+  elementPositions,
+  firstBelow,
+  firstWithin,
+  inherited,
+  passageText,
+  passages,
+  readText,
+  lastBefore,
+  nearest,
+  ownAttributes,
+  perElement,
+  spend,
+  squashedText,
+  type Positions,
+} from './document-index.ts';
 
 const EXCLUDED_TAGS = new Set(r.excluded_tags);
 const NON_RENDERED_TAGS = new Set(r.non_rendered_tags);
@@ -39,12 +60,15 @@ const REGION_BY_ROLE: Record<string, string> = {
   complementary: 'aside',
   main: 'main',
 };
+const PAIR_WORK = 64;
 export const CHROME_REGIONS = new Set(['nav', 'header', 'footer', 'aside']);
 
-export const role = (node: HtmlElement) => attribute(node, 'role').trim().toLowerCase();
-const isHidden = (node: HtmlElement) =>
-  r.hidden_attribute_names.some((name) => hasAttribute(node, name)) ||
-  HIDDEN_ARIA.has(attribute(node, 'aria-hidden').trim().toLowerCase());
+export const role = ownAttributes((node) => attribute(node, 'role').trim().toLowerCase());
+const isHidden = ownAttributes(
+  (node) =>
+    r.hidden_attribute_names.some((name) => hasAttribute(node, name)) ||
+    HIDDEN_ARIA.has(attribute(node, 'aria-hidden').trim().toLowerCase()),
+);
 const isMainLandmark = (node: HtmlElement) =>
   node.tagName === 'main' || node.tagName === 'article' || role(node) === 'main';
 
@@ -56,74 +80,78 @@ function headerIsPageOwned(node: HtmlElement) {
   }
   return false;
 }
-function excludedSelf(node: HtmlElement) {
-  return (
+const excludedSelf = ownAttributes(
+  (node) =>
     EXCLUDED_TAGS.has(node.tagName) ||
     EXCLUDED_ROLES.has(role(node)) ||
     isHidden(node) ||
-    (node.tagName === 'header' && !headerIsPageOwned(node))
-  );
-}
+    (node.tagName === 'header' && !headerIsPageOwned(node)),
+);
 
-const excludedCache = new WeakMap<HtmlElement, boolean>();
-function insideExcluded(node: HtmlElement): boolean {
-  const cached = excludedCache.get(node);
-  if (cached !== undefined) return cached;
-  const parent = parentElement(node);
-  const result = excludedSelf(node) || (parent !== null && insideExcluded(parent));
-  excludedCache.set(node, result);
-  return result;
-}
+const insideExcluded = inherited(excludedSelf);
 
-export function regionNodeIsVisible(node: HtmlElement): boolean {
-  let current: HtmlElement | null = node;
-  for (let depth = 0; depth < r.max_ancestor_depth; depth++) {
-    if (!current) return true;
-    if (excludedSelf(current)) return false;
-    current = parentElement(current);
-  }
-  return current === null;
-}
+export const regionNodeIsVisible = (node: HtmlElement) =>
+  !insideExcluded(node) && elementDepth(node) <= r.max_ancestor_depth;
 
-export function nodeIsRendered(node: HtmlElement): boolean {
-  let current: HtmlElement | null = node;
-  for (let depth = 0; depth < r.max_ancestor_depth && current; depth++) {
-    if (NON_RENDERED_TAGS.has(current.tagName) || isHidden(current)) return false;
-    current = parentElement(current);
-  }
-  return true;
+function perSet<T extends object>(read: (containers: ReadonlySet<HtmlElement>) => T) {
+  const known = new WeakMap<ReadonlySet<HtmlElement>, T>();
+  return (containers: ReadonlySet<HtmlElement>) => {
+    const value = known.get(containers) ?? read(containers);
+    known.set(containers, value);
+    return value;
+  };
 }
+function inReach(test: (node: HtmlElement) => boolean) {
+  const closest = nearest(test);
+  return (node: HtmlElement, depth = r.max_ancestor_depth) => {
+    const found = closest(node);
+    return found && contains(found, node, depth) ? found : null;
+  };
+}
+const unrendered = inReach((node) => NON_RENDERED_TAGS.has(node.tagName) || isHidden(node));
+export const nodeIsRendered = (node: HtmlElement) => !unrendered(node);
 
+function textIsVisible(text: HtmlText) {
+  const parent = parentElement(text);
+  return !parent || !insideExcluded(parent);
+}
 export function* visibleTextNodes(node: HtmlNode): Generator<HtmlText> {
-  for (const text of textNodes(node)) {
-    const parent = parentElement(text);
-    if (!parent || !insideExcluded(parent)) yield text;
-  }
+  for (const text of textNodes(node)) if (textIsVisible(text)) yield text;
+}
+export const visiblePassages = passages(textIsVisible);
+
+const NO_CONTAINERS: ReadonlySet<HtmlElement> = new Set();
+const readersFor = perSet((containers) => {
+  const reach = inReach((item) => containers.has(item));
+  const enclosing = (node: HtmlNode) => {
+    if (isElement(node)) return reach(node);
+    const parent = parentElement(node);
+    return parent && reach(parent, r.max_ancestor_depth - 1);
+  };
+  return { enclosing, passages: passages((text) => textIsVisible(text) && !enclosing(text)) };
+});
+export const enclosingContainer = (node: HtmlNode, containers: ReadonlySet<HtmlElement>) =>
+  containers.size ? readersFor(containers).enclosing(node) : null;
+export const outsideContainers = (node: HtmlNode, containers: ReadonlySet<HtmlElement>) =>
+  !enclosingContainer(node, containers);
+
+export function regionText(node: HtmlNode, excluded = NO_CONTAINERS) {
+  const source = excluded.size ? readersFor(excluded).passages : visiblePassages;
+  return readText(node, passageText(node, source, r.max_text_chars));
 }
 
-export function outsideContainers(node: HtmlNode, containers: ReadonlySet<HtmlElement>) {
-  if (!containers.size) return true;
-  let current: HtmlNode | null = node;
-  for (let depth = 0; depth < r.max_ancestor_depth && current; depth++) {
-    if (containers.has(current as HtmlElement)) return false;
-    current = parentElement(current);
-  }
-  return true;
-}
-
-export function regionText(node: HtmlNode, excluded: ReadonlySet<HtmlElement> = new Set()) {
+export function regionTextOutside(node: HtmlElement, skipped: Positions) {
   const collected: string[] = [];
   let size = 0;
-  for (const part of visibleTextNodes(node)) {
-    if (excluded.size && !outsideContainers(part, excluded)) continue;
-    const chunk = part.value.trim();
-    if (!chunk) continue;
+  for (const chunk of chunksOutside(node, visiblePassages, skipped)) {
     collected.push(chunk);
     size += chunk.length + 1;
     if (size >= r.max_text_chars) break;
   }
   return collected.join(' ');
 }
+
+export const isCompleteText = (text: string) => text.length + 1 < r.max_text_chars;
 
 type PrimaryRegion = { node: HtmlNode; source: string };
 
@@ -173,17 +201,16 @@ function primaryRegion(root: HtmlNode): PrimaryRegion {
   return body ? { node: body, source: 'body_minus_chrome' } : { node: root, source: 'root' };
 }
 
+function ownRegion(node: HtmlElement) {
+  const byRole = REGION_BY_ROLE[role(node)];
+  if (byRole) return byRole;
+  if (node.tagName === 'header' && headerIsPageOwned(node)) return 'main';
+  return REGION_BY_TAG[node.tagName];
+}
+const regionElement = inReach((node) => ownRegion(node) !== undefined);
 export function elementRegion(node: HtmlElement): string {
-  let current: HtmlElement | null = node;
-  for (let depth = 0; depth < r.max_ancestor_depth && current; depth++) {
-    const byRole = REGION_BY_ROLE[role(current)];
-    if (byRole) return byRole;
-    if (current.tagName === 'header' && headerIsPageOwned(current)) return 'main';
-    const byTag = REGION_BY_TAG[current.tagName];
-    if (byTag) return byTag;
-    current = parentElement(current);
-  }
-  return 'other';
+  const region = regionElement(node);
+  return (region && ownRegion(region)) ?? 'other';
 }
 
 const identityTokens = (node: HtmlElement, names: readonly string[]) =>
@@ -201,46 +228,62 @@ export const hasRichTextToken = (node: HtmlElement) =>
     RICH_TEXT_TOKENS.has(token),
   );
 
-type CardShape = { tag: string; children: Set<string> };
-const containsLink = (node: HtmlElement) => !elements(node, 'a').next().done;
-const compatible = (left: CardShape, right: CardShape) =>
-  left.tag === right.tag &&
-  ([...left.children].every((tag) => right.children.has(tag)) ||
-    [...right.children].every((tag) => left.children.has(tag)));
+type CardShapes = Map<string, { tags: readonly string[]; count: number }>;
+const shapeKey = (tags: readonly string[]) => tags.join(' ');
+
+function* nestedShapes(tags: readonly string[]): Generator<string> {
+  for (let kept = 2 ** tags.length - 2; kept >= 0; kept--)
+    yield shapeKey(tags.filter((_tag, index) => (kept >> index) & 1));
+}
+
+function hasRepeatedShape(shapes: CardShapes) {
+  const alike = new Map([...shapes].map(([key, { count }]) => [key, count]));
+  const add = (key: string, count: number) => {
+    const total = (alike.get(key) ?? 0) + count;
+    alike.set(key, total);
+    return total >= r.list_min_items;
+  };
+  for (const [key, { tags, count }] of shapes) {
+    if (count >= r.list_min_items) return true;
+    for (const nested of nestedShapes(tags)) {
+      const other = shapes.get(nested);
+      if (other && (add(key, other.count) || add(nested, count))) return true;
+    }
+  }
+  return false;
+}
+
+const links = elementPositions((node) => node.tagName === 'a');
+const visibleTitles = elementPositions(
+  (node) => node.tagName === 'h1' && regionNodeIsVisible(node),
+);
+const visibleHeadings = elementPositions(
+  (node) => HEADINGS.has(node.tagName) && regionNodeIsVisible(node),
+);
 
 function isCardList(candidate: HtmlElement) {
   if (RICH_TEXT_TAGS.has(candidate.tagName)) return false;
-  if ([...elements(candidate, 'h1')].some(regionNodeIsVisible)) return false;
-  const counts = new Map<string, { shape: CardShape; count: number }>();
+  if (firstWithin(candidate, visibleTitles)) return false;
+  const byTag = new Map<string, CardShapes>();
   for (const child of childElements(candidate)) {
-    if (CARD_ITEM_EXCLUDED_TAGS.has(child.tagName) || !containsLink(child)) continue;
-    const tags = childElements(child)
-      .slice(0, r.shape_max_children)
-      .map((item) => item.tagName);
-    const key = `${child.tagName}|${tags.join(',')}`;
-    const entry = counts.get(key) ?? {
-      shape: { tag: child.tagName, children: new Set(tags) },
-      count: 0,
-    };
-    entry.count++;
-    counts.set(key, entry);
+    if (CARD_ITEM_EXCLUDED_TAGS.has(child.tagName) || !firstWithin(child, links)) continue;
+    const children = childElements(child).slice(0, r.shape_max_children);
+    const tags = [...new Set(children.map((item) => item.tagName))].sort(compareText);
+    const shapes: CardShapes = byTag.get(child.tagName) ?? new Map();
+    const count = (shapes.get(shapeKey(tags))?.count ?? 0) + 1;
+    shapes.set(shapeKey(tags), { tags, count });
+    byTag.set(child.tagName, shapes);
   }
-  const shapes = [...counts.values()];
-  return shapes.some(
-    ({ shape }) =>
-      shapes
-        .filter((other) => compatible(shape, other.shape))
-        .reduce((sum, other) => sum + other.count, 0) >= r.list_min_items,
-  );
+  return [...byTag.values()].some(hasRepeatedShape);
 }
 
 type DocumentUrls = { finalUrl: string; baseUrl: string };
 
 function headingNamesAnotherDocument(heading: HtmlElement, { finalUrl, baseUrl }: DocumentUrls) {
-  const headingText = squash(textContent(heading));
+  const headingText = squashedText(heading);
   if (!headingText) return false;
   for (const anchor of elements(heading, 'a')) {
-    if (squash(textContent(anchor)) !== headingText) continue;
+    if (squashedText(anchor) !== headingText) continue;
     try {
       const target = new URL(attribute(anchor, 'href'), baseUrl);
       if (
@@ -253,15 +296,11 @@ function headingNamesAnotherDocument(heading: HtmlElement, { finalUrl, baseUrl }
   return false;
 }
 
-function linkedArticleExcerpt(node: HtmlElement, urls: DocumentUrls) {
+function linkedArticleExcerpt(node: HtmlElement, namesAnother: (heading: HtmlElement) => boolean) {
   if (node.tagName !== 'article') return false;
-  let scanned = 0;
-  for (const heading of elements(node)) {
-    if (++scanned > r.max_containers_scanned) break;
-    if (!HEADINGS.has(heading.tagName) || !regionNodeIsVisible(heading)) continue;
-    return heading.tagName !== 'h1' && headingNamesAnotherDocument(heading, urls);
-  }
-  return false;
+  const heading = firstWithin(node, visibleHeadings, r.max_containers_scanned);
+  if (!heading || heading.tagName === 'h1') return false;
+  return namesAnother(heading);
 }
 
 const isRecommendation = (node: HtmlElement) => {
@@ -277,11 +316,12 @@ const isRecommendation = (node: HtmlElement) => {
 function cardListContainers(region: HtmlNode, urls: DocumentUrls): HtmlElement[] {
   const containers: HtmlElement[] = [];
   const excerpts: HtmlElement[] = [];
+  const namesAnother = perElement((heading) => headingNamesAnotherDocument(heading, urls));
   let scanned = 0;
   for (const candidate of elements(region)) {
     if (++scanned > r.max_containers_scanned) break;
     if (candidate === region) continue;
-    if (linkedArticleExcerpt(candidate, urls)) excerpts.push(candidate);
+    if (linkedArticleExcerpt(candidate, namesAnother)) excerpts.push(candidate);
     if (isCardList(candidate) || isRecommendation(candidate)) containers.push(candidate);
   }
   const wrappers = new Set<HtmlElement>();
@@ -308,7 +348,8 @@ export type PageScope = {
 };
 export function pageScope(root: HtmlNode, finalUrl: string): PageScope {
   const { node, source } = primaryRegion(root);
-  const baseUrl = documentBaseUrl(root, finalUrl);
+  const declaredBase = documentBaseUrl(root, finalUrl);
+  const baseUrl = declaredBase.length > limits.url_chars ? finalUrl : declaredBase;
   return {
     root,
     region: node,
@@ -319,22 +360,23 @@ export function pageScope(root: HtmlNode, finalUrl: string): PageScope {
   };
 }
 
-function containerLabel(container: HtmlElement) {
+const LABEL_HEADINGS = new Set(['h1', 'h2', 'h3']);
+const labelHeadings = elementPositions(
+  (node) => LABEL_HEADINGS.has(node.tagName) && squashedText(node) !== '',
+);
+const childHeadings = perElement((parent) =>
+  childElements(parent).filter((node) => LABEL_HEADINGS.has(node.tagName)),
+);
+
+const containerLabel = perElement((container) => {
   const explicit = squash(attribute(container, 'aria-label'));
   if (explicit) return explicit;
-  for (const heading of elements(container)) {
-    if (heading === container || !['h1', 'h2', 'h3'].includes(heading.tagName)) continue;
-    const text = squash(textContent(heading));
-    if (text) return text;
-  }
+  const inner = firstBelow(container, labelHeadings);
+  if (inner) return squashedText(inner);
   const parent = parentElement(container);
-  if (parent) {
-    const siblings = childElements(parent);
-    for (const sibling of siblings.slice(0, siblings.indexOf(container)).toReversed())
-      if (['h1', 'h2', 'h3'].includes(sibling.tagName)) return squash(textContent(sibling));
-  }
-  return '';
-}
+  const before = parent && lastBefore(childHeadings(parent), container);
+  return before ? squashedText(before) : '';
+});
 
 export function containerName(container: HtmlElement) {
   return {
@@ -343,37 +385,35 @@ export function containerName(container: HtmlElement) {
   };
 }
 
-function hasAncestor(node: HtmlElement, ancestor: HtmlElement) {
-  let current: HtmlElement | null = node;
-  for (let depth = 0; depth < r.max_ancestor_depth && current; depth++) {
-    if (current === ancestor) return true;
-    current = parentElement(current);
-  }
-  return false;
-}
+const attributeText = (node: HtmlElement, names: readonly string[]) =>
+  names.map((name) => attribute(node, name)).join(' ');
+const ownId = ownAttributes((node) => attribute(node, 'id').trim());
+const targetedIds = perElement(
+  (node) =>
+    new Set(
+      attributeText(node, ['aria-controls', 'aria-owns', 'for', 'href'])
+        .split(/\s+/u)
+        .map((token) => token.replace(/^#+/u, '')),
+    ),
+);
+const describedByIds = perElement(
+  (node) => new Set(attributeText(node, ['aria-labelledby', 'aria-describedby']).split(/\s+/u)),
+);
+const ownLabel = perElement((node) =>
+  attributeText(node, ['aria-label', 'title', 'name']).toLowerCase(),
+);
+const loweredContainerLabel = perElement((node) => containerLabel(node).toLowerCase());
+
 function targetsContainer(node: HtmlElement, container: HtmlElement) {
-  const id = attribute(container, 'id').trim();
-  if (!id) return false;
-  const references = ['aria-controls', 'aria-owns', 'for', 'href']
-    .map((name) => attribute(node, name))
-    .join(' ')
-    .split(/\s+/u)
-    .map((token) => token.replace(/^#+/u, ''));
-  return references.includes(id);
+  const id = ownId(container);
+  return id !== '' && targetedIds(node).has(id);
 }
 function labelsContainer(node: HtmlElement, container: HtmlElement) {
-  const id = attribute(node, 'id').trim();
-  const references = [
-    ...attribute(container, 'aria-labelledby').split(/\s+/u),
-    ...attribute(container, 'aria-describedby').split(/\s+/u),
-  ];
-  if (id && references.includes(id)) return true;
-  const label = containerLabel(container).toLowerCase();
-  const nodeLabel = ['aria-label', 'title', 'name']
-    .map((name) => attribute(node, name))
-    .join(' ')
-    .toLowerCase();
-  return label.length >= 3 && nodeLabel.includes(label);
+  const id = ownId(node);
+  if (id && describedByIds(container).has(id)) return true;
+  const label = loweredContainerLabel(container);
+  spend(node, ownLabel(node).length + label.length);
+  return label.length >= 3 && indexOfLinear(ownLabel(node), label, 0) >= 0;
 }
 const nearAncestors = (node: HtmlElement) => {
   const chain: HtmlElement[] = [];
@@ -387,24 +427,15 @@ const nearAncestors = (node: HtmlElement) => {
 };
 function adjacentBranches(node: HtmlElement, container: HtmlElement) {
   const right = nearAncestors(container);
-  for (const left of nearAncestors(node)) {
-    const parent = parentElement(left);
-    if (!parent) continue;
-    const siblings = childElements(parent);
-    const position = siblings.indexOf(left);
-    for (const candidate of right)
-      if (
-        parentElement(candidate) === parent &&
-        Math.abs(siblings.indexOf(candidate) - position) === 1
-      )
-        return true;
-  }
-  return false;
+  return nearAncestors(node).some(
+    (left) => parentElement(left) && right.some((candidate) => areAdjacent(left, candidate)),
+  );
 }
 
 export function structuralRelation(node: HtmlElement, container: HtmlElement) {
-  if (hasAncestor(node, container)) return 'contained';
-  if (hasAncestor(container, node)) return 'contains';
+  spend(node, PAIR_WORK);
+  if (contains(container, node, r.max_ancestor_depth)) return 'contained';
+  if (contains(node, container, r.max_ancestor_depth)) return 'contains';
   if (targetsContainer(node, container)) return 'targets';
   if (labelsContainer(node, container)) return 'labelled';
   if (adjacentBranches(node, container)) return 'adjacent';
@@ -416,11 +447,10 @@ export function pageOwned(
   region: HtmlNode,
   containers: ReadonlySet<HtmlElement>,
 ) {
-  if (!outsideContainers(node, containers) || !regionNodeIsVisible(node)) return false;
-  let current: HtmlNode | null = node;
-  for (let depth = 0; depth < r.max_ancestor_depth && current; depth++) {
-    if (current === region) return true;
-    current = parentElement(current);
-  }
-  return false;
+  return (
+    outsideContainers(node, containers) &&
+    regionNodeIsVisible(node) &&
+    isElement(region) &&
+    contains(region, node, r.max_ancestor_depth)
+  );
 }

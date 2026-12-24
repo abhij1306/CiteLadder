@@ -12,7 +12,7 @@ import { isoDateText } from '../db/timestamps.ts';
 import { WorkspaceScope } from '../db/workspace-scope.ts';
 import { ApiError } from '../errors.ts';
 import { parseUuid } from '../http/uuid.ts';
-import { addDays, inclusiveDays } from '../calendar-days.ts';
+import { addDays, inclusiveDays, utcDay } from '../calendar-days.ts';
 import { numberOrNull } from './accumulators.ts';
 import { hash } from '../crypto-text.ts';
 import { record } from '../db/json.ts';
@@ -38,12 +38,14 @@ export async function clampedCustomWindow(
   scope: Scope,
   start?: string | null,
   end?: string | null,
-): Promise<{ window: Window | null; latest: string | null }> {
+): Promise<{ window: Window | null; latest: string | null; bound: string }> {
   const window = customWindow(start, end);
-  if (!window) return { window, latest: null };
+  const newestDay = addDays(utcDay(new Date()), 1);
+  if (!window) return { window, latest: null, bound: newestDay };
   const latest = (await persistedExtent(db, scope)).end;
-  if (latest === null || window[1] <= latest || window[0] > latest) return { window, latest };
-  return { window: [window[0], latest], latest };
+  const bound = latest ?? newestDay;
+  const [from, to] = window;
+  return { window: to <= bound || from > bound ? window : [from, bound], latest, bound };
 }
 function choice(
   label: string,
@@ -224,6 +226,9 @@ export async function getPerformance(
       covered_days: integer(coverage.covered_days) ?? 0,
       analytics_quality: performanceDashboardSchema.shape.coverage.shape.analytics_quality.parse(
         coverage.analytics_quality ?? {},
+      ),
+      oversized_window: performanceDashboardSchema.shape.coverage.shape.oversized_window.parse(
+        coverage.oversized_window,
       ),
     },
     dimension_counts: Object.fromEntries(

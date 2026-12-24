@@ -1,4 +1,5 @@
 import { auditPolicy } from '../audits/config.ts';
+import { INT4_MAX } from '../search-intelligence/normalization.ts';
 
 const policy = auditPolicy.commerce_shelf;
 
@@ -17,6 +18,13 @@ const OTHERS = /(?<!\s)\s*\+\s*others?$/iu;
 const plain = (text: string) => text.replace(LINK, '$1').replace(BARE_LINK, ' ');
 
 export const RATING_SCALE = policy.rating_max;
+
+export const reviewCount = (count: number | null): number | null =>
+  count !== null && Number.isInteger(count) && count >= 0 && count <= INT4_MAX ? count : null;
+
+const PRICE_CEILING = 1e12;
+export const storedPrice = (price: number | null): string | null =>
+  price !== null && price < PRICE_CEILING ? price.toFixed(2) : null;
 
 export function cardRating(value: unknown): number | null {
   const rating = typeof value === 'number' ? value : Number.NaN;
@@ -43,7 +51,7 @@ export function observedRating(span: string): ObservedRating {
     counts.length === 1 && count?.[1] && !qualified(text, count.index)
       ? Number(count[1].replaceAll(',', ''))
       : null;
-  return { rating, reviews: reviews !== null && Number.isSafeInteger(reviews) ? reviews : null };
+  return { rating, reviews: reviewCount(reviews) };
 }
 
 export function storeName(raw: string | null | undefined): string {

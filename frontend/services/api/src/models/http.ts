@@ -1,14 +1,21 @@
 import { setTimeout } from 'node:timers/promises';
 import { retryAfterSeconds } from '@citeladder/contracts/retry-after';
+import { bodyFailure, discardBody } from '../providers/response.ts';
+import { jittered, neverSent } from '../providers/retry.ts';
 import { stripTrailing } from '../text-order.ts';
 
 export function providerErrorCode(status: number) {
   if (status === 429) return 'rate_limit';
   if (status === 401 || status === 403) return 'auth_failure';
+  if (status === 408) return 'timeout';
   return status >= 500 ? 'server_error' : 'client_error';
 }
 
-export const transientStatus = (status: number) => [429, 500, 502, 503, 504].includes(status);
+const TRANSIENT_STATUSES = new Set([429, 500, 502, 503, 504, 521, 523, 529]);
+export const transientStatus = (status: number) => TRANSIENT_STATUSES.has(status);
+
+export const freeCallRetryStatus = (status: number) =>
+  status === 408 || status === 429 || status >= 500;
 
 export function parseEndpoint(baseUrl: string) {
   try {
@@ -99,11 +106,19 @@ export function retryAfterHeader(header: string | null | undefined): string | un
 }
 
 function retryDelay(response: Response | undefined, attempt: number, policy: RetryPolicy) {
-  const after = retryAfterSeconds(response?.headers.get('retry-after')) ?? 0;
-  return (
-    Math.min(policy.maxDelaySeconds, Math.max(policy.baseDelaySeconds * 2 ** attempt, after)) * 1000
-  );
+  const after = retryAfterSeconds(response?.headers.get('retry-after'));
+  const backoff = policy.baseDelaySeconds * 2 ** attempt;
+  if (after === undefined) return jittered(Math.min(policy.maxDelaySeconds, backoff) * 1000);
+  return Math.min(policy.maxDelaySeconds, Math.max(backoff, after)) * 1000;
 }
+
+const longWait = (response: Response, { maxDelaySeconds }: Pick<RetryPolicy, 'maxDelaySeconds'>) =>
+  (retryAfterSeconds(response.headers.get('retry-after')) ?? 0) > maxDelaySeconds;
+
+export const worthRepeating = (
+  response: Response,
+  policy: Pick<RetryPolicy, 'maxDelaySeconds' | 'retryStatus'>,
+) => policy.retryStatus(response.status) && !longWait(response, policy);
 
 function requireRetryableConnection(
   error: unknown,
@@ -114,7 +129,7 @@ function requireRetryableConnection(
   if (error instanceof ModelError && error.code !== 'connection') throw error;
   if (signal?.aborted) throw new ModelError(abortCode(signal));
   const timedOut = error instanceof Error && error.name === 'TimeoutError';
-  if ((!timedOut && !policy.retryConnection) || last)
+  if (timedOut || last || !(policy.retryConnection || neverSent(error)))
     throw new ModelError(timedOut ? 'timeout' : 'connection');
 }
 
@@ -136,12 +151,12 @@ export async function postModel(
         body: JSON.stringify(body),
         signal: AbortSignal.any([AbortSignal.timeout(policy.timeoutSeconds * 1000), ...external]),
       });
-      if (!policy.retryStatus(response.status) || attempt + 1 === policy.attempts) return response;
+      if (attempt + 1 === policy.attempts || !worthRepeating(response, policy)) return response;
     } catch (error) {
       requireRetryableConnection(error, policy, attempt + 1 === policy.attempts, signal);
     }
-    await response?.body?.cancel();
-    await backoff(transport, retryDelay(response, attempt, policy), signal);
+    discardBody(response);
+    await backoff(transport, retryDelay(response, attempt, policy), signal); // NOSONAR
   }
   throw new ModelError('connection');
 }
@@ -154,6 +169,51 @@ async function backoff(transport: Transport, milliseconds: number, signal?: Abor
   }
 }
 
+function unreadableBody(error: unknown) {
+  if (error instanceof ModelError) return error;
+  const failure = bodyFailure(error);
+  return new ModelError(failure === 'parse_error' ? 'parse' : failure);
+}
+
+export async function readChatStream<T extends { error?: unknown }>(
+  response: Response,
+  reader: {
+    parse: (data: unknown) => T;
+    chunk: (chunk: T) => void;
+    received?: () => void;
+    finished: () => boolean;
+  },
+) {
+  if (!response.body) throw new ModelError('parse');
+  let ended = false;
+  const line = (raw: string) => {
+    const data = raw.startsWith('data:') ? raw.slice(5).trim() : '';
+    if (data === '[DONE]') ended = true;
+    if (!data || data === '[DONE]') return;
+    let chunk;
+    try {
+      chunk = reader.parse(JSON.parse(data));
+    } catch {
+      throw new ModelError('parse');
+    }
+    if (chunk.error) throw new ModelError('connection');
+    reader.chunk(chunk);
+  };
+  let buffer = '';
+  try {
+    for await (const value of response.body.pipeThrough(new TextDecoderStream())) {
+      const lines = (buffer + value).split('\n');
+      buffer = lines.pop() ?? '';
+      for (const raw of lines) line(raw.trim());
+      reader.received?.();
+    }
+  } catch (error) {
+    throw unreadableBody(error);
+  }
+  line(buffer.trim());
+  if (!ended && !reader.finished()) throw new ModelError('connection');
+}
+
 export async function modelJson(response: Response): Promise<unknown> {
   if (!response.ok) {
     throw new ModelError(
@@ -164,7 +224,7 @@ export async function modelJson(response: Response): Promise<unknown> {
   }
   try {
     return await response.json();
-  } catch {
-    throw new ModelError('parse');
+  } catch (error) {
+    throw unreadableBody(error);
   }
 }

@@ -3,7 +3,7 @@ import type { Database } from '../db/database.ts';
 import { approvedEndpoint } from '../providers/connections.ts';
 import { createSecretCipher } from '../integrations/fernet.ts';
 import { providerPolicy, type Engine } from '../providers/config.ts';
-import { dataforseoSecretIdentity } from '../providers/dataforseo-identity.ts';
+import { credentialPoolIdentity } from '../providers/credential-identity.ts';
 import type { CapacityRequest } from '../providers/capacity.ts';
 import { ProviderError } from '../providers/errors.ts';
 import { ownedAuditTask, type AuditTask } from '../queue/audit-queue.ts';
@@ -97,10 +97,10 @@ export async function loadExecutionContext(
       engine: task.logical_engine,
       transport: task.transport_provider,
       connectionId: connection.id,
-      accountPoolIdentity:
-        task.transport_provider === 'dataforseo'
-          ? dataforseoSecretIdentity(secret, encryptionKey)
-          : '',
+      accountPoolIdentity: credentialPoolIdentity(task.transport_provider, {
+        secret,
+        encryptionKey,
+      }),
     };
     return {
       task,

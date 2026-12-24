@@ -1,3 +1,4 @@
+import { isUnread } from '@/components/ui/retained-read';
 import { useQuery } from '@tanstack/react-query';
 
 import type { ProjectMarket } from '@citeladder/contracts/markets';
@@ -22,7 +23,7 @@ export function useProjectMarketsState(
     enabled: enabled && Boolean(projectId && workspaceId),
   });
   if (query.isLoading) return { kind: 'pending' };
-  if (query.isError) return { kind: 'failed', read: query };
+  if (isUnread(query)) return { kind: 'failed', read: query };
   return { kind: 'loaded', markets: query.data ?? NONE };
 }
 

@@ -67,6 +67,7 @@ export const GCP_PULL_SETUP = {
   subscriptionPlaceholder: 'projects/my-project/subscriptions/citeladder-ai-crawlers-sub',
 } as const;
 export { API_HOST_ORIGIN as CRAWL_INGEST_ORIGIN } from './api-host';
+export const UPLOAD_BATCH_RETRY = { attempts: 20, defaultSeconds: 5, maxSeconds: 60 } as const;
 export const UPLOAD_PROCESSING_POLL_MS = 15000;
 export const UPLOAD_PROCESSING_MAX_WAIT_MS = 10 * 60 * 1000;
 export const TRAFFIC_RANGES = [

@@ -78,6 +78,24 @@
     "type": "float",
     "default": 20.0
   },
+  "page_fetch_deadline_seconds": {
+    "env": ["SITE_HEALTH_PAGE_FETCH_DEADLINE_SECONDS"],
+    "type": "float",
+    "default": 120.0,
+    "exclusive_minimum": 0
+  },
+  "max_host_wait_seconds": {
+    "env": ["SITE_HEALTH_MAX_HOST_WAIT_SECONDS"],
+    "type": "float",
+    "default": 2.0,
+    "minimum": 0
+  },
+  "max_next_host_wait_seconds": {
+    "env": ["SITE_HEALTH_MAX_NEXT_HOST_WAIT_SECONDS"],
+    "type": "float",
+    "default": 10.0,
+    "minimum": 0
+  },
   "max_redirects": {
     "env": ["SITE_HEALTH_MAX_REDIRECTS"],
     "type": "int",
@@ -134,6 +152,24 @@
     "default": 4,
     "minimum": 1
   },
+  "sitemap_walk_seconds": {
+    "env": ["SITE_HEALTH_SITEMAP_WALK_SECONDS"],
+    "type": "float",
+    "default": 600.0,
+    "exclusive_minimum": 0
+  },
+  "max_sitemap_url_sources": {
+    "env": ["SITE_HEALTH_MAX_SITEMAP_URL_SOURCES"],
+    "type": "int",
+    "default": 20,
+    "minimum": 1
+  },
+  "max_sitemap_retained_bytes": {
+    "env": ["SITE_HEALTH_MAX_SITEMAP_RETAINED_BYTES"],
+    "type": "int",
+    "default": 100663296,
+    "minimum": 1
+  },
   "robots_max_decoded_bytes": {
     "env": ["SITE_HEALTH_ROBOTS_MAX_DECODED_BYTES"],
     "type": "int",
@@ -166,6 +202,36 @@
     "env": ["SITE_HEALTH_ROBOTS_CACHE_MAX_AUTHORITIES"],
     "type": "int",
     "default": 2048
+  },
+  "robots_cache_max_bytes": {
+    "env": ["SITE_HEALTH_ROBOTS_CACHE_MAX_BYTES"],
+    "type": "int",
+    "default": 16777216,
+    "minimum": 1
+  },
+  "robots_deadline_seconds": {
+    "env": ["SITE_HEALTH_ROBOTS_DEADLINE_SECONDS"],
+    "type": "float",
+    "default": 90.0,
+    "exclusive_minimum": 0
+  },
+  "robots_max_rules": {
+    "env": ["SITE_HEALTH_ROBOTS_MAX_RULES"],
+    "type": "int",
+    "default": 50000,
+    "minimum": 1
+  },
+  "robots_max_groups": {
+    "env": ["SITE_HEALTH_ROBOTS_MAX_GROUPS"],
+    "type": "int",
+    "default": 1000,
+    "minimum": 1
+  },
+  "robots_max_wildcards": {
+    "env": ["SITE_HEALTH_ROBOTS_MAX_WILDCARDS"],
+    "type": "int",
+    "default": 5000,
+    "minimum": 1
   },
   "max_links_per_page": {
     "env": ["SITE_HEALTH_MAX_LINKS_PER_PAGE"],
@@ -250,6 +316,12 @@
     "default": 192,
     "minimum": 64
   },
+  "compute_timeout_seconds": {
+    "env": ["SITE_HEALTH_COMPUTE_TIMEOUT_SECONDS"],
+    "type": "float",
+    "default": 300.0,
+    "exclusive_minimum": 0
+  },
   "link_metrics_worker_max_old_generation_mb": {
     "env": ["SITE_HEALTH_LINK_METRICS_WORKER_MAX_OLD_GENERATION_MB"],
     "type": "int",
@@ -277,14 +349,44 @@
   "interpretation_job_timeout_seconds": {
     "env": ["SITE_HEALTH_INTERPRETATION_JOB_TIMEOUT_SECONDS"],
     "type": "float",
-    "default": 60.0,
+    "default": 30.0,
     "exclusive_minimum": 0
+  },
+  "interactive_interpretation_timeout_seconds": {
+    "env": ["SITE_HEALTH_INTERACTIVE_INTERPRETATION_TIMEOUT_SECONDS"],
+    "type": "float",
+    "default": 20.0,
+    "exclusive_minimum": 0
+  },
+  "interactive_interpretation_wait_seconds": {
+    "env": ["SITE_HEALTH_INTERACTIVE_INTERPRETATION_WAIT_SECONDS"],
+    "type": "float",
+    "default": 40.0,
+    "exclusive_minimum": 0
+  },
+  "interactive_interpretation_max_waiting": {
+    "env": ["SITE_HEALTH_INTERACTIVE_INTERPRETATION_MAX_WAITING"],
+    "type": "int",
+    "default": 100,
+    "minimum": 1
+  },
+  "interactive_interpretation_max_waiting_per_workspace": {
+    "env": ["SITE_HEALTH_INTERACTIVE_INTERPRETATION_MAX_WAITING_PER_WORKSPACE"],
+    "type": "int",
+    "default": 40,
+    "minimum": 1
   },
   "claim_window_seconds": {
     "env": ["SITE_HEALTH_CLAIM_WINDOW_SECONDS"],
     "type": "float",
     "default": 30.0,
     "exclusive_minimum": 0
+  },
+  "max_host_booking_seconds": {
+    "env": ["SITE_HEALTH_MAX_HOST_BOOKING_SECONDS"],
+    "type": "float",
+    "default": 300.0,
+    "minimum": 0
   },
   "analysis_dependency_retry_seconds": {
     "env": ["SITE_HEALTH_ANALYSIS_DEPENDENCY_RETRY_SECONDS"],
@@ -356,6 +458,42 @@
     "env": ["SITE_HEALTH_CANCELLED_TASK_PRUNE_BATCH"],
     "type": "int",
     "default": 5000,
+    "exclusive_minimum": 0
+  },
+  "url_list_prune_batch": {
+    "env": ["SITE_HEALTH_URL_LIST_PRUNE_BATCH"],
+    "type": "int",
+    "default": 1000,
+    "exclusive_minimum": 0
+  },
+  "url_list_prune_batches": {
+    "env": ["SITE_HEALTH_URL_LIST_PRUNE_BATCHES"],
+    "type": "int",
+    "default": 5,
+    "exclusive_minimum": 0
+  },
+  "url_list_prune_budget_seconds": {
+    "env": ["SITE_HEALTH_URL_LIST_PRUNE_BUDGET_SECONDS"],
+    "type": "float",
+    "default": 2.0,
+    "exclusive_minimum": 0
+  },
+  "url_list_prune_grace_seconds": {
+    "env": ["SITE_HEALTH_URL_LIST_PRUNE_GRACE_SECONDS"],
+    "type": "float",
+    "default": 3600.0,
+    "minimum": 0
+  },
+  "url_list_prune_idle_seconds": {
+    "env": ["SITE_HEALTH_URL_LIST_PRUNE_IDLE_SECONDS"],
+    "type": "float",
+    "default": 600.0,
+    "minimum": 0
+  },
+  "trial_stored_url_limit": {
+    "env": ["SITE_HEALTH_TRIAL_STORED_URL_LIMIT"],
+    "type": "int",
+    "default": 10000,
     "exclusive_minimum": 0
   },
   "overdue_crawl_seconds": {

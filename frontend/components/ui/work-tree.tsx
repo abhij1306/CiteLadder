@@ -74,12 +74,11 @@ export function TreeGroupingRow({
       className={cn(
         textRoleClass('label'),
         'hover:overlay-hover rounded-control relative flex min-h-row items-center gap-2 px-2',
-        !open && 'text-ink-2',
       )}
     >
       <Pressable {...props} data-tree-row="" aria-expanded={open} box="overlay" />
       <TreeChevron open={open} />
-      <span className="relative flex">{tick}</span>
+      {tick ? <span className="relative flex">{tick}</span> : null}
       <span className="pointer-events-none min-w-0 truncate">{name}</span>
       <span className="pointer-events-none flex">
         <CountText>{formatCount(count)}</CountText>
@@ -99,7 +98,7 @@ export function TreeLine({ children }: Readonly<{ children: ReactNode }>) {
 }
 
 export function TreeLeaf({ children }: Readonly<{ children: ReactNode }>) {
-  return <div className="phone:ms-0 ms-8 pb-2">{children}</div>;
+  return <div className="phone:ms-0 ms-7.5 pb-2">{children}</div>;
 }
 
 export function TreeQuiet({ children }: Readonly<{ children: ReactNode }>) {

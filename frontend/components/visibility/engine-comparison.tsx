@@ -27,6 +27,7 @@ export function EngineComparison({
 }>) {
   const catalog = useEngineCatalog();
   const engines = visibleEngines(visibility, filter, catalog.order);
+  const compared = engines.map((engine) => engine.logical_engine);
   return (
     <DataTable
       title="By engine"
@@ -45,11 +46,11 @@ export function EngineComparison({
                 onSelect ? (
                   <TextLink asChild text="inherit" underline="hover">
                     <Pressable box="target" onClick={() => onSelect(engine.logical_engine)}>
-                      <EngineLabel engine={engine.logical_engine} />
+                      <EngineLabel engine={engine.logical_engine} among={compared} />
                     </Pressable>
                   </TextLink>
                 ) : (
-                  <EngineLabel engine={engine.logical_engine} />
+                  <EngineLabel engine={engine.logical_engine} among={compared} />
                 )
               }
             />

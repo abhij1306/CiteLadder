@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { ProviderError } from '../providers/errors.ts';
 import { providerSettings } from '../providers/config.ts';
 import {
+  ChargedFailure,
   dataforseoClient,
   envelopeStatusError,
   reportedCost,
@@ -63,16 +64,19 @@ export async function sendLive(
   return receipt(record(await client.call(target.endpoint, [payload])));
 }
 
+const unreadable = { code: 'parse_error', retryable: false };
+
 function receipt(body: Record<string, unknown>): ResearchResponse {
+  const { status_ok: ok } = policy.dataforseo.constants;
   const tasks = body.tasks;
-  if (body.status_code !== policy.dataforseo.constants.status_ok)
-    throw new ProviderError('parse_error');
-  if (!Array.isArray(tasks) || tasks.length !== 1) throw new ProviderError('parse_error');
+  if (body.status_code !== ok || !Array.isArray(tasks) || tasks.length !== 1)
+    throw new ChargedFailure(body, unreadable);
   const task = record(tasks[0]);
-  if (task.status_code !== policy.dataforseo.constants.status_ok)
-    throw typeof task.status_code === 'number'
-      ? envelopeStatusError(task.status_code)
-      : new ProviderError('parse_error');
+  if (task.status_code !== ok)
+    throw new ChargedFailure(
+      body,
+      typeof task.status_code === 'number' ? envelopeStatusError(task.status_code) : unreadable,
+    );
   const utf8Canonical = canonicalJson(body, false);
   const cost = reportedCost(task.cost) ?? reportedCost(body.cost);
   return {

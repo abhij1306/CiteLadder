@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 
+import { flagCommonWords } from '../analysis/common-words.ts';
 import { auditRuntime } from '../audits/config.ts';
 import { createAudits } from '../audits/creation.ts';
 import { estimateAudit } from '../audits/estimate.ts';
@@ -12,6 +13,8 @@ import type { ServiceConfig } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { ApiError } from '../errors.ts';
 import { interactiveSlots } from '../http/interactive-slots.ts';
+import type { StartOnce } from '../public-api/idempotency.ts';
+import { requireProject } from '../projects/access.ts';
 import { permission, type Authorized } from './permission.ts';
 
 export const AUDITS_RUN = permission({ capability: 'run', scope: 'audits:run' });
@@ -22,14 +25,13 @@ export async function createQueuedAudit(
   db: Database,
   config: ServiceConfig,
   actor: Runner,
-  input: z.output<typeof auditInput>,
+  request: Readonly<{ input: z.output<typeof auditInput>; once: StartOnce }>,
 ) {
-  const ids = await createAudits(
-    db,
-    actor.workspaceId,
-    auditInput.parse(input),
-    {},
-    auditRuntime(config.settings),
+  const input = auditInput.parse(request.input);
+  await requireProject(db, { workspaceId: actor.workspaceId, projectId: input.project_id });
+  await flagCommonWords(db, { workspaceId: actor.workspaceId, projectId: input.project_id });
+  const ids = await request.once((trx) =>
+    createAudits(trx, actor.workspaceId, input, {}, auditRuntime(config.settings)),
   );
   return readAudits(db, actor.workspaceId, ids);
 }
@@ -41,7 +43,7 @@ export async function runAudit(
   auditId: string,
 ) {
   await readAudit(db, actor.workspaceId, auditId);
-  await interactiveSlots.run((stopping) =>
+  await interactiveSlots.run(actor, (stopping) =>
     executeInteractiveAudit(db, config, actor.workspaceId, auditId, stopping),
   );
   return readAudit(db, actor.workspaceId, auditId);

@@ -4,7 +4,7 @@ import { createApp } from '../src/app.ts';
 import {
   createConnection,
   getConnection,
-  provisionRoutes,
+  listConnections,
   updateConnection,
   deleteConnection,
   approvedEndpoint,
@@ -123,7 +123,7 @@ describe('provider credential custody', () => {
     ).rejects.toMatchObject({ status: 400 });
   });
 
-  it('stores only encrypted credentials, preserves disabled capabilities on explicit rollout, and isolates workspaces', async () => {
+  it('stores only encrypted credentials, preserves disabled capabilities when routes are set again, and isolates workspaces', async () => {
     const response = await create({
       transport_provider: 'dataforseo',
       api_key: '',
@@ -147,7 +147,17 @@ describe('provider credential custody', () => {
       .where('connection_id', '=', response.id)
       .where('logical_engine', '=', 'gemini_consumer')
       .execute();
-    const updated = await provisionRoutes(db, workspace, response.id);
+    const setRoutes = (owner: string) =>
+      updateConnection(
+        db,
+        owner,
+        actor,
+        response.id,
+        updateConnectionInput.parse({ routes: [] }),
+        key,
+        settings,
+      );
+    const updated = await setRoutes(workspace);
     expect(updated.routes.find((route) => route.logical_engine === 'chatgpt_search')?.active).toBe(
       false,
     );
@@ -155,9 +165,8 @@ describe('provider credential custody', () => {
     expect((await getConnection(db, workspace, response.id)).api_key_encrypted).toBe(
       row.api_key_encrypted,
     );
-    await expect(provisionRoutes(db, randomUUID(), response.id)).rejects.toMatchObject({
-      status: 404,
-    });
+    const stranger = await fixtures.ownedWorkspace(await fixtures.user());
+    await expect(setRoutes(stranger)).rejects.toThrow('Provider connection not found');
     await expect(
       updateConnection(
         db,
@@ -235,7 +244,11 @@ describe('provider credential custody', () => {
     }));
     expect(result).toMatchObject({ status: 'failed', error_code: expected });
   });
-  it('DataForSEO tests only credential liveness and honors body-level auth failures', async () => {
+  it.each([
+    [40100, 'auth_failure'],
+    [40202, 'rate_limit'],
+    [50000, 'server_error'],
+  ])('DataForSEO tests liveness for free and reads body code %i as %s', async (code, expected) => {
     const row = await create({
       transport_provider: 'dataforseo',
       api_key: '',
@@ -246,9 +259,9 @@ describe('provider credential custody', () => {
     const result = await probeConnection(db, workspace, row.id, key, settings, async (request) => {
       expect(request.url).toBe('https://api.dataforseo.com/v3/appendix/user_data');
       expect(request.body).toBeUndefined();
-      return { status: 200, body: { status_code: 40100, status_message: 'raw-secret-echo' } };
+      return { status: 200, body: { status_code: code, status_message: 'raw-secret-echo' } };
     });
-    expect(result).toMatchObject({ status: 'failed', error_code: 'auth_failure' });
+    expect(result).toMatchObject({ status: 'failed', error_code: expected });
     expect(result.detail).not.toContain('raw-secret-echo');
   });
 
@@ -414,6 +427,43 @@ describe('provider credential custody', () => {
     expect(
       (await request(token, 'DELETE', `/api/v1/provider-connections/${foreign.id}`)).status,
     ).toBe(404);
+  });
+
+  it('bounds a credential and the connections one workspace holds, and lists them without secrets', async () => {
+    const holder = await fixtures.ownedWorkspace(await fixtures.user());
+    const input = { transport_provider: 'openai', routes: [{ logical_engine: 'chatgpt' }] };
+    expect(createConnectionInput.safeParse({ ...input, api_key: 'k'.repeat(4096) }).success).toBe(
+      true,
+    );
+    expect(createConnectionInput.safeParse({ ...input, api_key: 'k'.repeat(4097) }).success).toBe(
+      false,
+    );
+    expect(updateConnectionInput.safeParse({ api_key: 'k'.repeat(4097) }).success).toBe(false);
+    const add = () =>
+      createConnection(
+        db,
+        holder,
+        actor,
+        createConnectionInput.parse({ ...input, api_key: 'test-key' }),
+        key,
+        settings,
+      );
+    const first = await add();
+    const template = await getConnection(db, holder, first.id);
+    await db
+      .insertInto('provider_connections')
+      .values(Array.from({ length: 98 }, () => ({ ...template, id: randomUUID() })))
+      .execute();
+    const last = await add();
+    await expect(add()).rejects.toMatchObject({ status: 409 });
+    const listed = await listConnections(db, holder);
+    expect(listed).toHaveLength(100);
+    expect(listed[0]).toMatchObject({
+      id: last.id,
+      api_key_set: true,
+      routes: [{ logical_engine: 'chatgpt', transport_provider: 'openai' }],
+    });
+    expect(JSON.stringify(listed)).not.toContain(template.api_key_encrypted);
   });
 
   it('deletes capacity buckets in the same transaction as the connection', async () => {

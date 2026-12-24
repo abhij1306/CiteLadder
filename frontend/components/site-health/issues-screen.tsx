@@ -12,7 +12,7 @@ import { dashboardRunNotice } from '@/lib/site-health/run-notice';
 import { CRAWL_STATES, crawlDisplayStatus } from '@/lib/site-health/status';
 import { httpErrorStatus } from '@/lib/api/errors';
 import { useProjectScope } from '@/lib/project/active-project-scope';
-import { Notice, readErrorProps } from '@/components/ui/notice';
+import { StaleNotice } from '@/components/ui/retained-read';
 import { READ_FAILED, StateBlock } from '@/components/ui/state-block';
 import { IssuesPageLoading } from '@/components/site-health/issues-summary-loading';
 
@@ -76,35 +76,10 @@ function IssuesLoadedRegion({
   dashboard: UseQueryResult<SiteHealthDashboard, Error>;
 }>) {
   const crawl = dashboard.data?.crawl ?? null;
-  if (dashboard.isError) {
-    return crawl ? (
-      <IssuesCatalog
-        workspaceId={workspaceId}
-        projectId={projectId}
-        crawlId={crawl.id}
-        notice={
-          <Notice
-            kind="read"
-            {...readErrorProps(dashboard)}
-            fallback={READ_FAILED}
-            title="Could not refresh the latest Site health crawl"
-          />
-        }
-      />
-    ) : (
-      <ReportPage>
-        <StateBlock
-          kind="error"
-          {...readErrorProps(dashboard)}
-          fallback={READ_FAILED}
-          title="Could not refresh the latest Site health crawl"
-        />
-      </ReportPage>
-    );
-  }
   if (!crawl) {
     return (
       <ReportPage>
+        <StaleNotice read={dashboard} subject="the latest Site health crawl" />
         <StateBlock
           kind="empty"
           icon={ICONS.issues}
@@ -123,15 +98,25 @@ function IssuesLoadedRegion({
       workspaceId={workspaceId}
       projectId={projectId}
       crawlId={crawl.id}
-      notice={<IssuesRunNotice crawl={crawl} />}
+      notice={
+        dashboard.isError ? (
+          <StaleNotice read={dashboard} subject="the latest Site health crawl" />
+        ) : (
+          <IssuesRunNotice crawl={crawl} />
+        )
+      }
     />
   );
 }
 
 function IssuesRunNotice({ crawl }: Readonly<{ crawl: SiteCrawl }>) {
-  const message = CRAWL_STATES[crawlDisplayStatus(crawl)].active
-    ? 'Crawl in progress. Issues update in batches as pages are analyzed.'
-    : dashboardRunNotice(crawl)?.message;
-  if (!message) return null;
-  return <CrawlRunNotice crawl={crawl} message={message} />;
+  if (CRAWL_STATES[crawlDisplayStatus(crawl)].active)
+    return (
+      <CrawlRunNotice
+        crawl={crawl}
+        message="Crawl in progress. Issues update in batches as pages are analyzed."
+      />
+    );
+  const notice = dashboardRunNotice(crawl);
+  return notice && <CrawlRunNotice crawl={crawl} message={notice.message} tone={notice.tone} />;
 }

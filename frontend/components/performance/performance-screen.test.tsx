@@ -17,7 +17,6 @@ import { makeProject } from '@/test/fixtures/project';
 import { mswServer } from '@/test/msw-server';
 import { projectScope, renderWithProviders } from '@/test/render';
 import type { PerformanceDashboard } from '@/lib/api/performance';
-import { useRangeProjection } from './use-range-projection';
 
 const WORKSPACE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const PROJECT = '11111111-1111-4111-8111-111111111111';
@@ -85,7 +84,13 @@ function dashboard(overrides: Record<string, unknown> = {}) {
       series: emptySeries,
     },
     comparison: null,
-    coverage: { earliest_date: null, latest_date: null, covered_days: 0, analytics_quality: {} },
+    coverage: {
+      earliest_date: null,
+      latest_date: null,
+      covered_days: 0,
+      analytics_quality: {},
+      oversized_window: null,
+    },
     dimension_counts: dimensionCounts,
     unavailable_dimensions: ['search_appearance'],
     formula_version: 'traffic-formula-1',
@@ -135,66 +140,6 @@ afterEach(() => {
 afterAll(() => mswServer.close());
 
 describe('PerformanceScreen evidence states', () => {
-  it.each(['window', 'project'])(
-    'ignores a late range response after the selected %s changes',
-    async (change) => {
-      let release!: () => void;
-      const pending = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let enqueued = 0;
-      const polled: string[] = [];
-      const latestTask = '33333333-3333-4333-8333-333333333334';
-      const nextProject = change === 'project' ? '11111111-1111-4111-8111-111111111112' : PROJECT;
-      mswServer.use(
-        http.post('/api/v1/projects/:projectId/performance/range', async ({ request }) => {
-          const index = ++enqueued;
-          const params = new URL(request.url).searchParams;
-          if (index === 1) await pending;
-          return HttpResponse.json({
-            task_id: index === 1 ? TASK : latestTask,
-            status: 'queued',
-            window_start: params.get('from'),
-            window_end: params.get('to'),
-          });
-        }),
-        http.get('/api/v1/projects/:projectId/performance/range/:taskId', ({ params }) => {
-          polled.push(String(params.taskId));
-          return HttpResponse.json({
-            task_id: params.taskId,
-            status: 'running',
-            window_start: '2026-08-02',
-            window_end: '2026-08-28',
-          });
-        }),
-      );
-      function Harness({
-        scope,
-        from,
-      }: {
-        scope: Parameters<typeof useRangeProjection>[0];
-        from: string;
-      }) {
-        const data = dashboard({
-          selected: { ...measuredWindow(emptyTotals), snapshot_id: null, window_start: from },
-        }) as PerformanceDashboard;
-        const { projecting } = useRangeProjection(scope, data);
-        return <output>{projecting ? 'Projecting' : 'Idle'}</output>;
-      }
-      const { rerender, queryClient } = renderWithProviders(
-        <Harness scope={{ workspaceId: WORKSPACE, projectId: PROJECT }} from="2026-08-01" />,
-      );
-      await waitFor(() => expect(enqueued).toBe(1));
-      rerender(
-        <Harness scope={{ workspaceId: WORKSPACE, projectId: nextProject }} from="2026-08-02" />,
-      );
-      await waitFor(() => expect(polled).toContain(latestTask));
-      release();
-      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
-      expect(polled).not.toContain(TASK);
-      expect(screen.getByText('Projecting')).toBeVisible();
-    },
-  );
   it('starts readiness alongside the dashboard and presents one settled first-use state', async () => {
     let release!: () => void;
     const pending = new Promise<void>((resolve) => {
@@ -259,6 +204,28 @@ describe('PerformanceScreen evidence states', () => {
     renderPerformance();
     expect(await screen.findByText('Data through Aug 28, 2026')).toBeVisible();
     expect(screen.getByTestId('sync-now-button')).toBeInTheDocument();
+  });
+
+  it('keeps the date range controls when a newly chosen range cannot be read', async () => {
+    mswServer.use(
+      http.get(`/api/v1/projects/${PROJECT}/performance`, ({ request }) =>
+        new URL(request.url).searchParams.get('range') === 'week'
+          ? HttpResponse.json({ error: { message: 'Down' } }, { status: 503 })
+          : HttpResponse.json(
+              dashboard({ selected: measuredWindow({ ...emptyTotals, clicks: 4321 }) }),
+            ),
+      ),
+    );
+    const { queryClient } = renderPerformance();
+    queryClient.setDefaultOptions({ queries: { retry: false } });
+    const user = userEvent.setup();
+    const range = await screen.findByRole('radiogroup', { name: 'Date range' });
+    await user.click(within(range).getByRole('radio', { name: 'Last 7 days' }));
+    expect(await screen.findByText("Couldn't load performance data")).toBeVisible();
+    expect(screen.queryByText('4,321')).toBeNull();
+
+    await user.click(screen.getByRole('radio', { name: 'Last 28 days' }));
+    expect(await screen.findByText('4,321')).toBeVisible();
   });
 
   it('disables Sync now only when the connections read answered with none', async () => {
@@ -340,6 +307,32 @@ describe('PerformanceScreen evidence states', () => {
     expect(await screen.findByText('Data through Aug 28, 2026')).toBeVisible();
     expect(screen.queryByText('Aug 1, 2026 – Aug 28, 2026 · 28 days')).toBeNull();
     expect(screen.queryByTestId('performance-status')).toBeNull();
+  });
+
+  it('says why the latest import is missing from a range that is too large', async () => {
+    mswServer.use(
+      http.get(`/api/v1/projects/${PROJECT}/performance`, () =>
+        HttpResponse.json(
+          dashboard({
+            selected: measuredWindow({ ...emptyTotals, clicks: 4, impressions: 90 }),
+            coverage: {
+              earliest_date: '2026-08-01',
+              latest_date: '2026-08-28',
+              covered_days: 28,
+              oversized_window: { start: '2026-08-01', end: '2026-08-29' },
+            },
+          }),
+        ),
+      ),
+      http.get(`/api/v1/projects/${PROJECT}/performance/table`, ({ request }) =>
+        HttpResponse.json(tablePage(new URL(request.url).searchParams.get('dimension')!)),
+      ),
+    );
+
+    renderPerformance();
+    expect(await screen.findByTestId('performance-status')).toHaveTextContent(
+      'Aug 1, 2026 to Aug 29, 2026 has too many distinct pages and queries',
+    );
   });
 
   it('shows no metric or table scaffolding before the first import', async () => {

@@ -29,11 +29,10 @@ import {
   projectWebsiteRoot,
   type CrawlAdmission,
 } from './planner-policy.ts';
-import { fillTrackedSet, lockTrackedSet } from './tracked-set.ts';
+import { fillTrackedSet, limitedByAllowance, lockTrackedSet } from './tracked-set.ts';
 import { pageRerunSql } from './page-rerun.ts';
 import { inventoryCrawlIds } from './reads/crawl.ts';
-import { recordCrawlEvent } from './site-task.ts';
-import type { Crawl } from './site-task.ts';
+import { mergeCrawlConfiguration, recordCrawlEvent, type Crawl } from './site-task.ts';
 import { classifyUrlAdmission } from './url-admission.ts';
 import { canonicalIdentity } from './url-identity.ts';
 
@@ -153,19 +152,27 @@ async function seedMonitored(db: Database, crawl: Crawl) {
   let free = Math.max(0, Number(record(crawl.configuration).requested_page_limit) - held.size);
   const seeded: typeof rows = [];
   let boundary: (typeof rows)[number] | undefined;
+  let leftOut = 0;
   for (const url of rows) {
     if (!classifyUrlAdmission(url.normalized_url, crawlScope(crawl)).accepted) continue;
     if (held.has(url.url_hash)) seeded.push(url);
     else if (free > 0) {
       seeded.push(url);
       free -= 1;
-    } else boundary ??= url;
+    } else {
+      boundary ??= url;
+      leftOut += 1;
+    }
   }
+  if (leftOut && limitedByAllowance(crawl))
+    await mergeCrawlConfiguration(db, crawl, { allowance_left_out: leftOut });
   await insertObservations(
     db,
     crawl,
     [...seeded, ...(boundary ? [boundary] : [])].map((url) => seedObservation(url)),
   );
+  const stagger = Number(crawlSetting('monitored_seed_stagger_seconds'));
+  const longestDelay = Number(crawlSetting('monitored_seed_stagger_max_seconds'));
   await enqueueAnalyses(
     db,
     crawl,
@@ -173,10 +180,7 @@ async function seedMonitored(db: Database, crawl: Crawl) {
       url: url.normalized_url,
       siteUrlId: url.id,
       position,
-      delay: Math.min(
-        position * Number(crawlSetting('monitored_seed_stagger_seconds')),
-        Number(crawlSetting('monitored_seed_stagger_max_seconds')),
-      ),
+      delay: Math.min(position * stagger, longestDelay),
     })),
   );
 }
@@ -310,6 +314,7 @@ export async function createCrawl(db: Database, workspaceId: string, request: Cr
     .select('website_url')
     .where('workspace_id', '=', workspaceId)
     .where('id', '=', request.project_id)
+    .where('deletion_requested_at', 'is', null)
     .forNoKeyUpdate()
     .executeTakeFirst();
   if (!project) throw notFound('Project');
@@ -436,19 +441,4 @@ export async function createPageRerunCrawl(
     urls.map((url) => url.id),
   );
   return crawl;
-}
-
-export async function mergeCrawlConfiguration(
-  db: Database,
-  crawl: Pick<Crawl, 'id' | 'workspace_id'>,
-  patch: Record<string, string>,
-) {
-  await db
-    .updateTable('site_crawls')
-    .set({
-      configuration: sql`coalesce(configuration, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
-    })
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('id', '=', crawl.id)
-    .execute();
 }

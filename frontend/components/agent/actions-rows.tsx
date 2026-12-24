@@ -16,16 +16,20 @@ import { approachLabel, familyLabel, IMPACT_LABEL, targetKindLabel } from '@/lib
 import { actionsQueries, type Action, type ActionStatus } from '@/lib/api/actions';
 import { ACTIONS_GROUPING_PAGE_SIZE } from '@/lib/config/agent';
 import { formatCount, pluralCount } from '@/lib/format';
+import { useWorkspaceCapability } from '@/lib/project/project-context';
 import { firstSentence } from '@/lib/site-health/issues';
 
 import { useActionsPageContext } from './actions-page-context';
 
 const ACTION_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'select', label: 'Select', hideLabel: true, width: 'control' },
   { key: 'action', label: 'Action', kind: 'identity' },
   { key: 'scope', label: 'Scope', width: 'category', priority: 'low' },
   { key: 'impact', label: 'Impact', width: 'status' },
   { key: 'source', label: 'Source', width: 'name', priority: 'low' },
+];
+const SELECTABLE_COLUMNS: readonly DataTableColumn[] = [
+  { key: 'select', label: 'Select', hideLabel: true, width: 'control' },
+  ...ACTION_COLUMNS,
 ];
 
 const SCOPE_BY_KIND: Readonly<Record<string, string>> = {
@@ -73,6 +77,7 @@ export function GroupingRows({
   grouping,
 }: Readonly<{ refOf: GroupingRef; grouping: TreeGrouping }>) {
   const { scope, view } = useActionsPageContext();
+  const mayWrite = useWorkspaceCapability('write');
   const [more, setMore] = useState(false);
   const cursor = grouping.next_cursor;
   const extra = useInfiniteQuery({
@@ -97,7 +102,7 @@ export function GroupingRows({
   return (
     <DataTable
       label={pluralCount(grouping.count, 'action')}
-      columns={ACTION_COLUMNS}
+      columns={mayWrite ? SELECTABLE_COLUMNS : ACTION_COLUMNS}
       footer={
         rest > 0 && cursor !== null && !exhausted ? (
           <WorkRowsMore onClick={showMore} disabled={extra.isFetching}>
@@ -109,13 +114,17 @@ export function GroupingRows({
       }
     >
       {rows.map((action) => (
-        <ActionRow key={action.id} action={action} refOf={refOf} />
+        <ActionRow key={action.id} action={action} refOf={refOf} selectable={mayWrite} />
       ))}
     </DataTable>
   );
 }
 
-function ActionRow({ action, refOf }: Readonly<{ action: Action; refOf: GroupingRef }>) {
+function ActionRow({
+  action,
+  refOf,
+  selectable,
+}: Readonly<{ action: Action; refOf: GroupingRef; selectable: boolean }>) {
   const { selection } = useActionsPageContext();
   const navigate = useNavigate();
   const projectHref = useProjectHref();
@@ -132,12 +141,14 @@ function ActionRow({ action, refOf }: Readonly<{ action: Action; refOf: Grouping
     .join(' · ');
   return (
     <TableRow onOpen={() => void navigate(projectHref(href))}>
-      <TableSelectCell
-        label={`Select ${title}`}
-        checked={whole || selection.hasRow(action.id)}
-        disabled={whole}
-        onCheckedChange={() => selection.toggleRow(action.id, refOf)}
-      />
+      {selectable ? (
+        <TableSelectCell
+          label={`Select ${title}`}
+          checked={whole || selection.hasRow(action.id)}
+          disabled={whole}
+          onCheckedChange={() => selection.toggleRow(action.id, refOf)}
+        />
+      ) : null}
       <TableCell>
         <ClampText box="cell-title">
           <TextLink href={href} underline="hover" truncate box="fill-phone">

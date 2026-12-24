@@ -258,6 +258,59 @@ describe('page-purpose regression boundaries', () => {
     );
   });
 
+  it('counts a visible price as the offer whether or not the page sells the product now', () => {
+    const { rules } = inspect(
+      `<main><h1>Widget</h1><p>$14.00</p><button>Notify me</button><p>${prose}</p></main>`,
+      '/products/widget',
+    );
+    const answer = rules.get('aeo.product_answer_facts')!;
+    expect(answer.evidence.atoms).toContainEqual(
+      expect.objectContaining({ name: 'offer', outcome: 'satisfied' }),
+    );
+    expect(answer.evidence).toMatchObject({ public_sale: false, currency_observed: true });
+  });
+
+  it.each([
+    ['/tops-%26-bras/a', '/tops-&-bras/a', 'satisfied'],
+    ['/tops%2Fbras', '/tops/bras', 'missing'],
+  ])('compares the sitemap URL %s with the canonical %s as %s', (path, canonical, outcome) => {
+    const { rules } = inspect(
+      `<link rel='canonical' href='${canonical}'><main><h1>Tops</h1><p>${prose}</p></main>`,
+      path,
+      'category',
+    );
+    expect(rules.get('technical.sitemap_canonical')!.outcome).toBe(outcome);
+  });
+
+  it('keeps a collection its sitemap and path agree on over a quick-buy box, not over one Product with a price', () => {
+    const quickBuy = `<h1>Carbon</h1><p>${prose}</p><form action='/cart/add'><select name='size' aria-label='Size'><option>S</option><option>M</option></select><button>Add to cart</button></form>`;
+    const product = `<script type='application/ld+json'>${JSON.stringify({
+      '@type': 'Product',
+      name: 'Carbon',
+      offers: { '@type': 'Offer', price: '40', priceCurrency: 'USD' },
+    })}</script>`;
+    const kindOf = (html: string, path: string, kind: string | null) =>
+      inspect(`<main>${html}</main>`, path, kind).result.assessment.page_kind;
+    expect(kindOf(quickBuy, '/collections/carbon', 'category')).toBe('category');
+    expect(kindOf(product + quickBuy, '/collections/carbon', 'category')).toBe('product');
+    expect(kindOf(quickBuy, '/collections/carbon', null)).toBe('product');
+    expect(kindOf(quickBuy, '/products/carbon', 'product')).toBe('product');
+  });
+
+  it.each([
+    ['/pages/privacy-policy', '/cart', 'trust_policy'],
+    ['/pages/about-us', '/en/basket/', 'about_contact'],
+    ['/pages/about-us', 'basket?step=1', 'about_contact'],
+    ['/pages/about-us', '/cart/add', 'product'],
+  ])('reads %s with a form to %s as %s', (path, action, kind) => {
+    const { result } = inspect(
+      `<main><h1>Our shop</h1><p>${prose}</p><div data-sku='S1'></div>
+        <form action='${action}' method='post'><button>Go</button></form></main>`,
+      path,
+    );
+    expect(result.assessment.page_kind).toBe(kind);
+  });
+
   it('reads item labels and targets from the bound collection without assuming product URL names', () => {
     const { facts, rules } = inspect(
       `<main><h1>Teapots</h1><section><p role='status'>9 results</p>${grid('minimalist-teapot')}</section></main>`,

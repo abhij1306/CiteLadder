@@ -1,6 +1,7 @@
 import type { CitedDomain } from '@citeladder/contracts/visibility';
 import { sql } from 'kysely';
 
+import { citedDomain } from '../analysis/unresolved-sources.ts';
 import type { Database } from '../db/database.ts';
 import { groupBy } from '../lists.ts';
 import { compareText } from '../text-order.ts';
@@ -17,8 +18,9 @@ async function citedDomains(
   query: { auditIds: readonly string[]; cohort: string },
 ): Promise<Map<string, CitedDomain[]>> {
   if (!query.auditIds.length) return new Map();
+  const domain = citedDomain('citation');
   const { rows } = await sql<DomainRow>`
-    select answer.audit_id, answer.prompt_index, citation.domain,
+    select answer.audit_id, answer.prompt_index, ${domain} as domain,
       count(*)::int as citations, bool_or(citation.is_owned) as owned
     from response_analyses answer
     join citations citation on citation.analysis_id = answer.id
@@ -26,8 +28,8 @@ async function citedDomains(
     where answer.workspace_id = ${scope.workspaceId}
       and answer.audit_id in (${sql.join(query.auditIds)})
       and answer.cohort in (${sql.join([...selectedCohorts(query.cohort)])})
-      and citation.domain <> ''
-    group by answer.audit_id, answer.prompt_index, citation.domain`.execute(db);
+      and ${domain} <> ''
+    group by answer.audit_id, answer.prompt_index, 3`.execute(db);
   const found = new Map<string, CitedDomain[]>();
   for (const [key, domains] of groupBy(rows, (row) => rowKey(row.audit_id, row.prompt_index)))
     found.set(

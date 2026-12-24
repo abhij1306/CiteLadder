@@ -34,6 +34,11 @@ export const visibilityTrendEventSchema = z.discriminatedUnion('kind', [
 
 export const visibilityTrendPointSchema = responseObject({
   audit_id: uuid().nullable(),
+  created_at: z
+    .string()
+    .nullable()
+    .optional()
+    .describe('When the run was launched; null when the point pools several runs.'),
   completed_at: z.string(),
   logical_engine: z.string().nullable(),
   visibility_score: z.number().nullable(),

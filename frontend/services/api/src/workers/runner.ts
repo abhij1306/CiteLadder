@@ -3,10 +3,21 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
 import type { ServiceConfig } from '../config.ts';
 import { poolOptions } from '../db/database.ts';
-import { isTransientDatabaseError } from '../db/errors.ts';
+import {
+  isConnectionInterrupted,
+  isPoolExhausted,
+  isRetryableContention,
+  isTransientDatabaseError,
+} from '../db/errors.ts';
+import { jittered, throughInterruption } from '../db/interruptions.ts';
 import type { PeersDue } from './site-health-worker.ts';
-import { getLogger } from '../logging.ts';
-import { DRAIN_LOCK, runnerLanes } from '../config/execution.ts';
+import { failureFacts, getLogger } from '../logging.ts';
+import {
+  DRAIN_LOCK,
+  periodicPhases,
+  runnerDatabaseWait,
+  runnerLanes,
+} from '../config/execution.ts';
 
 export type RunnerLane = {
   name: string;
@@ -15,6 +26,7 @@ export type RunnerLane = {
   group?: string;
   solo?: true;
   lead?: true;
+  refills?: true;
   upkeepMs?: number;
 };
 const YIELD: PeersDue = () => Promise.resolve(true);
@@ -40,6 +52,7 @@ export async function nextDueDelay(
       if (due && (earliest === null || due.getTime() < earliest)) earliest = due.getTime();
     } catch (error) {
       getLogger('workers.runner').exception('runner_next_due_failed', error, { lane: lane.name });
+      if (isConnectionInterrupted(error) || isPoolExhausted(error)) break;
     }
   }
   return earliest === null ? null : Math.max(0, earliest - wallClock());
@@ -61,6 +74,7 @@ export class LaneFailures extends AggregateError {
 }
 
 type Pause = (ms: number, signal: AbortSignal) => Promise<unknown>;
+const pauseFor: Pause = (ms, signal) => sleep(ms, undefined, { signal }).catch(() => undefined);
 type LaneState = {
   lane: RunnerLane;
   phase: 'ready' | 'running' | 'idle' | 'failed';
@@ -118,7 +132,8 @@ class LaneTurns {
       state.started = this.#starts++;
       state.ranAt = this.#now();
       state.seen = this.#progress;
-      this.running.set(state, settle(state, this.#canAdmit, this.#peersDue(state)));
+      const canAdmit = state.lane.refills ? this.#canStart : this.#canAdmit;
+      this.running.set(state, settle(state, canAdmit, this.#peersDue(state)));
     }
   }
   #peersDue(state: LaneState): PeersDue {
@@ -173,7 +188,7 @@ class LaneTurns {
       state.failures++;
       if (retriable(settled.error, state.failures)) {
         state.phase = 'idle';
-        state.retryAt = this.#now() + laneRetryDelay(state.failures);
+        state.retryAt = this.#now() + jittered(laneRetryDelay(state.failures));
         getLogger('workers.runner').warning('runner_lane_transient_failure', {
           lane: state.lane.name,
           failures: state.failures,
@@ -275,8 +290,7 @@ export async function drainLanes(lanes: readonly RunnerLane[], options: DrainOpt
   const hasRoom = memoryRoom(options.rss ?? (() => process.memoryUsage.rss()));
   const canAdmit = () => !options.signal.aborted && now() < options.deadline;
   const canStart = () => canAdmit() && hasRoom();
-  const pause: Pause =
-    options.pause ?? ((ms, signal) => sleep(ms, undefined, { signal }).catch(() => undefined));
+  const pause = options.pause ?? pauseFor;
   const pollMs = options.idlePollMs ?? runnerLanes.idlePollMs;
   const solo = await runSolo(
     lanes.filter((lane) => lane.solo),
@@ -363,6 +377,46 @@ export function idlePause(wait: number | null, remaining: number, pollMs: number
 
 export type Exclusive = (drain: (signal: AbortSignal) => Promise<number>) => Promise<number>;
 
+type DrainLock = { client: pg.Client; lost: AbortSignal };
+
+const logLost = (event: string) => (error: unknown) =>
+  getLogger('workers.runner').exception(event, error);
+
+async function takeDrainLock(
+  config: ServiceConfig,
+  waiting: () => boolean,
+  signal: AbortSignal,
+): Promise<DrainLock | null> {
+  const client = new pg.Client(poolOptions(config));
+  const lost = new AbortController();
+  let held = false;
+  client.on('error', (error: unknown) => {
+    lost.abort();
+    if (held) logLost('runner_drain_lock_lost')(error);
+  });
+  try {
+    await client.connect();
+    for (;;) {
+      const { rows } = await client.query<{ locked: boolean }>( // NOSONAR
+        'select pg_try_advisory_lock(hashtextextended($1, 0)) as locked',
+        [DRAIN_LOCK],
+      );
+      if (rows[0]?.locked) {
+        held = true;
+        return { client, lost: lost.signal };
+      }
+      if (!waiting()) {
+        getLogger('workers.runner').info('runner_drain_active_elsewhere');
+        return null;
+      }
+      const pause = sleep(config.execution.drainLockPollMs, undefined, { signal });
+      await pause.catch(() => undefined); // NOSONAR
+    }
+  } finally {
+    if (!held) await client.end().catch(() => undefined);
+  }
+}
+
 export function exclusiveDrain(
   config: ServiceConfig,
   options: Pick<DrainOptions, 'signal' | 'deadline' | 'now'>,
@@ -370,63 +424,43 @@ export function exclusiveDrain(
 ): Exclusive {
   const now = options.now ?? (() => performance.now());
   return async (drain) => {
-    const lock = new pg.Client(poolOptions(config));
-    const logger = getLogger('workers.runner');
-    const lost = (event: string) => (error: unknown) => logger.exception(event, error);
-    const lockLost = new AbortController();
-    lock.on('error', (error: unknown) => {
-      lockLost.abort();
-      lost('runner_drain_lock_lost')(error);
-    });
+    const { signal } = options;
+    const lock = await throughInterruption(
+      () => {
+        const until = Math.min(now() + waitMs, options.deadline);
+        return takeDrainLock(config, () => !signal.aborted && now() < until, signal);
+      },
+      {
+        signal,
+        passes: isTransientDatabaseError,
+        budgetMs: Math.min(runnerDatabaseWait.budgetMs, options.deadline - now()),
+        maxDelayMs: runnerDatabaseWait.maxDelayMs,
+      },
+    );
+    if (!lock) return 0;
     try {
-      await lock.connect();
-      const until = Math.min(now() + waitMs, options.deadline);
-      for (;;) {
-        const { rows } = await lock.query<{ locked: boolean }>( // NOSONAR
-          'select pg_try_advisory_lock(hashtextextended($1, 0)) as locked',
-          [DRAIN_LOCK],
-        );
-        if (rows[0]?.locked) {
-          break;
-        }
-        if (options.signal.aborted || now() >= until) {
-          logger.info('runner_drain_active_elsewhere');
-          return 0;
-        }
-        const pause = sleep(config.execution.drainLockPollMs, undefined, options);
-        await pause.catch(() => undefined); // NOSONAR
-      }
-      try {
-        return await drain(AbortSignal.any([options.signal, lockLost.signal]));
-      } finally {
-        await lock
-          .query('select pg_advisory_unlock(hashtextextended($1, 0))', [DRAIN_LOCK])
-          .catch(lost('runner_drain_unlock_failed'));
-      }
+      return await drain(AbortSignal.any([signal, lock.lost]));
     } finally {
-      await lock.end().catch(() => undefined);
+      await lock.client
+        .query('select pg_advisory_unlock(hashtextextended($1, 0))', [DRAIN_LOCK])
+        .catch(logLost('runner_drain_unlock_failed'));
+      await lock.client.end().catch(() => undefined);
     }
   };
 }
 
-export async function runPeriodic(
-  periodic: readonly RunnerLane[],
-  options: Pick<DrainOptions, 'signal' | 'deadline' | 'now'>,
-): Promise<unknown[]> {
-  const failures: unknown[] = [];
+type PhaseFailure = { phase: string; error: unknown };
+type PhaseOptions = Pick<DrainOptions, 'signal' | 'deadline' | 'now' | 'pause'>;
+type PeriodicReport = { failures: PhaseFailure[]; unfinished: string[] };
+type PhaseOutcome = PhaseFailure | 'settled' | 'overran';
+
+function startPhase(phase: RunnerLane, canAdmit: () => boolean): Promise<PhaseFailure | null> {
   const logger = getLogger('workers.runner');
-  const now = options.now ?? (() => performance.now());
-  const canAdmit = () => !options.signal.aborted && now() < options.deadline;
-  for (const phase of periodic) {
-    if (options.signal.aborted || now() >= options.deadline) break;
-    if (pendingPhases.has(phase)) {
-      logger.warning('tick_phase_still_running', { phase: phase.name });
-      continue;
-    }
-    const started = performance.now();
-    const running = Promise.resolve().then(() => phase.run(canAdmit, YIELD));
-    pendingPhases.add(phase);
-    const settled = running.then(
+  const started = performance.now();
+  pendingPhases.add(phase);
+  const settled = Promise.resolve()
+    .then(() => phase.run(canAdmit, YIELD))
+    .then(
       () => {
         logger.info('tick_phase_completed', {
           phase: phase.name,
@@ -435,23 +469,85 @@ export async function runPeriodic(
         return null;
       },
       (error: unknown) => {
-        logger.exception('tick_phase_failed', error, { phase: phase.name });
-        return { error };
+        logger.error('tick_phase_failed', { phase: phase.name, ...failureFacts(error) });
+        return { phase: phase.name, error };
       },
     );
-    runningPhases.add(settled);
-    void settled.finally(() => {
-      pendingPhases.delete(phase);
-      runningPhases.delete(settled);
-    });
-    const outcome = await within(settled, options.deadline - now()); // NOSONAR
-    if (outcome === OVERRAN) {
-      logger.warning('tick_phase_overran', { phase: phase.name });
-      break;
+  runningPhases.add(settled);
+  void settled.finally(() => {
+    pendingPhases.delete(phase);
+    runningPhases.delete(settled);
+  });
+  return settled;
+}
+
+const passesOnRepeat = (error: unknown) =>
+  isConnectionInterrupted(error) || isRetryableContention(error);
+
+function phaseRunner(options: PhaseOptions) {
+  const now = options.now ?? (() => performance.now());
+  const pause = options.pause ?? pauseFor;
+  const canAdmit = () => !options.signal.aborted && now() < options.deadline;
+  let overruns = 0;
+  const admits = () => canAdmit() && overruns < periodicPhases.overrunLimit;
+  const run = async (phase: RunnerLane): Promise<PhaseOutcome> => {
+    const share = (options.deadline - now()) / 2;
+    const outcome = await within(startPhase(phase, canAdmit), share);
+    if (outcome !== OVERRAN) return outcome ?? 'settled';
+    getLogger('workers.runner').info('tick_phase_overran', { phase: phase.name });
+    overruns++;
+    return 'overran';
+  };
+  const repeatPhases = async (phases: readonly RunnerLane[]) => {
+    const healed = new Set<string>();
+    if (phases.length) await pause(jittered(periodicPhases.retryDelayMs), options.signal);
+    for (const phase of phases) {
+      if (!admits()) break;
+      if ((await run(phase)) === 'settled') healed.add(phase.name); // NOSONAR
     }
-    if (outcome) failures.push(outcome.error);
+    return healed;
+  };
+  return { admits, run, repeatPhases };
+}
+
+export async function runPeriodic(
+  periodic: readonly RunnerLane[],
+  options: PhaseOptions,
+): Promise<PeriodicReport> {
+  const { admits, run, repeatPhases } = phaseRunner(options);
+  const failures: PhaseFailure[] = [];
+  const unfinished = new Set(periodic.map((phase) => phase.name));
+  const repeats: RunnerLane[] = [];
+  for (const phase of periodic) {
+    if (!admits()) break;
+    if (pendingPhases.has(phase)) {
+      getLogger('workers.runner').info('tick_phase_still_running', { phase: phase.name });
+      continue;
+    }
+    const outcome = await run(phase); // NOSONAR
+    if (outcome === 'overran') continue;
+    unfinished.delete(phase.name);
+    if (outcome === 'settled') continue;
+    if (passesOnRepeat(outcome.error)) repeats.push(phase);
+    failures.push(outcome);
   }
-  return failures;
+  reportUnfinished(periodic, unfinished);
+  const report = { failures, unfinished: [...unfinished] };
+  const healed = admits() ? await repeatPhases(repeats) : new Set<string>();
+  return { ...report, failures: failures.filter((failure) => !healed.has(failure.phase)) };
+}
+
+const unfinishedTicks = new WeakMap<RunnerLane, number>();
+
+function reportUnfinished(periodic: readonly RunnerLane[], unfinished: ReadonlySet<string>) {
+  const logger = getLogger('workers.runner');
+  if (unfinished.size) logger.warning('tick_phases_unfinished', { phases: [...unfinished] });
+  for (const phase of periodic) {
+    const ticks = unfinished.has(phase.name) ? (unfinishedTicks.get(phase) ?? 0) + 1 : 0;
+    unfinishedTicks.set(phase, ticks);
+    if (ticks === periodicPhases.stuckTicks)
+      logger.error('tick_phase_stuck', { phase: phase.name, ticks });
+  }
 }
 
 const pendingPhases = new WeakSet<RunnerLane>();
@@ -481,7 +577,8 @@ export async function tickAndDrain(
   options: DrainOptions,
   exclusive: Exclusive = (drain) => drain(options.signal),
 ) {
-  const failures = await runPeriodic(owners.periodic, options);
+  const periodic = await runPeriodic(owners.periodic, options);
+  const failures = periodic.failures.map((failure) => failure.error);
   let tasks = 0;
   let failedLanes: ReadonlySet<string> = new Set();
   try {

@@ -1,5 +1,6 @@
 import { FigureStrip, type FigureSegment } from '@/components/ui/figure-strip';
 import type { CommandCenter, SiteHealthDashboard, Visibility } from '@citeladder/contracts';
+import { isActiveCrawl } from '@citeladder/contracts/site-health';
 import { formatCount, percentText, pluralCount } from '@/lib/format';
 import type { Read } from '@/lib/overview/channels';
 import { hostOf } from '@/lib/visibility/sources';
@@ -44,19 +45,23 @@ function citationsFigure({ data, visibility }: Inputs): FigureSegment {
   };
 }
 
+const isRunning = (dashboard: SiteHealthDashboard | null) =>
+  Boolean(dashboard?.crawl && isActiveCrawl(dashboard.crawl.status));
+
 function readinessFigure({ site }: Inputs): FigureSegment {
-  const summary = site.kind === 'loaded' ? site.data.score_summary : null;
+  const dashboard = site.kind === 'loaded' ? site.data : null;
+  const running = isRunning(dashboard);
+  const summary = (dashboard?.last_result ?? dashboard)?.score_summary ?? null;
   const score = summary?.aeo_readiness_score ?? null;
+  const source = running ? 'Crawl in progress' : 'Site health';
+  const neverCrawled = dashboard !== null && !running && !dashboard.crawl?.completed_at;
   return {
     key: 'readiness',
-    label: 'AI readiness',
+    label: 'AEO readiness',
     loading: loading(site),
     value: score === null ? null : String(Math.round(score)),
-    missingState:
-      site.kind === 'loaded' && site.data.crawl?.completed_at ? 'unavailable' : 'not_run',
-    sub: summary
-      ? `${pluralCount(summary.analyzed_count, 'page')} crawled · Site health`
-      : 'Site health',
+    missingState: neverCrawled ? 'not_run' : 'unavailable',
+    sub: summary ? `${pluralCount(summary.analyzed_count, 'page')} scored · ${source}` : source,
   };
 }
 

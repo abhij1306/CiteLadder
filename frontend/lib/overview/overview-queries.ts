@@ -56,12 +56,11 @@ function useAnalytics(
   if (sources.error) return { kind: 'failed' };
   if (sources.loading) return { kind: 'loading' };
   if (sources.steps.get('ga4')?.kind !== 'ready')
-    return { kind: 'loaded', data: { connected: false, visits: null, day: null } };
+    return { kind: 'loaded', data: { connected: false, volume: [] } };
   if (traffic.kind !== 'loaded') return traffic;
-  const latest = traffic.data.referrals.referral_volume.at(-1);
   return {
     kind: 'loaded',
-    data: { connected: true, visits: latest?.value ?? null, day: latest?.date ?? null },
+    data: { connected: true, volume: traffic.data.referrals.referral_volume },
   };
 }
 

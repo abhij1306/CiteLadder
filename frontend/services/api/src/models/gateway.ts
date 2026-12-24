@@ -8,6 +8,7 @@ import {
   chatCompletionsUrl,
   defaultTransport,
   ModelError,
+  readChatStream,
   modelJson,
   parseEndpoint,
   postModel,
@@ -68,6 +69,7 @@ const streamChunk = z.object({
     )
     .optional(),
   usage: z.record(z.string(), z.unknown()).nullish(),
+  error: z.unknown().optional(),
 });
 type Completion = z.infer<typeof completion>;
 
@@ -75,43 +77,29 @@ async function streamedCompletion(
   response: Response,
   onText: (content: string) => void,
 ): Promise<Completion> {
-  if (!response.body) throw new ModelError('parse');
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-  let buffer = '';
   let content = '';
   let model: string | undefined;
   let finish: string | null = null;
   let usage: Record<string, unknown> | undefined;
-  const line = (raw: string) => {
-    const data = raw.startsWith('data:') ? raw.slice(5).trim() : '';
-    if (!data || data === '[DONE]') return;
-    let chunk;
-    try {
-      chunk = streamChunk.parse(JSON.parse(data));
-    } catch {
-      throw new ModelError('parse');
-    }
-    model = chunk.model ?? model;
-    usage = chunk.usage ?? usage;
-    const choice = chunk.choices?.[0];
-    content += choice?.delta?.content ?? '';
-    finish = choice?.finish_reason ?? finish;
-  };
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += value;
-    const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
-    for (const raw of lines) line(raw.trim());
-    onText(content);
-  }
-  line(buffer.trim());
-  return completion.parse({
+  await readChatStream(response, {
+    parse: (data) => streamChunk.parse(data),
+    chunk: (chunk) => {
+      model = chunk.model ?? model;
+      usage = chunk.usage ?? usage;
+      const choice = chunk.choices?.[0];
+      content += choice?.delta?.content ?? '';
+      finish = choice?.finish_reason ?? finish;
+    },
+    received: () => onText(content),
+    finished: () => finish !== null,
+  });
+  const parsed = completion.safeParse({
     model,
     choices: [{ message: { content }, finish_reason: finish }],
     usage,
   });
+  if (!parsed.success) throw new ModelError('parse');
+  return parsed.data;
 }
 
 const logger = getLogger('app.connectors.agent.client');
@@ -120,14 +108,8 @@ async function readCompletion(
   response: Response,
   onText?: (content: string) => void,
 ): Promise<Completion> {
-  if (onText && response.ok && response.headers.get('content-type')?.includes('event-stream')) {
-    try {
-      return await streamedCompletion(response, onText);
-    } catch (error) {
-      if (error instanceof ModelError) throw error;
-      throw new ModelError('connection');
-    }
-  }
+  if (onText && response.ok && response.headers.get('content-type')?.includes('event-stream'))
+    return streamedCompletion(response, onText);
   const parsed = completion.safeParse(await modelJson(response));
   if (!parsed.success) throw new ModelError('parse');
   return parsed.data;

@@ -17,7 +17,13 @@ import {
   topic,
   type DraftRequest,
 } from './prompt-fixtures.ts';
-import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
+import {
+  TEST_SESSION_COOKIE,
+  sessionToken,
+  testConfig,
+  testDatabase,
+  holdClock,
+} from './support.ts';
 import { VisibilityFixtures, type Tenant } from './visibility-fixtures.ts';
 
 const db = testDatabase(),
@@ -165,7 +171,7 @@ describe('prompt generation at the PostgreSQL boundary', () => {
       .execute();
     expect(recorded).toEqual(
       Array.from({ length: deps.io.fetch.mock.calls.length }, () => ({
-        feature: 'prompt_generation',
+        feature: 'onboarding_prompts',
         status: 'settled',
       })),
     );
@@ -210,6 +216,7 @@ describe('prompt generation at the PostgreSQL boundary', () => {
     );
   });
   it('reserves the shared agent budget before provider I/O and refuses excess on an empty window', async () => {
+    holdClock();
     const calls = budget('agent_provider_call', {});
     await expect(
       spendBudget(db, calls, tenant.workspaceId, { amount: calls.limit + 1 }),
@@ -225,6 +232,7 @@ describe('prompt generation at the PostgreSQL boundary', () => {
     expect(result.candidates).toHaveLength(2);
   });
   it('windows platform judge calls per workspace across runs', async () => {
+    holdClock();
     const deps = dependencies(0.9);
     await generate(deps);
     const judged = deps.judgeFetch.mock.calls.length;

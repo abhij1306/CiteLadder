@@ -9,6 +9,7 @@ import {
 import { z } from 'zod';
 
 import { policy } from '../config.ts';
+import { ApiError } from '../errors.ts';
 
 const cfg = policy.projects;
 const profile = policy.brand_identity;
@@ -116,4 +117,16 @@ export function cleanList(values: readonly string[]): string[] {
       seen.add(value.toLowerCase());
       return true;
     });
+}
+
+export function domainsToSave({
+  label,
+  submitted,
+  stored,
+}: Readonly<{ label: string; submitted: readonly string[]; stored: number }>): string[] {
+  const domains = cleanList(submitted);
+  const limit = profile.max_domains_per_list;
+  if (domains.length > Math.max(limit, stored))
+    throw new ApiError(422, `${label} can hold at most ${limit} domains`);
+  return domains;
 }

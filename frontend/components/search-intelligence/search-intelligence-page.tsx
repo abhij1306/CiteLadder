@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useState } from 'react';
 import { useMutation, useQuery, type UseQueryResult } from '@tanstack/react-query';
 
@@ -255,7 +256,7 @@ function researchView({
       filters: tab === 'overview' ? undefined : RESERVED_CONTROLS,
       body: statePanels((value) => <ResearchLoading tab={value} />),
     };
-  if (readiness.isError)
+  if (isUnread(readiness))
     return {
       body: statePanels(() => (
         <StateBlock
@@ -267,23 +268,32 @@ function researchView({
       )),
     };
   const loaded = readiness.data;
+  const stale = <StaleNotice read={readiness} subject="keyword research" />;
   if (!loaded.connected && !loaded.datasets.length)
     return {
-      body: statePanels(() => <NotConnected />),
+      body: statePanels(() => (
+        <>
+          {stale}
+          <NotConnected />
+        </>
+      )),
     };
   if (!loaded.owned_targets.length)
     return {
       body: statePanels(() => (
-        <StateBlock
-          kind="empty"
-          icon={Settings2}
-          heading="Add your website address"
-          action={
-            <Button asChild>
-              <ProjectLink href="/projects">Edit the project</ProjectLink>
-            </Button>
-          }
-        />
+        <>
+          {stale}
+          <StateBlock
+            kind="empty"
+            icon={Settings2}
+            heading="Add your website address"
+            action={
+              <Button asChild>
+                <ProjectLink href="/projects">Edit the project</ProjectLink>
+              </Button>
+            }
+          />
+        </>
       )),
     };
   const firstRun = actions.analysis ? (
@@ -303,6 +313,7 @@ function researchView({
           }),
     body: (
       <SectionStack>
+        {stale}
         <UnavailableNotice data={loaded} />
         <RunNotice
           run={loaded.latest_run}

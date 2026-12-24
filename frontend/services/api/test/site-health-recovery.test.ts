@@ -525,6 +525,7 @@ it('fails a long crawl only once it stops settling tasks', async () => {
         lease_owner: 'live',
         lease_expires_at: new Date(Date.now() + 60_000),
         heartbeat_at: ago(finalizeHeartbeat),
+        updated_at: ago(finalizeHeartbeat),
       })
       .where('id', '=', finalize)
       .execute();

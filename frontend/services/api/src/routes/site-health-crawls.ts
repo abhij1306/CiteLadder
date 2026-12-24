@@ -27,10 +27,12 @@ import { createCrawlRequest } from '../site-health/planner-policy.ts';
 import { loadCrawl, loadProjectedCrawl, rootFailure } from '../site-health/reads/crawl.ts';
 import { crawlProjection } from '../site-health/reads/crawl-projection.ts';
 import { requireAdmitted } from '../site-health/reads/pages.ts';
-import { rerunPage } from '../site-health/selection.ts';
+import { pageRerun, rerunPage } from '../site-health/selection.ts';
 import { issueFixes, markIssueGroupFixed, rerunIssueGroup } from '../site-health/issue-fixes.ts';
 import { metaSuggestions } from '../site-health/meta-suggestions.ts';
 import { generateMetaSuggestions } from '../site-health/meta-suggestion-execution.ts';
+import { requireProject } from '../projects/access.ts';
+import { startHeaders, startOnce, startOne } from '../public-api/idempotency.ts';
 import { defineGetRoute, definePostRoute, definePutRoute } from './define.ts';
 
 const family = 'site-health-crawls';
@@ -55,6 +57,7 @@ export const siteHealthCrawlRoutes = [
     family,
     path: '/api/v1/site-crawls',
     params: { path: {}, query: {} },
+    headers: startHeaders,
     body: createCrawlRequest,
     response: siteCrawlSchema,
     status: 201,
@@ -68,13 +71,21 @@ export const siteHealthCrawlRoutes = [
         .where('id', '=', user.id)
         .executeTakeFirstOrThrow();
       const workspaceId = c.get('workspace').workspaceId;
-      const crawl = await startCrawl(db, config.settings, {
-        workspaceId,
-        projectId: request.project_id,
-        robots: request.robots,
-        user: { id: user.id, email },
+      await requireProject(db, { workspaceId, projectId: request.project_id });
+      const crawlId = await startOne(db, c, (trx) =>
+        startCrawl(trx, config.settings, {
+          workspaceId,
+          projectId: request.project_id,
+          robots: request.robots,
+          user: { id: user.id, email },
+        }),
+      );
+      const crawl = { workspace_id: workspaceId, id: crawlId };
+      await setUpCrawlNow(db, crawl, {
+        settings: config.settings,
+        userId: user.id,
+        signal: c.req.raw.signal,
       });
-      await setUpCrawlNow(db, crawl, { settings: config.settings, signal: c.req.raw.signal });
       const current = await loadProjectedCrawl(db, workspaceId, crawl.id);
       return siteCrawlSchema.parse(await crawlProjection(db, current));
     },
@@ -154,6 +165,7 @@ export const siteHealthCrawlRoutes = [
     family,
     path: '/api/v1/site-crawls/{crawl_id}/pages/{site_url_id}/rerun',
     params: { path: { crawl_id: uuid, site_url_id: uuid }, query: {} },
+    headers: startHeaders,
     response: rerunPageResponseSchema,
     status: 202,
     capability: 'run',
@@ -161,10 +173,12 @@ export const siteHealthCrawlRoutes = [
       const workspaceId = c.get('workspace').workspaceId;
       const crawl = await loadCrawl(db, workspaceId, path.crawl_id);
       await requireAdmitted(db, crawl, path.site_url_id);
+      const rerunId = await startOne(db, c, async (trx) => {
+        const rerun = await rerunPage(trx, workspaceId, crawl.project_id, path.site_url_id);
+        return { id: rerun.crawl_id };
+      });
       return rerunPageResponseSchema.parse(
-        await db
-          .transaction()
-          .execute((trx) => rerunPage(trx, workspaceId, crawl.project_id, path.site_url_id)),
+        await pageRerun(db, workspaceId, { crawlId: rerunId, siteUrlId: path.site_url_id }),
       );
     },
   }),
@@ -192,15 +206,19 @@ export const siteHealthCrawlRoutes = [
     family,
     path: '/api/v1/site-crawls/{crawl_id}/issues/{group_id}/rerun',
     params: { path: { crawl_id: uuid, group_id: uuid }, query: {} },
+    headers: startHeaders,
     response: issueRerunResponseSchema,
     status: 202,
     capability: 'run',
-    handle: ({ c, db }, { path }) =>
-      db
-        .transaction()
-        .execute((trx) =>
-          rerunIssueGroup(trx, c.get('workspace').workspaceId, path.crawl_id, path.group_id),
-        ),
+    async handle({ c, db }, { path }) {
+      const { workspaceId } = c.get('workspace');
+      const rerunId = await startOne(db, c, async (trx) => {
+        const rerun = await rerunIssueGroup(trx, workspaceId, path.crawl_id, path.group_id);
+        return { id: rerun.crawl_id };
+      });
+      const rerun = await loadCrawl(db, workspaceId, rerunId);
+      return { crawl_id: rerun.id, page_count: rerun.admitted_url_count };
+    },
   }),
   defineGetRoute({
     family,
@@ -222,6 +240,7 @@ export const siteHealthCrawlRoutes = [
     family,
     path: '/api/v1/site-crawls/{crawl_id}/issues/{group_id}/meta-suggestions',
     params: { path: { crawl_id: uuid, group_id: uuid }, query: {} },
+    headers: startHeaders,
     body: metaSuggestionGenerateRequestSchema,
     response: metaSuggestionRequestResponseSchema,
     status: 202,
@@ -234,6 +253,7 @@ export const siteHealthCrawlRoutes = [
         groupId: path.group_id,
         userId: c.get('user').id,
         request,
+        once: startOnce(db, c),
         config,
         signal: c.req.raw.signal,
       });

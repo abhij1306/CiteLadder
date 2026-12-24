@@ -81,5 +81,5 @@ const COLUMNS: readonly DataTableColumn[] = [
   { key: 'analyzed', label: 'Pages analyzed', kind: 'number', priority: 'low' },
   { key: 'web', label: 'Web fundamentals', kind: 'number' },
   { key: 'aeo', label: 'AEO readiness', kind: 'number' },
-  { key: 'coverage', label: 'AEO checklist completion', kind: 'number', width: 'metric' },
+  { key: 'coverage', label: 'Pages with an AEO score', kind: 'number', width: 'metric' },
 ];

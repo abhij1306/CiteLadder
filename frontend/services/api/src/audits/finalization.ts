@@ -1,3 +1,4 @@
+import { AUDIT_ROW } from './audit-row.ts';
 import { sql, type Selectable } from 'kysely';
 import { inTransaction, type Database } from '../db/database.ts';
 import type { Audits } from '../generated/db-schema.ts';
@@ -34,7 +35,7 @@ export function finalizeAudit(
   return inTransaction(db, async (trx) => {
     const audit = await trx
       .selectFrom('audits')
-      .selectAll()
+      .select(AUDIT_ROW)
       .where('workspace_id', '=', workspaceId)
       .where('id', '=', auditId)
       .forNoKeyUpdate()

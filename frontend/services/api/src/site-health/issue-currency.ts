@@ -1,22 +1,29 @@
 import { sql } from 'kysely';
 
 import { policy } from '../config.ts';
-import type { Database } from '../db/database.ts';
+import { matchesAsFilter, matchesUnseen, type Database } from '../db/database.ts';
+import { chunksOf } from '../lists.ts';
 import { persistIssueCatalog } from './issue-catalog.ts';
 import { landIssueStates } from './issue-states.ts';
 import { foldingSiteCrawl } from './reads/crawl.ts';
 import { refreshSiteSnapshot } from './snapshot.ts';
 import type { Crawl } from './site-task.ts';
 
-const batchSize = () => policy.site_health.crawl.finalize.batch_pages;
-
 export async function syncIssueCurrency(db: Database, crawl: Crawl, analysisIds: string[]) {
-  if (!analysisIds.length) return;
+  const size = policy.site_health.crawl.finalize.batch_pages;
+  for (const batch of chunksOf(analysisIds, size)) await syncBatch(db, crawl, batch); // NOSONAR
+}
+
+async function syncBatch(db: Database, crawl: Crawl, analysisIds: string[]) {
   await sql`
-    with current_evaluation as (
-      select unnest(a.source_evaluation_ids) as id from site_page_analyses a
+    with page_analysis as materialized (
+      select workspace_id, crawl_id, is_current, source_evaluation_ids from site_page_analyses
+      where id = any(${analysisIds}::uuid[]) and supersedes_analysis_id is null
+      union all
+      select workspace_id, crawl_id, is_current, source_evaluation_ids from site_page_analyses where supersedes_analysis_id = any(${analysisIds}::uuid[])
+    ), current_evaluation as (
+      select unnest(a.source_evaluation_ids) as id from page_analysis a
       where a.workspace_id = ${crawl.workspace_id} and a.crawl_id = ${crawl.id} and a.is_current
-        and coalesce(a.supersedes_analysis_id, a.id) = any(${analysisIds}::uuid[])
       union
       select e.id from site_rule_evaluations e
       join site_observed_architectures o
@@ -25,7 +32,8 @@ export async function syncIssueCurrency(db: Database, crawl: Crawl, analysisIds:
         and e.analysis_id = any(${analysisIds}::uuid[])
     )
     update site_issues i set is_current = (i.evaluation_id in (select id from current_evaluation))
-    where i.workspace_id = ${crawl.workspace_id} and i.crawl_id = ${crawl.id}
+    where ${matchesAsFilter('i.workspace_id', crawl.workspace_id)}
+      and ${matchesUnseen('i.crawl_id', crawl.id)}
       and i.analysis_id = any(${analysisIds}::uuid[])
       and i.is_current is distinct from (i.evaluation_id in (select id from current_evaluation))`.execute(
     db,
@@ -33,7 +41,7 @@ export async function syncIssueCurrency(db: Database, crawl: Crawl, analysisIds:
 }
 
 async function syncCrawlCurrency(db: Database, crawl: Crawl) {
-  const size = batchSize();
+  const size = policy.site_health.crawl.finalize.read_pages;
   let after: string | null = null;
   for (;;) {
     const rows: { analysis_id: string }[] = await db // NOSONAR

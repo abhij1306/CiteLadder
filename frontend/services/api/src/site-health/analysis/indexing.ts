@@ -1,5 +1,6 @@
 import { DAY_MS } from '../../calendar-days.ts';
 import { policy } from '../../config.ts';
+import { literalSubDelimiters } from '../../page-identity.ts';
 import { stripTrailing } from '../../text-order.ts';
 import { canonicalUrl } from '../url-identity.ts';
 import { record, text, type Facts } from './read-facts.ts';
@@ -40,7 +41,7 @@ export function comparableUrl(value: string) {
     return raw.toLowerCase();
   }
   if (!url.hostname) return raw.toLowerCase();
-  const path = stripTrailing(url.pathname, '/') || '/';
+  const path = literalSubDelimiters(stripTrailing(url.pathname, '/')) || '/';
   const query = new URLSearchParams(
     [...url.searchParams].filter(([key]) => !TRACKING.has(key.toLowerCase())),
   ).toString();

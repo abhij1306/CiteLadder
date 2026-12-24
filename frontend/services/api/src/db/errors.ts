@@ -25,19 +25,21 @@ export function isPoolExhausted(error: unknown): boolean {
   return error instanceof Error && error.message === POOL_ACQUIRE_TIMEOUT;
 }
 
-const TRANSIENT_STATES: ReadonlySet<string> = new Set([
-  '40001',
-  '40P01',
-  '55P03',
-  '57014',
+const INTERRUPTED_STATES: ReadonlySet<string> = new Set([
   '57P01',
-  '53300',
+  '57P02',
+  '57P03',
   'ECONNRESET',
   'ECONNREFUSED',
   'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
   'EPIPE',
 ]);
-const TRANSIENT_MESSAGES = /Query read timeout|Connection terminated|connection timeout/iu;
+const INTERRUPTED_MESSAGES =
+  /Connection terminated|connection timeout|^timeout expired$|is not queryable|error establishing an SSL connection/iu;
+const CONTENTION_STATES: ReadonlySet<string> = new Set(['40001', '40P01', '55P03']);
+const OVERLOAD_STATES: ReadonlySet<string> = new Set(['53200', '53300']);
 
 export function isQueryTimeout(error: unknown): boolean {
   return (
@@ -46,18 +48,41 @@ export function isQueryTimeout(error: unknown): boolean {
   );
 }
 
-export function isTransientDatabaseError(error: unknown): boolean {
+export function isConnectionInterrupted(error: unknown): boolean {
   const state = sqlState(error) ?? '';
   return (
-    TRANSIENT_STATES.has(state) ||
+    INTERRUPTED_STATES.has(state) ||
     state.startsWith('08') ||
-    isPoolExhausted(error) ||
-    (error instanceof Error && TRANSIENT_MESSAGES.test(error.message))
+    (error instanceof Error && INTERRUPTED_MESSAGES.test(error.message))
   );
 }
 
-const CONTENTION_STATES: ReadonlySet<string> = new Set(['40001', '40P01', '55P03']);
+export function isTransientDatabaseError(error: unknown): boolean {
+  return (
+    isConnectionInterrupted(error) ||
+    isRetryableContention(error) ||
+    isQueryTimeout(error) ||
+    isPoolExhausted(error) ||
+    OVERLOAD_STATES.has(sqlState(error) ?? '')
+  );
+}
+
+const databaseFailures = new WeakSet<object>();
+
+export function rethrowDatabaseFailure(error: unknown): never {
+  if (typeof error === 'object' && error !== null) databaseFailures.add(error);
+  throw error;
+}
+
+export function isOwnDatabaseFault(error: unknown): boolean {
+  if (!isTransientDatabaseError(error) || isQueryTimeout(error)) return false;
+  const socketFailure = sqlState(error)?.startsWith('E') ?? false;
+  return !socketFailure || databaseFailures.has(Object(error));
+}
 
 export function isRetryableContention(error: unknown): boolean {
   return CONTENTION_STATES.has(sqlState(error) ?? '');
 }
+
+export const causedByOwnFault = (error: unknown): boolean =>
+  isOwnDatabaseFault(error) || (error instanceof Error && isOwnDatabaseFault(error.cause));

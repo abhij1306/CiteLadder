@@ -11,16 +11,28 @@ import { marketIds } from '../projects/markets.ts';
 import { auditInput } from '../audits/inputs.ts';
 import type { AuditRuntime } from '../audits/config.ts';
 import { nextRunAfter } from '../audits/schedule-cadence.ts';
-import { getLogger } from '../logging.ts';
+import { failureFacts, getLogger } from '../logging.ts';
+import { isTransientDatabaseError } from '../db/errors.ts';
+import { firstOfOutage } from '../db/interruptions.ts';
 import { ApiError } from '../errors.ts';
 import { writeAuditLease } from '../queue/audit-queue.ts';
-import { claimDueLeased, type LeasedClaim } from '../schedules/leased.ts';
+import {
+  claimDueLeased,
+  interruptedStreak,
+  interruptionOver,
+  type FailureStreak,
+  type LeasedClaim,
+} from '../schedules/leased.ts';
 import { launchScheduledRankAudits } from '../rank-tracking/runs.ts';
 
 export function schedulerSettings(env: SettingSource = process.env) {
   return settingValues(policy.audit_schedules.settings, env);
 }
 const logger = getLogger('workers.audit_scheduler');
+
+const retryable = (error: unknown) =>
+  isTransientDatabaseError(error) || (error instanceof ApiError && error.isRetryable());
+
 export class AuditScheduler {
   readonly db: Database;
   readonly runtime: AuditRuntime;
@@ -135,18 +147,13 @@ export class AuditScheduler {
       } catch (error) {
         await sql`rollback to savepoint schedule_planning`.execute(trx);
         await sql`release savepoint schedule_planning`.execute(trx);
-        if (error instanceof ApiError && error.isRetryable()) {
+        if (retryable(error)) {
           await trx
             .updateTable('audit_schedules')
-            .set({
-              lease_owner: null,
-              lease_expires_at: sql<Date>`clock_timestamp() + ${this.retrySeconds(error)} * interval '1 second'`,
-              updated_at: at,
-            })
+            .set({ lease_owner: null, updated_at: at, ...this.deferred(error, schedule, at) })
             .where('id', '=', schedule.id)
             .where('workspace_id', '=', claim.workspaceId)
             .execute();
-          logger.info('scheduled_audit_planning_deferred', { schedule_id: schedule.id });
           return false;
         }
         const failures = schedule.failure_count + 1;
@@ -174,8 +181,23 @@ export class AuditScheduler {
       }
     });
   }
-  private retrySeconds(error: ApiError) {
-    return retryAfterSeconds(error.headers?.['retry-after']) ?? this.settings.failure_retry_seconds;
+  private deferred(error: unknown, schedule: FailureStreak & { id: string }, at: Date) {
+    const event = 'scheduled_audit_planning_deferred';
+    const facts = { schedule_id: schedule.id, ...failureFacts(error) };
+    const asked = this.retrySeconds(error);
+    const interrupted = isTransientDatabaseError(error);
+    const { values, retrySeconds } = interrupted
+      ? interruptedStreak(schedule, { at, retrySeconds: asked })
+      : { values: interruptionOver(schedule), retrySeconds: asked };
+    logger[interrupted && firstOfOutage(event) ? 'error' : 'info'](event, facts);
+    return {
+      ...values,
+      lease_expires_at: sql<Date>`clock_timestamp() + ${retrySeconds} * interval '1 second'`,
+    };
+  }
+  private retrySeconds(error: unknown) {
+    const header = error instanceof ApiError ? error.headers?.['retry-after'] : undefined;
+    return retryAfterSeconds(header) ?? this.settings.failure_retry_seconds;
   }
   async runOnce(at = this.now(), canAdmit?: () => boolean) {
     if (canAdmit) return this.planUntilBudget(at, canAdmit);

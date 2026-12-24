@@ -88,7 +88,7 @@ export function PromptFormDialog({
   });
 
   const submit = handleSubmit(async (values) => {
-    await onSubmit(values);
+    if (!isSaving) await onSubmit(values);
   });
 
   const handleOpenChange = (next: boolean) => {
@@ -111,8 +111,13 @@ export function PromptFormDialog({
           <Button variant="quiet" onClick={() => handleOpenChange(false)}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={submit} disabled={isSaving}>
-            {submitLabel(isSaving, isEdit)}
+          <Button
+            variant="primary"
+            onClick={submit}
+            pending={isSaving}
+            pendingLabel={submitLabel(true, isEdit)}
+          >
+            {submitLabel(false, isEdit)}
           </Button>
         </>
       }

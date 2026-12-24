@@ -27,6 +27,7 @@ const sources = (lastProcessedAt: string | null) => ({
       stalled_at: null,
       pull: null,
       token_prefix: null,
+      token_holder_left: false,
       connection: 'connected' as const,
       last_accepted_batch: null,
       last_processed_at: lastProcessedAt,

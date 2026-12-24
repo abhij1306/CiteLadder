@@ -47,6 +47,7 @@ import {
   type VerifiedVerdict,
   type VerifyClaim,
 } from './verify.ts';
+import { frozenSettings } from '../audits/audit-row.ts';
 
 const CALLED = ['verified', 'invalid_output', 'model_error'];
 
@@ -71,7 +72,7 @@ function loadSubject(db: Database, task: QueueTask, projectId: string) {
       'perception.id as perception_id',
       'perception.task_id',
       'audit.id as audit_id',
-      'audit.configuration',
+      frozenSettings('audit.configuration'),
     ])
     .where('perception.id', '=', perceptionId)
     .where('perception.workspace_id', '=', task.workspace_id)

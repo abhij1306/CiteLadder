@@ -1,6 +1,6 @@
 import type { PromptAnswerSearch } from '@citeladder/contracts';
 import { rangeFilter, singleFilter, type FilterDefinition } from '@/components/ui/all-filters';
-import { engineOptionMark } from '@/components/ui/engine-mark';
+import { engineOption } from '@/components/ui/engine-mark';
 import type { PromptAnswerParams } from '@/lib/api/runs';
 import { optionalStringUrlCodec, stringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
 import { useProjectScope } from '@/lib/project/active-project-scope';
@@ -54,19 +54,14 @@ export function usePromptAnswerFilters({
         icon: 'engines',
         allLabel: 'All engines',
         value: engine,
-        options: catalog.order.map((key) => ({
-          value: key,
-          label: catalog.label(key),
-          mark: engineOptionMark(key),
-          detail: catalog.provider(key) ?? undefined,
-        })),
+        options: catalog.order.map((key) => engineOption(key, catalog)),
         onChange: setEngine,
       }),
       ...(marketChoice ? [marketChoice] : []),
       singleFilter({
         id: 'brand',
         label: 'Brand named',
-        allLabel: 'Any',
+        allLabel: 'Any brand',
         value: brand,
         options: [...new Set(roster.filter(Boolean))].map((name) => ({ value: name, label: name })),
         onChange: setBrand,
@@ -74,7 +69,7 @@ export function usePromptAnswerFilters({
       singleFilter({
         id: 'cited',
         label: 'Cited',
-        allLabel: 'Any',
+        allLabel: 'Cited or not',
         value: cited === 'any' ? null : cited,
         options: [
           { value: 'cited', label: 'Cited' },
@@ -85,7 +80,7 @@ export function usePromptAnswerFilters({
       singleFilter({
         id: 'search',
         label: 'Search used',
-        allLabel: 'Any',
+        allLabel: 'Any search use',
         value: search === 'any' ? null : search,
         options: SEARCH_OPTIONS,
         onChange: (next) => setSearch(SEARCH_OPTIONS.find((o) => o.value === next)?.value ?? 'any'),

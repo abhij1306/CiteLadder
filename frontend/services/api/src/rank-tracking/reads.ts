@@ -77,6 +77,7 @@ function summarize(latest: readonly RankCheck[]): RankSummary {
     in_top: positions.filter((position) => position <= rt.top_position).length,
     aio_shown: observed.filter((check) => check.aio.kind !== 'absent').length,
     aio_cited: observed.filter((check) => check.aio.kind === 'cited').length,
+    aio_unresolved: observed.filter((check) => check.aio.kind === 'unresolved').length,
     average_position: positions.length
       ? Math.round((positions.reduce((sum, value) => sum + value, 0) / positions.length) * 10) / 10
       : null,

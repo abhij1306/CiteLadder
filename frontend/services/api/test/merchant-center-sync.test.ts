@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { policy } from '../src/config.ts';
@@ -7,6 +8,7 @@ import { merchantCenterPanel } from '../src/commerce/merchant-center.ts';
 import { productMetrics } from '../src/commerce/products.ts';
 import { IntegrationClient } from '../src/integrations/client.ts';
 import { integrationSettings } from '../src/integrations/config.ts';
+import { listMappings } from '../src/integrations/mappings.ts';
 import { IntegrationWorker } from '../src/workers/integration-worker.ts';
 import { seedIntegrationRun } from './integration-fixtures.ts';
 import { Fixtures, testDatabase } from './support.ts';
@@ -54,6 +56,33 @@ function merchantProduct(offerId: string, title: string, issues: unknown[]) {
       itemLevelIssues: issues,
     },
   };
+}
+
+async function partialCatalogs(target: { workspaceId: string; connectionId: string }) {
+  const mappings = await listMappings(db, target.workspaceId, target.connectionId);
+  return mappings.map((mapping) => mapping.partial_catalog);
+}
+
+async function nextRun(runId: string, changes: { completed_at?: Date } = {}) {
+  const previous = await db
+    .selectFrom('integration_sync_runs')
+    .selectAll()
+    .where('id', '=', runId)
+    .executeTakeFirstOrThrow();
+  const id = randomUUID();
+  await db
+    .insertInto('integration_sync_runs')
+    .values({
+      ...previous,
+      id,
+      idempotency_key: id,
+      resync_seq: previous.resync_seq + 1,
+      ...(changes.completed_at
+        ? changes
+        : { status: 'queued', completed_at: null, attempt_count: 0 }),
+    })
+    .execute();
+  return id;
 }
 
 const PAGES: Record<string, unknown> = {
@@ -176,21 +205,7 @@ describe('Merchant Center sync', () => {
       { offer_id: 'trail', sync_run_id: seeded.runId },
     ]);
 
-    const synced = await db
-      .selectFrom('integration_sync_runs')
-      .selectAll()
-      .where('id', '=', seeded.runId)
-      .executeTakeFirstOrThrow();
-    await db
-      .insertInto('integration_sync_runs')
-      .values({
-        ...synced,
-        id: randomUUID(),
-        idempotency_key: randomUUID(),
-        resync_seq: synced.resync_seq + 1,
-        completed_at: new Date(synced.completed_at!.getTime() + 60_000),
-      })
-      .execute();
+    await nextRun(seeded.runId, { completed_at: new Date(Date.now() + 60_000) });
     expect(await merchantCenterPanel(db, scope, road)).toMatchObject({ kind: 'not_listed' });
     expect((await products(scope, null)).items.map((row) => row.merchant_issues)).toEqual([
       null,
@@ -209,6 +224,113 @@ describe('Merchant Center sync', () => {
     expect(await merchantCenterPanel(db, otherScope, road!.holder_id)).toEqual({
       kind: 'not_synced',
     });
+  });
+
+  it.each(['max_run_bytes', 'max_catalog_bytes'] as const)(
+    'imports the pages up to %s and leaves later products unknown, not unlisted',
+    async (bound) => {
+      const limits = policy.commerce.catalog_sources.merchant_center;
+      const original = limits[bound];
+      const seeded = await seedIntegrationRun({
+        db,
+        fixtures,
+        ownerId,
+        provider: 'merchant_center',
+      });
+      await worker(merchantClient([], new Set()), seeded).runOnce();
+      expect(await partialCatalogs(seeded)).toEqual([null]);
+      const trail = (await products(seeded, null)).items[1]!;
+      const requested: string[] = [];
+      const runId = await nextRun(seeded.runId);
+      limits[bound] = 200;
+      try {
+        await worker(merchantClient(requested, new Set()), {
+          workspaceId: seeded.workspaceId,
+          runId,
+        }).runOnce();
+      } finally {
+        limits[bound] = original;
+      }
+      expect(await partialCatalogs(seeded)).toEqual([{ products_read: 1 }]);
+      expect(requested).toEqual(['/products/v1/accounts/424242/products?']);
+      const page = await db
+        .selectFrom('integration_import_artifacts')
+        .select(sql<string>`extract_metadata->>'capped'`.as('capped'))
+        .where('sync_run_id', '=', runId)
+        .execute();
+      expect(page).toEqual([{ capped: 'true' }]);
+      const listed = (await products(seeded, null)).items;
+      expect(listed.map((row) => [row.name, row.merchant_issues])).toEqual([
+        ['Acme Road Runner', 1],
+        ['Acme Trail Climber', null],
+      ]);
+      expect(await merchantCenterPanel(db, seeded, listed[0]!.holder_id)).toMatchObject({
+        kind: 'listed',
+      });
+      expect(await merchantCenterPanel(db, seeded, trail.holder_id)).toEqual({
+        kind: 'not_synced',
+      });
+    },
+  );
+
+  it('reports the products a full catalog did not take until a sync adds them', async () => {
+    const limits = policy.commerce;
+    const most = limits.import_catalog_products_max;
+    const seeded = await seedIntegrationRun({ db, fixtures, ownerId, provider: 'merchant_center' });
+    const sync = async (runId: string) => {
+      await worker(merchantClient([], new Set()), { ...seeded, runId }).runOnce();
+      const [mapping] = await listMappings(db, seeded.workspaceId, seeded.connectionId);
+      return mapping!.catalog_full;
+    };
+    try {
+      limits.import_catalog_products_max = 1;
+      expect(await sync(seeded.runId)).toEqual({ products_not_added: 1 });
+    } finally {
+      limits.import_catalog_products_max = most;
+    }
+    expect(await sync(await nextRun(seeded.runId))).toBeNull();
+    expect(await products(seeded, null)).toMatchObject({ total: 2 });
+  });
+
+  it('applies earlier feed content again after a different sync', async () => {
+    const seeded = await seedIntegrationRun({ db, fixtures, ownerId, provider: 'merchant_center' });
+    const original = PAGES.p2;
+    const sync = async (runId: string, title: string) => {
+      PAGES.p2 = { products: [merchantProduct('trail', title, [])] };
+      await worker(merchantClient([], new Set()), { ...seeded, runId }).runOnce();
+      return (await products(seeded, null)).items.map((item) => item.name);
+    };
+    try {
+      await sync(seeded.runId, 'Trail One');
+      expect(await sync(await nextRun(seeded.runId), 'Trail Two')).toContain('Trail Two');
+      const latest = await db
+        .selectFrom('integration_sync_runs')
+        .select('id')
+        .where('connection_id', '=', seeded.connectionId)
+        .orderBy('resync_seq', 'desc')
+        .executeTakeFirstOrThrow();
+      expect(await sync(await nextRun(latest.id), 'Trail One')).toContain('Trail One');
+    } finally {
+      PAGES.p2 = original;
+    }
+  });
+
+  it('names the sync in progress of a property over a later finished one, and not a history import', async () => {
+    const seeded = await seedIntegrationRun({ db, fixtures, ownerId, provider: 'merchant_center' });
+    const latest = async () => {
+      const [mapping] = await listMappings(db, seeded.workspaceId, seeded.connectionId);
+      return mapping!.latest_sync;
+    };
+    const change = (id: string, changes: Record<string, unknown>) =>
+      db.updateTable('integration_sync_runs').set(changes).where('id', '=', id).execute();
+    await change(seeded.runId, { status: 'failed' });
+    const later = await nextRun(seeded.runId, { completed_at: new Date() });
+    await change(seeded.runId, { status: 'queued' });
+    expect(await latest()).toEqual({ id: seeded.runId, status: 'queued' });
+    await change(seeded.runId, { status: 'succeeded' });
+    expect(await latest()).toEqual({ id: later, status: 'failed' });
+    await change(later, { sync_kind: 'backfill' });
+    expect(await latest()).toEqual({ id: seeded.runId, status: 'succeeded' });
   });
 
   it('fails a run whose account the grant cannot read without retrying', async () => {

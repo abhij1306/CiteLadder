@@ -20,7 +20,6 @@ export function Field({
   error,
   required,
   count,
-  layout = 'stack',
   wide = false,
   children,
 }: Readonly<{
@@ -29,7 +28,6 @@ export function Field({
   error?: ReactNode;
   required?: boolean;
   count?: { used: number; max: number };
-  layout?: 'stack' | 'row';
   wide?: boolean;
   children: (props: ControlProps) => ReactNode;
 }>) {
@@ -46,19 +44,6 @@ export function Field({
   });
   const foot = <FieldFoot id={messageId} hint={hint} error={error} count={count} />;
 
-  if (layout === 'row')
-    return (
-      <FieldRow
-        label={label}
-        required={required}
-        labelFor={id}
-        labelId={fieldLabelId(id)}
-        className={className}
-      >
-        {control}
-        {foot}
-      </FieldRow>
-    );
   return (
     <div data-form-field="" className={cn('flex min-w-0 flex-col gap-1 site:gap-2', className)}>
       <label
@@ -97,45 +82,6 @@ export function FieldCount({ used, max }: Readonly<{ used: number; max: number }
     >
       {`${used}/${max}`}
     </span>
-  );
-}
-
-function FieldRow({
-  label,
-  required,
-  labelFor,
-  labelId,
-  className,
-  children,
-}: Readonly<{
-  label: string;
-  required?: boolean;
-  labelFor?: string;
-  labelId?: string;
-  className?: string;
-  children: ReactNode;
-}>) {
-  const Label = labelFor ? 'label' : 'span';
-  return (
-    <div
-      data-form-field=""
-      className={cn(
-        'grid min-w-0 grid-cols-label-value items-start gap-x-6 gap-y-1 phone:grid-cols-1',
-        className,
-      )}
-    >
-      <Label
-        htmlFor={labelFor}
-        id={labelId}
-        className={cn(
-          textRoleClass('label'),
-          'app:text-subheading phone:min-h-0 flex min-h-8 items-center',
-        )}
-      >
-        <FieldName label={label} required={required} />
-      </Label>
-      <div className="flex min-w-0 flex-col gap-1">{children}</div>
-    </div>
   );
 }
 

@@ -82,6 +82,39 @@ describe('versioned audit aggregates', () => {
       cost: { provider_reported_cost_usd: null },
     });
   });
+  it('measures citations only on the engines whose links name their site', () => {
+    const overview = {
+      ...execution('Acme', [{ url: 'https://google.com/goto?url=CAESabc', domain: 'google.com' }]),
+      logical_engine: 'google_ai_overview',
+    };
+    const chat = execution('Rival', [{ url: 'https://acme.example/a' }]);
+    const hidden = new Set(['google_ai_overview']);
+    const pooled = aggregateRun([overview, chat], config, hidden);
+    expect(pooled).toMatchObject({
+      total_completed: 2,
+      brand_mention_rate: 0.5,
+      owned_citation_response_count: 1,
+      citation_response_count: 1,
+      owned_citation_rate: 1,
+      competitor_citation_rate: { Rival: 0 },
+      citation_totals: { citations: 1, owned_citations: 1, owned_share: 1 },
+      citation_share_by_domain: { 'acme.example': 1 },
+    });
+    const alone = aggregateRun([overview], config, hidden);
+    expect(alone).toMatchObject({
+      brand_mention_rate: 1,
+      owned_citation_response_count: null,
+      citation_response_count: 0,
+      owned_citation_rate: null,
+      competitor_citation_rate: { Rival: null },
+      citation_totals: { citations: 0, owned_share: null },
+    });
+    expect(alone.per_prompt[0]).toMatchObject({
+      composite_score: 100,
+      owned_cited_count: null,
+      qualified_owned_citation_rate: null,
+    });
+  });
   it('prices each engine from its frozen route', () => {
     const routed = scoringConfig({
       brand_name: 'Acme',

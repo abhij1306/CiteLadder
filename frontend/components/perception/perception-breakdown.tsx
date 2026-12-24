@@ -184,12 +184,16 @@ function SegmentTable({
           <TableRow key={row.key}>
             <TableCell>
               <Inline as="span" inline>
-                {segment === 'engine' ? <EngineLabel engine={row.key} /> : row.label}
+                {segment === 'engine' ? (
+                  <EngineLabel engine={row.key} among={rows.map((other) => other.key)} />
+                ) : (
+                  row.label
+                )}
                 {cells.small ? <Tag>{SMALL_SAMPLE}</Tag> : null}
               </Inline>
             </TableCell>
             <TableCell numeric>
-              {cells.classified} / {cells.mentions}
+              {cells.classified} of {cells.mentions}
             </TableCell>
             <ShareCell share={cells.positive} />
             <ShareCell share={cells.neutral} />

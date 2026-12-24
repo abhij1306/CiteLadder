@@ -239,7 +239,7 @@ describe('OverviewPanel', () => {
     expect(
       screen.queryByRole('heading', { name: 'Classification completeness' }),
     ).not.toBeInTheDocument();
-    expect(figureText('AEO checklist completion')).toBe('50%');
+    expect(figureText('Pages with an AEO score')).toBe('50%');
     expect(figureText('Crawl coverage')).toBe('4 of 10 pages audited');
     expect(screen.queryByRole('meter')).not.toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
@@ -260,7 +260,7 @@ describe('OverviewPanel', () => {
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
       ['Web fundamentals', '/issues?section=technical'],
       ['AEO readiness', '/issues?section=aeo'],
-      ['AEO checklist completion', '/aeo-readiness'],
+      ['Pages with an AEO score', '/aeo-readiness'],
       ['Crawl coverage', '/site?tab=pages'],
     ]);
   });

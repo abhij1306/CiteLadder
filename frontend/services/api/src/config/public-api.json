@@ -12,6 +12,7 @@
     "key_max_chars": 255,
     "retention_hours": 24,
     "in_progress_max_seconds": 300,
+    "stored_kib_per_workspace_daily": 262144,
     "purge_batch": 500
   },
   "page": { "default_limit": 50, "max_limit": 100 },

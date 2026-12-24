@@ -10,6 +10,8 @@ export const internalLinks = {
   tracking_param_prefixes: ['utm_'],
   max_excerpt_chars: 400,
   max_source_chars: 12000,
+  max_contextual_target_chars: 16_000_000,
+  max_selected_target_chars: 24_000_000,
   max_passages: 80,
   min_passage_words: 8,
   max_passage_chars: 700,
@@ -25,6 +27,7 @@ export const internalLinks = {
   max_search_queries_per_page: 20,
   candidate_budget_seconds: 20,
   off_thread_min_pages: 60,
+  off_thread_min_source_chars: 60_000,
   compute_memory_mb: 192,
   selection: {
     min_locale_pages: 20,
@@ -81,7 +84,9 @@ export const internalLinks = {
   job_deadline_seconds: 900,
   interactive_deadline_seconds: 180,
   task_max_attempts: 2,
-  outcome_batch: 50,
+  outcome_batch: 10,
+  judge_concurrency: 50,
+  judge_finish_seconds: 45,
   publish_every: 200,
   history_limit: 20,
   stop_words: {

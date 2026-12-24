@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Trail Running Shoes | Fellside</title>
+    <base href="/shop/" />
+    <link rel="canonical" href="/shop/trail-shoes" />
+    <link rel="alternate" hreflang="de" href="/de/trail-shoes" />
+    <link rel="stylesheet" href="/site.css" />
+    <meta name="description" content="Trail running shoes for wet and rocky ground." />
+    <meta name="viewport" content="width=device-width" />
+    <meta property="og:title" content="Trail Running Shoes" />
+    <meta property="article:modified_time" content="2026-02-03" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "#org",
+            "name": "Fellside",
+            "url": "https://shop.example/"
+          },
+          {
+            "@type": "ProductGroup",
+            "name": "Ridge Runner",
+            "brand": { "@id": "#org" },
+            "hasVariant": [
+              { "@id": "#eu40" },
+              { "@id": "#eu41" },
+              { "@type": "Product", "sku": "RR-42", "offers": { "@id": "#offer" } }
+            ]
+          },
+          { "@id": "#eu40", "@type": "Product", "sku": "RR-40", "offers": { "@id": "#offer" } },
+          { "@id": "#eu41", "@type": "Product", "sku": "RR-41", "offers": [{ "@id": "#offer" }] },
+          {
+            "@id": "#offer",
+            "@type": "Offer",
+            "price": "120.00",
+            "priceCurrency": "GBP",
+            "availability": "https://schema.org/InStock",
+            "priceSpecification": [
+              { "@type": "UnitPriceSpecification", "price": 120, "priceCurrency": "GBP" },
+              {
+                "@type": "UnitPriceSpecification",
+                "priceType": "https://schema.org/ListPrice",
+                "price": 150
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Main">
+        <a href="/">Home</a> <a href="/shop">Shop</a> <a href="/about">About</a>
+      </nav>
+      <form role="search">
+        <label>Search <input type="search" name="q" /></label><button hidden>Go</button>
+      </form>
+    </header>
+    <main>
+      <nav aria-label="breadcrumb">
+        <a href="/">Home</a><a href="/shop">Shop</a><span>Trail</span>
+      </nav>
+      <h1>Trail running shoes</h1>
+      <p class="byline">
+        By <a rel="author" href="/people/jane-doe">Jane Doe</a>
+        <time datetime="2026-02-03">3 February 2026</time>
+      </p>
+      <p>
+        Fellside builds trail running shoes for people who run on wet, rocky and steep ground all
+        year.
+      </p>
+      <h2>What is a trail running shoe?</h2>
+      <p>
+        A trail running shoe has a deeper tread and a firmer sole, so it grips loose and uneven
+        ground.
+      </p>
+      <h2 id="sizes">How do I choose a size?</h2>
+      <section>
+        <div>
+          <p>
+            Measure your longest foot in the evening and leave a thumb's width of space at the
+            front.
+          </p>
+        </div>
+      </section>
+      <div class="product">
+        <h3>Ridge Runner</h3>
+        <span data-brand="Fellside">Fellside</span> <b itemprop="brand">Fellside</b>
+        <div class="price"><del>£150.00</del> <span>£120.00</span></div>
+        <fieldset>
+          <legend>Choose a size</legend>
+          <label><input type="radio" name="size" value="40" /> 40</label>
+          <label><input type="radio" name="size" value="41" /> 41</label>
+        </fieldset>
+        <label for="colour"><span>Colour</span></label>
+        <select id="colour">
+          <option>Moss</option>
+          <option>Slate</option>
+        </select>
+        <span id="fit" hidden>Fit</span>
+        <select aria-labelledby="fit">
+          <option>Wide</option>
+        </select>
+        <input type="text" placeholder="Engraving" />
+        <button type="submit" class="add-to-cart">Add to cart</button>
+      </div>
+      <section aria-label="More shoes">
+        <h2>More shoes</h2>
+        <button aria-controls="grid">Filter</button>
+        <select aria-label="Sort by">
+          <option>Price</option>
+          <option>Newest</option>
+        </select>
+        <ul id="grid" class="product-grid">
+          <li class="product-card">
+            <a href="/products/peak"
+              ><img src="/p.jpg" alt="Peak" />
+              <h3>Peak</h3></a
+            ><span class="price">£90.00</span>
+          </li>
+          <li class="product-card">
+            <a href="/products/moor"
+              ><img src="/m.jpg" alt="Moor" />
+              <h3>Moor</h3></a
+            ><span class="price">£95.00</span><em>New</em>
+          </li>
+          <li class="product-card">
+            <a href="/products/crag"><h3>Crag</h3></a><span class="price">£99.00</span>
+          </li>
+          <li class="product-card">
+            <a href="/products/fell"><h3>Fell</h3></a>
+          </li>
+        </ul>
+        <p>Showing 4 of 48 products</p>
+        <nav aria-label="Pagination">
+          <a href="?page=2">2</a> <a rel="next" href="?page=2">Next</a>
+        </nav>
+      </section>
+      <section>
+        <h2>Questions</h2>
+        <details>
+          <summary>Can I return worn shoes?</summary>
+          <p>Yes. You can return worn shoes within thirty days for a full refund.</p>
+        </details>
+        <button aria-expanded="false" aria-controls="care">How do I clean them?</button>
+        <div id="care">
+          <p>Brush off dry mud, then rinse the shoes with cold water and let them air dry.</p>
+        </div>
+        <button aria-controls="missing">Where are they made?</button>
+      </section>
+      <table>
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th>Drop</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Peak</td>
+            <td>6 mm</td>
+          </tr>
+        </tbody>
+      </table>
+      <ol>
+        <li>Loosen the laces</li>
+        <li>Set your heel</li>
+        <li>Tighten from the toe</li>
+      </ol>
+      <p>
+        According to <a href="https://research.example/grip-study">a 2025 grip study</a>, deeper
+        lugs cut slips by 30%.
+      </p>
+      <div itemscope itemtype="https://schema.org/Product">
+        <span itemprop="name">Peak</span>
+        <div itemprop="offers" itemscope itemtype="https://schema.org/Offer">
+          <meta itemprop="price" content="90" />
+        </div>
+      </div>
+    </main>
+    <aside>
+      <h2>Related reading</h2>
+      <article>
+        <h3><a href="/guides/laces">Lacing guide</a></h3>
+        <p>How to lace.</p>
+      </article>
+    </aside>
+    <footer>
+      <address>Fellside<br />1 Beck Lane, Keswick</address>
+      <a href="mailto:help@shop.example">Email us</a> <a href="tel:+441768000000">Call</a>
+      <template><a href="/hidden">Hidden</a></template
+      ><noscript>Enable scripts</noscript>
+      <script>
+        window.shop = {};
+      </script>
+    </footer>
+  </body>
+</html>

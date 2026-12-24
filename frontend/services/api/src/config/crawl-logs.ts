@@ -56,6 +56,7 @@ const schema = z.strictObject({
   max_line_bytes: positive,
   max_sources_per_project: positive,
   batches_per_source_per_hour: positive,
+  uploads_per_project_per_day: positive,
   accepted_lines_per_project_per_day: positive,
   received_bytes_per_project_per_day: positive,
   stalled_after_hours: positive,
@@ -87,6 +88,8 @@ const schema = z.strictObject({
   max_export_rows: positive,
   export_batch_rows: positive,
   worker_timeout_ms: positive,
+  worker_retries: positive,
+  worker_retry_seconds: positive,
   worker_flush_seconds: positive,
   worker_batch_lines: positive,
 });

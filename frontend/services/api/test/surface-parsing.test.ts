@@ -49,6 +49,34 @@ describe('observed surface parsing', () => {
       aio_present: null,
     });
   });
+  it('leaves the site of a reference behind a Google redirect unnamed', () => {
+    const hidden = (token: string, domain: string) => ({
+      url: `https://google.com/goto?url=${token}`,
+      domain,
+      title: 'Acme Shoes',
+    });
+    const read = parseOverview(
+      'google_ai_overview',
+      task(20000, [
+        {
+          type: 'ai_overview',
+          markdown: 'Acme.',
+          items: [
+            {
+              type: 'ai_overview_element',
+              text: 'Acme.',
+              links: [hidden('CAESlink', 'google.com')],
+              references: [hidden('CAESa', 'google.com'), hidden('CAESb', 'www.acme.example')],
+            },
+          ],
+        },
+      ]),
+      'ours',
+    );
+    if (read === 'still_pending') throw new Error('expected a read overview');
+    expect(read.links.map((link) => link.domain)).toEqual(['']);
+    expect(read.references.map((ref) => ref.domain)).toEqual(['', 'acme.example']);
+  });
   it('keeps malformed overview payloads as parser errors, not absence', () => {
     const numbered = task(20000, []);
     expect(

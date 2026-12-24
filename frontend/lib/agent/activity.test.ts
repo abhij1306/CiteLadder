@@ -3,7 +3,9 @@ import { expect, it } from 'vite-plus/test';
 import type { AgentStep } from '@citeladder/contracts/agent';
 import { activityLabel, activityRows, activitySummary, callStep, modelStepLabel } from './activity';
 
-const read = (tool: string, status = 'completed', target: string | null = null): AgentStep => ({
+type ToolStep = Extract<AgentStep, { kind: 'tool' }>;
+
+const read = (tool: string, status = 'completed', target: string | null = null): ToolStep => ({
   kind: 'tool',
   ordinal: 1,
   tool,
@@ -33,6 +35,8 @@ it('names each kind of step as a verb and the reader’s noun, never a tool name
       read('read_performance', 'unavailable'),
       read('read_brand_new_thing'),
       read('notion__notion-search'),
+      { ...read('notion__notion-search'), writes: false },
+      { ...read('notion__notion-create-pages'), writes: true },
       { kind: 'document', action: 'created', number: 1, title: 'Returns page plan' },
       { kind: 'document', action: 'edited', number: 1, title: 'Returns page plan' },
       { kind: 'document', action: 'replaced', number: 2, title: 'Brief' },
@@ -50,7 +54,9 @@ it('names each kind of step as a verb and the reader’s noun, never a tool name
     ['Searched the web', 'uniform prices', 'done'],
     ['Read search performance', 'no data yet', 'unavailable'],
     ['Read CiteLadder data', null, 'done'],
+    ['Used Notion', null, 'done'],
     ['Read Notion', null, 'done'],
+    ['Changed Notion', null, 'done'],
     ['Saved Document 1', 'Returns page plan', 'done'],
     ['Edited Document 1', 'Returns page plan', 'done'],
     ['Replaced Document 2', 'Brief', 'done'],
@@ -67,12 +73,14 @@ it('hides refused calls, says what failed and keeps an unknown outcome apart fro
       read('read_source_url', 'failed', 'https://other.example/a'),
       { kind: 'search', ordinal: 1, status: 'failed', call_id: 's1', query: 'uniform' },
       read('read_site_health', 'new_status'),
+      { ...read('notion__notion-create-pages', 'unknown'), writes: true },
       read('save_document', 'refused'),
     ]),
   ).toEqual([
     ['Couldn’t read a cited page', 'https://other.example/a', 'failed'],
     ['Couldn’t search the web', 'uniform', 'failed'],
     ['Read Website', 'outcome unknown', 'unknown'],
+    ['Tried to change Notion', 'outcome unknown', 'unknown'],
   ]);
   expect(activityRows([{ kind: 'model', ordinal: 1 }, read('fetch', 'refused')])).toEqual([]);
 });

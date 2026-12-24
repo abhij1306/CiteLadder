@@ -15,6 +15,7 @@ const schema = z.strictObject({
   engine: logicalEngineSchema,
   task_kind: z.literal('rank_tracking_checks'),
   parser_version: z.string().trim().min(1).max(64),
+  unresolved_sources_version: z.string().trim().min(1).max(64),
   serp_depth: positive.max(100),
   top_position: positive,
   max_keywords: positive,

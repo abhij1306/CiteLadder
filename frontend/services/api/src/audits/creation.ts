@@ -3,7 +3,7 @@ import { inTransaction, type Database } from '../db/database.ts';
 import { ApiError, notFound } from '../errors.ts';
 import { scraperConfiguration, searchPolicy } from '../search-surfaces/dataforseo.ts';
 import { surfaceKindOf, type Engine } from '../providers/config.ts';
-import { auditSlots, prepareAudit } from './freeze.ts';
+import { auditSlots, commerceFreeze, prepareAudit } from './freeze.ts';
 import { lockAuditEnqueue, reserveAuditCapacity, type FrozenAudit } from './admission.ts';
 import { auditEvent, transitionAudit } from './state.ts';
 import { auditPolicy, auditRuntime, type AuditRuntime } from './config.ts';
@@ -42,13 +42,15 @@ export async function createAuditsInTransaction(
   at: Date,
 ): Promise<[string, ...string[]]> {
   const input = auditInput.parse(request);
-  await trx
+  const project = await trx
     .selectFrom('projects')
     .select('id')
     .where('workspace_id', '=', workspaceId)
     .where('id', '=', input.project_id)
+    .where('deletion_requested_at', 'is', null)
     .forKeyShare()
-    .execute();
+    .executeTakeFirst();
+  if (!project) throw notFound('Project');
   const [first, ...rest] = await resolveMarkets(
     trx,
     { workspaceId, projectId: input.project_id },
@@ -56,8 +58,17 @@ export async function createAuditsInTransaction(
   );
   if (!first) throw new ApiError(400, 'Select at least one market');
   const launchId = randomUUID();
+  const commerceFor = commerceFreeze(trx, { workspaceId, projectId: input.project_id });
   const create = (market: Market) =>
-    createMarketAudit(trx, workspaceId, input, { market, launchId }, launch, runtime, at);
+    createMarketAudit(
+      trx,
+      workspaceId,
+      input,
+      { market, launchId, commerceFor },
+      launch,
+      runtime,
+      at,
+    );
   const ids: [string, ...string[]] = [await create(first)];
   for (const market of rest) ids.push(await create(market)); // NOSONAR
   return ids;
@@ -68,7 +79,11 @@ async function createMarketAudit(
   trx: Database,
   workspaceId: string,
   input: AuditInput,
-  measured: { market: Market; launchId: string },
+  measured: {
+    market: Market;
+    launchId: string;
+    commerceFor: ReturnType<typeof commerceFreeze>;
+  },
   launch: AuditLaunch,
   runtime: AuditRuntime,
   at: Date,
@@ -105,7 +120,12 @@ async function createMarketAudit(
     runtime.audits,
     runtime.providers,
     trigger,
-    { search: runtime.search, at, selected: measured.market },
+    {
+      search: runtime.search,
+      at,
+      selected: measured.market,
+      commerceFor: measured.commerceFor,
+    },
   );
   const slots = auditSlots(
     plan.prompts.length,
@@ -159,7 +179,7 @@ async function createMarketAudit(
   });
   await trx
     .updateTable('audits')
-    .set({ configuration: JSON.stringify({ ...plan.configuration, ...provenance }) })
+    .set({ configuration: configurationText(plan, provenance) })
     .where('id', '=', id)
     .where('workspace_id', '=', workspaceId)
     .execute();
@@ -182,6 +202,13 @@ async function createMarketAudit(
     at,
   );
   return id;
+}
+
+function configurationText(plan: FrozenAudit, provenance: Record<string, unknown>) {
+  const settings = JSON.stringify({ ...plan.configuration, ...provenance });
+  return plan.commerceMeasurement === null
+    ? settings
+    : `${settings.slice(0, -1)},"commerce_measurement":${plan.commerceMeasurement}}`;
 }
 
 async function persistSnapshots(

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { lenient, list } from '../lenient-fields.ts';
+import { INT4_MAX } from '../search-intelligence/normalization.ts';
 import type { ShoppingResult } from '../search-surfaces/scraper-parsing.ts';
 import { cardRating, storeName } from './card-facts.ts';
 
@@ -9,7 +10,9 @@ const googleCardSchema = z.object({
   title: z.string().trim().min(1),
   store: lenient(text),
   position: lenient((value) =>
-    typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null,
+    typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= INT4_MAX
+      ? value
+      : null,
   ),
   price: lenient((value) => {
     const parsed = z

@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, expect, it } from 'vitest';
 import { sql } from 'kysely';
-import { proposeChange } from '../src/agent/change-proposals.ts';
+import { z } from 'zod';
+import { stageConnectorCard } from '../src/agent/connector-proposals.ts';
+import { connectorById } from '../src/config/agent-connectors.ts';
+import { proposalViews, proposeChange } from '../src/agent/change-proposals.ts';
 import { decideProposal, proposalChangeId } from '../src/agent/proposal-outcomes.ts';
 import { readChat } from '../src/agent/reads.ts';
 import { agentPolicy, type Json, type Scope } from '../src/agent/contracts.ts';
@@ -46,6 +49,14 @@ async function proposed(scope: Scope, calls: { kind: string; payload: Json }[], 
   const answer = chat.messages.at(-1)!;
   return { chatId: run.chat_id, messageId: answer.id, proposals: answer.proposals };
 }
+
+const NOTION_TOOL = {
+  name: 'create',
+  title: 'Create',
+  description: '',
+  input_schema: {},
+  read_only: false,
+};
 
 const promptTexts = async (setId: string) =>
   (
@@ -145,6 +156,99 @@ it('stages a dry-run proposal that commits with the reply, then executes once fo
   ).toEqual([{ event: 'agent.change.add_prompts', target_id: t.projectId }]);
 });
 
+it('expires an open card stored before cards listed everything, and keeps the decision of a decided one', async () => {
+  const t = await tenant();
+  const { chatId, messageId } = await proposed(t.scope, [
+    { kind: 'create_topic', payload: { name: 'Trail' } },
+    { kind: 'create_topic', payload: { name: 'Road' } },
+  ]);
+  const decide = (index: number, decision: 'confirm' | 'dismiss') =>
+    decideProposal(db, config, {
+      scope: t.scope,
+      ref: { chatId, messageId, index },
+      decision,
+    });
+  await decide(0, 'confirm');
+  await db
+    .updateTable('agent_messages')
+    .set({
+      steps: sql`(select jsonb_agg(item - 'full_card' order by position)
+        from jsonb_array_elements(steps) with ordinality as stored(item, position))`,
+    })
+    .where('id', '=', messageId)
+    .execute();
+  expect(await outcome(t.scope, chatId)).toMatchObject([
+    { outcome: 'executed', refusal: null },
+    { outcome: 'unavailable', refusal: expect.stringContaining('propose the change again') },
+  ]);
+  await expect(decide(1, 'confirm')).rejects.toMatchObject({
+    status: 409,
+    message: expect.stringContaining('propose the change again'),
+  });
+  const topics = await db
+    .selectFrom('topics')
+    .select('name')
+    .where('project_id', '=', t.projectId)
+    .execute();
+  expect(topics).toEqual([{ name: 'Trail' }]);
+});
+
+const rowsBefore = z.array(
+  z.strictObject({ label: z.string(), value: z.string(), flagged: z.boolean().optional() }),
+);
+const cardsBefore = z.array(
+  z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('connector'),
+      connector: z.string(),
+      tool: z.string(),
+      title: z.string(),
+      user_id: z.uuid(),
+      arguments: z.record(z.string(), z.json()),
+      rows: rowsBefore,
+    }),
+    z.strictObject({
+      kind: z.literal('change'),
+      change: z.string(),
+      payload: z.json(),
+      preview: z.strictObject({
+        title: z.string(),
+        rows: rowsBefore,
+        spend: z.string().nullable(),
+        opens: z.strictObject({ label: z.string(), path: z.string() }).nullable(),
+      }),
+    }),
+  ]),
+);
+
+it('stores cards that the release before full cards still reads', async () => {
+  const t = await tenant();
+  const { messageId } = await proposed(t.scope, [
+    { kind: 'create_topic', payload: { name: 'Trail' } },
+  ]);
+  const saved = await db
+    .selectFrom('agent_messages')
+    .select('proposals')
+    .where('id', '=', messageId)
+    .executeTakeFirstOrThrow();
+  expect(cardsBefore.parse(saved.proposals)).toMatchObject([
+    { change: 'create_topic', payload: { name: 'Trail' }, preview: { title: 'Create a topic' } },
+  ]);
+  const state: Parameters<typeof stageConnectorCard>[0] = { proposals: [], steps: [] };
+  const connector = connectorById('notion');
+  if (!connector) throw new Error('Notion is a configured connector');
+  stageConnectorCard(state, {
+    scope: t.scope,
+    card: { connector, tool: NOTION_TOOL },
+    args: { body: 'n'.repeat(1234) },
+  });
+  const [card] = cardsBefore.parse(state.proposals);
+  expect(card).toMatchObject({
+    arguments: { body: 'n'.repeat(1234) },
+    rows: [{ label: 'body', value: expect.stringMatching(/^n{500}… \(734 more characters/u) }],
+  });
+});
+
 it('returns the owner’s error when the world changed and leaves the card confirmable', async () => {
   const t = await tenant();
   const { chatId, messageId } = await proposed(t.scope, [
@@ -189,7 +293,7 @@ it('previews a launch with its spend from the estimate, never the model’s ceil
   expect(await audits()).toEqual([{ status: 'queued' }]);
 });
 
-it('caps a long card at its list, keeping the rows after it, and shows the topics a generation covers', async () => {
+it('shows every row a long card would change, in full, and the topics a generation covers', async () => {
   const t = await tenant();
   const road = await topic(db, t.projectId, 'Road');
   await topic(db, t.projectId, 'Trail');
@@ -205,15 +309,80 @@ it('caps a long card at its list, keeping the rows after it, and shows the topic
     { kind: 'generate_prompts', payload: { prompt_set_id: t.setId, request: { count: 5 } } },
   ]);
   const rows = proposals.map((proposal) => (proposal.kind === 'change' ? proposal.rows : []));
-  expect(rows[0]).toHaveLength(agentPolicy.proposal_preview_rows_max);
-  expect(rows[0]!.slice(-3)).toEqual([
-    { label: 'More', value: '7 more' },
+  expect(rows[0]).toHaveLength(26);
+  expect(
+    rows[0]!
+      .slice(0, 24)
+      .map((row) => row.value)
+      .toSorted(),
+  ).toEqual(Array.from({ length: 24 }, (_, index) => `Which shoe ${index}?`).toSorted());
+  expect(rows[0]!.slice(-2)).toEqual([
     { label: 'Audits that asked them', value: '0, kept in history' },
     { label: 'Undo', value: 'This cannot be undone.' },
   ]);
   expect(rows.slice(1).map((card) => card.at(-1))).toEqual([
     { label: 'Topic', value: 'Road' },
     { label: 'Topics', value: 'All 2 topics' },
+  ]);
+});
+
+it('shows a long profile edit whole, what is there now and what replaces it', async () => {
+  const t = await tenant();
+  const description = `${'We make running shoes for every road. '.repeat(40)}And we never ship on Sundays.`;
+  const { proposals } = await proposed(t.scope, [
+    { kind: 'update_brand_profile', payload: { description } },
+  ]);
+  expect(proposals).toMatchObject([
+    {
+      title: 'Change 1 brand profile field',
+      rows: [
+        { label: 'description, now', value: 'empty' },
+        { label: 'description, after', value: description },
+      ],
+    },
+  ]);
+});
+
+it('refuses a card too long to read instead of cutting it', () => {
+  const state = { proposals: [], steps: [] };
+  const staged = (body: string) =>
+    stageConnectorCard(state, {
+      scope: { workspaceId: randomUUID(), projectId: randomUUID(), userId: randomUUID() },
+      card: { connector: connectorById('notion')!, tool: NOTION_TOOL },
+      args: { body },
+    }).ok;
+  expect(staged('x'.repeat(400_001))).toBe(false);
+  expect(state.proposals).toHaveLength(0);
+  expect(staged('x'.repeat(50_000))).toBe(true);
+  expect(state.proposals).toMatchObject([{ arguments: { body: 'x'.repeat(50_000) } }]);
+});
+
+it('shows a connector card’s inputs whole to the member who asked and shortened, saying so, to others', () => {
+  const [asker, teammate] = [randomUUID(), randomUUID()];
+  const body = 'n'.repeat(1234);
+  const stored = [
+    {
+      kind: 'connector',
+      connector: 'notion',
+      tool: 'notion-create-pages',
+      title: 'Create pages',
+      user_id: asker,
+      arguments: { body, tags: ['draft'] },
+      rows: [{ label: 'body', value: 'clipped when it was stored' }],
+    },
+  ];
+  const rows = (userId: string) => {
+    const [view] = proposalViews({ proposals: stored, steps: [] }, [], { userId });
+    return view?.kind === 'connector' ? view.rows : [];
+  };
+  const tags = { label: 'tags', value: '[\n  "draft"\n]' };
+  expect(rows(asker)).toEqual([{ label: 'body', value: body }, tags]);
+  expect(rows(teammate)).toEqual([
+    {
+      label: 'body',
+      value: `${'n'.repeat(500)}… (734 more characters, shown only to the member who asked)`,
+    },
+    tags,
   ]);
 });
 

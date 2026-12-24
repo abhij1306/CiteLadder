@@ -72,6 +72,7 @@ const LOW_PRIORITY: ReadonlySet<ProductColumnKey> = new Set([
   'mentioned_price',
   'rating',
   'catalog_price',
+  'catalog_rating',
   'merchants',
   'ai_revenue',
 ]);
@@ -91,6 +92,7 @@ const COLUMN_WIDTHS: Record<ProductColumnKey, DataTableColumn['width']> = {
   mentioned_price: 'figure',
   rating: 'figure',
   catalog_price: 'figure',
+  catalog_rating: 'figure',
   merchants: 'category',
   ai_revenue: 'metric',
   merchant_issues: 'shortMetric',

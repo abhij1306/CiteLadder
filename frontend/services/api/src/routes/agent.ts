@@ -33,11 +33,12 @@ import { runAgentOnce } from '../agent/worker.ts';
 import type { TurnEvents } from '../agent/stream.ts';
 import { agentPolicy, budgetSchema, type Scope } from '../agent/contracts.ts';
 import { interactiveSlots } from '../http/interactive-slots.ts';
+import { withLongRun } from '../http/request-life.ts';
 import { workspaceChat } from '../agent/messages.ts';
 import { changeIdleChat } from '../agent/outputs.ts';
 import { DEFAULT_CHOICE } from '../agent/model-choice.ts';
 import { chooseOutputTarget } from '../agent/target-adapter.ts';
-import { readChat, listChats, listRevisions, runView, revisionView } from '../agent/reads.ts';
+import { readChat, searchChats, listRevisions, runView, revisionView } from '../agent/reads.ts';
 import { currentInstructions } from '../agent/instructions.ts';
 import { agentProposalRoutes } from './agent-proposals.ts';
 import { agentConnectors } from '../config/agent-connectors.ts';
@@ -176,24 +177,28 @@ export const agentRoutes = [
           .executeTakeFirst();
       const run = await read();
       if (!run) throw notFound('Agent run');
+      if (run.user_id !== value.userId)
+        throw new ApiError(403, 'Only the person who sent this message can start its answer');
       const { queue, runtime } = await agentBindings(db);
       const limit = budgetSchema.safeParse(run.budget);
-      const slot = interactiveSlots.acquire();
+      const holder = { workspaceId: value.workspaceId, userId: c.get('user').id };
+      const slot = interactiveSlots.tryAcquire(holder);
+      if (slot === null && (await queue.keepWaiting(run))) throw interactiveSlots.refusal(holder);
       const gone = new AbortController();
       const signal = AbortSignal.any([
         c.req.raw.signal,
         gone.signal,
-        slot.signal,
+        ...(slot ? [slot.signal] : []),
         ...(limit.success ? [AbortSignal.timeout(limit.data.turn_timeout_seconds * 1000)] : []),
       ]);
-      const execute = (events?: TurnEvents) =>
-        mapped(() =>
-          runAgentOnce(queue, runtime, `interactive-agent:${randomUUID()}`, [value.workspaceId], {
-            runId: path.run_id,
-            signal,
-            events,
-          }),
+      const execute = async (events?: TurnEvents) => {
+        if (slot === null) return;
+        const owner = `interactive-agent:${randomUUID()}`;
+        const turn = { runId: path.run_id, signal, events };
+        await withLongRun(signal, () =>
+          mapped(() => runAgentOnce(queue, runtime, owner, [value.workspaceId], turn)),
         ).finally(slot.release);
+      };
       const finished = async () => {
         const run = await read();
         if (!run) throw notFound('Agent run');
@@ -213,8 +218,10 @@ export const agentRoutes = [
     params: { path: chatPath, query: {} },
     response: agentPageFetchSchema,
     async handle({ db, c, config }, { path }) {
-      const chat = await workspaceChat(db, c.get('workspace').workspaceId, path.chat_id);
-      const fetch = await interactiveSlots.run((signal) =>
+      const { workspaceId } = c.get('workspace');
+      const chat = await workspaceChat(db, workspaceId, path.chat_id);
+      const holder = { workspaceId, userId: c.get('user').id };
+      const fetch = await interactiveSlots.run(holder, (signal) =>
         runChatPageFetch(db, loadWorkerSettings(config.settings), chat, { signal }),
       );
       if (!fetch) throw notFound('Page fetch');
@@ -280,7 +287,7 @@ export const agentRoutes = [
     response: agentChatsPageSchema,
     async handle({ db, c }, { path, query }) {
       try {
-        return await listChats(db, scope(c, path.project_id), {
+        return await searchChats(db, scope(c, path.project_id), {
           limit: query.limit,
           query: query.q ?? undefined,
           actionId: query.action_id ?? undefined,
@@ -336,7 +343,7 @@ export const agentRoutes = [
     params: { path: chatPath, query: {} },
     response: agentChatDetailSchema,
     async handle({ db, c }, { path }) {
-      return readChat(db, workspaceOf(c), path.chat_id);
+      return readChat(db, { ...workspaceOf(c), userId: c.get('user').id }, path.chat_id);
     },
   }),
   definePostRoute({
@@ -463,7 +470,7 @@ export const agentRoutes = [
           chooseOutputTarget(trx, value, chat, path.output_id, input.decision),
         ),
       );
-      return readChat(db, workspaceOf(c), path.chat_id);
+      return readChat(db, { ...workspaceOf(c), userId: c.get('user').id }, path.chat_id);
     },
   }),
   defineGetRoute({

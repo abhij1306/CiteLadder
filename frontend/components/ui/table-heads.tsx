@@ -13,31 +13,36 @@ export function HeadSublabel({ children }: Readonly<{ children: ReactNode }>) {
 
 type HeadOptions = { numeric?: boolean; desktopOnly?: boolean; resizer?: ReactNode };
 
+const SORT_ALIGN = {
+  start: { column: 'items-start', row: 'justify-start text-left' },
+  end: { column: 'items-end', row: 'justify-end text-right' },
+} as const;
+
 export function HintedTableHead({
   label,
+  sublabel,
   hint,
   numeric,
   desktopOnly,
   resizer,
-}: Readonly<{ label: string; hint: string } & HeadOptions>) {
+}: Readonly<{ label: string; sublabel?: string; hint: string } & HeadOptions>) {
   return (
     <TableHead numeric={numeric} desktopOnly={desktopOnly} resizer={resizer}>
       <Tooltip content={hint} reach="tap">
         <button
           type="button"
-          className="focus-ring rounded-mark min-h-control-sm inline-flex cursor-default items-center"
+          className={cn(
+            'focus-ring rounded-mark min-h-control-sm inline-flex cursor-default flex-col justify-center',
+            numeric ? SORT_ALIGN.end.column : SORT_ALIGN.start.column,
+          )}
         >
-          {label}
+          <span>{label}</span>
+          {sublabel ? <HeadSublabel>{sublabel}</HeadSublabel> : null}
         </button>
       </Tooltip>
     </TableHead>
   );
 }
-
-const SORT_ALIGN = {
-  start: { column: 'items-start', row: 'justify-start text-left' },
-  end: { column: 'items-end', row: 'justify-end text-right' },
-} as const;
 
 export function SortableTableHead({
   label,
@@ -48,7 +53,6 @@ export function SortableTableHead({
   sublabel,
   hint,
   desktopOnly,
-  className,
   resizer,
 }: Readonly<{
   desktopOnly?: boolean;
@@ -60,7 +64,6 @@ export function SortableTableHead({
   numeric?: boolean;
   sublabel?: string;
   hint?: string;
-  className?: string;
 }>) {
   let ariaSort: 'ascending' | 'descending' | undefined;
   if (active) ariaSort = descending ? 'descending' : 'ascending';
@@ -98,7 +101,7 @@ export function SortableTableHead({
       numeric={numeric}
       desktopOnly={desktopOnly}
       aria-sort={ariaSort}
-      className={cn('group', className)}
+      className="group"
       resizer={resizer}
     >
       {hint ? (

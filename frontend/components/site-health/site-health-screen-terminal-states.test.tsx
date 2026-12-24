@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw';
 import { chooseFilterOption, openFilterRow } from '@/test/all-filters';
 import { describe, expect, it } from 'vite-plus/test';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { mswServer } from '@/test/msw-server';
@@ -136,6 +136,31 @@ describe('SiteHealthScreen — terminal states on the canonical screen', () => {
     expect(screen.queryByText(/Discovery finished/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Save selection/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Monitor https:\/\/acme\.com/)).not.toBeInTheDocument();
+  });
+
+  it('shows the crawl that started when the answer to its start was lost, also once it has finished', async () => {
+    const user = userEvent.setup();
+    mockRoutes();
+    const { queryClient } = renderScreen();
+    const start = await screen.findByRole('button', { name: 'Run new crawl' });
+    await waitFor(() => expect(start).toBeEnabled());
+    mswServer.use(
+      http.post('/api/v1/site-crawls', () => {
+        mockRoutes(
+          { status: 'running', analysis_status: 'pending', completed_at: null },
+          'discovering',
+        );
+        return HttpResponse.error();
+      }),
+    );
+    await user.click(start);
+    expect(await screen.findByRole('button', { name: 'Stop crawl' })).toBeVisible();
+    expect(screen.queryByText(/Could not start a crawl/)).not.toBeInTheDocument();
+
+    mockRoutes();
+    await act(() => queryClient.refetchQueries());
+    expect(await screen.findByRole('button', { name: 'Run new crawl' })).toBeVisible();
+    expect(screen.queryByText(/Could not start a crawl/)).not.toBeInTheDocument();
   });
 
   it('offers one Stop crawl action while discovering', async () => {

@@ -10,9 +10,9 @@ import {
   type webAnalyticsRangeSchema,
   type webAnalyticsViewInputSchema,
 } from '@citeladder/contracts/web-analytics';
-import { strictValidate } from '@citeladder/contracts/validation';
 
 import { apiClient } from './client';
+import { expecting } from './request';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
 import { withQuery } from './shared';
@@ -37,27 +37,22 @@ export const webAnalyticsQueries = {
     queryOptions({
       queryKey: queryKeys.webAnalytics.report(scope, range, channel ?? ''),
       queryFn: async ({ signal }) =>
-        strictValidate(
-          webAnalyticsReportSchema,
-          await apiClient.get(
-            withQuery(
-              '/projects/' + scope.projectId + '/web-analytics',
-              new URLSearchParams(channel ? { range, channel } : { range }),
-            ),
-            { signal, workspaceId: scope.workspaceId },
+        expecting(webAnalyticsReportSchema, 'web-analytics').get(
+          withQuery(
+            '/projects/' + scope.projectId + '/web-analytics',
+            new URLSearchParams(channel ? { range, channel } : { range }),
           ),
-          'web-analytics',
+          { signal, workspaceId: scope.workspaceId },
         ),
     }),
   views: (scope: ProjectScope) =>
     queryOptions({
       queryKey: queryKeys.webAnalytics.views(scope),
       queryFn: async ({ signal }) =>
-        strictValidate(
-          webAnalyticsViewListSchema,
-          await apiClient.get(viewsPath(scope), { signal, workspaceId: scope.workspaceId }),
-          'web-analytics.views',
-        ),
+        expecting(webAnalyticsViewListSchema, 'web-analytics.views').get(viewsPath(scope), {
+          signal,
+          workspaceId: scope.workspaceId,
+        }),
     }),
 };
 
@@ -68,12 +63,12 @@ export const webAnalyticsMutations = {
   saveView: (scope: ProjectScope) =>
     mutationOptions({
       mutationFn: async (input: WebAnalyticsViewInput) =>
-        strictValidate(
-          webAnalyticsViewSchema,
-          await apiClient.post<unknown>(viewsPath(scope), input, {
+        expecting(webAnalyticsViewSchema, 'web-analytics.views.create').post(
+          viewsPath(scope),
+          input,
+          {
             workspaceId: scope.workspaceId,
-          }),
-          'web-analytics.views.create',
+          },
         ),
       onSuccess: afterMutation(({ client }) => refreshViews(client)),
     }),

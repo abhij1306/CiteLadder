@@ -10,11 +10,13 @@ import { compareText } from '../text-order.ts';
 import {
   brandMentionSov,
   brandName,
+  citationResponses,
   measurementCounts,
   mentionSov,
   metricNumber,
   metricObject,
   observedRate,
+  pooledCitations,
   rankingRows,
   round2,
   sortRankings,
@@ -55,6 +57,7 @@ export function rawPoint(source: TrendSource): TrendPoint {
   const visibilityRate = observedRate(metrics, 'brand_mention_rate');
   return {
     audit_id: source.auditId,
+    created_at: wireUtc(source.createdAt),
     completed_at: wireUtc(source.completedAt),
     logical_engine: source.logicalEngine,
     visibility_score: source.visibilityScore,
@@ -91,6 +94,13 @@ function trendRow(row: RankingRow): TrendRankingRow {
   return rest;
 }
 
+export function byLaunch(
+  left: Pick<TrendSource, 'createdAt' | 'auditId'>,
+  right: Pick<TrendSource, 'createdAt' | 'auditId'>,
+): number {
+  return compareText(left.createdAt, right.createdAt) || compareText(left.auditId, right.auditId);
+}
+
 export function bucketStart(at: string, granularity: string): string {
   if (granularity === 'month') return `${at.slice(0, 7)}-01T00:00:00.000000`;
   const day = `${at.slice(0, 10)}T00:00:00.000000`;
@@ -110,7 +120,7 @@ function isMixedVersion(bucket: readonly TrendSource[]): boolean {
 export function bucketPoints(sources: readonly TrendSource[], granularity: string): TrendPoint[] {
   const grouped = new Map<string, { start: string; sources: [TrendSource, ...TrendSource[]] }>();
   for (const source of sources) {
-    const start = bucketStart(source.completedAt, granularity);
+    const start = bucketStart(source.createdAt, granularity);
     const key = JSON.stringify([
       start,
       source.comparisonKey || source.snapshotId,
@@ -145,13 +155,7 @@ type EntityFold = {
 
 function sumKnown(
   rows: readonly MeasurementCounts[],
-  field:
-    | 'brand_responses'
-    | 'owned_citation_responses'
-    | 'entity_presences'
-    | 'expected'
-    | 'failed'
-    | 'not_run',
+  field: 'brand_responses' | 'entity_presences' | 'expected' | 'failed' | 'not_run',
 ): number | null {
   let total = 0;
   for (const row of rows) {
@@ -192,7 +196,7 @@ export function foldBucket(start: string, bucket: readonly TrendSource[]): Trend
     isBrand: boolean,
     mentions: number,
     rates: { mention: number | null; citation: number | null; position: number | null },
-    completions: number,
+    answers: { completed: number; sourced: number },
     wins: WinCounts,
   ) => {
     const entity = entities.get(name) ?? {
@@ -207,16 +211,19 @@ export function foldBucket(start: string, bucket: readonly TrendSource[]): Trend
     entity.wins.push(wins);
     entity.mentions += mentions;
     entity.position.add(rates.position, mentions);
-    entity.mentionRate.add(rates.mention, completions);
-    entity.citationRate.add(rates.citation, completions);
+    entity.mentionRate.add(rates.mention, answers.completed);
+    entity.citationRate.add(rates.citation, answers.sourced);
     entities.set(name, entity);
     mentionTotals[name] = (mentionTotals[name] ?? 0) + mentions;
   };
   for (const source of bucket) {
     const { metrics } = source;
-    const completions = source.totalCompleted;
-    brandRate.add(observedRate(metrics, 'brand_mention_rate'), completions);
-    ownedRate.add(observedRate(metrics, 'owned_citation_rate'), completions);
+    const answers = {
+      completed: source.totalCompleted,
+      sourced: citationResponses(metrics) ?? 0,
+    };
+    brandRate.add(observedRate(metrics, 'brand_mention_rate'), answers.completed);
+    ownedRate.add(observedRate(metrics, 'owned_citation_rate'), answers.sourced);
     const counts = storedMentionCounts(metrics);
     const positions = metricObject(metrics.average_positions);
     const wins = storedWinTally(metrics.win_tally);
@@ -231,7 +238,7 @@ export function foldBucket(start: string, bucket: readonly TrendSource[]): Trend
         citation: observedRate(metrics, 'owned_citation_rate'),
         position: metricNumber(positions[brand]),
       },
-      completions,
+      answers,
       winCounts(wins, brand),
     );
     const mentionRates = metricObject(metrics.competitor_mention_rate);
@@ -246,7 +253,7 @@ export function foldBucket(start: string, bucket: readonly TrendSource[]): Trend
           citation: metricNumber(citationRates[name]),
           position: metricNumber(positions[name]),
         },
-        completions,
+        answers,
         winCounts(wins, name),
       );
     }
@@ -270,6 +277,7 @@ export function foldBucket(start: string, bucket: readonly TrendSource[]): Trend
   const responses = counts.reduce((total, row) => total + row.responses, 0);
   return {
     audit_id: null,
+    created_at: null,
     completed_at: wireUtc(start),
     logical_engine: first.logicalEngine,
     visibility_score: null,
@@ -281,7 +289,7 @@ export function foldBucket(start: string, bucket: readonly TrendSource[]): Trend
       state: responses ? 'measured' : 'no_observations',
       responses,
       brand_responses: sumKnown(counts, 'brand_responses'),
-      owned_citation_responses: sumKnown(counts, 'owned_citation_responses'),
+      ...pooledCitations(counts),
       entity_presences: sumKnown(counts, 'entity_presences'),
       expected: sumKnown(counts, 'expected'),
       failed: sumKnown(counts, 'failed'),

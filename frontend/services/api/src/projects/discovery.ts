@@ -27,7 +27,12 @@ import { websiteIdentity } from '../safe-fetch.ts';
 import { insertProject } from './service.ts';
 import { saveResearchThemes } from './themes.ts';
 
-const snapshotThemes = z.object({ themes: z.array(z.string()).catch([]) }).catch({ themes: [] });
+const snapshotFields = z
+  .object({
+    themes: z.array(z.string()).catch([]),
+    brand_names: z.array(z.string()).catch([]),
+  })
+  .catch({ themes: [], brand_names: [] });
 
 export type DiscoveryRow = Selectable<BrandDiscoveries>;
 const cfg = policy.discovery.constants;
@@ -348,7 +353,8 @@ export async function completeDiscovery(
     if (!snapshot) throw new ApiError(409, 'Discovery research is unavailable');
     const artifacts = Object.fromEntries(Object.keys(sources).map((field) => [field, snapshot.id]));
     const brandName = z.string().parse(data.brand_name);
-    const aliases = seedBrandAliases(brandName, domains);
+    const research = snapshotFields.parse(snapshot.extracted_fields);
+    const aliases = [...research.brand_names, ...seedBrandAliases(brandName, domains)];
     const projectId = await insertProject(
       trx,
       workspaceId,
@@ -368,11 +374,7 @@ export async function completeDiscovery(
       sources,
       artifacts,
     );
-    await saveResearchThemes(
-      trx,
-      { workspaceId, projectId },
-      snapshotThemes.parse(snapshot.extracted_fields).themes,
-    );
+    await saveResearchThemes(trx, { workspaceId, projectId }, research.themes);
     await trx
       .insertInto('prompt_sets')
       .values({

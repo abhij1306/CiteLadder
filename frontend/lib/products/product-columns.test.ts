@@ -18,6 +18,7 @@ const road: CommerceProductRow = {
   position: null,
   mentioned_price: { median: 99.5, currency: 'EUR', quoted: 1, other_currency: 0 },
   catalog_price: null,
+  catalog_rating: null,
   rating: { median: 4.75, reviews: 537 },
   merchants: [{ name: 'Runner Store', domain: 'runnerstore.com', count: 2 }],
   feed: { gtin: true, brand: false, description_chars: 1240, category_depth: 3, image_count: 0 },
@@ -94,6 +95,23 @@ describe('rating', () => {
     expect(rated({ median: null, reviews: null })).toEqual({
       kind: 'missing',
       state: 'unavailable',
+    });
+  });
+});
+
+describe('page rating', () => {
+  it('shows what the product page states apart from what answers quote', () => {
+    const stated = (catalog_rating: CommerceProductRow['catalog_rating'], kind = road.kind) =>
+      productCell({ ...road, kind, catalog_rating }, 'catalog_rating', null);
+    expect(stated({ value: 4.2, reviews: 31 })).toEqual({
+      kind: 'value',
+      text: '4.2 (31 reviews)',
+    });
+    expect(stated({ value: 0, reviews: null })).toEqual({ kind: 'value', text: '0.0' });
+    expect(stated(null)).toEqual({ kind: 'missing', state: 'unknown' });
+    expect(stated(null, 'approved_competitor')).toEqual({
+      kind: 'missing',
+      state: 'not_applicable',
     });
   });
 });

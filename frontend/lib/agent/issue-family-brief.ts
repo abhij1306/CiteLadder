@@ -52,7 +52,7 @@ function overviewOf({
     top.pageCount === count && !cohort.whole_site
       ? `All ${formatCount(count)} show`
       : `${formatCount(top.pageCount)} of the ${formatCount(loaded)} pages checked show`;
-  return `${scope} ${which} the same ${evidenceText(top)}, so one fix where it is defined clears them together.`;
+  return `${scope} ${which} the same evidence: ${evidenceText(top)}. One fix where it is defined clears them together.`;
 }
 
 function whyOf(cohort: Cohort, grouping: ActionDetail['grouping']): string {
@@ -72,8 +72,7 @@ function stepsOf(cohort: Cohort, fix: string, shared: Shared[]): string[] {
     ...shared
       .slice(0, SHARED_STEPS_MAX)
       .map(
-        (entry) =>
-          `Start with ${evidenceText(entry)}: ${pluralCount(entry.pageCount, 'page')} share it`,
+        (entry) => `Fix first: ${evidenceText(entry)} (${pluralCount(entry.pageCount, 'page')})`,
       ),
     cohort.whole_site || count === 1
       ? 'Ship the change; the next crawl re-checks it'

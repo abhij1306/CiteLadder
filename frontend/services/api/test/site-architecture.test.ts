@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { afterAll, expect, it } from 'vitest';
 import { architectureSchema } from '@citeladder/contracts/site-health/architecture';
 import { buildArchitecture, type ArchitecturePage } from '../src/site-health/architecture-model.ts';
@@ -7,6 +8,7 @@ import { policy } from '../src/config.ts';
 import { record } from '../src/db/json.ts';
 import { issueDetail, issues as readIssues } from '../src/site-health/reads/issues.ts';
 import { loadCrawl } from '../src/site-health/reads/crawl.ts';
+import { architecture as readArchitecture } from '../src/site-health/reads/projections.ts';
 import { testDatabase } from './support.ts';
 import { SiteFixtures } from './site-health-fixtures.ts';
 
@@ -322,9 +324,9 @@ afterAll(async () => {
   await db.destroy();
 });
 type Seed = Awaited<ReturnType<SiteFixtures['crawl']>>;
-async function derive(seed: Seed, using = settings) {
+async function derive(seed: Seed, using = settings, runner = fixtures) {
   await fixtures.task(seed, 'link_metrics');
-  const worker = fixtures.worker(seed, { settings: using });
+  const worker = runner.worker(seed, { settings: using });
   expect(await worker.runOnce()).toBe(1);
   expect(await worker.runOnce()).toBe(1);
 }
@@ -355,6 +357,40 @@ it('downgrades complete coverage when architecture evidence reaches its source c
   } finally {
     policy.site_health.architecture.max_pages = previous;
   }
+});
+it('reads the breadcrumbs of structured data and leaves its other content in the database', async () => {
+  const seed = await fixtures.crawl();
+  await fixtures.snapshot(seed);
+  await fixtures.page(seed, '/', {});
+  const shoes = await fixtures.page(seed, '/shoes', {});
+  const product = { type: 'Product', name: 'unread-text', is_part_of_url: '' };
+  const trail = { type: 'BreadcrumbList', breadcrumb_items: ['/', '/shoes'] };
+  const child = await fixtures.page(seed, '/p/1', {
+    structured_data: { count: 2, blocks: [product, trail] },
+  });
+  const part = await fixtures.page(seed, '/p/2', {
+    structured_data: { count: 1, blocks: [{ type: 'WebPage', is_part_of_url: '/shoes' }] },
+  });
+  const read: string[] = [];
+  const recorded = db.withPlugin({
+    transformQuery: ({ node }) => node,
+    transformResult: async ({ result }) => {
+      read.push(JSON.stringify(result.rows));
+      return result;
+    },
+  });
+  await derive(seed, settings, new SiteFixtures(recorded));
+  const { hierarchy } = await db
+    .selectFrom('site_observed_architectures')
+    .select('hierarchy')
+    .where('crawl_id', '=', seed.crawlId)
+    .executeTakeFirstOrThrow();
+  for (const { id } of [child, part])
+    expect(hierarchy).toContainEqual(
+      expect.objectContaining({ site_url_id: id, parent_site_url_id: shoes.id }),
+    );
+  expect(read.join('')).toContain('breadcrumb_items');
+  expect(read.join('')).not.toContain('unread-text');
 });
 it.each([
   ['inline', settings],
@@ -410,9 +446,6 @@ it.each([
     expect(new Set(architecture.source_evaluation_ids)).toEqual(
       new Set([homeEvaluation, productEvaluation]),
     );
-    const kinds = architecture.page_kinds as { page_kind: string; indexable_count: number }[];
-    expect(kinds.find((row) => row.page_kind === 'homepage')!.indexable_count).toBe(1);
-    expect(kinds.find((row) => row.page_kind === 'product')!.indexable_count).toBe(0);
     const evaluations = await db
       .selectFrom('site_rule_evaluations')
       .selectAll()
@@ -440,6 +473,46 @@ it.each([
     ).toHaveLength(8);
   },
 );
+it('counts indexable pages from finalized analyses, and pages without a verdict apart', async () => {
+  const seed = await fixtures.crawl();
+  await fixtures.snapshot(seed);
+  const verdicts = { '/': 'satisfied', '/product/a': 'missing', '/product/b': 'unknown' };
+  const sources: string[] = [];
+  for (const [path, outcome] of Object.entries(verdicts)) {
+    const page = await fixtures.page(seed, path, {});
+    sources.push(await fixtures.evaluation(seed, page, 'technical.indexable', outcome));
+    await db
+      .updateTable('site_page_analyses')
+      .set({ is_current: false })
+      .where('id', '=', page.analysisId)
+      .execute();
+    await sql`insert into site_page_analyses
+      select (jsonb_populate_record(a, jsonb_build_object(
+        'id', gen_random_uuid(), 'supersedes_analysis_id', a.id, 'is_current', true,
+        'finalized_at', now(), 'source_evaluation_ids', jsonb_build_array(${sources.at(-1)}::text),
+        'main_content_indexable', ${{ satisfied: true, missing: false }[outcome] ?? null}::boolean))).*
+      from site_page_analyses a where a.id = ${page.analysisId}`.execute(db);
+  }
+  await derive(seed);
+  const stored = await db
+    .selectFrom('site_observed_architectures')
+    .select('source_evaluation_ids')
+    .where('crawl_id', '=', seed.crawlId)
+    .executeTakeFirstOrThrow();
+  expect(new Set(stored.source_evaluation_ids)).toEqual(new Set(sources));
+  const read = await readArchitecture(db, seed.workspaceId, seed.projectId, seed.crawlId);
+  expect(
+    read.page_kinds.map((row) => [
+      row.page_kind,
+      row.page_count,
+      row.indexable_count,
+      row.indexable_checked_count,
+    ]),
+  ).toEqual([
+    ['homepage', 1, 1, 1],
+    ['product', 2, 0, 1],
+  ]);
+});
 it('complete coverage creates actionable root findings without borrowing foreign evidence', async () => {
   const seed = await fixtures.crawl();
   const other = await fixtures.crawl();
@@ -481,6 +554,19 @@ it('complete coverage creates actionable root findings without borrowing foreign
     paging: { limit: 10, cursor: null },
   });
   expect(detail.affected_url_count).toBe(2);
+  const kept = await db
+    .selectFrom('site_issue_catalogs')
+    .select(['updated_at', 'page_facts_at', 'page_site_url_ids'])
+    .where('crawl_id', '=', seed.crawlId)
+    .executeTakeFirstOrThrow();
+  expect(kept.page_facts_at).toEqual(kept.updated_at);
+  expect(kept.page_site_url_ids).toHaveLength(3);
+  const settled = await sql<{ written: string; done: string }>`
+    select c.xmin::text as written, t.xmin::text as done from site_issue_catalogs c
+    join site_crawl_tasks t on t.crawl_id = c.crawl_id and t.task_kind = 'architecture'
+    where c.crawl_id = ${seed.crawlId}`.execute(db);
+  expect(settled.rows).toHaveLength(1);
+  expect(settled.rows[0]!.written).toBe(settled.rows[0]!.done);
   const ofKind = async (pageKind: string) =>
     (
       await readIssues(

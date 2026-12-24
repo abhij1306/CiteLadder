@@ -23,11 +23,31 @@ type ActionProps = Readonly<{
   onNotice: (notice: Notice | null) => void;
 }>;
 
+function PendingActions({ mark, rerun }: Readonly<{ mark: boolean; rerun: boolean }>) {
+  return (
+    <Inline wrap>
+      {mark ? <Button disabled>Mark fixed</Button> : null}
+      {rerun ? (
+        <Button disabled>
+          <Icon icon={Rocket} />
+          Re-run all
+        </Button>
+      ) : null}
+    </Inline>
+  );
+}
+
 export function IssueFixActions({
   scope,
   crawlId,
   groupId,
-}: Readonly<{ scope: IssueFixScope; crawlId: string; groupId: string }>) {
+  pageLevel,
+}: Readonly<{
+  scope: IssueFixScope;
+  crawlId: string;
+  groupId: string;
+  pageLevel: boolean;
+}>) {
   const query = useQuery(siteHealthQueries.issueFixes(scope.workspaceId, crawlId));
   const canWrite = useWorkspaceCapability('write');
   const canRun = useWorkspaceCapability('run');
@@ -42,6 +62,7 @@ export function IssueFixActions({
         title="Couldn't load how many pages are fixed"
       />
     );
+  if (query.isPending) return <PendingActions mark={canWrite} rerun={canRun && pageLevel} />;
   const progress = query.data?.items.find((item) => item.group_id === groupId);
   if (!progress) return null;
   const rerunCount = progress.rerun_url_count;

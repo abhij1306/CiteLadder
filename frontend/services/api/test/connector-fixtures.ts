@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import notion from './fixtures/connectors/notion-mcp.json' with { type: 'json' };
 import type { ConnectorFetch } from '../src/connectors/http.ts';
+import { abortable } from '../src/safe-fetch.ts';
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
@@ -40,7 +41,10 @@ export class RecordedServer {
   refuseRefresh = false;
   issued = 0;
   rejectNext = false;
+  rejectAll = false;
   failToolList = false;
+  toolListing: Promise<void> = Promise.resolve();
+  answerTool: (() => Response | Promise<Response>) | null = null;
   readonly revoked: string[] = [];
   readonly toolCalls: { name: string; arguments: unknown }[] = [];
   constructor(recorded: Recorded) {
@@ -48,6 +52,8 @@ export class RecordedServer {
     this.clientSecret = recorded.registration.client_secret ?? null;
   }
   readonly fetch: ConnectorFetch = async (url, init) => {
+    if (typeof init.body === 'string' && init.body.includes('"tools/list"'))
+      await this.heard(this.toolListing, init.signal);
     const { origin, pathname } = new URL(url);
     const at = origin + pathname;
     const { protected_resource: resource, authorization_server: server } = this.recorded;
@@ -62,10 +68,15 @@ export class RecordedServer {
     }
     if (at === server.token_endpoint || at === server.revocation_endpoint)
       return this.token(new URLSearchParams(body));
-    if (at === (this.recorded.mcp_url ?? resource.resource))
-      return this.mcp(method, body, new Headers(init.headers));
+    if (at === (this.recorded.mcp_url ?? resource.resource)) {
+      const answered = Promise.resolve(this.mcp(method, body, new Headers(init.headers)));
+      return this.heard(answered, init.signal);
+    }
     return json({ error: 'not_found' }, 404);
   };
+  private heard<T>(work: Promise<T>, signal: RequestInit['signal']) {
+    return signal ? abortable(work, signal) : work;
+  }
   authorize(authorizeUrl: string) {
     const url = new URL(authorizeUrl);
     const code = `code-${this.challenges.size + 1}`;
@@ -74,7 +85,7 @@ export class RecordedServer {
   }
   private issue() {
     const access = `access-${++this.issued}`;
-    this.valid.add(access);
+    if (!this.rejectAll) this.valid.add(access);
     return {
       access_token: access,
       refresh_token: `refresh-${this.issued}`,
@@ -127,6 +138,9 @@ export class RecordedServer {
       return new Response(null, { status: 503 });
     if (message.method === 'tools/list')
       return json({ jsonrpc: '2.0', id: message.id, result: { tools: this.recorded.tools } });
+    return this.answerTool?.() ?? this.toolResult(message);
+  }
+  private toolResult(message: { id?: number; params?: { name?: string; arguments?: unknown } }) {
     const name = message.params?.name ?? '';
     this.toolCalls.push({ name, arguments: message.params?.arguments });
     const answer = this.recorded.results[name] ?? {

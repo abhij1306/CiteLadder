@@ -7,6 +7,8 @@ import { createApp } from '../src/app.ts';
 import { policy } from '../src/config.ts';
 import { refreshIssueCurrency } from '../src/site-health/issue-currency.ts';
 import { loadCrawl } from '../src/site-health/reads/crawl.ts';
+import { tableExport } from '../src/site-health/reads/exports.ts';
+import { InventoryReads, inventoryReads } from '../src/site-health/reads/inventory-reads.ts';
 import { sessionToken, TEST_SESSION_COOKIE, testConfig, testDatabase } from './support.ts';
 import { SiteFixtures, type SiteSeed } from './site-health-fixtures.ts';
 
@@ -160,4 +162,109 @@ it('filter pages by current issue, indexability and score in the list, its curso
   const listed = (await list(seed, filters)).items;
   expect(listed.map((item) => item.site_url_id)).toEqual([home.id]);
   expect(exported).toEqual(listed.map((item) => item.normalized_url));
+});
+
+it('pages the default order through analysed pages, then every other page, without a whole-inventory read', async () => {
+  const seed = await fixtures.crawl();
+  for (const path of ['/d', '/b', '/f'])
+    await measuredPage(seed, path, { indexable: true, web: 90, aeo: null }); // NOSONAR
+  for (const path of ['/e', '/a', '/c'])
+    await fixtures.page(seed, path, {}, { observed: true, current: false }); // NOSONAR
+  await fixtures.page(seed, '/unseen', {}, { current: false });
+  const whole = vi.spyOn(inventoryReads, 'run');
+  try {
+    for (const analyzed_url_count of [0, 1000]) {
+      await db // NOSONAR
+        .updateTable('site_crawls')
+        .set({ analyzed_url_count })
+        .where('id', '=', seed.crawlId)
+        .execute();
+      for (const limit of [1, 2, 3, 4, 50]) {
+        const paths: string[] = [];
+        let cursor = '';
+        do {
+          const read = await list(seed, `limit=${limit}${cursor}`); // NOSONAR
+          paths.push(...read.items.map((item) => new URL(item.normalized_url).pathname));
+          cursor = read.next_cursor ? `&cursor=${read.next_cursor}` : '';
+        } while (cursor);
+        expect(paths, `limit ${limit}`).toEqual(['/b', '/d', '/f', '/a', '/c', '/e']);
+      }
+    }
+    expect(whole).not.toHaveBeenCalled();
+    await list(seed, 'sort=inbound');
+    expect(whole).toHaveBeenCalledTimes(1);
+    expect((await list(seed, 'query=/d&sort=url')).items).toHaveLength(1);
+    expect(whole).toHaveBeenCalledTimes(2);
+  } finally {
+    whole.mockRestore();
+  }
+});
+
+it('exports pages in batches, and says when the row limit cut the list', async () => {
+  const seed = await fixtures.crawl();
+  for (const path of ['/a', '/b', '/c', '/d', '/e'])
+    await measuredPage(seed, path, { indexable: true, web: 90, aeo: null }); // NOSONAR
+  const download = async () => {
+    const { body, truncated } = await tableExport(db, {
+      workspaceId: seed.workspaceId,
+      crawlId: seed.crawlId,
+      view: 'pages',
+      filters: {},
+      sort: 'status',
+    });
+    const chunks: string[] = [];
+    const text = new Response(body).body!.pipeThrough(new TextDecoderStream());
+    for await (const chunk of text) chunks.push(chunk);
+    return { rows: chunks.join('').trim().split(/\r?\n/u).length - 1, truncated };
+  };
+  const settings = policy.site_health.reads;
+  const size = settings.pages_export_page_size;
+  settings.pages_export_page_size = 2;
+  try {
+    vi.stubEnv('SITE_HEALTH_MAX_EXPORT_ITEMS', '5');
+    expect(await download()).toEqual({ rows: 5, truncated: false });
+    vi.stubEnv('SITE_HEALTH_MAX_EXPORT_ITEMS', '4');
+    expect(await download()).toEqual({ rows: 4, truncated: true });
+    settings.pages_export_page_size = 10;
+    expect(await download()).toEqual({ rows: 4, truncated: true });
+  } finally {
+    settings.pages_export_page_size = size;
+    vi.unstubAllEnvs();
+  }
+});
+
+it('runs whole-inventory reads a few at a time, one workspace never taking every place', async () => {
+  const reads = new InventoryReads({ total: 3, per_workspace: 2, waiting_per_workspace: 1 });
+  const started: string[] = [];
+  const finish = new Map<string, () => void>();
+  const read = (workspace: string, name: string) =>
+    reads.run(workspace, () => {
+      started.push(name);
+      return new Promise<void>((resolve) => {
+        finish.set(name, resolve);
+      });
+    });
+  const first = read('a', 'a1');
+  const rest = [read('a', 'a2'), read('a', 'a3'), read('b', 'b1')];
+  await expect(read('a', 'a4')).rejects.toMatchObject({ status: 429 });
+  expect(started).toEqual(['a1', 'a2', 'b1']);
+  finish.get('a1')!();
+  await first;
+  await vi.waitFor(() => expect(started).toEqual(['a1', 'a2', 'b1', 'a3']));
+  for (const name of ['a2', 'a3', 'b1']) finish.get(name)!();
+  await Promise.all(rest);
+});
+
+it('gives up the wait for a place when the caller stops', async () => {
+  const reads = new InventoryReads({ total: 1, per_workspace: 1 });
+  const held = Promise.withResolvers<void>();
+  const first = reads.run('a', () => held.promise);
+  const stop = new AbortController();
+  const stopped = reads.run('a', async () => 'read', stop.signal);
+  const next = reads.run('a', async () => 'read');
+  stop.abort(new Error('lease lost'));
+  await expect(stopped).rejects.toThrow('lease lost');
+  held.resolve();
+  await first;
+  expect(await next).toBe('read');
 });

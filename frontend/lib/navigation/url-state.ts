@@ -223,6 +223,11 @@ export function sortUrlCodec<K extends string>(
   };
 }
 
+export const stringListUrlCodec: UrlCodec<readonly string[]> = {
+  parse: (raw) => raw?.split('|').filter(Boolean) ?? [],
+  serialize: (values) => values.join('|') || null,
+};
+
 export const optionalStringUrlCodec: UrlCodec<string | null> = {
   parse: (raw) => raw,
   serialize: (value) => value,

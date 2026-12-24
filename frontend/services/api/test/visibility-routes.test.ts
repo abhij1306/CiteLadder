@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
+import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../src/app.ts';
 import { record } from '../src/db/json.ts';
 import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
+import { route } from './visibility-read-support.ts';
 import { VisibilityFixtures, type Tenant } from './visibility-fixtures.ts';
 import { actionRow, opportunityRow } from './opportunity-fixtures.ts';
 
@@ -419,7 +421,7 @@ describe('GET /projects/{project_id}/visibility/sources/*', () => {
       theme: 'Payroll',
       analysis: {
         citations: [
-          { url, domain: 'example.com', title: 'Selected page', urlHash: pageHash },
+          { url, domain: 'example.com', title: 'Selected page', urlHash: pageHash, isOwned: true },
           { url, domain: 'example.com', urlHash: pageHash },
         ],
         brandMentions: ['Acme Corp'],
@@ -449,11 +451,9 @@ describe('GET /projects/{project_id}/visibility/sources/*', () => {
   });
 
   it('draws one dense line per leading source over the selected runs', async () => {
-    const { status, body } = await get(
-      tenant,
-      `/api/v1/projects/${tenant.projectId}/visibility/sources/series`,
-      { query: { audit_ids: selected } },
-    );
+    const { status, body } = await get(tenant, route(tenant, '/sources/series'), {
+      query: { audit_ids: selected },
+    });
 
     expect(status).toBe(200);
     expect(body).toEqual({
@@ -464,29 +464,34 @@ describe('GET /projects/{project_id}/visibility/sources/*', () => {
       series: [
         {
           key: 'example.com',
+          owned: true,
+          named: true,
           citations: 2,
           points: [{ at: '2026-02-01T00:00:00Z', responses: 1, share: 0.5 }],
         },
         {
           key: 'other.example',
+          owned: false,
+          named: true,
           citations: 1,
           points: [{ at: '2026-02-01T00:00:00Z', responses: 1, share: 0.5 }],
         },
       ],
+      other: null,
     });
   });
 
   it('keeps a bucket with no citation of a source as a real zero', async () => {
-    const { body } = await get(
-      tenant,
-      `/api/v1/projects/${tenant.projectId}/visibility/sources/series`,
-      { query: { granularity: 'month', limit: '1' } },
-    );
+    const { body } = await get(tenant, route(tenant, '/sources/series'), {
+      query: { granularity: 'month', limit: '1' },
+    });
     expect(body.buckets).toEqual(['2026-02-01T00:00:00Z', '2026-03-01T00:00:00Z']);
     expect(body.bucket_responses).toEqual([2, 1]);
     expect(body.series).toEqual([
       {
         key: 'example.com',
+        owned: true,
+        named: true,
         citations: 2,
         points: [
           { at: '2026-02-01T00:00:00Z', responses: 1, share: 0.5 },
@@ -494,9 +499,15 @@ describe('GET /projects/{project_id}/visibility/sources/*', () => {
         ],
       },
     ]);
+    expect(body.other).toEqual([
+      { at: '2026-02-01T00:00:00Z', responses: 1, share: 0.5 },
+      { at: '2026-03-01T00:00:00Z', responses: 1, share: 1 },
+    ]);
   });
 
   it('details one URL within the selection, with co-named brands and their marks', async () => {
+    await sql`update audit_prompt_snapshots set topic_id = gen_random_uuid(), topic_name = 'Payroll software'
+      where audit_id = ${selected} and prompt_index = 0`.execute(db);
     const { status, body } = await get(
       tenant,
       `/api/v1/projects/${tenant.projectId}/visibility/sources/url`,
@@ -518,7 +529,7 @@ describe('GET /projects/{project_id}/visibility/sources/*', () => {
       prompt_rows: [
         {
           prompt_text: 'best payroll tools',
-          topic: 'Payroll',
+          topic: 'Payroll software',
           responses: 1,
           last_seen: '2026-02-01T08:00:00Z',
           engines: ['chatgpt'],
@@ -706,14 +717,14 @@ describe('GET /projects/{project_id}/visibility/sources/*', () => {
   });
 
   it("draws one page's own line for its detail view", async () => {
-    const { body } = await get(
-      tenant,
-      `/api/v1/projects/${tenant.projectId}/visibility/sources/series`,
-      { query: { audit_ids: selected, dimension: 'url', url } },
-    );
+    const { body } = await get(tenant, route(tenant, '/sources/series'), {
+      query: { audit_ids: selected, dimension: 'url', url },
+    });
     expect(body.series).toEqual([
       {
         key: url,
+        owned: true,
+        named: true,
         citations: 2,
         points: [{ at: '2026-02-01T00:00:00Z', responses: 1, share: 0.5 }],
       },
@@ -728,11 +739,7 @@ describe('GET /projects/{project_id}/visibility/sources/*', () => {
       { audit_ids: [selected, foreign] },
     ];
     for (const query of selections) {
-      const series = await get(
-        tenant,
-        `/api/v1/projects/${tenant.projectId}/visibility/sources/series`,
-        { query },
-      );
+      const series = await get(tenant, route(tenant, '/sources/series'), { query });
       expect(series.status).toBe(404);
       expect(record(series.body.error).message).toBe('Audit not found');
       const detail = await get(
@@ -745,7 +752,7 @@ describe('GET /projects/{project_id}/visibility/sources/*', () => {
   });
 
   it('answers a naive or reversed window 422 with the reader message', async () => {
-    const path = `/api/v1/projects/${tenant.projectId}/visibility/sources/series`;
+    const path = route(tenant, '/sources/series');
     const naive = await get(tenant, path, { query: { from: '2026-02-01T00:00:00' } });
     expect(naive.status).toBe(422);
     expect(record(naive.body.error).message).toBe("'from' must be a timezone-aware timestamp");
@@ -760,16 +767,14 @@ describe('GET /projects/{project_id}/visibility/sources/*', () => {
 
   it('reads nothing across workspaces', async () => {
     const outsider = await fixtures.tenant();
-    const own = await get(
-      outsider,
-      `/api/v1/projects/${outsider.projectId}/visibility/sources/series`,
-    );
+    const own = await get(outsider, route(outsider, '/sources/series'));
     expect(own.body).toEqual({
       dimension: 'domain',
       granularity: 'day',
       buckets: [],
       bucket_responses: [],
       series: [],
+      other: null,
     });
     const foreign = await get(
       outsider,

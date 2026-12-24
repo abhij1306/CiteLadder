@@ -7,6 +7,7 @@ const schema = z.strictObject({
   provider: z.literal('nimble'),
   provider_version: z.string().min(1),
   endpoint: z.url({ protocol: /^https$/u }),
+  max_response_bytes: z.int().positive(),
   domain_filter: z.enum(['domain', 'subdomain', 'all']),
   extract: z.strictObject({
     provider_version: z.string().min(1),
@@ -17,6 +18,9 @@ const schema = z.strictObject({
     formats: z.tuple([z.literal('html'), z.literal('headers')]),
     max_urls: z.int().min(1).max(1000),
     result_concurrency: z.int().min(1).max(32),
+    control_max_bytes: z.int().positive(),
+    envelope_ratio: z.number().min(1),
+    retained_max_bytes: z.int().positive(),
   }),
   settings: z.strictObject({
     nimble_api_key: settingSpecSchema,

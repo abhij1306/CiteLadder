@@ -11,7 +11,6 @@ export function AskAgentLink({
   { handoff: HandoffInput } & (
     | {
         appearance?: 'button';
-        'aria-label'?: string;
       }
     | {
         appearance: 'text';
@@ -26,5 +25,5 @@ export function AskAgentLink({
         {props.children}
       </TextLink>
     );
-  return <ActionButton action="askAgent" href={href} aria-label={props['aria-label']} />;
+  return <ActionButton action="askAgent" href={href} />;
 }

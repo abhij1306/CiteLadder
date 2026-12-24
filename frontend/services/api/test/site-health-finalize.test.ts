@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   canonicalIntegrity,
   entitySetEvaluation,
@@ -224,6 +224,9 @@ describe('terminal checks from persisted evidence', () => {
     );
     expect(sitemapOrphan(1, ['/orphan'], 'partial').outcome).toBe('unknown');
     expect(sitemapOrphan(1, ['/orphan'], 'complete').outcome).toBe('missing');
+    expect(sitemapOrphan(2, ['/z', '/a'], 'complete').evidence).toMatchObject({
+      orphan_urls: ['/a', '/z'],
+    });
     expect(
       hreflangConflict({
         alternateCount: 2,
@@ -547,6 +550,17 @@ describe('crawl-wide canonical alias resolution', () => {
     expect(resolveDuplicateAliases(graph([['a', 'b']], ['a', 'b'], [], ['a']))).toEqual([]);
     expect(resolveDuplicateAliases(graph([['a', 'b']], ['a']))).toEqual([]);
   });
+
+  it('follows a long chain of canonicals once, not once per page', () => {
+    const ids = Array.from({ length: 1000 }, (_, at) => String(at).padStart(4, '0'));
+    const chain = graph(
+      ids.slice(1).map((id, at) => [ids[at]!, id]),
+      ids,
+    );
+    const follow = vi.spyOn(chain.edges, 'get');
+    expect(resolveDuplicateAliases(chain).sort(compareText)).toEqual(ids.slice(0, -1));
+    expect(follow.mock.calls.length).toBeLessThanOrEqual(ids.length);
+  });
 });
 
 const signals = (changes: Partial<CoverageSignals> = {}): CoverageSignals => ({
@@ -566,7 +580,14 @@ describe('crawl coverage', () => {
     const sitemap = (discovered: number, tracked: number, short = {}) =>
       assessCoverage(
         signals({
-          sitemap: { discovered, tracked, limitReached: false, unreadDocuments: 0, ...short },
+          sitemap: {
+            discovered,
+            tracked,
+            documents: 0,
+            limitReached: false,
+            unreadDocuments: 0,
+            ...short,
+          },
         }),
       );
     expect(sitemap(3, 3)).toMatchObject({
@@ -585,7 +606,9 @@ describe('crawl coverage', () => {
   it('covers a mapped crawl only when the map listed the whole site and every URL is audited', () => {
     const map = (discovered: number, tracked: number, short = {}) =>
       assessCoverage(
-        signals({ map: { discovered, tracked, failed: false, partial: false, ...short } }),
+        signals({
+          map: { discovered, tracked, documents: 0, failed: false, partial: false, ...short },
+        }),
       );
     expect(map(3, 3)).toMatchObject({
       state: 'complete',
@@ -601,14 +624,14 @@ describe('crawl coverage', () => {
 
   it('is partial when nothing listed the site or the crawl was stopped', () => {
     expect(assessCoverage(signals()).evidence.reasons).toEqual(['discovery_bounded_or_stopped']);
-    const listed = { discovered: 3, tracked: 3, failed: false, partial: false };
+    const listed = { discovered: 3, tracked: 3, documents: 0, failed: false, partial: false };
     expect(assessCoverage(signals({ cancelled: true, map: listed })).evidence.reasons).toEqual([
       'discovery_bounded_or_stopped',
     ]);
   });
 
   it('is unknown, not complete, when a listed crawl observed nothing', () => {
-    const listed = { discovered: 0, tracked: 0, failed: false, partial: false };
+    const listed = { discovered: 0, tracked: 0, documents: 0, failed: false, partial: false };
     expect(assessCoverage(signals({ observationCount: 0, map: listed }))).toMatchObject({
       state: 'unknown',
       evidence: { reasons: ['no_observed_urls'] },

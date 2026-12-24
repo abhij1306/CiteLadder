@@ -1,9 +1,10 @@
 import { policy } from '../config.ts';
+import { stripTrailing } from '../text-order.ts';
 
 const FUNCTION_WORDS = new Set(policy.prompts.binding.stopwords);
 const OWN_DOMAIN = /^\.[a-z]{2,}(?:\.[a-z]{2,})?(?![\p{L}\p{N}_-])/u;
 const HYPHEN_TAIL = /[\p{L}\p{N}]-$/u;
-const MARKUP_LEAD = /[ \t*_~\x60"'“‘([#>]*$/u;
+const MARKUP_LEAD = ' \t*_~`"\'“‘([#>';
 const BLOCK_START = /(?:^|[\n.!?:|]|(?:^|\n)[ \t]*(?:[-+*]|\d+[.)]))$/u;
 const CONTINUES = [
   /^['’]s(?![\p{L}\p{N}])/u,
@@ -23,6 +24,6 @@ export function writtenAsBrand(text: string, span: { index: number; end: number 
   if (OWN_DOMAIN.test(after)) return true;
   if (!uncased(surface) && !/^\p{Lu}/u.test(surface)) return false;
   if (!FUNCTION_WORDS.has(word)) return true;
-  const atStart = BLOCK_START.test(before.replace(MARKUP_LEAD, ''));
+  const atStart = BLOCK_START.test(stripTrailing(before, MARKUP_LEAD));
   return !atStart || CONTINUES.some((pattern) => pattern.test(after));
 }

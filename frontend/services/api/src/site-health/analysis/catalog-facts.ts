@@ -26,6 +26,19 @@ const product = z.looseObject({
   condition: texts.default([]),
   product_id: texts.default([]),
 });
+const stateProduct = z.object({
+  name: texts.default([]),
+  price: texts.default([]),
+  price_currency: texts.default([]),
+  list_price: texts.default([]),
+  sku: texts.default([]),
+  gtin: texts.default([]),
+  brand: texts.default([]),
+});
+const embeddedState = z.object({
+  currencies: texts.default([]),
+  product: stateProduct.default(stateProduct.parse({})),
+});
 const commerce = z.looseObject({
   breadcrumbs: texts,
   breadcrumb_links: z.array(link),
@@ -52,6 +65,7 @@ export const catalogFactsSchema = z.looseObject({
     .default([]),
   structured_data: z.looseObject({ product }),
   commerce,
+  embedded_state: embeddedState.default(embeddedState.parse({})),
   headings: z.looseObject({ h1_texts: texts }),
   links: z.looseObject({
     anchors: z.array(z.looseObject({ url: z.string(), region: z.string() })),

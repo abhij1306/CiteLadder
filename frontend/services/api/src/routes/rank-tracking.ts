@@ -12,7 +12,8 @@ import { z } from 'zod';
 import { readBody } from '../http/body.ts';
 import { addKeywords, importKeywords, stopKeyword } from '../rank-tracking/keywords.ts';
 import { rankHistory, rankTracking } from '../rank-tracking/reads.ts';
-import { runRankCheck, setRankSchedule } from '../rank-tracking/runs.ts';
+import { rankRun, runRankCheck, setRankSchedule } from '../rank-tracking/runs.ts';
+import { startHeaders, startOnce } from '../public-api/idempotency.ts';
 import {
   defineDeleteRoute,
   defineGetRoute,
@@ -92,8 +93,14 @@ export const rankTrackingRoutes = [
     capability: 'run',
     status: 201,
     params: { path: projectPath, query: {} },
+    headers: startHeaders,
     response: rankRunSchema,
-    handle: ({ c, db }, { path }) => runRankCheck(db, projectScopeOf(c, path.project_id)),
+    async handle({ c, db }, { path }) {
+      const scope = projectScopeOf(c, path.project_id);
+      const once = startOnce(db, c);
+      const ids = await once(async (trx) => (await runRankCheck(trx, scope)).audit_ids);
+      return rankRun(db, scope, ids);
+    },
   }),
   definePutRoute({
     ...activeProject,

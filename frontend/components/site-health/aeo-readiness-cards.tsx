@@ -75,7 +75,7 @@ export function ReadableCard({
 }
 
 const DIMENSION_COLUMNS: readonly DataTableColumn[] = [
-  { key: 'dimension', label: 'Dimension', kind: 'identity' },
+  { key: 'dimension', label: 'Dimension', kind: 'identity', width: 'name' },
   { key: 'score', label: 'Score', kind: 'number', width: 'figure' },
   { key: 'bar', label: 'Score bar', hideLabel: true },
   { key: 'issues', label: 'Issues', kind: 'number', width: 'figure' },

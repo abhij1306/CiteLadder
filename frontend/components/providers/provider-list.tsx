@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { SectionBleed } from '@/components/ui/section';
 import { useProviderGroups } from '@/lib/providers/use-provider-groups';
 
@@ -7,7 +8,7 @@ import { StateBlock } from '@/components/ui/state-block';
 export function ProviderList() {
   const { catalogQuery, connectionsQuery, groups } = useProviderGroups();
 
-  if (catalogQuery.isError || connectionsQuery.isError) {
+  if (isUnread(catalogQuery) || isUnread(connectionsQuery)) {
     return (
       <StateBlock
         kind="error"
@@ -28,10 +29,14 @@ export function ProviderList() {
 
   const connections = connectionsQuery.data ?? [];
   return (
-    <SectionBleed as="ul" rows>
-      {groups.map((group) => (
-        <ProviderRow key={group.transport} group={group} connections={connections} />
-      ))}
-    </SectionBleed>
+    <>
+      <StaleNotice read={catalogQuery} subject="providers" />
+      <StaleNotice read={connectionsQuery} subject="provider connections" />
+      <SectionBleed as="ul" rows>
+        {groups.map((group) => (
+          <ProviderRow key={group.transport} group={group} connections={connections} />
+        ))}
+      </SectionBleed>
+    </>
   );
 }

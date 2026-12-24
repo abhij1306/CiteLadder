@@ -11,13 +11,12 @@ import { finalizeCommerceShelf, shelfMetrics } from '../src/commerce/shelf-metri
 import { auditProjections } from '../src/audits/projections.ts';
 import {
   observedPrice,
-  matchPageUrl,
   prepareRecommendations,
   resolvedCompetitorUrl,
   type FrozenShelfTarget,
   type ShelfResolver,
 } from '../src/commerce/shelf-parsing.ts';
-import { matchRecommendation } from '../src/commerce/shelf-names.ts';
+import { matchPageUrl, matchRecommendation } from '../src/commerce/shelf-names.ts';
 
 const db = testDatabase(),
   fixtures = new VisibilityFixtures(db);

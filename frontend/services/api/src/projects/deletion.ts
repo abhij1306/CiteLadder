@@ -1,4 +1,5 @@
 import { policy } from '../config.ts';
+import { keepAttemptCosts } from '../audits/costs.ts';
 import type { Database } from '../db/database.ts';
 import { notFound } from '../errors.ts';
 import { getLogger } from '../logging.ts';
@@ -48,6 +49,7 @@ function removeRequestedProject(db: Database, scope: ProjectScope) {
   return db.transaction().execute(async (trx) => {
     await acquireProjectLock(trx, scope.projectId);
     if (!(await lockProjectRow(trx, scope, 'requested'))) return false;
+    await keepAttemptCosts(trx, scope);
     await removeProject(trx, scope);
     return true;
   });
@@ -55,9 +57,12 @@ function removeRequestedProject(db: Database, scope: ProjectScope) {
 
 export async function purgeDeletedProjects(
   db: Database,
-  canAdmit: () => boolean = () => true,
+  tickAdmits: () => boolean = () => true,
+  now: () => number = () => performance.now(),
 ): Promise<number> {
-  if (!canAdmit()) return 0;
+  if (!tickAdmits()) return 0;
+  const until = now() + settings.tick_ms;
+  const canAdmit = () => tickAdmits() && now() < until;
   const requested = await db
     .selectFrom('projects')
     .select(['id', 'workspace_id'])
@@ -71,7 +76,7 @@ export async function purgeDeletedProjects(
     const scope = { workspaceId, projectId };
     const outcome = await finishProjectDeletion(db, scope, canAdmit); // NOSONAR
     if (outcome === 'paused') break;
-    if (outcome === 'waiting') continue;
+    if (outcome !== 'removed') continue;
     removed += 1;
     logger.info('project.deleted', { workspace_id: workspaceId, project_id: projectId });
   }

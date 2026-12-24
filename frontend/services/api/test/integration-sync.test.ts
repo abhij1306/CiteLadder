@@ -8,9 +8,11 @@ import {
 } from '@citeladder/contracts/integrations';
 import { createApp } from '../src/app.ts';
 import { integrationSettings } from '../src/integrations/config.ts';
-import { enqueueSyncRun, enqueueHistoryBackfill } from '../src/integrations/sync.ts';
+import { enqueueHistoryBackfill } from '../src/integrations/history-backfill.ts';
+import { enqueueSyncRun } from '../src/integrations/sync.ts';
 import { enqueueTask } from '../src/queue/enqueue.ts';
 import { addDays } from '../src/calendar-days.ts';
+import { markProjectDeleted } from '../src/projects/service.ts';
 import { seedIntegrationTarget } from './integration-fixtures.ts';
 import {
   TEST_SESSION_COOKIE,
@@ -18,6 +20,7 @@ import {
   sessionToken,
   testConfig,
   testDatabase,
+  holdClock,
 } from './support.ts';
 
 const config = testConfig();
@@ -47,6 +50,8 @@ afterAll(async () => {
   await fixtures.cleanup();
   await db.destroy();
 });
+
+const daysAgo = (days: number) => addDays(new Date().toISOString().slice(0, 10), -days);
 
 function seedTarget(provider: 'gsc' | 'ga4' | 'bing' = 'gsc') {
   return seedIntegrationTarget({ db, fixtures, ownerId, provider });
@@ -140,10 +145,11 @@ describe('integration sync API and immutable windows', () => {
   });
 
   it('bounds distinct windows concurrently per workspace and leaves duplicates uncharged', async () => {
+    holdClock();
     const target = await seedTarget();
     const results = await Promise.all(
       Array.from({ length: settings.sync_on_demand_request_limit + 2 }, (_, index) => {
-        const date = `2026-07-${String(index + 1).padStart(2, '0')}`;
+        const date = daysAgo(index + 3);
         return request(target, '/sync', { window_start: date, window_end: date }, ownerId, 'POST');
       }),
     );
@@ -200,7 +206,7 @@ describe('integration sync API and immutable windows', () => {
         await request(
           target,
           '/sync',
-          { window_start: '2026-07-01', window_end: '2026-07-01' },
+          { window_start: daysAgo(5), window_end: daysAgo(5) },
           ownerId,
           'POST',
         )
@@ -214,7 +220,7 @@ describe('integration sync API and immutable windows', () => {
       .where('window_start', '<=', new Date('2026-06-02T00:00:00Z'))
       .execute();
     expect(
-      (await enqueue(target, { window_start: '2026-07-01', window_end: '2026-07-01' })).status,
+      (await enqueue(target, { window_start: daysAgo(5), window_end: daysAgo(5) })).status,
     ).toBe('queued');
     expect((await enqueue(await seedTarget())).status).toBe('queued');
   });
@@ -243,16 +249,21 @@ describe('integration sync API and immutable windows', () => {
 
   it('stores explicit windows and clamps them to the configured history bound', async () => {
     const target = await seedTarget();
-    const first = await enqueue(target, { window_start: '2026-07-01', window_end: '2026-07-05' });
+    const window = { window_start: daysAgo(10), window_end: daysAgo(6) };
+    const first = await enqueue(target, window);
     expect(await detail(target, first.sync_run_id)).toMatchObject({
-      window_start: '2026-07-01',
-      window_end: '2026-07-05',
+      ...window,
       row_count: 0,
       completed_at: null,
       error_code: '',
       error_detail: '',
     });
-    const second = await enqueue(target, { window_start: '2020-01-01', window_end: '2026-01-01' });
+    const second = await enqueueSyncRun(db, {
+      ...target,
+      windowStart: '2020-01-01',
+      windowEnd: '2026-01-01',
+      syncKind: 'backfill',
+    });
     const run = await detail(target, second.sync_run_id);
     expect(run.window_end).toBe('2026-01-01');
     expect((Date.parse(run.window_end) - Date.parse(run.window_start)) / 86_400_000 + 1).toBe(
@@ -279,7 +290,7 @@ describe('integration sync API and immutable windows', () => {
 
   it('rejects a duplicate active window and bumps the revision after completion', async () => {
     const target = await seedTarget();
-    const body = { window_start: '2026-07-01', window_end: '2026-07-03' };
+    const body = { window_start: daysAgo(10), window_end: daysAgo(8) };
     const first = await enqueue(target, body);
     const duplicate = await request(target, '/sync', body, ownerId, 'POST');
     expect(duplicate.status).toBe(409);
@@ -318,7 +329,7 @@ describe('integration sync API and immutable windows', () => {
       status: 409,
     });
     expect(
-      (await enqueue(target, { window_start: '2026-07-01', window_end: '2026-07-01' })).status,
+      (await enqueue(target, { window_start: daysAgo(5), window_end: daysAgo(5) })).status,
     ).toBe('queued');
     await db
       .updateTable('integration_sync_runs')
@@ -349,6 +360,17 @@ describe('integration sync API and immutable windows', () => {
       maxAttempts: 3,
     });
     expect((await detail(target, enqueued.sync_run_id)).processing).toBe(true);
+    for (const [status, processing] of [
+      ['failed', false],
+      ['succeeded', true],
+    ] as const) {
+      await db
+        .updateTable('integration_sync_runs')
+        .set({ status })
+        .where('id', '=', enqueued.sync_run_id)
+        .execute();
+      expect((await detail(target, enqueued.sync_run_id)).processing).toBe(processing);
+    }
     await db
       .updateTable('analytics_tasks')
       .set({ status: 'succeeded' })
@@ -359,8 +381,8 @@ describe('integration sync API and immutable windows', () => {
 
   it('reads one run and sums only its own immutable artifacts', async () => {
     const target = await seedTarget();
-    const older = await enqueue(target, { window_start: '2026-07-01', window_end: '2026-07-03' });
-    const newer = await enqueue(target, { window_start: '2026-07-04', window_end: '2026-07-06' });
+    const older = await enqueue(target, { window_start: daysAgo(10), window_end: daysAgo(8) });
+    const newer = await enqueue(target, { window_start: daysAgo(7), window_end: daysAgo(5) });
     for (const count of [5, 7]) {
       await db
         .insertInto('integration_import_artifacts')
@@ -573,6 +595,18 @@ describe('integration sync API and immutable windows', () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error: { code: 'sync_target_unresolved' } });
   });
+
+  it('starts no sync for a deleted project and stops serving its runs and mapping', async () => {
+    const target = await seedTarget();
+    const { sync_run_id: runId } = await enqueue(target);
+    await detail(target, runId);
+    await markProjectDeleted(db, target, new Date());
+    const refused = await request(target, '/sync', undefined, ownerId, 'POST');
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ error: { code: 'sync_target_unresolved' } });
+    expect((await request(target, `/syncs/${runId}`)).status).toBe(404);
+    expect(await (await request(target, '/mappings')).json()).toEqual([]);
+  });
 });
 
 describe('backfill projection and retry', () => {
@@ -622,7 +656,8 @@ describe('backfill projection and retry', () => {
     },
   );
 
-  it('stops coverage at a failed middle window and resumes only that missing window', async () => {
+  it('stops coverage at a failed middle window and resumes it along with the older history', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-08-02T12:00:00Z') });
     const target = await seedTarget();
     await seedHistory(target, ['succeeded', 'failed', 'succeeded']);
     expect(await progress(target)).toMatchObject({
@@ -631,13 +666,15 @@ describe('backfill projection and retry', () => {
       covered_through: '2026-06-05',
     });
     await enqueueHistoryBackfill(db, target);
-    const runs = await db
+    const queued = await db
       .selectFrom('integration_sync_runs')
-      .select(['id', 'status'])
+      .select(sql<string>`window_end::text`.as('through'))
       .where('connection_id', '=', target.connectionId)
+      .where('status', '=', 'queued')
+      .orderBy('window_end')
       .execute();
-    expect(runs).toHaveLength(4);
-    const retry = runs.find((run) => run.status === 'queued')!;
+    // The failed window again, and what the provider keeps before the first import.
+    expect(queued).toEqual([{ through: '2026-05-08' }, { through: '2026-07-03' }]);
     await enqueueHistoryBackfill(db, target);
     expect(
       await db
@@ -645,15 +682,16 @@ describe('backfill projection and retry', () => {
         .select('id')
         .where('connection_id', '=', target.connectionId)
         .execute(),
-    ).toHaveLength(4);
+    ).toHaveLength(5);
     await db
       .updateTable('integration_sync_runs')
       .set({ status: 'succeeded' })
-      .where('id', '=', retry.id)
+      .where('connection_id', '=', target.connectionId)
+      .where('status', '=', 'queued')
       .execute();
     expect(await progress(target)).toMatchObject({
       state: 'complete',
-      total_windows: 3,
+      total_windows: 4,
       failed_windows: 0,
       covered_through: '2026-07-31',
     });

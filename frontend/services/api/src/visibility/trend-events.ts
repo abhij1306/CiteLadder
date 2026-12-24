@@ -113,14 +113,14 @@ async function actionsLive(
     .where('ie.project_id', '=', scope.projectId)
     .where('actions.workspace_id', '=', scope.workspaceId)
     .where('actions.project_id', '=', scope.projectId)
-    .where('ie.declared_implemented_at', '>', storedInstant(first.completedAt))
-    .where('ie.declared_implemented_at', '<=', storedInstant(last.completedAt))
+    .where('ie.declared_implemented_at', '>', storedInstant(first.createdAt))
+    .where('ie.declared_implemented_at', '<=', storedInstant(last.createdAt))
     .orderBy('ie.declared_implemented_at', 'desc')
     .orderBy('ie.id', 'desc')
     .limit(policy.visibility.trend_max_points)
     .execute();
   for (const row of rows.reverse()) {
-    const run = sources.find((source) => source.completedAt >= row.implemented_at);
+    const run = sources.find((source) => source.createdAt >= row.implemented_at);
     if (run === undefined) continue;
     const list = events.get(run.auditId) ?? [];
     list.push({

@@ -357,12 +357,17 @@
     "status_unauthorized": 40100,
     "account_unavailable_status_codes": [40200, 40201, 40204, 40210],
     "rate_limit_status_codes": [40202, 40209],
+    "uncharged_status_codes": [40107],
+    "server_error_status_codes": [
+      40101, 40103, 40107, 50000, 50001, 50301, 50303, 50304, 50401, 50402
+    ],
     "error_account_unavailable": "provider_account_unavailable",
     "error_result_unsaved": "result_unsaved",
     "pause_reason_account": "provider_account",
     "accepted_submission_status_codes": [20000, 20100],
     "first_poll_delay_seconds": 15.0,
     "poll_interval_seconds": 15.0,
+    "standard_queue_poll_interval_seconds": 60.0,
     "poll_ceiling": 300,
     "reconcile_window_hours": 24,
     "reconcile_page_size": 1000,
@@ -430,10 +435,12 @@
       "google_ai_overview": {
         "depth": 10,
         "load_async_ai_overview": true,
-        "priority": 2
+        "resolve_goto_urls": true,
+        "priority": 1
       },
       "google_ai_mode": {
-        "priority": 2
+        "resolve_goto_urls": true,
+        "priority": 1
       }
     },
     "answer_element_types": {

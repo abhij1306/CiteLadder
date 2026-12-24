@@ -3,11 +3,9 @@ import { useId, type ReactNode } from 'react';
 import { useDocumentTitle } from '@/components/layout/use-route-announcement';
 import { FlowBar, FlowFooter } from '@/components/ui/flow-chrome';
 import { FlowMain, PageGround } from '@/components/ui/flow-frame';
-import { Icon } from '@/components/ui/icon';
 import { Stack } from '@/components/ui/layout';
 import { Section } from '@/components/ui/section';
 import { Text } from '@/components/ui/typography';
-import type { IconGlyph } from '@/lib/icons';
 
 export function FlowPage({
   label,
@@ -70,19 +68,16 @@ export function FlowHead({
   id,
   title,
   sub,
-  icon,
   centered,
 }: Readonly<{
   id: string;
   title: ReactNode;
   sub?: ReactNode;
-  icon?: IconGlyph;
   centered?: boolean;
 }>) {
   useDocumentTitle(typeof title === 'string' ? title : undefined);
   return (
     <Stack as="header" gap="item" align={centered ? 'center' : 'stretch'}>
-      {icon ? <Icon icon={icon} tone="ink-2" /> : null}
       <Text
         as="h1"
         variant="title"
@@ -104,27 +99,22 @@ export function FlowHead({
 
 export function FlowBlock({
   title,
-  titleId,
   sub,
-  icon,
   centered,
   after,
   children,
 }: Readonly<{
   title: ReactNode;
-  titleId?: string;
   sub?: ReactNode;
-  icon?: IconGlyph;
   centered?: boolean;
   after?: ReactNode;
   children?: ReactNode;
 }>) {
-  const generatedId = useId();
-  const headingId = titleId ?? generatedId;
+  const headingId = useId();
   return (
     <Stack gap="page-top">
       <Stack as="section" gap="page-top" aria-labelledby={headingId}>
-        <FlowHead id={headingId} title={title} sub={sub} icon={icon} centered={centered} />
+        <FlowHead id={headingId} title={title} sub={sub} centered={centered} />
         {children}
       </Stack>
       {after ? <Stack gap="loose">{after}</Stack> : null}

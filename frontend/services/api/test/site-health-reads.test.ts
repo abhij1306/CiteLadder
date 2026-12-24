@@ -14,7 +14,7 @@ import {
   siteIssueDetailSchema,
   siteIssuesPageSchema,
 } from '@citeladder/contracts/site-health';
-import { sql } from 'kysely';
+import { CompiledQuery, sql } from 'kysely';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -31,6 +31,7 @@ import { crawlability, siteSnapshot } from '../src/mcp/evidence-site.ts';
 import { resolveCrawl } from '../src/opportunities/sources.ts';
 import { record } from '../src/db/json.ts';
 import { encodeKeysetCursor } from '../src/http/keyset-cursor.ts';
+import { recordStatements } from './statement-log.ts';
 import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
 import { SiteFixtures, type SiteSeed } from './site-health-fixtures.ts';
 import { readFixtures, type Page } from './site-health-read-support.ts';
@@ -477,6 +478,33 @@ describe('page projections', () => {
 });
 
 describe('issue catalog', () => {
+  it('reads the evaluations of the listed pages only, however many pages an issue affects', async () => {
+    const seed = await fixtures.crawl();
+    const rule = 'technical.indexable';
+    for (const path of ['/a', '/b', '/c', '/d', '/e', '/f'])
+      await issue(seed, await page(seed, path), rule); // NOSONAR
+    const { recording, statements } = recordStatements(db);
+    const detail = await issueDetail(recording, {
+      workspaceId: seed.workspaceId,
+      crawlId: seed.crawlId,
+      groupId: issueGroupId(seed.crawlId, rule),
+      paging: { limit: 1, cursor: null },
+    });
+    expect(detail).toMatchObject({ occurrence_count: 6, occurrences: [{ rule_id: rule }] });
+    const listed = statements.find((statement) => statement.sql.includes('site_rule_evaluations'));
+    const plan = await db.transaction().execute(async (trx) => {
+      await sql`select set_config(name, 'off', true) from unnest(
+        array['enable_hashjoin', 'enable_mergejoin', 'enable_seqscan', 'jit']) name`.execute(trx);
+      const explain = `explain (analyze, format json) ${listed?.sql}`;
+      return trx.executeQuery(CompiledQuery.raw(explain, [...(listed?.parameters ?? [])]));
+    });
+    const lookups = JSON.stringify(plan.rows).matchAll(
+      /"Relation Name":"site_rule_evaluations(?:_\w+)?".*?"Actual Rows":(\d+),"Actual Loops":(\d+)/gu,
+    );
+    const read = [...lookups].map(([, rows, loops]) => Number(rows) * Number(loops));
+    expect(read.reduce((total, rows) => total + rows, 0)).toBe(2);
+  });
+
   it('binds occurrence cursors to the page filter and permits exhausted pages', async () => {
     const seed = await fixtures.crawl();
     const home = await page(seed, '/');
@@ -924,15 +952,35 @@ describe('dashboard', () => {
     const seed = await fixtures.crawl();
     const later = (offset: number, values: Parameters<SiteFixtures['sibling']>[1]) =>
       fixtures.sibling(seed, { ...values, created_at: new Date(Date.now() + offset) });
-    const shown = async () =>
-      (await json(seed, `/projects/${seed.projectId}/site-health`, siteHealthDashboardSchema)).crawl
-        ?.id;
+    const read = () =>
+      json(seed, `/projects/${seed.projectId}/site-health`, siteHealthDashboardSchema);
+    const shown = async () => (await read()).crawl?.id;
 
     await later(60_000, { configuration: JSON.stringify({ page_rerun: true }) });
     await later(120_000, { status: 'failed' });
     expect(await shown()).toBe(seed.crawlId);
     const running = await later(180_000, { status: 'running', completed_at: null });
     expect(await shown()).toBe(running);
+  });
+
+  it('names the last completed crawl beside a running one, and only then', async () => {
+    const seed = await fixtures.crawl();
+    const lastResult = async (query = '') =>
+      (
+        await json(
+          seed,
+          `/projects/${seed.projectId}/site-health${query}`,
+          siteHealthDashboardSchema,
+        )
+      ).last_result;
+    expect(await lastResult()).toBeNull();
+    const running = await fixtures.sibling(seed, {
+      status: 'running',
+      completed_at: null,
+      created_at: new Date(Date.now() + 60_000),
+    });
+    expect((await lastResult())?.crawl_id).toBe(seed.crawlId);
+    expect(await lastResult(`?crawl_id=${running}`)).toBeNull();
   });
 
   it('reports a failed root fetch and resolves the quota without writing the runtime', async () => {
@@ -949,27 +997,11 @@ describe('dashboard', () => {
       .where('id', '=', task)
       .execute();
     for (const attempt of [1, 2, 3])
-      await db
-        .insertInto('site_fetch_attempts')
-        .values({
-          id: randomUUID(),
-          workspace_id: seed.workspaceId,
-          crawl_id: seed.crawlId,
-          task_id: task,
-          attempt_number: attempt,
-          request_ordinal: 0,
-          method: 'GET',
-          outcome: 'error',
-          error_code: 'http_5xx',
-          status_code: 503,
-          target_host: 'example.test',
-          acquisition_policy_version: 'fixture',
-          acquisition_transport: 'recorded',
-          acquisition_trigger: 'fixture',
-          impersonation_profile: '',
-          created_at: new Date(),
-        })
-        .execute();
+      await fixtures.attempt(seed, task, {
+        attempt_number: attempt,
+        error_code: 'http_5xx',
+        status_code: 503,
+      });
     const runtime = () =>
       db
         .selectFrom('workspace_site_health_runtime')

@@ -4,8 +4,9 @@ import { z } from 'zod';
 
 import type { Database } from '../db/database.ts';
 import { catalogItems, issueSummary, unfilteredIssues, type IssueScope } from './reads/issues.ts';
-import { auditedPagesView, viewIssuesSql } from './reads/crawl.ts';
-import { issueGroupId } from './reads/rules.ts';
+import { auditedPagesView, inventoryCrawlIds, viewIssuesSql } from './reads/crawl.ts';
+import { aeoChecksSql, linkSetSql } from './reads/page-facts.ts';
+import { issueGroupId, siteLevelRuleOf } from './reads/rules.ts';
 import type { Crawl } from './site-task.ts';
 
 const SNIPPET_FACTS: Readonly<Record<string, readonly string[]>> = {
@@ -148,6 +149,7 @@ export async function landIssueCatalog(
 
 export async function persistIssueCatalog(db: Database, crawl: Crawl): Promise<void> {
   await landIssueCatalog(db, crawl, await prepareIssueCatalog(db, crawl));
+  await persistPageFacts(db, crawl);
 }
 
 export async function publishRunningIssues(db: Database, crawl: Crawl) {
@@ -162,4 +164,69 @@ export async function publishRunningIssues(db: Database, crawl: Crawl) {
       .executeTakeFirst();
     if (locked && isActiveCrawl(locked.status)) await landIssueCatalog(trx, crawl, catalog);
   });
+}
+
+export async function persistPageFacts(db: Database, crawl: Crawl): Promise<void> {
+  await sql`
+    with facts as (
+      -- Each source is a set keyed by page and merged by one GROUP BY, so the cost stays linear
+      -- in the crawl before its statistics arrive.
+      select f.site_url_id, (array_agg(f.analysis_id) filter (where f.source = 0))[1] as analysis_id,
+        max(f.status) as status, coalesce(sum(f.issues), 0)::int as issues,
+        max(f.run) as run, max(f.total) as total, bool_or(f.robots) as robots,
+        bool_or(f.observed) as observed,
+        max(f.inbound) as inbound, max(f.main_inbound) as main_inbound
+      from (
+        select 0 as source, a.site_url_id, a.id as analysis_id, a.status::text, null::bigint as issues,
+          ${aeoChecksSql('a.readiness_dimensions', 'determinate_points')} as run,
+          ${aeoChecksSql('a.readiness_dimensions', 'expected_points')} as total,
+          coalesce((
+            select (x.acquisition_options ->> 'robots_excluded')::boolean from site_fetch_artifacts x
+            where x.workspace_id = a.workspace_id and x.crawl_id = a.crawl_id and x.id = a.artifact_id
+          ), false) as robots, exists (
+            select 1 from site_url_observations o
+            where o.workspace_id = a.workspace_id and o.site_url_id = a.site_url_id
+              and o.crawl_id = any(${inventoryCrawlIds(crawl)}::uuid[])
+          ) as observed, null::int as inbound, null::int as main_inbound
+        from site_page_analyses a
+        where a.workspace_id = ${crawl.workspace_id} and a.crawl_id = ${crawl.id} and a.is_current
+        union all
+        select 1, i.site_url_id, null, null, count(*), null, null, null, null, null, null
+        from site_issues i
+        where i.workspace_id = ${crawl.workspace_id} and i.crawl_id = ${crawl.id} and i.is_current
+          and not ${siteLevelRuleOf('i')}
+        group by i.site_url_id
+        union all
+        select 2, l.site_url_id, null, null, null, null, null, null, null, l.inbound_count,
+          l.main_content_inbound_count
+        from (${linkSetSql(crawl)}) l
+      ) f
+      group by f.site_url_id having bool_or(f.source = 0)
+    ), linked as (
+      select exists(select 1 from (${linkSetSql(crawl)} limit 1) l) as done
+    )
+    update site_issue_catalogs c set page_facts_at = c.updated_at,
+      page_site_url_ids = p.site_url_ids, page_analysis_ids = p.analysis_ids,
+      page_statuses = p.statuses, page_issue_counts = p.issue_counts,
+      page_aeo_checks_run = p.runs, page_aeo_checks_total = p.totals,
+      page_robots_excluded = p.robots, page_observed = p.observed,
+      -- Null until the crawl's link metrics are in, when this is written again.
+      page_inbound_counts = case when linked.done then p.inbound end,
+      page_main_content_inbound_counts = case when linked.done then p.main_inbound end
+    from (
+      select array_agg(site_url_id order by site_url_id) as site_url_ids,
+        array_agg(analysis_id order by site_url_id) as analysis_ids,
+        array_agg(status order by site_url_id) as statuses,
+        array_agg(issues order by site_url_id) as issue_counts,
+        array_agg(run order by site_url_id) as runs, array_agg(total order by site_url_id) as totals,
+        array_agg(robots order by site_url_id) as robots,
+        array_agg(observed order by site_url_id) as observed,
+        array_agg(inbound order by site_url_id) as inbound,
+        array_agg(main_inbound order by site_url_id) as main_inbound
+      from facts
+    ) p, linked,
+      -- A newer catalog written while this waits keeps the page facts it brought.
+      (select updated_at from site_issue_catalogs where crawl_id = ${crawl.id}) seen
+    where c.workspace_id = ${crawl.workspace_id} and c.crawl_id = ${crawl.id}
+      and c.updated_at = seen.updated_at`.execute(db);
 }

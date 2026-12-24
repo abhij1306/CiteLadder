@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Insertable, RawBuilder } from 'kysely';
 import type { Database } from '../src/db/database.ts';
 import { timeOrderedId } from '../src/db/ids.ts';
-import type { SiteCrawls } from '../src/generated/db-schema.ts';
+import type { SiteCrawls, SiteFetchAttempts } from '../src/generated/db-schema.ts';
 import { policy } from '../src/config.ts';
 import {
   FetchError,
@@ -180,38 +180,70 @@ export class SiteFixtures extends VisibilityFixtures {
           impersonation_profile: '',
         })
         .execute();
-    const call = (ordinal: number, status: number, errorCode: string, artifact: string | null) => ({
-      id: randomUUID(),
-      task_id: taskId,
-      crawl_id: seed.crawlId,
-      workspace_id: seed.workspaceId,
-      attempt_number: 1,
-      request_ordinal: ordinal,
-      method: 'GET',
-      target_host: 'example.test',
-      outcome: errorCode ? 'error' : 'success',
-      error_code: errorCode,
-      status_code: status,
-      latency_ms: 10,
-      wire_bytes: null,
-      decoded_bytes: null,
-      acquisition_transport: 'recorded',
-      acquisition_rung: null,
-      acquisition_trigger: 'fixture',
-      impersonation_profile: '',
-      acquisition_options: null,
-      acquisition_policy_version: 'fixture',
-      artifact_id: artifact,
-      created_at: now,
-    });
+    await this.attempt(seed, taskId, { status_code: 301 });
+    await this.attempt(
+      seed,
+      taskId,
+      final
+        ? { request_ordinal: 1, status_code: 200, artifact_id: artifactId }
+        : { request_ordinal: 1, status_code: 301, error_code: 'redirect_limit' },
+    );
+  }
+  async attempt(seed: SiteSeed, taskId: string, values: Partial<Insertable<SiteFetchAttempts>>) {
+    const id = randomUUID();
     await this.siteDb
       .insertInto('site_fetch_attempts')
-      .values(
-        final
-          ? [call(0, 301, '', null), call(1, 200, '', artifactId)]
-          : [call(0, 301, '', null), call(1, 301, 'redirect_limit', null)],
-      )
+      .values({
+        id,
+        task_id: taskId,
+        crawl_id: seed.crawlId,
+        workspace_id: seed.workspaceId,
+        attempt_number: 1,
+        request_ordinal: 0,
+        method: 'GET',
+        target_host: 'example.test',
+        outcome: values.error_code ? 'error' : 'success',
+        error_code: '',
+        acquisition_transport: 'recorded',
+        acquisition_trigger: 'fixture',
+        impersonation_profile: '',
+        acquisition_policy_version: 'fixture',
+        created_at: new Date(),
+        ...values,
+      })
       .execute();
+    return id;
+  }
+  async observe(seed: SiteSeed, siteUrlId: string, url: string) {
+    await this.siteDb
+      .insertInto('site_url_observations')
+      .values({
+        id: randomUUID(),
+        workspace_id: seed.workspaceId,
+        project_id: seed.projectId,
+        crawl_id: seed.crawlId,
+        site_url_id: siteUrlId,
+        source_kind: 'link',
+        observed_url: url,
+        final_url: url,
+        status_code: 200,
+        content_type: 'text/html',
+        title: '',
+        value_kind: '',
+        value_priority: 0,
+        created_at: new Date(),
+      })
+      .execute();
+  }
+  async failedPage(seed: SiteSeed, siteUrlId: string, statusCode: number) {
+    const taskId = await this.task(seed, 'analyze');
+    await this.siteDb
+      .updateTable('site_crawl_tasks')
+      .set({ status: 'failed', error_code: 'http_4xx', site_url_id: siteUrlId })
+      .where('id', '=', taskId)
+      .execute();
+    const failure = { error_code: 'http_4xx', status_code: statusCode };
+    return { taskId, attemptId: await this.attempt(seed, taskId, failure) };
   }
   worker(seed: SiteSeed, options: Omit<SiteWorkerOptions, 'taskScope'> = {}) {
     return new SiteHealthWorker(this.siteDb, {
@@ -238,6 +270,7 @@ export class SiteFixtures extends VisibilityFixtures {
       observed?: boolean;
       fetchedAt?: Date | RawBuilder<Date>;
       statusCode?: number;
+      pageKind?: string;
     } = {},
   ) {
     const identity = canonicalIdentity(path, seed.root);
@@ -298,26 +331,7 @@ export class SiteFixtures extends VisibilityFixtures {
       .set({ status: 'succeeded', site_url_id: id, result_artifact_id: artifactId })
       .where('id', '=', taskId)
       .execute();
-    if (options.observed)
-      await this.siteDb
-        .insertInto('site_url_observations')
-        .values({
-          id: randomUUID(),
-          workspace_id: seed.workspaceId,
-          project_id: seed.projectId,
-          crawl_id: seed.crawlId,
-          site_url_id: id,
-          source_kind: 'link',
-          observed_url: identity.url,
-          final_url: identity.url,
-          status_code: 200,
-          content_type: 'text/html',
-          title: '',
-          value_kind: '',
-          value_priority: 0,
-          created_at: now,
-        })
-        .execute();
+    if (options.observed) await this.observe(seed, id, identity.url);
     const analysisId = timeOrderedId();
     await this.siteDb
       .insertInto('site_page_analyses')
@@ -330,7 +344,7 @@ export class SiteFixtures extends VisibilityFixtures {
         artifact_id: artifactId,
         status: options.status ?? 'completed',
         is_current: options.current ?? true,
-        page_kind: path === '/' ? 'homepage' : 'product',
+        page_kind: options.pageKind ?? (path === '/' ? 'homepage' : 'product'),
         analyzer_version: policy.site_health.versions.analyzer,
         scoring_version: 'fixture',
         profile_version: 'fixture',

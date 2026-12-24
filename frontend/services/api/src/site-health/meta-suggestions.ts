@@ -14,9 +14,10 @@ import type { MetaSuggestionGenerateRequest } from '@citeladder/contracts/site-h
 import { sql } from 'kysely';
 
 import { policy } from '../config.ts';
-import type { Database } from '../db/database.ts';
+import { inTransaction, type Database } from '../db/database.ts';
 import { record, strings } from '../db/json.ts';
 import { ApiError } from '../errors.ts';
+import type { StartOnce } from '../public-api/idempotency.ts';
 import { enqueueTask } from '../queue/enqueue.ts';
 import type { QueueTask } from '../queue/task-queue.ts';
 import { compareText, scalarText } from '../text-order.ts';
@@ -25,6 +26,7 @@ import { issueGroup } from './reads/issues.ts';
 
 const P = policy.meta_suggestions;
 const SOURCE_MAX_CHARS = 4000;
+const BODY_READ_CHARS = 4 * P.body_excerpt_chars;
 
 export const lengthRange = (rule: MetaSuggestionRule) =>
   policy.site_health.page_analysis.rules.on_page_thresholds[
@@ -48,7 +50,7 @@ export async function pageEvidence(db: Database, crawl: ViewCrawl, siteUrlIds: r
         'meta_description', f.normalized_facts->'meta_description',
         'h1', f.normalized_facts->'headings'->'h1_texts',
         'h2', f.normalized_facts->'headings'->'h2_texts',
-        'body', f.normalized_facts->'body'->'text'
+        'body', left(f.normalized_facts->'body'->>'text', ${BODY_READ_CHARS}::int)
       )`.as('facts'),
     ])
     .execute();
@@ -71,6 +73,18 @@ export async function pageEvidence(db: Database, crawl: ViewCrawl, siteUrlIds: r
       return [row.site_url_id, evidence] as const;
     }),
   );
+}
+async function pageFields(
+  db: Database,
+  crawl: ViewCrawl,
+  { ids, field }: Readonly<{ ids: readonly string[]; field: 'title' | 'meta_description' }>,
+) {
+  if (!ids.length) return new Map<string, string>();
+  const rows = await latestPagesQuery(db, crawl)
+    .where('u.id', 'in', [...ids])
+    .select(['u.id as site_url_id', sql<unknown>`f.normalized_facts->${field}::text`.as('value')])
+    .execute();
+  return new Map(rows.map((row) => [row.site_url_id, cleanText(row.value, SOURCE_MAX_CHARS)]));
 }
 export type PageEvidence = {
   url: string;
@@ -163,7 +177,7 @@ export async function metaSuggestions(
   const ids = [...new Set(input.siteUrlIds)];
   if (!ids.length) return { crawl_id: crawl.id, rule_id: ruleId, field, items: [] };
   const [pages, saved] = await Promise.all([
-    pageEvidence(db, crawl, ids),
+    pageFields(db, crawl, { ids, field }),
     db
       .selectFrom('page_meta_suggestions')
       .selectAll()
@@ -181,11 +195,11 @@ export async function metaSuggestions(
     items: ids.flatMap((id) => {
       const page = pages.get(id);
       const row = bySite.get(id);
-      if (!page && !row) return [];
+      if (page === undefined && !row) return [];
       return [
         {
           site_url_id: id,
-          current: page ? page[field] || null : null,
+          current: page || null,
           suggestion: row ? suggestionView(row) : null,
         },
       ];
@@ -218,27 +232,41 @@ async function eligiblePages(
   return rows.map((row) => row.site_url_id);
 }
 
-export async function requestMetaSuggestions(
+async function batchToQueue(
   db: Database,
-  input: GroupScope & Readonly<{ userId: string | null; request: MetaSuggestionGenerateRequest }>,
-): Promise<{ response: MetaSuggestionRequestResponse; taskId: string | null }> {
-  const { group, ruleId } = await suggestionGroup(db, input);
-  const { request } = input;
+  group: Awaited<ReturnType<typeof issueGroup>>,
+  request: MetaSuggestionGenerateRequest,
+) {
   const eligible = await eligiblePages(db, group, request);
   if (request.kind === 'pages' && eligible.length !== new Set(request.site_url_ids).size)
     throw refused('Some pages are not affected by this issue', 'meta_suggestion_page_not_affected');
-  const picked = eligible.slice(0, META_SUGGESTION_BATCH_MAX).sort(compareText);
-  const remaining = eligible.length - picked.length;
-  if (!picked.length)
-    return {
-      response: { rule_id: ruleId, queued_count: 0, remaining_count: remaining },
-      taskId: null,
-    };
+  return eligible.slice(0, META_SUGGESTION_BATCH_MAX).sort(compareText);
+}
+
+async function queuedBy(db: Database, workspaceId: string, taskId: string) {
+  const row = await db
+    .selectFrom('page_meta_suggestions')
+    .select((eb) => eb.fn.countAll<string>().as('count'))
+    .where('workspace_id', '=', workspaceId)
+    .where('task_id', '=', taskId)
+    .executeTakeFirstOrThrow();
+  return Number(row.count);
+}
+
+export async function requestMetaSuggestions(
+  db: Database,
+  input: GroupScope &
+    Readonly<{ userId: string | null; request: MetaSuggestionGenerateRequest; once?: StartOnce }>,
+): Promise<{ response: MetaSuggestionRequestResponse; taskId: string | null }> {
+  const { group, ruleId } = await suggestionGroup(db, input);
+  const { request } = input;
   const { crawl } = group;
-  const field = metaSuggestionField(ruleId);
-  const pages = await pageEvidence(db, crawl, picked);
-  const now = new Date();
-  const claimed = await db.transaction().execute(async (trx) => {
+  const once: StartOnce = input.once ?? ((start) => inTransaction(db, start));
+  const [taskId = null] = await once(async (trx) => {
+    const picked = await batchToQueue(trx, group, request);
+    if (!picked.length) return [];
+    const pages = await pageFields(trx, crawl, { ids: picked, field: metaSuggestionField(ruleId) });
+    const now = new Date();
     const taskId = await enqueueTask(trx, {
       workspaceId: input.workspaceId,
       projectId: crawl.project_id,
@@ -260,7 +288,7 @@ export async function requestMetaSuggestions(
           status: 'pending',
           task_id: taskId,
           source_crawl_id: crawl.id,
-          source_value: pages.get(siteUrlId)?.[field] || null,
+          source_value: pages.get(siteUrlId) || null,
           suggestion: null,
           model: null,
           input_hash: null,
@@ -292,10 +320,17 @@ export async function requestMetaSuggestions(
       })
       .returning('site_url_id')
       .execute();
-    return { taskId, count: rows.length };
+    return rows.length ? [taskId] : [];
   });
   return {
-    response: { rule_id: ruleId, queued_count: claimed.count, remaining_count: remaining },
-    taskId: claimed.count ? claimed.taskId : null,
+    response: {
+      rule_id: ruleId,
+      queued_count: taskId === null ? 0 : await queuedBy(db, input.workspaceId, taskId),
+      remaining_count:
+        request.kind === 'all'
+          ? (await eligiblePages(db, group, request)).length
+          : Math.max(0, new Set(request.site_url_ids).size - META_SUGGESTION_BATCH_MAX),
+    },
+    taskId,
   };
 }

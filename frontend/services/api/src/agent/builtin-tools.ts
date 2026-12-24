@@ -284,7 +284,7 @@ function staged(
 const saved = (title: string) => ` saved ('${title}'). Reply now.`;
 const sameTitle = (left: string, right: string) =>
   left.trim().toLocaleLowerCase() === right.trim().toLocaleLowerCase();
-const TITLE_HEADING = /^\s*#[ \t]+([^\n]+?)[ \t]*(?:\n+|$)/u;
+const TITLE_HEADING = /^\s*#[ \t]+([^\n]+)\n*/u;
 
 function withoutTitleHeading(title: string, body: string): string {
   let rest = body;

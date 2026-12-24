@@ -45,14 +45,17 @@ export function inScope(url: string, domain: string) {
   return host === root || host.endsWith(`.${root}`);
 }
 
-const pathTokens = (segment: string) => new Set(segment.split(/[-_.]+/u).filter(Boolean));
+const KIND_OF_WORD = new Map(
+  KINDS.toReversed().flatMap(([kind, { path_words }], position) =>
+    path_words.map((word) => [word, { kind, position }] as const),
+  ),
+);
 
 function namedKind(segment: string) {
-  const tokens = pathTokens(segment);
-  const named = KINDS.find(([, { path_words }]) =>
-    path_words.some((word) => segment === word || tokens.has(word)),
+  const named = [segment, ...segment.split(/[-_.]+/u)].flatMap(
+    (token) => KIND_OF_WORD.get(token) ?? [],
   );
-  return named?.[0] ?? null;
+  return named.toSorted((a, b) => b.position - a.position)[0]?.kind ?? null;
 }
 
 const SOURCE_KINDS = new Map(
@@ -77,12 +80,26 @@ function sourceKind(sitemapUrl: string) {
   return kinds.size === 1 ? [...kinds] : [];
 }
 
-export function listedAdmission(admission: Admission, sitemaps: readonly string[]) {
+export function declaredKindReader() {
+  const known = new Map<string, readonly string[]>();
+  return (sitemapUrl: string) => {
+    const kinds = known.get(sitemapUrl) ?? sourceKind(sitemapUrl);
+    known.set(sitemapUrl, kinds);
+    return kinds;
+  };
+}
+
+export function listedAdmission<T extends Pick<Admission, 'valueKind' | 'priority'>>(
+  admission: T,
+  sitemaps: Iterable<string>,
+  declaredKinds: (sitemapUrl: string) => readonly string[] = sourceKind,
+) {
   const declaredKind =
     admission.valueKind === 'homepage'
       ? null
-      : (sitemaps.flatMap(sourceKind).toSorted((a, b) => kindPriority(b) - kindPriority(a))[0] ??
-        null);
+      : ([...sitemaps]
+          .flatMap(declaredKinds)
+          .toSorted((a, b) => kindPriority(b) - kindPriority(a))[0] ?? null);
   return {
     admission: declaredKind
       ? { ...admission, valueKind: declaredKind, priority: kindPriority(declaredKind) }

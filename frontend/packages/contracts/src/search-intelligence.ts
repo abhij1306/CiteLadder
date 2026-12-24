@@ -97,6 +97,15 @@ export const searchPreferencesSchema = responseObject({
   reuse_recent: z.boolean(),
   depths: z.record(z.string(), z.number().int()),
 });
+export const plannedDatasetSchema = responseObject({
+  dataset_key: z.string(),
+  dataset_kind: z.string(),
+  target_origin: z.string(),
+  comparison_origin: z.string(),
+  requested_rows: z.number().int(),
+  requests: z.number().int(),
+  estimated_cost_usd: z.string().nullable(),
+});
 export const searchRunSchema = responseObject({
   id: z.uuid(),
   status: searchRunStatusSchema,
@@ -117,6 +126,7 @@ export const searchRunSchema = responseObject({
   completed_at: z.string().nullable(),
   frozen_scope: z.record(z.string(), z.unknown()),
   call_plan: z.array(z.record(z.string(), z.unknown())),
+  planned_datasets: z.array(plannedDatasetSchema).optional(),
   reused_datasets: z.array(z.record(z.string(), z.unknown())),
   created_at: z.string(),
 });

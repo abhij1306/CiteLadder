@@ -1,5 +1,5 @@
 import { EditorView } from '@codemirror/view';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router-dom';
@@ -81,6 +81,26 @@ function renderChat(role: TestRole = 'owner') {
   );
 }
 
+function pageDrawn() {
+  return new Promise<void>((resolve) => {
+    const watcher = new MutationObserver(() => {
+      if (!document.querySelector('.cm-content')) return;
+      watcher.disconnect();
+      resolve();
+    });
+    watcher.observe(document.body, { childList: true, subtree: true });
+  });
+}
+
+async function openChatOnce() {
+  serve({ chat: pageChat(), suggestions: suggestionsPage([ready()]) });
+  const drawn = pageDrawn();
+  renderChat();
+  await drawn;
+  cleanup();
+  mswServer.resetHandlers();
+}
+
 const editorView = () =>
   EditorView.findFromDOM(screen.getByRole('textbox', { name: 'Page content (Markdown)' }))!;
 const highlight = (id: string) =>
@@ -91,7 +111,7 @@ const conflict = (code: string, message: string) =>
 
 beforeAll(async () => {
   mswServer.listen({ onUnhandledFrame: 'error' });
-  await import('./page-workspace');
+  await openChatOnce();
 });
 afterEach(() => mswServer.resetHandlers());
 afterAll(() => mswServer.close());

@@ -133,6 +133,25 @@ describe('cloro answers through its async task queue', () => {
     expect(calls[1]!.body!.idempotencyKey).toBe(calls[0]!.body!.idempotencyKey);
   });
 
+  it('stores a completed answer that reports no latency', async () => {
+    const t = await seed(true, [], 'gemini_cloro');
+    let tick = Date.now();
+    const { calls, send } = cloro([
+      () => task('QUEUED'),
+      () => new Response('', { status: 524 }),
+      () => task('COMPLETED', { response: ANSWER }),
+    ]);
+    const w = worker(t, send, undefined, () => new Date(tick));
+    await w.runOnce();
+    for (const _ of [1, 2]) {
+      tick += 600000;
+      await ready(t.task.id);
+      await w.runOnce();
+    }
+    expect(await stored(t.task.id)).toMatchObject({ status: 'succeeded', latency_ms: null });
+    expect(calls).toHaveLength(3);
+  });
+
   it.each([
     ['PROMPT_REFUSED', 'content_filter'],
     ['DELIVERY_DEADLINE_EXCEEDED', 'timeout'],

@@ -1,5 +1,6 @@
 import type { Database } from '../db/database.ts';
 import { chunked } from '../lists.ts';
+import { frozenSettings } from '../audits/audit-row.ts';
 
 export async function runConfigurations(
   db: Database,
@@ -8,7 +9,7 @@ export async function runConfigurations(
   const rows = await chunked([...new Set(scope.auditIds)], (ids) =>
     db
       .selectFrom('audits')
-      .select(['id', 'configuration'])
+      .select(['id', frozenSettings()])
       .where('workspace_id', '=', scope.workspaceId)
       .where('project_id', '=', scope.projectId)
       .where('id', 'in', ids)

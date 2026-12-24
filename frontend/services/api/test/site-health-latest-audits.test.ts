@@ -204,6 +204,36 @@ describe("Site Health reads show each tracked page's latest audit", () => {
     ).toEqual([[CLIENT, 1]]);
   });
 
+  it('drops the earlier audit of a tracked page the site has removed, not of one it refused', async () => {
+    const seed = await fixtures.crawl('completed');
+    const first = await crawlAt(seed, minutes(0));
+    const removed = await audit(first, '/removed', SITEMAP, 'missing');
+    const refused = await audit(first, '/refused', CLIENT, 'missing');
+    await fixtures.monitor(seed, [removed.id, refused.id]);
+    await land(first);
+
+    const next = await crawlAt(seed, minutes(10));
+    for (const { id } of [removed, refused]) await fixtures.observe(next, id, seed.root);
+    await fixtures.failedPage(next, removed.id, 404);
+    await fixtures.failedPage(next, refused.id, 403);
+    await land(next);
+
+    const crawl = await loadCrawl(db, seed.workspaceId, next.crawlId);
+    expect(groups(await issues(db, crawl, unfilteredIssues(), paging))).toEqual([[CLIENT, 1]]);
+    const { items } = await pages(db, seed.workspaceId, next.crawlId, {}, 'url', paging);
+    expect(
+      items.map((row) => [
+        new URL(row.normalized_url).pathname,
+        row.analysis_status,
+        row.error_code,
+        row.issue_count,
+      ]),
+    ).toEqual([
+      ['/refused', 'completed', '', 1],
+      ['/removed', 'error', 'http_4xx', null],
+    ]);
+  });
+
   it("lists the site crawl's site-level findings in Issues, never on the root page they are stored against", async () => {
     const seed = await fixtures.crawl('completed');
     const full = await crawlAt(seed, minutes(0));

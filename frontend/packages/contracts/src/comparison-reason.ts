@@ -16,6 +16,7 @@ const DECLINED: Readonly<Record<string, string>> = {
   coverage_unavailable:
     'The latest or earlier run has no expected-answer count, so its coverage cannot be checked.',
   no_observations: 'The latest or earlier run recorded no answers to compare.',
+  too_many_runs: 'The earlier period has too many runs to compare.',
   invalid_baseline: 'The earlier run does not finish before the latest one starts.',
   baseline_pending: BASELINE_PENDING,
 };

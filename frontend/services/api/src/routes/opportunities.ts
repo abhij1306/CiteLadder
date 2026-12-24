@@ -1,14 +1,9 @@
 import { policy } from '../config.ts';
-import { readBody } from '../http/body.ts';
-import { parseUuid } from '../http/uuid.ts';
 import { getOpportunity, listOpportunities } from '../opportunities/reads.ts';
-import { updateOrder } from '../opportunities/order.ts';
-import { defineGetRoute, definePutRoute } from './define.ts';
+import { defineGetRoute } from './define.ts';
 import {
   opportunitiesPageSchema,
   opportunityDetailSchema,
-  opportunityOrderResponseSchema,
-  opportunityOrderUpdateRequestSchema,
 } from '@citeladder/contracts/opportunities';
 
 const family = 'opportunities';
@@ -74,26 +69,6 @@ export const opportunityRoutes = [
     response: opportunityDetailSchema,
     async handle({ c, db }, { path }) {
       return getOpportunity(db, c.get('workspace').workspaceId, path.opportunity_id);
-    },
-  }),
-  definePutRoute({
-    ...projectFamily,
-    path: `${root}/order`,
-    capability: 'write',
-    params: { path: projectPath, query: {} },
-    body: opportunityOrderUpdateRequestSchema,
-    response: opportunityOrderResponseSchema,
-    async handle({ c, db }, { path }) {
-      const body = await readBody(c, opportunityOrderUpdateRequestSchema);
-      return updateOrder(
-        db,
-        { workspaceId: c.get('workspace').workspaceId, projectId: path.project_id },
-        {
-          orderedIds: body.ordered_opportunity_ids.map((id) => parseUuid(id)!),
-          expectedVersion: body.expected_version,
-          userId: c.get('user').id,
-        },
-      );
     },
   }),
 ];

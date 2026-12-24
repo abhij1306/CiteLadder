@@ -8,7 +8,7 @@ import {
   type PerformanceDashboard,
 } from '@/lib/api/performance';
 import { useOnSettle } from '@/lib/jobs/use-on-settle';
-import { pollRangeTask, RANGE_TASK_STATES } from '@/lib/performance/status';
+import { pollRangeTask, RANGE_TASK_STATES, RANGE_TOO_LARGE } from '@/lib/performance/status';
 import type { ActiveProjectScope } from '@/lib/project/active-project-scope';
 
 export function useRangeProjection(
@@ -43,6 +43,7 @@ export function useRangeProjection(
     refetchInterval: (query) => pollRangeTask(query.state.data?.status),
   });
   const status = task.data?.status;
+  const failureReason = task.data?.failure_reason;
   const terminal = status !== undefined && !RANGE_TASK_STATES[status].active;
 
   const missing = missingWindow(data);
@@ -86,12 +87,13 @@ export function useRangeProjection(
 
   const taskError = useMemo(() => {
     if (!terminal || status === 'succeeded') return null;
+    if (failureReason === 'too_large') return new Error(RANGE_TOO_LARGE);
     return new Error(
       status === 'cancelled'
         ? 'Building this range was cancelled.'
         : 'Building this range from imported data failed.',
     );
-  }, [terminal, status]);
+  }, [terminal, status, failureReason]);
   const failure = failureOnScreen(missing, [
     current && taskError ? { window: current.window, error: taskError, fromTask: true } : null,
     refused?.scopeKey === scopeKey

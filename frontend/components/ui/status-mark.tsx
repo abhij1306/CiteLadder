@@ -189,13 +189,9 @@ export function ProgressGlyph({ value }: Readonly<{ value: ProgressValue }>) {
   );
 }
 
-function ToneGlyph({ tone, size = 'sm' }: Readonly<{ tone: StatusTone; size?: 'sm' | 'md' }>) {
+function ToneGlyph({ tone }: Readonly<{ tone: StatusTone }>) {
   return (
-    <svg
-      aria-hidden
-      viewBox="0 0 12 12"
-      className={cn(size === 'md' ? 'size-4' : 'size-3', 'shrink-0', TONE_INK[tone])}
-    >
+    <svg aria-hidden viewBox="0 0 12 12" className={cn('size-3 shrink-0', TONE_INK[tone])}>
       {TONE_SHAPE[tone]}
     </svg>
   );

@@ -287,11 +287,19 @@ describe('GET /visibility', () => {
       configuration: frozen({ panel_hash: 'panel-subset', prompt_selection: 'selected' }),
     });
 
-    const { status, body } = await get(pooled, route(pooled), {
+    const period = {
       selection_mode: 'range',
       from: '2026-04-01T00:00:00Z',
       to: '2026-04-08T00:00:00Z',
-    });
+    };
+    const { status, body } = await get(pooled, route(pooled), period);
+    const pageRuns = policy.visibility.range_page_runs;
+    policy.visibility.range_page_runs = 1;
+    try {
+      expect((await get(pooled, route(pooled), period)).body).toEqual(body);
+    } finally {
+      policy.visibility.range_page_runs = pageRuns;
+    }
 
     expect(status).toBe(200);
     expect(body).toMatchObject({
@@ -327,8 +335,18 @@ describe('GET /visibility/trends', () => {
       aggregate({ completed: 2, brand: 2 }),
     );
 
+    await db
+      .updateTable('audits')
+      .set({ created_at: new Date('2026-03-02T08:45:00Z') })
+      .where('id', '=', monday)
+      .execute();
+
     const raw = await get(tenant, route(tenant, '/trends'));
     expect(raw.body.map((point) => point.audit_id)).toEqual([monday, wednesday]);
+    expect(raw.body[0]).toMatchObject({
+      created_at: '2026-03-02T08:45:00Z',
+      completed_at: '2026-03-02T09:00:00Z',
+    });
 
     const weekly = await get(tenant, route(tenant, '/trends'), { granularity: 'week' });
     expect(weekly.body).toHaveLength(1);

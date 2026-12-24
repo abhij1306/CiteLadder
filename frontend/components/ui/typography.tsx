@@ -48,6 +48,7 @@ const TEXT_BOX = {
   fixed: 'shrink-0',
   row: 'flex min-w-0',
   inline: 'inline',
+  'not-phone': 'phone:hidden',
   prose: 'max-w-prose',
   clip: 'min-w-0 overflow-hidden',
   stretch: 'min-w-0 justify-self-stretch',
@@ -72,7 +73,6 @@ export function Text({
   box,
   focusable = false,
   align = 'start',
-  hideOnPhone = false,
   hideOnDesktop = false,
   children,
   ...props
@@ -87,7 +87,6 @@ export function Text({
     box?: keyof typeof TEXT_BOX;
     focusable?: boolean;
     align?: keyof typeof TEXT_ALIGN;
-    hideOnPhone?: boolean;
     hideOnDesktop?: boolean;
   }
 >) {
@@ -98,7 +97,6 @@ export function Text({
     box && TEXT_BOX[box],
     focusable && 'focus-ring',
     TEXT_ALIGN[align],
-    hideOnPhone && 'phone:hidden',
     hideOnDesktop && 'desktop:hidden',
   );
   return createElement(Tag, { ...props, className }, children);

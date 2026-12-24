@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vite-plus/test';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Profiler, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -334,6 +334,66 @@ describe('ProjectProvider', () => {
     await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('Acme'));
     expect(window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY)).toBe(PROJECT_1);
   });
+
+  it('keeps the project open through a failed refresh, and closes it once access is refused', async () => {
+    search = new URLSearchParams({ project: PROJECT_1 });
+    mswServer.use(...served(project(PROJECT_1, 'Acme')));
+    const { queryClient } = renderProvider();
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('ready'));
+
+    const answering = async (status: number) => {
+      const refused = () => HttpResponse.json({ error: { message: 'No' } }, { status });
+      mswServer.use(
+        http.get('/api/v1/workspaces', refused),
+        http.get('/api/v1/projects', refused),
+        http.get('/api/v1/projects/:id', refused),
+      );
+      await act(() => queryClient.refetchQueries());
+    };
+    await answering(503);
+    expect(queryClient.getQueryState(queryKeys.projects.detail(PROJECT_1))?.status).toBe('error');
+    expect(screen.getByTestId('status')).toHaveTextContent('ready');
+    expect(screen.getByTestId('active')).toHaveTextContent('Acme');
+
+    await answering(403);
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('error'));
+  });
+
+  it.each([403, 404])(
+    'brings nothing back after the workspace list answered %s',
+    async (refusal) => {
+      search = new URLSearchParams({ project: PROJECT_1 });
+      const listing = (status: number) =>
+        http.get('/api/v1/workspaces', () => HttpResponse.json({ error: {} }, { status }));
+      mswServer.use(...served(project(PROJECT_1, 'Acme')));
+      const { queryClient } = renderProvider();
+      await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('ready'));
+      const figures = queryKeys.projects.commandCenter({
+        workspaceId: WORKSPACE_A,
+        projectId: PROJECT_1,
+      });
+      queryClient.setQueryData(figures, { visibility: 72 });
+
+      mswServer.use(listing(503));
+      await act(() => queryClient.refetchQueries({ queryKey: queryKeys.workspaces.list() }));
+      expect(queryClient.getQueryData(figures)).toEqual({ visibility: 72 });
+
+      mswServer.use(listing(refusal));
+      await act(() => queryClient.refetchQueries({ queryKey: queryKeys.workspaces.list() }));
+      await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('error'));
+      expect(screen.getByTestId('active')).toHaveTextContent('none');
+      const down = () => HttpResponse.json({ error: {} }, { status: 503 });
+      mswServer.use(
+        listing(503),
+        http.get('/api/v1/projects', down),
+        http.get('/api/v1/projects/:id', down),
+      );
+      await act(() => queryClient.refetchQueries());
+      await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('error'));
+      expect(screen.getByTestId('active')).toHaveTextContent('none');
+      expect(queryClient.getQueryData(figures)).toBeUndefined();
+    },
+  );
 
   it('offers a recoverable error rather than an empty account when a read fails', async () => {
     mswServer.use(

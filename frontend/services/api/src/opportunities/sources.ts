@@ -6,6 +6,7 @@ import { utcText, utcTextOf } from '../db/timestamps.ts';
 import { WorkspaceScope } from '../db/workspace-scope.ts';
 import { currentSiteCrawlQuery } from '../site-health/reads/crawl.ts';
 import { latestBrandRunId } from '../visibility/selection.ts';
+import { frozenSettings } from '../audits/audit-row.ts';
 
 export type Scope = { workspaceId: string; projectId: string };
 
@@ -19,7 +20,7 @@ const timestamps = [
 function audits(db: Database, scope: Scope) {
   return new WorkspaceScope(scope.workspaceId)
     .selectFrom(db, 'audits')
-    .select(['id', 'project_id', 'configuration', ...timestamps])
+    .select(['id', 'project_id', frozenSettings(), ...timestamps])
     .where('project_id', '=', scope.projectId);
 }
 

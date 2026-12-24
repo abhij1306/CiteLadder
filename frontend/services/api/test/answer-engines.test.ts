@@ -74,7 +74,7 @@ describe('frozen answer-engine execution', () => {
       expect(score.brand_injected_in_search).toBe(action ? true : null);
     },
   );
-  it.each([500, 502, 503, 504, 501, 505, 507])(
+  it.each([500, 502, 503, 504, 521, 523, 529, 501, 505, 507, 520, 522, 524])(
     'only retries transient HTTP %s failures',
     async (status) => {
       await expect(
@@ -86,10 +86,26 @@ describe('frozen answer-engine execution', () => {
         ),
       ).rejects.toMatchObject({
         code: 'server_error',
-        retryable: [500, 502, 503, 504].includes(status),
+        retryable: [500, 502, 503, 504, 521, 523, 529].includes(status),
       });
     },
   );
+  it('names an answer cut off part way as a lost connection and never asks for it again', async () => {
+    const cut = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"status":"comp'));
+        controller.error(new TypeError('terminated'));
+      },
+    });
+    await expect(
+      executeAnswer(
+        request('chatgpt'),
+        { secret: 'test', base_url: '' },
+        providerSettings({}),
+        async () => new Response(cut),
+      ),
+    ).rejects.toMatchObject({ code: 'connection', retryable: false });
+  });
   it.each([
     ['off', { effort: 'none' }],
     ['low', { effort: 'low' }],

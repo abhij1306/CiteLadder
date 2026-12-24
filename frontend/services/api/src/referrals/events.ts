@@ -80,6 +80,9 @@ function signalsForRow(row: MetricRowIdentity): Signals | null {
   return { ...empty, utm_source: source.trim(), utm_medium: medium.trim() };
 }
 
+const COLUMN = { text: 512, url: 2048 };
+const fitting = (value: string, limit: number) => (value.length > limit ? '' : value);
+
 export function referralEventFields(row: MetricRowIdentity): ReferralEventFields | null {
   const signals = signalsForRow(row);
   if (signals === null) return null;
@@ -114,12 +117,12 @@ export function referralEventFields(row: MetricRowIdentity): ReferralEventFields
     )
     .digest('hex');
   return {
-    landing_url: landingUrl,
-    referrer_url: referrerUrl,
-    referrer_host: referrerHost,
-    utm_source: signals.utm_source,
-    utm_medium: signals.utm_medium,
-    utm_campaign: signals.utm_campaign,
+    landing_url: fitting(landingUrl, COLUMN.url),
+    referrer_url: fitting(referrerUrl, COLUMN.url),
+    referrer_host: fitting(referrerHost, COLUMN.text),
+    utm_source: signals.utm_source.slice(0, COLUMN.text),
+    utm_medium: signals.utm_medium.slice(0, COLUMN.text),
+    utm_campaign: signals.utm_campaign.slice(0, COLUMN.text),
     user_agent: '',
     session_id_hash: '',
     raw,

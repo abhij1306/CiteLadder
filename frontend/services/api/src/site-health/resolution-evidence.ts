@@ -2,7 +2,7 @@ import type {
   SitewideLinkEvidence,
   SitewideTargetOutcome,
 } from '@citeladder/contracts/site-health';
-import type { Database } from '../db/database.ts';
+import { readWithoutRowLoops, type Database } from '../db/database.ts';
 import { policy } from '../config.ts';
 import type { Crawl } from './site-task.ts';
 import { taskOutcome } from './task-outcome.ts';
@@ -43,8 +43,8 @@ const isExcludedTarget = (resolution: Resolution) =>
 const excludedTargets = (urls: string[], resolutions: Map<string, Resolution>) =>
   urls.slice(0, limit).map((url) => ({ url, reason: resolutions.get(url)!.errorCode }));
 
-export async function fetchResolutions(db: Database, crawl: Crawl) {
-  const rows = await db
+function fetchedAttempts(db: Database, crawl: Crawl) {
+  return db
     .selectFrom('site_crawl_tasks as t')
     .innerJoin('site_fetch_attempts as a', (join) =>
       join
@@ -76,6 +76,10 @@ export async function fetchResolutions(db: Database, crawl: Crawl) {
     .orderBy('a.request_ordinal')
     .orderBy('a.id')
     .execute();
+}
+
+export async function fetchResolutions(db: Database, crawl: Crawl) {
+  const rows = await readWithoutRowLoops(db, (trx) => fetchedAttempts(trx, crawl));
   const resolutions = new Map<string, Resolution>();
   for (const row of rows) {
     const requested = canonicalUrl(row.requested_url);

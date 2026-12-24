@@ -21,6 +21,9 @@ export type AggregateExecution = {
   usage: Record<string, unknown>;
   first_named: FirstNamed;
 };
+export type UnresolvedEngines = ReadonlySet<string>;
+const withSources = (rows: AggregateExecution[], unresolved: UnresolvedEngines) =>
+  rows.filter((row) => !unresolved.has(row.logical_engine));
 const rate = (numerator: number, denominator: number) =>
   denominator ? numerator / denominator : null;
 const count = (scores: Record<string, unknown>[], key: string) =>
@@ -180,23 +183,28 @@ function tokenCost(rows: AggregateExecution[], config: ScoringConfig) {
     },
   };
 }
-function composite(group: AggregateExecution[], config: ScoringConfig) {
+function composite(
+  group: AggregateExecution[],
+  { config, unresolved }: { config: ScoringConfig; unresolved: UnresolvedEngines },
+) {
   const scores = group.map((r) => r.score),
+    sourced = withSources(group, unresolved).map((r) => r.score),
     n = group.length;
   const mentioned = count(scores, 'brand_mentioned'),
-    owned = count(scores, 'qualified_owned_cited'),
-    ownedRaw = count(scores, 'owned_domain_cited');
+    owned = count(sourced, 'qualified_owned_cited'),
+    ownedRaw = count(sourced, 'owned_domain_cited');
   const competitors = sum(scores.map((s) => strings(s.competitors_mentioned).length));
   const visibility = n ? round(mentioned / n, 4) : 0,
-    ownedRate = n ? round(owned / n, 4) : 0;
+    ownedRate = sourced.length ? round(owned / sourced.length, 4) : null;
   const competitive =
     mentioned + competitors ? round(mentioned / (mentioned + competitors), 4) : null;
-  const components: Record<string, number> = { visibility, owned_citations: ownedRate },
+  const components: Record<string, number> = { visibility },
     rules = policy.audits.analysis;
-  const weights: Record<string, number> = {
-    visibility: rules.prompt_score_visibility_weight,
-    owned_citations: rules.prompt_score_owned_citation_weight,
-  };
+  const weights: Record<string, number> = { visibility: rules.prompt_score_visibility_weight };
+  if (ownedRate !== null) {
+    components.owned_citations = ownedRate;
+    weights.owned_citations = rules.prompt_score_owned_citation_weight;
+  }
   if (config.competitors.length && competitive !== null) {
     components.competitive_position = competitive;
     weights.competitive_position = rules.prompt_score_competitive_weight;
@@ -204,7 +212,8 @@ function composite(group: AggregateExecution[], config: ScoringConfig) {
   const total = sum(Object.values(weights));
   return {
     mentioned,
-    ownedRaw,
+    sourced: sourced.length,
+    ownedRaw: sourced.length ? ownedRaw : null,
     visibility,
     ownedRate,
     competitive,
@@ -218,11 +227,16 @@ function composite(group: AggregateExecution[], config: ScoringConfig) {
     ),
   };
 }
-function promptMetrics(rows: AggregateExecution[], config: ScoringConfig) {
+function promptMetrics(
+  rows: AggregateExecution[],
+  config: ScoringConfig,
+  unresolved: UnresolvedEngines,
+) {
+  const scoring = { config, unresolved };
   const grouped = groupBy(rows, (row) => row.prompt_index);
   return [...grouped]
     .map(([index, group]) => {
-      const values = composite(group, config),
+      const values = composite(group, scoring),
         n = group.length;
       const engines = [...new Set(group.map((r) => r.logical_engine).filter(Boolean))].sort(
         compareText,
@@ -232,7 +246,7 @@ function promptMetrics(rows: AggregateExecution[], config: ScoringConfig) {
           e,
           composite(
             group.filter((r) => r.logical_engine === e),
-            config,
+            scoring,
           ).composite,
         ]),
       );
@@ -244,8 +258,12 @@ function promptMetrics(rows: AggregateExecution[], config: ScoringConfig) {
         repetitions: n,
         brand_mentioned_count: values.mentioned,
         owned_cited_count: values.ownedRaw,
+        citation_repetitions: values.sourced,
         mention_stability: Math.max(values.mentioned, n - values.mentioned) / n,
-        owned_stability: Math.max(values.ownedRaw, n - values.ownedRaw) / n,
+        owned_stability:
+          values.ownedRaw === null
+            ? null
+            : Math.max(values.ownedRaw, values.sourced - values.ownedRaw) / values.sourced,
         visibility_rate: values.visibility,
         competitive_share: config.competitors.length ? values.competitive : null,
         qualified_owned_citation_rate: values.ownedRate,
@@ -265,37 +283,65 @@ function promptMetrics(rows: AggregateExecution[], config: ScoringConfig) {
     })
     .sort((a, b) => b.composite_score - a.composite_score || a.prompt_index - b.prompt_index);
 }
-export type AnswerCounts = { answers: number; mentioned: number; cited: number };
+export type AnswerCounts = {
+  answers: number;
+  mentioned: number;
+  sourced: number;
+  cited: number | null;
+};
 
 export function answerCounts(
-  answers: readonly { brand_mentioned?: unknown; owned_domain_cited?: unknown }[],
+  answers: readonly {
+    brand_mentioned?: unknown;
+    owned_domain_cited?: unknown;
+    sources_unresolved?: boolean;
+  }[],
 ): AnswerCounts {
+  const sourced = answers.filter((answer) => !answer.sources_unresolved);
   return {
     answers: answers.length,
     mentioned: answers.filter((answer) => Boolean(answer.brand_mentioned)).length,
-    cited: answers.filter((answer) => Boolean(answer.owned_domain_cited)).length,
+    sourced: sourced.length,
+    cited:
+      answers.length && !sourced.length
+        ? null
+        : sourced.filter((answer) => Boolean(answer.owned_domain_cited)).length,
   };
 }
 
 export function answerRates({
   answers,
   mentioned,
+  sourced = answers,
   cited,
 }: {
   answers: number;
   mentioned: number | null;
+  sourced?: number;
   cited: number | null;
 }) {
   return {
     brand_mention_rate: mentioned === null ? null : rate(mentioned, answers),
-    owned_citation_rate: cited === null ? null : rate(cited, answers),
+    owned_citation_rate: cited === null ? null : rate(cited, sourced),
   };
 }
 
-export function aggregateRun(rows: AggregateExecution[], config: ScoringConfig) {
+export function aggregateRun(
+  rows: AggregateExecution[],
+  config: ScoringConfig,
+  unresolved: UnresolvedEngines = new Set(),
+) {
   const scores = rows.map((row) => row.score),
     total = rows.length;
-  const counted = answerCounts(scores);
+  const sourcedRows = withSources(rows, unresolved);
+  const sourced = sourcedRows.map((row) => row.score);
+  const counted = answerCounts(
+    rows.map(({ score, logical_engine }) => ({
+      brand_mentioned: score.brand_mentioned,
+      owned_domain_cited: score.owned_domain_cited,
+      sources_unresolved: unresolved.has(logical_engine),
+    })),
+  );
   const rates = answerRates(counted);
   const mention = counted.mentioned,
     owned = counted.cited;
@@ -304,8 +350,8 @@ export function aggregateRun(rows: AggregateExecution[], config: ScoringConfig) 
   );
   const queried = scores.filter((s) => s.search_query_text_available === true);
   const queryCoverage = queried.length;
-  const citations = sum(scores.map((s) => Number(s.citation_count) || 0)),
-    ownedCitations = sum(scores.map((s) => Number(s.owned_citation_count) || 0));
+  const citations = sum(sourced.map((s) => Number(s.citation_count) || 0)),
+    ownedCitations = sum(sourced.map((s) => Number(s.owned_citation_count) || 0));
   const classes: Record<string, number> = {};
   for (const s of scores) {
     const key = scalarText(s.prompt_class) || 'unknown';
@@ -315,12 +361,13 @@ export function aggregateRun(rows: AggregateExecution[], config: ScoringConfig) 
     total_completed: total,
     brand_mention_count: mention,
     owned_citation_response_count: owned,
+    citation_response_count: counted.sourced,
     observation_state: total ? 'measured' : 'no_observations',
     brand_mention_rate: rates.brand_mention_rate,
     owned_citation_rate: rates.owned_citation_rate,
     mention_to_owned_citation_conversion: rate(
-      scores.filter((s) => s.brand_mentioned && s.owned_domain_cited).length,
-      mention,
+      sourced.filter((s) => s.brand_mentioned && s.owned_domain_cited).length,
+      count(sourced, 'brand_mentioned'),
     ),
     brand_fanout_injection_rate: rate(
       count(queryScores, 'brand_injected_in_search'),
@@ -335,8 +382,11 @@ export function aggregateRun(rows: AggregateExecution[], config: ScoringConfig) 
     avg_queries_per_execution: queryCoverage
       ? round(sum(queried.map((s) => Number(s.search_query_count) || 0)) / queryCoverage, 2)
       : null,
-    unintended_domain_citation_rate: rate(count(scores, 'unintended_domain_cited'), total),
-    ...citationAggregates(rows),
+    unintended_domain_citation_rate: rate(
+      count(sourced, 'unintended_domain_cited'),
+      sourced.length,
+    ),
+    ...citationAggregates(sourcedRows),
     competitor_mention_rate: Object.fromEntries(
       config.competitors.map((c) => [
         c.name,
@@ -347,8 +397,8 @@ export function aggregateRun(rows: AggregateExecution[], config: ScoringConfig) 
       config.competitors.map((c) => [
         c.name,
         rate(
-          scores.filter((s) => strings(s.competitor_domains_cited).includes(c.name)).length,
-          total,
+          sourced.filter((s) => strings(s.competitor_domains_cited).includes(c.name)).length,
+          sourced.length,
         ),
       ]),
     ),
@@ -361,7 +411,7 @@ export function aggregateRun(rows: AggregateExecution[], config: ScoringConfig) 
       owned_share: rate(ownedCitations, citations),
     },
     prompt_class_counts: classes,
-    per_prompt: promptMetrics(rows, config),
+    per_prompt: promptMetrics(rows, config, unresolved),
     ...tokenCost(rows, config),
     avg_position: meanPosition(
       scores.map((s) => (typeof s.brand_position === 'number' ? s.brand_position : null)),

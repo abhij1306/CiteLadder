@@ -1,6 +1,6 @@
 import type { SourceClass, SourcePattern } from '@citeladder/contracts/opportunities';
 import { policy } from '../../config.ts';
-import { domainMatches, normalizeDomain, siteDomain } from '../domains.ts';
+import { domainIn, domainMatches, linkDomain, normalizeDomain, siteDomain } from '../domains.ts';
 import { aliasSpellings, CONNECTOR } from '../aliases.ts';
 import { casefold } from '../../casefold.ts';
 import type { ScoringConfig } from '../scoring.ts';
@@ -42,17 +42,32 @@ function handlesOf(names: readonly string[], domains: readonly unknown[]): Set<s
   const labels = domains.flatMap((domain) => siteDomain(domain)?.split('.')[0] ?? []);
   return new Set([...spelled, ...labels.map(compact)].filter(Boolean));
 }
+type ProfileOwners = Pick<ScoringConfig, 'brandAliases' | 'ownedDomains' | 'competitors'>;
+type ProfileHandles = {
+  owned: ReadonlySet<string>;
+  rivals: { name: string; handles: ReadonlySet<string> }[];
+};
+const profileHandles = new WeakMap<ProfileOwners, ProfileHandles>();
+
 export function profileOwner(
   url: string,
-  config: Pick<ScoringConfig, 'brandAliases' | 'ownedDomains' | 'competitors'>,
+  config: ProfileOwners,
 ): { owned: boolean; competitor: string | null } {
   const handle = profileHandle(url);
   if (!handle) return { owned: false, competitor: null };
-  if (handlesOf(config.brandAliases, config.ownedDomains).has(handle))
-    return { owned: true, competitor: null };
-  const rival = config.competitors.find((item) =>
-    handlesOf(item.aliases, item.domains).has(handle),
-  );
+  let handles = profileHandles.get(config);
+  if (!handles) {
+    handles = {
+      owned: handlesOf(config.brandAliases, config.ownedDomains),
+      rivals: config.competitors.map((item) => ({
+        name: item.name,
+        handles: handlesOf(item.aliases, item.domains),
+      })),
+    };
+    profileHandles.set(config, handles);
+  }
+  if (handles.owned.has(handle)) return { owned: true, competitor: null };
+  const rival = handles.rivals.find((item) => item.handles.has(handle));
   return { owned: false, competitor: rival?.name ?? null };
 }
 export function classifySourceDomain(
@@ -65,7 +80,7 @@ export function classifySourceDomain(
   const normalized = normalizeDomain(domain);
   if (isGoogleSearchSurface(normalized)) return p.SOURCE_CLASS_SEARCH_SURFACE;
   for (const [kind, domains] of p.SOURCE_CLASS_DOMAIN_TABLES) {
-    if (domains.some((d) => domainMatches(normalized, d))) return kind;
+    if (domainIn(normalized, domains)) return kind;
   }
   return p.SOURCE_CLASS_OTHER_THIRD_PARTY;
 }
@@ -74,7 +89,7 @@ export function byDomain(
 ): Map<string, [SourceClass, CitationEvidence]> {
   const found = new Map<string, [SourceClass, CitationEvidence]>();
   for (const citation of citations) {
-    const domain = normalizeDomain(citation.domain) || normalizeDomain(citation.url);
+    const domain = normalizeDomain(linkDomain(citation));
     if (domain && !found.has(domain))
       found.set(domain, [
         classifySourceDomain(domain, citation.is_owned, citation.matched_competitor),

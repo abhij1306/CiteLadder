@@ -48,6 +48,8 @@ const CITATION_GAP = {
 } as const;
 export const citationGapLabel = (token: string) => label(CITATION_GAP, token);
 
+const UNCONFIRMED_SUBSCRIPTION =
+  'CiteLadder could not confirm this subscription. Check its name, its citeladder-source label, and that CiteLadder’s reader has the subscriber and viewer roles.';
 const VERIFICATION_FAILURE = {
   label_mismatch: 'The subscription does not carry this source’s citeladder-source label.',
   push_subscription: 'The subscription pushes or exports messages; use a pull subscription.',
@@ -56,7 +58,13 @@ const VERIFICATION_FAILURE = {
   not_found: 'The subscription does not exist or the reader cannot see it.',
   unavailable: 'Google Cloud could not be reached. Try again in a few minutes.',
 } as const;
-export const verificationFailureLabel = (token: string) => label(VERIFICATION_FAILURE, token);
+export const verificationFailureLabel = (
+  token: string,
+  { verified_at }: Readonly<{ verified_at: string | null }>,
+) =>
+  token === 'not_found' && verified_at === null
+    ? UNCONFIRMED_SUBSCRIPTION
+    : label(VERIFICATION_FAILURE, token);
 
 const LEG_STATE = {
   value: 'Measured',

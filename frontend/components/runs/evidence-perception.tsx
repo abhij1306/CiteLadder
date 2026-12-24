@@ -3,6 +3,7 @@ import type { ExecutionPerception } from '@citeladder/contracts/visibility-perce
 import { Absence } from '@/components/ui/absence';
 import { RailItem, RailLine, RailList, RailSection } from '@/components/ui/answer-chat';
 import { StatusMark } from '@/components/ui/status-mark';
+import { YouTag } from '@/components/ui/table';
 import { Tag } from '@/components/ui/tag';
 import { Inline, Stack } from '@/components/ui/layout';
 import { Text } from '@/components/ui/typography';
@@ -54,7 +55,7 @@ export function EvidencePerception({
           <Stack as="li" gap="tight" key={entity.entity}>
             <Inline as="span" wrap>
               <Text variant="label">{entity.entity}</Text>
-              {entity.is_brand ? <Text variant="caption">You</Text> : null}
+              {entity.is_brand ? <YouTag /> : null}
               <PerceptionChip entity={entity} />
             </Inline>
             {entity.state === 'classified'

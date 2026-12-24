@@ -212,6 +212,8 @@ function analysisSummary(analysis: InternalLinkAnalysis): string {
     );
   if (analysis.omitted_pages)
     parts.push(`${formatCount(analysis.omitted_pages)} pages over the limit`);
+  if (analysis.selection?.unscored_sources)
+    parts.push(`${formatCount(analysis.selection.unscored_sources)} pages not checked for links`);
   return parts.join(' · ');
 }
 

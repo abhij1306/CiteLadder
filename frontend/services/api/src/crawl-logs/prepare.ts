@@ -42,6 +42,9 @@ function requestHost(mapped: MappedLog, source: Input['source']) {
     return { kind: 'lines_rejected' as const };
   }
 }
+const REQUEST_ID_MAX_CHARS = 255;
+const storableRequestId = (id: string | null) =>
+  id === null || (id.length <= REQUEST_ID_MAX_CHARS && !id.includes('\0'));
 function prepareLine(line: string, input: Input) {
   const { source, preset, format, now, latest } = input;
   if (Buffer.byteLength(line) > crawlLogs.max_line_bytes)
@@ -59,7 +62,7 @@ function prepareLine(line: string, input: Input) {
   const host = requestHost(mapped, source);
   if (host.kind !== 'accepted') return { ...host, at };
   const identity = pathIdentity(mapped.path, host.origin);
-  if (!identity || (mapped.request_id?.length ?? 0) > 255)
+  if (!identity || !storableRequestId(mapped.request_id))
     return { kind: 'lines_rejected' as const, at };
   const row: Insertable<BotRequests> = {
     id: randomUUID(),
