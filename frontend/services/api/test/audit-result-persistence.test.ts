@@ -296,6 +296,7 @@ describe('atomic audit execution persistence', () => {
           now: () => new Date(),
           executeAnswer,
           derivation: async () => deriveExecution,
+          send: globalThis.fetch,
         },
         new ProviderError(code),
         t.context,
