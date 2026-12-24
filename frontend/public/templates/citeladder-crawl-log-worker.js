@@ -43,22 +43,35 @@ function matchesCrawlerUserAgent(bot, userAgent) {
 // oldest has waited 60 s or 300 are pending. Best effort: a buffer
 // is lost if Cloudflare evicts the isolate first, so coverage is never complete.
 const pending = [];
+// A line over 16384 bytes is replaced by an empty record, which CiteLadder counts as rejected.
+const skipped = JSON.stringify({ timestamp: '', path: '', user_agent: '' });
+const encoder = new TextEncoder();
 let oldestPendingAt = 0;
-function deliver(env, lines) {
-  return fetch(env.CITELADDER_INGEST_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: 'Bearer ' + env.CITELADDER_CRAWL_TOKEN,
-      'Content-Type': 'application/x-ndjson',
-    },
-    body: lines.join('\n'),
-    signal: AbortSignal.timeout(5000),
-  }).then(
-    (result) => {
-      if (!result.ok) console.error('CiteLadder crawl log delivery failed', result.status);
-    },
-    () => console.error('CiteLadder crawl log delivery failed'),
-  );
+// A batch that got no answer or met a busy server is sent again unchanged up to 2 times,
+// unless it must wait over 5 s: CiteLadder stores one body once, and Cloudflare ends waitUntil work after 30 s.
+async function deliver(env, lines) {
+  const body = lines.join('\n');
+  for (let left = 2; ; left -= 1) {
+    const result = await fetch(env.CITELADDER_INGEST_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + env.CITELADDER_CRAWL_TOKEN,
+        'Content-Type': 'application/x-ndjson',
+      },
+      body,
+      signal: AbortSignal.timeout(5000),
+    }).catch(() => null);
+    if (result?.ok) return;
+    const busy = !result || result.status === 429 || result.status >= 500;
+    const wait = Number(result?.headers.get('retry-after') ?? 5);
+    if (!left || !busy || wait > 5) {
+      console.error('CiteLadder crawl log delivery failed', result ? result.status : 'no answer');
+      return;
+    }
+    await new Promise((resolve) => {
+      setTimeout(resolve, wait * 1000);
+    });
+  }
 }
 const worker = {
   async fetch(request, env, ctx) {
@@ -67,18 +80,17 @@ const worker = {
     if (bots.some((bot) => matchesCrawlerUserAgent(bot, userAgent))) {
       const url = new URL(request.url);
       if (!pending.length) oldestPendingAt = Date.now();
-      pending.push(
-        JSON.stringify({
-          timestamp: new Date().toISOString(),
-          host: url.hostname,
-          path: url.pathname,
-          method: request.method,
-          status: response.status,
-          user_agent: userAgent,
-          client_ip: request.headers.get('cf-connecting-ip'),
-          request_id: request.headers.get('cf-ray')?.split('-')[0] ?? null,
-        }),
-      );
+      const line = JSON.stringify({
+        timestamp: new Date().toISOString(),
+        host: url.hostname,
+        path: url.pathname,
+        method: request.method,
+        status: response.status,
+        user_agent: userAgent,
+        client_ip: request.headers.get('cf-connecting-ip'),
+        request_id: request.headers.get('cf-ray')?.split('-')[0] ?? null,
+      });
+      pending.push(encoder.encode(line).length > 16384 ? skipped : line);
     }
     if (pending.length && (pending.length >= 300 || Date.now() - oldestPendingAt >= 60000))
       ctx.waitUntil(deliver(env, pending.splice(0)));

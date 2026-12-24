@@ -171,7 +171,7 @@ describe('prompt generation at the PostgreSQL boundary', () => {
       .execute();
     expect(recorded).toEqual(
       Array.from({ length: deps.io.fetch.mock.calls.length }, () => ({
-        feature: 'prompt_generation',
+        feature: 'onboarding_prompts',
         status: 'settled',
       })),
     );

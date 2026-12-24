@@ -656,7 +656,8 @@ describe('backfill projection and retry', () => {
     },
   );
 
-  it('stops coverage at a failed middle window and resumes only that missing window', async () => {
+  it('stops coverage at a failed middle window and resumes it along with the older history', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-08-02T12:00:00Z') });
     const target = await seedTarget();
     await seedHistory(target, ['succeeded', 'failed', 'succeeded']);
     expect(await progress(target)).toMatchObject({
@@ -665,13 +666,15 @@ describe('backfill projection and retry', () => {
       covered_through: '2026-06-05',
     });
     await enqueueHistoryBackfill(db, target);
-    const runs = await db
+    const queued = await db
       .selectFrom('integration_sync_runs')
-      .select(['id', 'status'])
+      .select(sql<string>`window_end::text`.as('through'))
       .where('connection_id', '=', target.connectionId)
+      .where('status', '=', 'queued')
+      .orderBy('window_end')
       .execute();
-    expect(runs).toHaveLength(4);
-    const retry = runs.find((run) => run.status === 'queued')!;
+    // The failed window again, and what the provider keeps before the first import.
+    expect(queued).toEqual([{ through: '2026-05-08' }, { through: '2026-07-03' }]);
     await enqueueHistoryBackfill(db, target);
     expect(
       await db
@@ -679,15 +682,16 @@ describe('backfill projection and retry', () => {
         .select('id')
         .where('connection_id', '=', target.connectionId)
         .execute(),
-    ).toHaveLength(4);
+    ).toHaveLength(5);
     await db
       .updateTable('integration_sync_runs')
       .set({ status: 'succeeded' })
-      .where('id', '=', retry.id)
+      .where('connection_id', '=', target.connectionId)
+      .where('status', '=', 'queued')
       .execute();
     expect(await progress(target)).toMatchObject({
       state: 'complete',
-      total_windows: 3,
+      total_windows: 4,
       failed_windows: 0,
       covered_through: '2026-07-31',
     });
