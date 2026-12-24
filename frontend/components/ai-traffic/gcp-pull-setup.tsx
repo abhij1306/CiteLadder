@@ -97,7 +97,7 @@ export function GcpSourceSetup({
       {outcome?.verified ? <Notice tone="positive">Verified.</Notice> : null}
       {outcome && !outcome.verified ? (
         <Notice tone="negative">
-          {verificationFailureLabel(outcome.failure ?? 'unavailable')}
+          {verificationFailureLabel(outcome.failure ?? 'unavailable', pull)}
         </Notice>
       ) : null}
       {verify.isError ? (

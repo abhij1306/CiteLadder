@@ -22,7 +22,6 @@ import {
 } from './probe-transport.ts';
 import { envelopeStatusError } from './dataforseo.ts';
 import { isNonEmpty, lastOf } from '../lists.ts';
-import { boundedJson } from './response.ts';
 
 const object = z.record(z.string(), z.unknown());
 function probeSecret(encrypted: string, key: string) {
@@ -220,32 +219,6 @@ export async function probeConnection(
   }
   if (!isNonEmpty(results)) throw new Error('Expected at least one probe result');
   return results.find((result) => result.status === 'failed') ?? lastOf(results);
-}
-const fetchedProbe =
-  (send: typeof fetch): ProbeTransport =>
-  async (input) => {
-    const signal = AbortSignal.timeout(input.timeoutSeconds * 1000);
-    const response = await send(input.url, {
-      method: input.body === undefined ? 'GET' : 'POST',
-      headers: { ...input.headers, 'content-type': 'application/json' },
-      ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) }),
-      signal,
-      redirect: 'error',
-    });
-    const body = await boundedJson(response, input.maxBytes, signal).catch(() => null);
-    return { status: response.status, body };
-  };
-const CREDENTIAL_REFUSALS = new Set<string>(['auth_failure', OUT_OF_CREDIT_CODE]);
-export async function credentialRefused({
-  send,
-  ...target
-}: ProbeTarget & { send: typeof fetch }): Promise<boolean> {
-  try {
-    await attemptProbe(target, fetchedProbe(send));
-    return false;
-  } catch (error) {
-    return error instanceof ProbeError && CREDENTIAL_REFUSALS.has(error.code);
-  }
 }
 function probeRequest({
   baseUrl,

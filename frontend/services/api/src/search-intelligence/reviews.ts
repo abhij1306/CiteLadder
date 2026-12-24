@@ -5,6 +5,7 @@ import { inTransaction, type Database } from '../db/database.ts';
 import { strings } from '../db/json.ts';
 import { ApiError, notFound } from '../errors.ts';
 import { budget, spendBudget } from '../abuse/usage.ts';
+import type { SettingSource } from '../config/settings.ts';
 import { resolveSite } from '../projects/site-resolution.ts';
 import { controlledFetcher } from '../web-evidence/acquisition.ts';
 import { fetchWebsite, type WebsiteFetcher } from '../safe-fetch.ts';
@@ -289,6 +290,7 @@ export async function createReview(
   options: {
     now?: Date;
     resolve?: typeof resolveCompetitor;
+    env?: SettingSource;
   } = {},
 ) {
   const prior = await existing(db, scope, key);

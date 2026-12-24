@@ -180,7 +180,7 @@ describe('SettingsScreen', () => {
     );
     const ue = userEvent.setup();
     window.history.replaceState(null, '', '/settings?tab=workspace');
-    renderScreen({ entitlement: { grants: ['project_deletion'] } });
+    renderScreen();
 
     await ue.click(screen.getByRole('button', { name: /delete project/i }));
     const dialog = screen.getByRole('alertdialog', { name: `Delete ${activeProject.name}?` });

@@ -254,34 +254,6 @@ describe('internal link judgment execution', () => {
     ]);
   });
 
-  it('leaves what a spend pause kept back unsent, and judges it when the day opens', async () => {
-    const { id, task } = await seed(3);
-    const rates = policy.costs.platform;
-    const configured = { ...rates };
-    const decide = vi.fn(async () => {
-      if (decide.mock.calls.length === 2) rates.daily_uncharged_workspace_share_microusd = 0;
-      return { model: 'fixture', answers: {} };
-    });
-    const execute = internalLinkJudge(() => ({ model: 'fixture', decide }), {
-      ...policy.internal_links,
-      judge_concurrency: 1,
-    });
-    try {
-      await expect(execute(task, context)).rejects.toMatchObject({ code: 'platform_spend_paused' });
-      expect(await events(id, 'dispatch')).toHaveLength(2);
-      expect(await events(id, 'outcome')).toHaveLength(2);
-    } finally {
-      Object.assign(rates, configured);
-    }
-    await execute(task, context);
-    expect(decide).toHaveBeenCalledTimes(3);
-    expect((await events(id, 'outcome')).map((e) => record(e.evidence).state)).toEqual([
-      'completed',
-      'completed',
-      'completed',
-    ]);
-  });
-
   it('settles provider faults as uncertain and fails the task on any other fault', async () => {
     const provider = await seed(1);
     const unavailable = vi.fn(async () => {

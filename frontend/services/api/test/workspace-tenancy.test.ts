@@ -85,11 +85,11 @@ describe('workspace-bound project rows', () => {
     ]).toEqual(['stored', '23503', '23503', 'stored', 'stored', '23503']);
   });
 
-  it('stores a row while a member change holds the workspace', async () => {
+  it('stores a row while a credential change holds the workspace', async () => {
     const { workspaceId, userId } = await fixtures.tenant();
     const joining = await fixtures.user();
     const stored = await db.transaction().execute(async (trx) => {
-      await lockAuthorizedWorkspace(trx, workspaceId, userId, 'manage_members');
+      await lockAuthorizedWorkspace(trx, workspaceId, userId, 'manage_credentials');
       return outcome(() => fixtures.member(workspaceId, joining, 'viewer'));
     });
     expect(stored).toBe('stored');

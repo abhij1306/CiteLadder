@@ -1,7 +1,5 @@
-import { logicalEngineSchema } from '@citeladder/contracts/providers';
+import type { ProviderError } from '../../providers/errors.ts';
 import { getLogger } from '../../logging.ts';
-import { ProviderError } from '../../providers/errors.ts';
-import { credentialRefused } from '../../providers/probes.ts';
 import { ownedAuditTask } from '../../queue/audit-queue.ts';
 import { searchPolicy } from '../../search-surfaces/dataforseo.ts';
 import {
@@ -11,26 +9,10 @@ import {
 } from '../execution-context.ts';
 import type { PhaseDeps } from './adapter.ts';
 
-const AUTH_FAILURE = 'auth_failure';
 const REFUSAL_PAUSES = new Map([
-  [AUTH_FAILURE, pauseExecutionCredential],
+  ['auth_failure', pauseExecutionCredential],
   [searchPolicy.constants.error_account_unavailable, pauseUnavailableAccount],
 ]);
-
-const accountStatusIsNumeric = (context: ExecutionContext) =>
-  context.task.transport_provider === 'dataforseo';
-
-function refusedForEveryPrompt(deps: PhaseDeps, context: ExecutionContext) {
-  return credentialRefused({
-    baseUrl: context.route.base_url,
-    engine: logicalEngineSchema.parse(context.task.logical_engine),
-    transport: context.task.transport_provider,
-    model: context.task.transport_model,
-    secret: context.secret,
-    settings: deps.runtime.providers,
-    send: deps.send,
-  });
-}
 
 export async function pauseRefused(
   deps: PhaseDeps,
@@ -44,12 +26,6 @@ export async function pauseRefused(
     connection_id: context.connectionId,
     error_code: error.code,
   };
-  const shared = context.route.credential_source === 'platform';
-  const promptCanCause = error.code === AUTH_FAILURE || !accountStatusIsNumeric(context);
-  if (shared && promptCanCause && !(await refusedForEveryPrompt(deps, context))) {
-    getLogger('workers.audit').info('provider_refusal_not_credential', facts);
-    return;
-  }
   const paused = await deps.db.transaction().execute(async (trx) => {
     if (!(await ownedAuditTask(trx, context.task, deps.owner))) return false;
     await pause(trx, context, deps.runtime, deps.now());

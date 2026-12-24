@@ -12,6 +12,7 @@ import {
   databaseFault,
   failingInserts,
   sessionToken,
+  TEST_SESSION_COOKIE,
   testConfig,
   testDatabase,
   timingOutInserts,
@@ -159,7 +160,7 @@ describe('scheduled crawl occurrences', () => {
 
   it('keeps a schedule on, uncounted, through a database failure that passes', async () => {
     const seed = await fixtures.crawl('completed');
-    await allow(seed, 5);
+    await allow();
     await weekly(seed);
     const once = { ...settings, max_consecutive_failures: 1 };
     const slow = new CrawlScheduler(timingOutInserts(db, 'site_crawls'), once, { now: () => due });
@@ -177,7 +178,7 @@ describe('scheduled crawl occurrences', () => {
     'keeps a schedule with earlier failures on through hours of database error %s, asking at least every fifteen minutes',
     async (code) => {
       const seed = await fixtures.crawl('completed');
-      await allow(seed, 5);
+      await allow();
       await weekly(seed);
       await db
         .updateTable('crawl_schedules')
@@ -238,7 +239,7 @@ describe('scheduled crawl occurrences', () => {
       const seeds = [];
       for (let index = 0; index < 6; index += 1) {
         const seed = await fixtures.crawl('completed'); // NOSONAR
-        await allow(seed, 5); // NOSONAR
+        await allow(); // NOSONAR
         await weekly(seed); // NOSONAR
         seeds.push(seed);
       }

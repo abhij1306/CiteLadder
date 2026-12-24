@@ -1,9 +1,7 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { record } from '../src/db/json.ts';
 import { fitTrackedSet } from '../src/site-health/admission-writes.ts';
 import { candidate } from '../src/site-health/frontier.ts';
-import { crawlProjection } from '../src/site-health/reads/crawl-projection.ts';
-import { fillTrackedSet, trackingEnded } from '../src/site-health/tracked-set.ts';
+import { fillTrackedSet } from '../src/site-health/tracked-set.ts';
 import { classifyUrlAdmission } from '../src/site-health/url-admission.ts';
 import { controlHarness } from './site-health-control-support.ts';
 import { testConfig, testDatabase } from './support.ts';
@@ -26,62 +24,6 @@ const sitemapCandidates = (urls: string[]) =>
       sourceKind: 'sitemap',
     });
   });
-
-describe('pages the period’s fetch allowance left out', () => {
-  const storedCrawl = (crawlId: string) =>
-    db.selectFrom('site_crawls').selectAll().where('id', '=', crawlId).executeTakeFirstOrThrow();
-  const cutOf = async (crawlId: string) =>
-    (await crawlProjection(db, await storedCrawl(crawlId))).allowance_cut;
-
-  it.each([
-    { plan: 50, fetches: 3, found: ['/a', '/b'], cut: null },
-    {
-      plan: 50,
-      fetches: 3,
-      found: ['/a', '/b', '/c'],
-      cut: { page_limit: 3, tracked_pages: null },
-    },
-    { plan: 3, fetches: 9, found: ['/a', '/b', '/c'], cut: null },
-  ])(
-    'tracking $plan with $fetches fetches left, names the cut only when it left pages out',
-    async (given) => {
-      const tenant = await fixtures.tenant({ websiteUrl: 'https://example.test/' });
-      await allow(tenant, given.plan, given.fetches);
-      const crawl = await create(tenant);
-      const items = sitemapCandidates(given.found.map((path) => `https://example.test${path}`));
-      await db.transaction().execute((trx) => fillTrackedSet(trx, crawl, items));
-      expect(await cutOf(crawl.id)).toEqual(given.cut);
-    },
-  );
-
-  it('counts the tracked pages, not every address found', async () => {
-    const seed = await fixtures.crawl();
-    const pages = [];
-    for (const path of ['/', '/a', '/z']) pages.push(await fixtures.page(seed, path, {}));
-    await fixtures.monitor(
-      seed,
-      pages.map((page) => page.id),
-    );
-    await db
-      .updateTable('site_crawls')
-      .set({ status: 'completed', discovery_status: 'completed' })
-      .where('id', '=', seed.crawlId)
-      .execute();
-    await allow(seed, 50, 2);
-    const crawl = await create(seed);
-    await db
-      .updateTable('site_crawls')
-      .set({ discovered_url_count: 61 })
-      .where('id', '=', crawl.id)
-      .execute();
-    expect(await cutOf(crawl.id)).toEqual({ page_limit: 2, tracked_pages: 3 });
-    const stored = await storedCrawl(crawl.id);
-    expect(await trackingEnded(db, stored)).toBe(true);
-    const undisclosed = { ...record(stored.configuration), count_disclosure: false };
-    const hidden = await crawlProjection(db, { ...stored, configuration: undisclosed });
-    expect(hidden.allowance_cut).toBeNull();
-  });
-});
 
 describe('tracked-set fill', () => {
   it('fills tracked pages in share order, never re-picks one, and fits the set to the plan limit', async () => {

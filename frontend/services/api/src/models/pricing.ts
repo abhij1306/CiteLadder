@@ -9,6 +9,7 @@ export type ModelPrice = (typeof usage.models)[keyof typeof usage.models];
 export type MeteredFeature =
   | 'agent'
   | 'prompt_generation'
+  | 'onboarding_prompts'
   | 'project_research'
   | 'commerce_buyer_prompts'
   | 'answer_perception'

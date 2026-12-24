@@ -38,7 +38,7 @@ const page = {
 };
 
 const NO_LOG_SOURCES = {
-  availability: 'not_in_plan',
+  availability: 'disabled',
   gcp_pull: {
     availability: 'available',
     reader_email: 'citeladder-log-reader@example.iam.gserviceaccount.com',

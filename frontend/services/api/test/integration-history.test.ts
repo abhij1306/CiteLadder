@@ -57,7 +57,7 @@ describe('imported history', () => {
   it.each(['gsc', 'ga4'] as const)(
     'imports the whole history %s keeps, in adjoining windows and once',
     async (provider) => {
-      const target = { ...(await seedTarget(provider)), provider };
+      const target = await seedTarget(provider);
       await enqueueHistoryBackfill(db, target);
       const windows = async () =>
         await db
@@ -83,7 +83,7 @@ describe('imported history', () => {
   );
 
   it('leaves connected properties alone unless switched on, then queues one window a pass', async () => {
-    const target = { ...(await seedTarget('ga4')), provider: 'ga4' };
+    const target = await seedTarget('ga4');
     await importRecentDays(target);
     await finish(target);
     const queued = async () =>
@@ -113,7 +113,7 @@ describe('imported history', () => {
     const today = new Date().toISOString().slice(0, 10);
     const at = (days: number) => addDays(today, days);
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${today}T20:00:00Z`) });
-    const target = { ...(await seedTarget()), provider: 'gsc' };
+    const target = await seedTarget();
     await importRecentDays(target);
     await finish(target);
     const failing = async () => {
@@ -137,10 +137,7 @@ describe('imported history', () => {
 
   it('goes on to the next property when one cannot be extended', async () => {
     const [broken, target] = [await seedTarget(), await seedTarget('bing')];
-    for (const property of [
-      { ...broken, provider: 'gsc' },
-      { ...target, provider: 'bing' },
-    ]) {
+    for (const property of [broken, target]) {
       await importRecentDays(property); // NOSONAR
       await finish(property); // NOSONAR
     }

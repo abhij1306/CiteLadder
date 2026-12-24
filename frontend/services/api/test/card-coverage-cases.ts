@@ -30,7 +30,6 @@ export type CardCoverage = Readonly<{
 const PROMPT = 'Which running shoes suit road use?';
 const PAGE = 'https://example.test/a';
 const RACE_CHECK = { internal: 'refuses the confirm when the record changed since the card' };
-const PLAN_CHECK = { internal: 'refuses the confirm when the plan the card shows changed' };
 const UNSAVED = { internal: 'read from the request and dropped, never saved' };
 const PROMPT_DETAILS = {
   theme: 'Grip',
@@ -421,11 +420,6 @@ export function cardCoverage(
       },
     },
     delete_audit_schedule: { shown: { schedule_id: 'Cadence: daily' } },
-    run_probe: { shown: { fingerprint: PLAN_CHECK } },
-    set_probe_schedule: { shown: { fingerprint: PLAN_CHECK } },
-    rename_objection_group: { shown: { group_id: 'Now: Price' } },
-    merge_objection_groups: { shown: { group_id: 'Merge: Price', into_id: 'Into: Fit' } },
-    delete_objection_group: { shown: { group_id: 'Group: Price' } },
     start_crawl: {
       payloads: () => [{ robots: 'ignore' }],
       shown: { robots: 'robots.txt: Ignored' },

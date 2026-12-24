@@ -23,7 +23,6 @@ import { runMetered } from '../src/models/meter-scope.ts';
 import { discoverySettings } from '../src/projects/discovery-inputs.ts';
 import { createResearchClient, ResearchBudget } from '../src/projects/research-evidence.ts';
 import { providerPolicy, providerSettings, type Engine } from '../src/providers/config.ts';
-import { credentialRefused } from '../src/providers/probes.ts';
 import { resolveLive, sendLive } from '../src/search-intelligence/live.ts';
 import { createDataforseoClient } from '../src/search-surfaces/dataforseo.ts';
 import { nimbleSettings } from '../src/web-evidence/nimble-client.ts';
@@ -294,22 +293,6 @@ const clients: Client[] = [
       ),
     other: 'parse_error',
     unless: ANSWER,
-  },
-  {
-    name: 'saved key check',
-    owner: 'providers/probes.ts',
-    call: (send) =>
-      credentialRefused({
-        baseUrl: '',
-        transport: 'openai',
-        model: 'test',
-        engine: 'chatgpt',
-        secret: SECRET,
-        settings,
-        send,
-      }),
-    other: 'answered false',
-    unless: { revoked: 'answered true' },
   },
   {
     name: 'model gateway',

@@ -291,14 +291,11 @@ describe('atomic audit execution persistence', () => {
       await pauseRefused(
         {
           db,
-          owner: t.owner,
+          owner: 'worker',
           runtime,
           now: () => new Date(),
           executeAnswer,
           derivation: async () => deriveExecution,
-          send: async () => {
-            throw new Error('a stored key needs no probe');
-          },
         },
         new ProviderError(code),
         t.context,

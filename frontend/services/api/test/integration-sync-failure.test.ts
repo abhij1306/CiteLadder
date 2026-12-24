@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
-import { ApiError } from '../src/errors.ts';
 import { IntegrationError } from '../src/integrations/client.ts';
 import { integrationSettings } from '../src/integrations/config.ts';
 import { getSyncRun } from '../src/integrations/sync.ts';
@@ -36,14 +35,6 @@ it.each([
     new IntegrationError('payload_too_large', 'The page is too large'),
     'The page is too large',
     'payload_too_large',
-    null,
-  ],
-  [
-    new ApiError(403, 'Commerce is not included in your plan', {
-      code: 'capability_not_granted',
-    }),
-    'Commerce is not included in your plan',
-    'capability_not_granted',
     null,
   ],
 ])('stores only messages written for people: %s', async (failure, detail, code, logged) => {
