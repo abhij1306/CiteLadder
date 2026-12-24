@@ -28,7 +28,7 @@
     "db:types:check": "kysely-codegen --dialect postgres --url \"env(TYPES_DATABASE_URL)\" --exclude-pattern schema_migrations --out-file src/generated/db-schema.ts --verify"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.22.0",
+    "@anthropic-ai/sdk": "1.23.0",
     "@citeladder/contracts": "workspace:*",
     "@fontsource/inter": "^5.3.2",
     "@fontsource/jetbrains-mono": "^5.3.1",
@@ -39,7 +39,7 @@
     "fast-xml-parser": "^5.12.1",
     "fontkit": "^3.1.1",
     "hast-util-phrasing": "^3.0.1",
-    "hono": "^5.0.3",
+    "hono": "^5.0.4",
     "ipaddr.js": "^2.5.0",
     "jose": "^6.3.1",
     "kysely": "^0.29.10",
@@ -51,7 +51,7 @@
     "remark-gfm": "^4.0.1",
     "remark-stringify": "^11.0.0",
     "robots-parser": "^3.1.2",
-    "tldts": "^7.6.9",
+    "tldts": "^7.6.10",
     "unified": "^11.0.5",
     "zod": "^4.6.7"
   },
