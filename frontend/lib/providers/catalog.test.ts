@@ -46,7 +46,7 @@ describe('engine catalogue', () => {
     ]);
   });
 
-  it('names the provider only for an engine whose label another engine shares', () => {
+  it('names the provider only when another listed engine shares the label', () => {
     const metaAi = providerCatalogFixture.engines.find(
       (engine) => engine.logical_engine === 'meta_ai',
     );
@@ -57,12 +57,14 @@ describe('engine catalogue', () => {
         { ...metaAi, logical_engine: 'gemini_cloro', label: 'Gemini' },
       ],
     } as never);
-    expect(['gemini_consumer', 'gemini_cloro', 'meta_ai', 'chatgpt'].map(shared.provider)).toEqual([
+    const named = (among: string[]) => among.map((key) => shared.provider({ key, among }));
+    expect(named(['gemini_consumer', 'gemini_cloro', 'meta_ai', 'chatgpt'])).toEqual([
       'DataForSEO',
       'cloro',
       null,
       null,
     ]);
+    expect(named(['gemini_cloro', 'gemini_cloro', 'meta_ai'])).toEqual([null, null, null]);
   });
 
   it('falls back to the raw key for an engine the catalogue does not list', () => {

@@ -10,30 +10,41 @@ import {
   pendingRevocations,
   releaseRevocationClaim,
 } from '../integrations/grants.ts';
+import { extendGrantedHistory } from '../integrations/history-backfill.ts';
 import { enqueueSyncRun } from '../integrations/sync.ts';
+import { projectLive } from '../projects/live.ts';
 import { getLogger } from '../logging.ts';
 
 const logger = getLogger('workers.integration-dispatcher');
 const settings = integrationSettings();
+const passedOver: ReadonlySet<string> = new Set([
+  'sync_active_window_conflict',
+  'sync_target_unresolved',
+]);
 
 export class IntegrationDispatcher {
   readonly #db: Database;
   readonly #client: Pick<IntegrationClient, 'secrets' | 'revoke'>;
-  readonly #scheduledSync: boolean;
+  readonly #automatic: { scheduledSync: boolean; historyExtension: boolean };
 
   constructor(
     db: Database,
     client: Pick<IntegrationClient, 'secrets' | 'revoke'> = new IntegrationClient(),
-    scheduledSync = settings.scheduled_sync_enabled,
+    {
+      scheduledSync = settings.scheduled_sync_enabled,
+      historyExtension = settings.history_extension_enabled,
+    }: { scheduledSync?: boolean; historyExtension?: boolean } = {},
   ) {
     this.#db = db;
     this.#client = client;
-    this.#scheduledSync = scheduledSync;
+    this.#automatic = { scheduledSync, historyExtension };
   }
 
   async runOnce(canAdmit = () => true): Promise<void> {
-    if (this.#scheduledSync && canAdmit()) await this.#schedule(canAdmit);
     if (canAdmit()) await this.#revoke(canAdmit);
+    if (this.#automatic.scheduledSync && canAdmit()) await this.#schedule(canAdmit);
+    if (this.#automatic.historyExtension && canAdmit())
+      await extendGrantedHistory(this.#db, canAdmit);
   }
 
   async #schedule(canAdmit: () => boolean): Promise<void> {
@@ -60,8 +71,11 @@ export class IntegrationDispatcher {
           eb
             .selectFrom('integration_sync_runs as run')
             .select('run.created_at as last_scheduled')
-            .whereRef('run.mapping_id', '=', 'mapping.id')
+            .whereRef('run.project_id', '=', 'mapping.project_id')
+            .whereRef('run.property_ref', '=', 'mapping.property_ref')
+            .whereRef('run.connection_id', '=', 'mapping.connection_id')
             .whereRef('run.workspace_id', '=', 'mapping.workspace_id')
+            .where('run.status', '!=', 'cancelled')
             .where('run.sync_kind', 'in', ['scheduled', 'catch_up'])
             .orderBy('run.created_at', 'desc')
             .limit(1)
@@ -70,6 +84,7 @@ export class IntegrationDispatcher {
       )
       .select('scheduled.last_scheduled')
       .where('mapping.status', '=', 'active')
+      .where(projectLive('mapping.project_id'))
       .where('grant.status', '=', 'connected')
       .where('connection.provider', 'in', [...OAUTH_PROVIDERS, 'bigcommerce'])
       .execute();
@@ -90,7 +105,7 @@ export class IntegrationDispatcher {
           syncKind: 'scheduled',
         });
       } catch (error) {
-        if (error instanceof ApiError && error.code === 'sync_active_window_conflict') continue;
+        if (error instanceof ApiError && passedOver.has(error.code)) continue;
         throw error;
       }
     }

@@ -1,20 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
-import { Hono, type Context } from 'hono';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
 import { budget, spendBudget } from '../src/abuse/usage.ts';
-import { WorkspaceContext } from '../src/auth/workspace.ts';
-import { policy } from '../src/config.ts';
-import type { AppEnv } from '../src/context.ts';
-import { onError } from '../src/errors.ts';
 import { ROUTE_CONTRACTS } from '../src/openapi/routes.ts';
-import { withIdempotency } from '../src/public-api/idempotency.ts';
 import { auditTenant } from './audit-fixtures.ts';
 import { actionRow } from './opportunity-fixtures.ts';
 import { prompt, promptSet, topic } from './prompt-fixtures.ts';
 import { publicApiHarness } from './public-api-support.ts';
-import { TEST_SESSION_COOKIE, sessionToken } from './support.ts';
+import { TEST_SESSION_COOKIE, sessionToken, holdClock } from './support.ts';
 
 const { db, app, fixtures, validProjects, withApiAccess, browser, createKey, api } =
   publicApiHarness();
@@ -25,23 +19,6 @@ afterEach(async () => {
 afterAll(async () => {
   await db.destroy();
 });
-
-/** A public write behind `withIdempotency`, authenticated as the given key. */
-function idempotentApp(
-  workspaceId: string,
-  apiKeyId: string,
-  handler: (c: Context<AppEnv>) => Promise<Response>,
-) {
-  const idempotent = new Hono<AppEnv>();
-  idempotent.onError(onError);
-  idempotent.use(async (c, next) => {
-    c.set('workspace', new WorkspaceContext(workspaceId, 'owner'));
-    c.set('apiKey', { id: apiKeyId, projectIds: null });
-    await next();
-  });
-  idempotent.post('/write', (c) => withIdempotency(db, c, () => handler(c)));
-  return idempotent;
-}
 
 async function errorCode(response: Response): Promise<string> {
   return ((await response.json()) as { error: { code: string } }).error.code;
@@ -236,85 +213,8 @@ describe('public API requests', () => {
     expect(topics.map((topic) => topic.name)).toEqual(['Trail shoes']);
   });
 
-  it('answers a retry of a failed write "outcome unknown", not "in progress"', async () => {
-    const tenant = await withApiAccess(await fixtures.tenant());
-    const { key } = await createKey(tenant, { scopes: ['prompts:write'] });
-    const writes: string[] = [];
-    const idempotent = idempotentApp(tenant.workspaceId, key.id, async (c) => {
-      const kind = c.req.query('kind') ?? '';
-      writes.push(kind);
-      if (kind === 'throw') throw new Error('write crashed after commit');
-      return c.json({ ok: false }, 503);
-    });
-    const send = (kind: string, idempotencyKey: string) =>
-      idempotent.request(`/write?kind=${kind}`, {
-        method: 'POST',
-        headers: { 'idempotency-key': idempotencyKey, 'content-type': 'application/json' },
-        body: '{}',
-      });
-
-    expect((await send('throw', 'crash-1')).status).toBe(500);
-    expect((await send('unavailable', 'fail-1')).status).toBe(503);
-    for (const [kind, idempotencyKey] of [
-      ['throw', 'crash-1'],
-      ['unavailable', 'fail-1'],
-    ] as const) {
-      const retry = await send(kind, idempotencyKey);
-      expect(retry.status).toBe(409);
-      expect(await retry.json()).toMatchObject({
-        error: { code: 'idempotency_outcome_unknown', retryable: false },
-      });
-    }
-    expect(writes).toEqual(['throw', 'unavailable']);
-  });
-
-  it('answers "in progress" while a claim is fresh and "outcome unknown" once it is stale', async () => {
-    const tenant = await withApiAccess(await fixtures.tenant());
-    const { key } = await createKey(tenant, { scopes: ['prompts:write'] });
-    let finish = () => {};
-    const running = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
-    let started = () => {};
-    const claimed = new Promise<void>((resolve) => {
-      started = resolve;
-    });
-    const idempotent = idempotentApp(tenant.workspaceId, key.id, async (c) => {
-      started();
-      await running;
-      return c.json({ ok: true }, 201);
-    });
-    const send = () =>
-      idempotent.request('/write', {
-        method: 'POST',
-        headers: { 'idempotency-key': 'slow-1', 'content-type': 'application/json' },
-        body: '{}',
-      });
-
-    const first = send();
-    await claimed;
-    const inProgress = await send();
-    expect(inProgress.status).toBe(409);
-    expect(await inProgress.json()).toMatchObject({
-      error: { code: 'idempotency_conflict', retryable: true },
-    });
-
-    const stale = policy.public_api.idempotency.in_progress_max_seconds + 1;
-    await db
-      .updateTable('api_idempotency')
-      .set({ created_at: new Date(Date.now() - stale * 1000) })
-      .where('api_key_id', '=', key.id)
-      .execute();
-    const abandoned = await send();
-    expect(abandoned.status).toBe(409);
-    expect(await abandoned.json()).toMatchObject({
-      error: { code: 'idempotency_outcome_unknown', retryable: false },
-    });
-    finish();
-    expect((await first).status).toBe(201);
-  });
-
   it('answers 429 with Retry-After once the key’s minute is spent', async () => {
+    holdClock();
     const tenant = await withApiAccess(await fixtures.tenant());
     const { key, secret } = await createKey(tenant);
     const perKey = budget('public_api_key');

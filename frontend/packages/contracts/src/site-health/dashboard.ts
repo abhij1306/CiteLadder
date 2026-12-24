@@ -52,6 +52,13 @@ export const siteHealthDashboardSchema = responseObject({
   // same root-failure projection as the pages response — the failed
   // crawl's dashboard renders the failure block without a second fetch.
   root_errors: z.array(rootErrorSchema),
+  last_result: responseObject({
+    crawl_id: uuid(),
+    completed_at: z.string().nullable(),
+    score_summary: siteScoreSummarySchema.nullable(),
+  })
+    .nullable()
+    .default(null),
 });
 
 const changeStateSchema = z.enum(['available', 'unavailable', 'non_comparable']);

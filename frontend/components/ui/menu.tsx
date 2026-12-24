@@ -118,7 +118,7 @@ export function MenuSubTrigger({
       aria-label={value ? `${children}: ${value}` : undefined}
       {...props}
     >
-      <Lead>{icon}</Lead>
+      <MenuLead>{icon}</MenuLead>
       <span className="shrink-0">{children}</span>
       {value ? (
         <span className="text-ink-2 ms-auto min-w-0 truncate ps-4 text-end">{value}</span>
@@ -214,7 +214,7 @@ function GutterScope({ children }: Readonly<{ children: ReactNode }>) {
   );
 }
 
-function Lead({ children }: Readonly<{ children?: ReactNode }>) {
+export function MenuLead({ children }: Readonly<{ children?: ReactNode }>) {
   const gutter = useContext(CheckGutter);
   if (!children && !gutter) return null;
   return (
@@ -229,7 +229,6 @@ function Lead({ children }: Readonly<{ children?: ReactNode }>) {
 
 export function MenuItem({
   icon,
-  shortcut,
   value,
   selected = false,
   danger = false,
@@ -239,7 +238,6 @@ export function MenuItem({
 }: Readonly<
   ComponentPropsWithoutRef<typeof MenuPrimitive.Item> & {
     icon?: ReactNode;
-    shortcut?: string;
     value?: string;
     selected?: boolean;
     danger?: boolean;
@@ -251,13 +249,10 @@ export function MenuItem({
       className={menuItemClasses({ danger, className })}
       {...props}
     >
-      <Lead>{icon}</Lead>
+      <MenuLead>{icon}</MenuLead>
       <span className={cn('min-w-0 truncate', value ? 'shrink-0' : 'flex-1')}>{children}</span>
       {value ? (
         <span className="text-ink-2 ms-auto min-w-0 truncate ps-4 text-end">{value}</span>
-      ) : null}
-      {shortcut ? (
-        <span className={cn(textRoleClass('code', 'ink-2'), 'ms-4')}>{shortcut}</span>
       ) : null}
       {selected ? <Icon icon={Check} size="flush" tone="accent" /> : null}
     </MenuPrimitive.Item>

@@ -1,3 +1,5 @@
+import { stripTrailing } from '../text-order.ts';
+
 export type AnswerLink = {
   start: number;
   end: number;
@@ -13,10 +15,25 @@ const HOST_PATH = new RegExp(
   String.raw`(?<![\p{L}\p{N}@./-])(?:[\p{L}\p{N}-]+\.)+[a-z]{2,}\/${URL_CHARS}*`,
   'giu',
 );
-const TRAILING = /[.,;:!?*_]+$/u;
+const TRAILING = '.,;:!?*_';
 
-export const inLink = (links: readonly AnswerLink[], start: number) =>
-  links.some((link) => start >= link.start && start < link.end);
+function lastAtOrBefore(ascending: readonly number[], value: number): number {
+  let low = 0;
+  let high = ascending.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if ((ascending[middle] ?? Infinity) <= value) low = middle + 1;
+    else high = middle;
+  }
+  return low - 1;
+}
+
+export function linkCover(links: readonly AnswerLink[]): (at: number) => boolean {
+  const starts = links.map((link) => link.start);
+  let furthest = 0;
+  const reach = links.map((link) => (furthest = Math.max(furthest, link.end)));
+  return (at) => at < (reach[lastAtOrBefore(starts, at)] ?? 0);
+}
 
 export function answerLinks(text: string): AnswerLink[] {
   const links: AnswerLink[] = [];
@@ -28,11 +45,14 @@ export function answerLinks(text: string): AnswerLink[] {
   for (const [pattern, kind] of [
     [BARE, 'bare'],
     [HOST_PATH, 'host_path'],
-  ] as const)
+  ] as const) {
+    const covered = linkCover(links);
     for (const match of text.matchAll(pattern)) {
-      if (inLink(links, match.index)) continue;
-      const url = match[0].replace(TRAILING, '');
+      if (covered(match.index)) continue;
+      const url = stripTrailing(match[0], TRAILING);
       links.push({ start: match.index, end: match.index + url.length, url, label: '', kind });
     }
-  return links.sort((a, b) => a.start - b.start);
+    links.sort((a, b) => a.start - b.start);
+  }
+  return links;
 }

@@ -31,7 +31,7 @@ function targetOf(
     label,
     registrable_domain: domain,
     hostname,
-    origin: url.port ? `${url.protocol}//${hostname}:${url.port}` : `${url.protocol}//${hostname}`,
+    origin: `${url.protocol}//${hostname}`,
     source_kind: sourceKind,
   };
 }

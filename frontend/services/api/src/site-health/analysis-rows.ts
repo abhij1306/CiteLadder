@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 
 import { policy } from '../config.ts';
-import type { Database } from '../db/database.ts';
+import { matchesAsFilter, matchesUnseen, type Database } from '../db/database.ts';
 import { timeOrderedId } from '../db/ids.ts';
-import { record } from '../db/json.ts';
+import { jsonbText, record } from '../db/json.ts';
 import type { FetchCall, FetchedPage } from '../safe-fetch.ts';
 import type { SiteTask } from '../queue/task-queue.ts';
 import type { analyzePage } from './analysis/analyze-page.ts';
@@ -81,7 +81,7 @@ export async function writeArtifact(
       ...provenance(policyVersion),
       acquisition_options: robotsExcluded ? JSON.stringify({ robots_excluded: true }) : null,
       extractor_version: extractorVersion(crawl),
-      normalized_facts: facts ? JSON.stringify(facts) : null,
+      normalized_facts: facts ? jsonbText(facts) : null,
       fetched_at: now,
       created_at: now,
     })
@@ -250,7 +250,7 @@ export async function insertEvaluations(
     score_roles: evaluation.score_roles,
     readiness_dimension: evaluation.readiness_dimension,
     readiness_weight: evaluation.readiness_weight,
-    evidence: JSON.stringify(evaluation.evidence),
+    evidence: jsonbText(evaluation.evidence),
     supporting_artifact_ids: [artifactId],
     extractor_version: extractorVersion(crawl),
     analyzer_version: analyzerVersion(crawl),
@@ -275,7 +275,7 @@ export async function insertEvaluations(
             dimension: evaluation.dimension,
             category: evaluation.category,
             severity: evaluation.severity,
-            evidence: JSON.stringify(evaluation.evidence),
+            evidence: jsonbText(evaluation.evidence),
             description: evaluation.description,
             remediation: evaluation.remediation,
             analyzer_version: analyzerVersion(crawl),
@@ -341,8 +341,8 @@ export async function writePageAnalysis(
   const superseded = await db
     .updateTable('site_page_analyses')
     .set({ is_current: false })
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('crawl_id', '=', crawl.id)
+    .where(matchesAsFilter('workspace_id', crawl.workspace_id))
+    .where(matchesUnseen('crawl_id', crawl.id))
     .where('site_url_id', '=', siteUrlId)
     .where('is_current', '=', true)
     .returning(['id', 'supersedes_analysis_id', 'finalized_at'])
@@ -373,7 +373,7 @@ export async function writePageAnalysis(
       scoring_version: crawl.scoring_version || policy.site_health.reads.scoring_version,
       page_kind: result.assessment.page_kind,
       classifier_version: result.assessment.evidence.classifier_version,
-      page_kind_evidence: JSON.stringify(result.assessment.evidence),
+      page_kind_evidence: jsonbText(result.assessment.evidence),
       page_traits: result.traits,
       traits_version: pa.traits.version,
       source_artifact_ids: [artifactId],

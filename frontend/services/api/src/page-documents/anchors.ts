@@ -33,9 +33,13 @@ function lcsTable(a: readonly string[], b: readonly string[]) {
   return at;
 }
 
+export type DiffBudget = { cells: number; spent?: boolean };
 type Hunk = { i0: number; i1: number; j0: number; j1: number };
 
-function lineHunks(a: readonly string[], b: readonly string[]): Hunk[] {
+function lineHunks(
+  { a, b }: { a: readonly string[]; b: readonly string[] },
+  budget: DiffBudget,
+): Hunk[] {
   let head = 0;
   while (head < a.length && head < b.length && a[head] === b[head]) head++;
   let tail = 0;
@@ -44,8 +48,12 @@ function lineHunks(a: readonly string[], b: readonly string[]): Hunk[] {
   const endA = a.length - tail;
   const endB = b.length - tail;
   if (head === endA && head === endB) return [];
-  if ((endA - head + 1) * (endB - head + 1) > p.diff_max_cells)
+  const cells = (endA - head + 1) * (endB - head + 1);
+  if (cells > p.diff_max_cells || cells > budget.cells) {
+    if (cells <= p.diff_max_cells) budget.spent = true;
     return [{ i0: head, i1: endA, j0: head, j1: endB }];
+  }
+  budget.cells -= cells;
   return walkHunks(a.slice(head, endA), b.slice(head, endB), head);
 }
 
@@ -87,13 +95,13 @@ function narrowed(
   return { from: from + head, to: to - tail, inserted: newTo - tail - (newFrom + head) };
 }
 
-export function bodyChanges(before: string, after: string): Change[] {
+export function bodyChanges(before: string, after: string, budget?: DiffBudget): Change[] {
   if (before === after) return [];
   const a = lines(before);
   const b = lines(after);
   const offsetA = starts(a);
   const offsetB = starts(b);
-  return lineHunks(a, b).map((hunk) =>
+  return lineHunks({ a, b }, budget ?? { cells: p.diff_max_cells }).map((hunk) =>
     narrowed(
       before,
       after,

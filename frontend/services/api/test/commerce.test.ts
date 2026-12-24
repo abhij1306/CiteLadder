@@ -9,10 +9,12 @@ import type {
   CompetitorDiscoveryTask,
 } from '@citeladder/contracts/commerce-suite';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { heavyWorkTurns } from '../src/http/work-turns.ts';
+import { workTurnCapacity } from '../src/config/execution.ts';
 import { createApp } from '../src/app.ts';
 import { policy } from '../src/config.ts';
-import { commerceFixture } from './commerce-support.ts';
-import { freezeCommerceContext } from '../src/commerce/audit-context.ts';
+import { commerceFixture, freezeCommerceContext, freezeRevision } from './commerce-support.ts';
+import { executeCompetitorDiscoveries } from '../src/commerce/interactive.ts';
 import { enqueue } from './referral-fixtures.ts';
 import { actionRow, opportunityRow } from './opportunity-fixtures.ts';
 import { prompt } from './prompt-fixtures.ts';
@@ -80,6 +82,8 @@ const stageCsv = (content = csv) =>
     method: 'POST',
     body: { source: 'csv', content, filename: 'catalog.csv' },
   });
+const importApply = (id: string) =>
+  call(`/catalog/imports/${id}/apply`, { method: 'POST', body: { excluded_categories: [] } });
 const importCsv = async (content = csv) => {
   const staged = await stageCsv(content);
   expect(staged.status).toBe(201);
@@ -88,6 +92,22 @@ const importCsv = async (content = csv) => {
     body: { excluded_categories: [] },
   });
 };
+
+describe('Catalog imports at the same time', () => {
+  it('reads a bounded number for one workspace and asks the rest to try again', async () => {
+    const reading = Promise.withResolvers<void>();
+    const { perHolder, waiting } = workTurnCapacity.heavyWork;
+    const held = Array.from({ length: perHolder + waiting }, () =>
+      heavyWorkTurns.run(t.workspaceId, () => reading.promise),
+    );
+    expect((await stageCsv()).status).toBe(429);
+    expect((await importApply(randomUUID())).status).toBe(429);
+    reading.resolve();
+    await Promise.all(held);
+    expect((await stageCsv()).status).toBe(201);
+    expect((await importApply(randomUUID())).status).toBe(404);
+  });
+});
 
 describe('Commerce workspace boundaries', () => {
   const routes = [
@@ -165,6 +185,30 @@ describe('CSV evidence and catalog', () => {
       status: 'queued',
       attempt_count: 0,
     });
+  });
+  it('runs an admitted discovery without waiting for the background drain', async () => {
+    await importCsv();
+    const product = (await call<CommerceCatalog>('/catalog')).body.products[0]!;
+    const { task_ids } = (
+      await call<{ task_ids: string[] }>('/competitors/discover', {
+        method: 'POST',
+        body: { targets: [{ kind: 'product', id: product.id }] },
+      })
+    ).body;
+    const unreachable = testConfig();
+    unreachable.databaseUrl = 'postgresql://127.0.0.1:1/unreachable';
+    await executeCompetitorDiscoveries(
+      db,
+      unreachable,
+      { workspaceId: t.workspaceId, projectId: t.projectId, userId: t.userId },
+      task_ids,
+    );
+    const task = await db
+      .selectFrom('analytics_tasks')
+      .select(['attempt_count', 'error_code'])
+      .where('id', '=', task_ids[0]!)
+      .executeTakeFirstOrThrow();
+    expect(task).toEqual({ attempt_count: 1, error_code: 'provider_unavailable' });
   });
   it('queues a frozen discovery per distinct target, starts a new run on repeat, and rejects foreign targets atomically', async () => {
     await importCsv();
@@ -271,6 +315,7 @@ describe('CSV evidence and catalog', () => {
       csv_row_number: 2,
       importer_version: policy.commerce.importer_version,
     });
+    await freezeRevision(db, t);
     const revisions = await db
       .selectFrom('commerce_catalog_revisions')
       .select(['id', 'revision_number', 'source_kind', 'source_id'])
@@ -281,8 +326,8 @@ describe('CSV evidence and catalog', () => {
       {
         id: expect.any(String),
         revision_number: 1,
-        source_kind: 'import',
-        source_id: one.body.import_id,
+        source_kind: 'audit',
+        source_id: null,
       },
     ]);
     expect(
@@ -391,9 +436,13 @@ describe('CSV evidence and catalog', () => {
       'title,brand\n"unterminated',
     ])
       expect((await stageCsv(content)).status).toBe(422);
-    expect(
-      (await stageCsv('title,brand\n' + 'é'.repeat(policy.commerce.import_max_bytes / 2))).status,
-    ).toBe(422);
+    const large = await stageCsv(
+      'title,brand\n' + 'é'.repeat(policy.commerce.import_max_bytes / 2),
+    );
+    expect(large.status).toBe(422);
+    expect(JSON.stringify(large.body)).toContain(
+      'The file is larger than the 2 MB limit. Split it into smaller files.',
+    );
     expect(
       (await stageCsv('title,brand\n' + 'a,b\n'.repeat(policy.commerce.import_max_rows + 1)))
         .status,

@@ -85,6 +85,13 @@ function isStructuredParseFailure(error: Error): boolean {
   );
 }
 
+export function isRefusal(error: unknown): boolean {
+  const status = httpErrorStatus(error);
+  if (status === undefined || status < 400 || status >= 500) return false;
+  if (status === 401 || status === 403 || status === 404) return true;
+  return status !== 408 && status !== 429 && !(error instanceof ApiError && error.retryable);
+}
+
 export function isNotFound(error: unknown): boolean {
   return httpErrorStatus(error) === 404;
 }

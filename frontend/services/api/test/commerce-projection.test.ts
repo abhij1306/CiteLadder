@@ -17,9 +17,8 @@ import { catalog } from '../src/commerce/reads.ts';
 import { extractPageFacts } from '../src/site-health/analysis/facts.ts';
 import { record } from '../src/db/json.ts';
 import { drainWorkspace } from './analytics-drain.ts';
-import { commerceFixture, importCatalog } from './commerce-support.ts';
+import { commerceFixture, freezeCommerceContext, importCatalog } from './commerce-support.ts';
 import { storedFacts } from './site-health-fixtures.ts';
-import { freezeCommerceContext } from '../src/commerce/audit-context.ts';
 import { enqueue } from './referral-fixtures.ts';
 import { asOwner, testDatabase } from './support.ts';
 
@@ -662,6 +661,9 @@ describe('projection decisions over stored facts', () => {
     expect(named('Ridge Wallet - Slate', 'Ridge Wallet - Slate').name).toBe('Ridge Wallet');
     expect(named('&lt;b&gt;586i Leather&lt;/b&gt;', '').name).toBe('586i Leather');
     expect(named('Ridge Wallet - Slate', 'Ridge').name).toBe('Ridge Wallet');
+    expect(named('Bed Cover (Set of 6 - Filled inside) - Blue', '').name).toBe(
+      'Bed Cover (Set of 6 - Filled inside)',
+    );
   });
   it('projects the distinct images a crawled Product lists, and unknown when it lists none', () => {
     expect(

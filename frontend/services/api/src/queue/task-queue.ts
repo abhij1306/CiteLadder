@@ -179,10 +179,21 @@ export function claimStatement(
     .orderBy('available_at', 'asc')
     .orderBy('id', 'asc')
     .limit(cap);
+  const windowIsFull = sql<boolean>`(select count(*) from ${oldest.as('filled')}) >= ${cap}`;
+  const firstOfEachWorkspace = eligible
+    .distinctOn('workspace_id')
+    .orderBy('workspace_id')
+    .orderBy('priority', 'desc')
+    .orderBy('available_at', 'asc')
+    .orderBy('randomized_position', 'asc')
+    .orderBy('id', 'asc');
   const due = queueDb
     .selectFrom(oldest.as('oldest'))
     .selectAll()
     .union(queueDb.selectFrom(urgent.as('urgent')).selectAll())
+    .union(
+      queueDb.selectFrom(firstOfEachWorkspace.as('first_of_each')).selectAll().where(windowIsFull),
+    )
     .as('due');
   const ranked = queueDb
     .selectFrom(due)
@@ -202,8 +213,8 @@ export function claimStatement(
         .onRef('queue_workspace_turns.workspace_id', '=', 'queued.workspace_id'),
     )
     .selectAll('queued')
-    .where('queued.status', 'in', lane.claimable)
-    .where('queued.available_at', '<=', now)
+    .where(sql<boolean>`(${sql.ref('queued.status')} in (${sql.join(lane.claimable)})) is true`)
+    .where(sql<boolean>`(${sql.ref('queued.available_at')} <= ${now}) is true`)
     .$if(ready !== undefined, (q) => q.where(ready!))
     .$call((q) => filters.reduce((query, filter) => query.where(filter(outer)), q))
     .orderBy('fair_queue_candidates.workspace_position', 'asc')
@@ -217,9 +228,9 @@ export function claimStatement(
     .skipLocked();
 }
 
-async function advanceTurns(
+export async function advanceTurns(
   trx: Database,
-  queueName: LaneTable,
+  queueName: string,
   workspaceIds: readonly string[],
   at: Date,
 ) {

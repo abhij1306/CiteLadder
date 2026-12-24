@@ -9,3 +9,9 @@
 [data-bleed-rows] > [data-setting-foot] {
   padding-block: var(--spacing-loose);
 }
+
+@media (max-width: 767px) {
+  [data-bleed-rows] > [data-setting-row] {
+    padding-block: var(--spacing-group);
+  }
+}

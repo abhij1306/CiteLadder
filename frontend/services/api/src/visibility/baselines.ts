@@ -10,6 +10,7 @@ import { compareText } from '../text-order.ts';
 import { emptyComparison, nearestBaseline, type SelectedRun } from './comparison.ts';
 import { cohortMetrics, engineMetrics, metricObject } from './metrics.ts';
 import { loadMeasuredRuns, type RunScope } from './runs.ts';
+import { frozenSettings } from '../audits/audit-row.ts';
 
 const visibility = policy.visibility;
 
@@ -47,7 +48,7 @@ async function writeRunBaselines(
       'audit.project_id',
       'audit.market_id',
       'audit.audit_scope',
-      'audit.configuration',
+      frozenSettings('audit.configuration'),
       utcText(sql.ref('audit.completed_at')).as('completed_at'),
       'snapshot.analyzer_version',
       'snapshot.scoring_rule_version',

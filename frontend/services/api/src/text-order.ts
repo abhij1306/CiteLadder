@@ -35,3 +35,28 @@ export function scalarText(value: unknown): string {
     return String(value);
   return '';
 }
+
+const DIRECT_SEARCH_CHARS = 64;
+
+function prefixOverlaps(needle: string) {
+  const overlaps = new Int32Array(needle.length);
+  let matched = 0;
+  for (let index = 1; index < needle.length; index += 1) {
+    while (matched > 0 && needle[index] !== needle[matched]) matched = overlaps[matched - 1] ?? 0;
+    if (needle[index] === needle[matched]) matched += 1;
+    overlaps[index] = matched;
+  }
+  return overlaps;
+}
+
+export function indexOfLinear(text: string, needle: string, from: number): number {
+  if (needle.length <= DIRECT_SEARCH_CHARS) return text.indexOf(needle, from);
+  const overlaps = prefixOverlaps(needle);
+  let matched = 0;
+  for (let index = from; index < text.length; index += 1) {
+    while (matched > 0 && text[index] !== needle[matched]) matched = overlaps[matched - 1] ?? 0;
+    if (text[index] === needle[matched]) matched += 1;
+    if (matched === needle.length) return index - matched + 1;
+  }
+  return -1;
+}

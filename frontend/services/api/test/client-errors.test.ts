@@ -9,6 +9,7 @@ import {
   sessionToken,
   testConfig,
   testDatabase,
+  holdClock,
 } from './support.ts';
 
 const config = testConfig({
@@ -190,6 +191,7 @@ describe('client error sink', () => {
   });
 
   it('throttles one user past its budget', async () => {
+    holdClock();
     const statuses = [];
     for (let i = 0; i < 4; i++) statuses.push((await send(report)).status);
     expect(statuses).toEqual([204, 204, 204, 429]);
@@ -288,6 +290,7 @@ describe('content security policy report sink', () => {
   });
 
   it('throttles one client past its own budget, apart from error reports', async () => {
+    holdClock();
     const statuses = [];
     for (let i = 0; i < 3; i++) statuses.push((await sendCsp([violation])).status);
     statuses.push((await send(report)).status);

@@ -1,11 +1,11 @@
 import { retryAfterSeconds } from '@citeladder/contracts/retry-after';
 import { z } from 'zod';
-import { abortCode, callDeadline, providerErrorCode, transientStatus } from '../models/http.ts';
+import { abortCode, callDeadline, providerErrorCode, freeCallRetryStatus } from '../models/http.ts';
 import { approvedEndpoint } from '../providers/connections.ts';
 import { providerPolicy, type ProviderSettings } from '../providers/config.ts';
 import { ProviderError } from '../providers/errors.ts';
 import { isOutOfCredit, OUT_OF_CREDIT_CODE } from '../providers/out-of-credit.ts';
-import { boundedJson } from '../providers/response.ts';
+import { bodyFailure, boundedJson, ProviderResponseTooLargeError } from '../providers/response.ts';
 import type { cloroTask } from './cloro.ts';
 
 const cloro = providerPolicy.cloro;
@@ -38,7 +38,7 @@ function replyError(reply: Reply) {
   if (isOutOfCredit(reply.status, reply.body)) return new ProviderError(OUT_OF_CREDIT_CODE);
   return new ProviderError(
     providerErrorCode(reply.status),
-    transientStatus(reply.status),
+    freeCallRetryStatus(reply.status),
     retryAfterSeconds(reply.headers.get('retry-after')),
   );
 }
@@ -75,8 +75,12 @@ export function createCloroClient(
     let body: unknown = null;
     try {
       body = await boundedJson(response, settings.maxResponseBytes, signal);
-    } catch {
-      if (response.ok) throw new ProviderError(signal.aborted ? 'timeout' : 'parse_error', true);
+    } catch (error) {
+      if (response.ok)
+        throw new ProviderError(
+          bodyFailure(error, signal),
+          !(error instanceof ProviderResponseTooLargeError),
+        );
     }
     return { status: response.status, headers: response.headers, body };
   }

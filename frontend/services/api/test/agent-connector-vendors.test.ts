@@ -114,6 +114,7 @@ describe('Agent connector vendors against recorded servers', () => {
       expect(server.registrations.map((body) => body.scope)).toEqual([scope]);
       await completeSignIn(db, {
         ...server.authorize(started.url),
+        signedInUserId: member.userId,
         nonce: started.nonce,
         io: server.fetch,
       });
@@ -151,6 +152,7 @@ describe('Agent connector vendors against recorded servers', () => {
       expect(new URL(started.url).searchParams.get('client_id')).toBe('slack-app-client');
       await completeSignIn(db, {
         ...server.authorize(started.url),
+        signedInUserId: member.userId,
         nonce: started.nonce,
         io: server.fetch,
       });
@@ -215,6 +217,7 @@ describe('Agent connector vendors against recorded servers', () => {
       expect(authorize.searchParams.get('prompt')).toBe('consent');
       await completeSignIn(db, {
         ...server.authorize(started.url),
+        signedInUserId: member.userId,
         nonce: started.nonce,
         io: server.fetch,
       });

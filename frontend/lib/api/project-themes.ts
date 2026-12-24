@@ -3,9 +3,9 @@ import { z } from 'zod';
 
 import { projectThemeSchema, type ProjectTheme } from '@citeladder/contracts/project';
 import type { ProjectThemeRequest } from '@citeladder/contracts/project-requests';
-import { strictValidate } from '@citeladder/contracts/validation';
 
 import { apiClient, type ApiRequestOptions } from './client';
+import { expecting, scoped } from './request';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
 import { afterMutation } from './mutation-callbacks';
@@ -13,14 +13,14 @@ import { afterMutation } from './mutation-callbacks';
 const themeListSchema = z.array(projectThemeSchema);
 
 const themesApi = {
-  list: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get(`/projects/${projectId}/themes`, options);
-    return strictValidate(themeListSchema, res, 'themes.list');
-  },
-  create: async (projectId: string, input: ProjectThemeRequest, options?: ApiRequestOptions) => {
-    const res = await apiClient.post(`/projects/${projectId}/themes`, input, options);
-    return strictValidate(projectThemeSchema, res, 'themes.create');
-  },
+  list: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(themeListSchema, 'themes.list').get(`/projects/${projectId}/themes`, options),
+  create: async (projectId: string, input: ProjectThemeRequest, options?: ApiRequestOptions) =>
+    expecting(projectThemeSchema, 'themes.create').post(
+      `/projects/${projectId}/themes`,
+      input,
+      options,
+    ),
   rename: async (
     {
       projectId,
@@ -28,15 +28,15 @@ const themesApi = {
       input,
     }: { projectId: string; themeId: string; input: ProjectThemeRequest },
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.patch(`/projects/${projectId}/themes/${themeId}`, input, options);
-    return strictValidate(projectThemeSchema, res, 'themes.rename');
-  },
+  ) =>
+    expecting(projectThemeSchema, 'themes.rename').patch(
+      `/projects/${projectId}/themes/${themeId}`,
+      input,
+      options,
+    ),
   remove: (projectId: string, themeId: string, options?: ApiRequestOptions) =>
     apiClient.delete<void>(`/projects/${projectId}/themes/${themeId}`, options),
 };
-
-const scoped = (scope: ProjectScope) => ({ workspaceId: scope.workspaceId });
 
 export const themeQueries = {
   list: (scope: ProjectScope) =>

@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import { enqueueAlertEvaluation } from '../alerts/triggers.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
+import { URL_LIST_REMOVAL, type REMOVAL } from './url-list.ts';
 import { expectedTaskFailure, inventoryComplete } from './coverage.ts';
 import type { Crawl } from './site-task.ts';
 import { botBlockCounts, botBlockShareReached, failedAs } from './task-outcome.ts';
@@ -199,4 +200,21 @@ export async function saveState(db: Database, crawl: Crawl) {
       { workspaceId: crawl.workspace_id, projectId: crawl.project_id },
       { source_kind: 'site_crawl', source_id: crawl.id },
     );
+}
+
+export async function recordUrlListRemoval(
+  trx: Database,
+  target: Pick<Crawl, 'id' | 'workspace_id'>,
+  removal: {
+    state: (typeof REMOVAL)[keyof typeof REMOVAL];
+    after: string | null;
+    supersededBy: string;
+  },
+) {
+  await sql`
+    update site_crawls
+    set site_facts = jsonb_set(site_facts, ${[URL_LIST_REMOVAL]}::text[],
+      jsonb_build_object('state', ${removal.state}::text, 'after', ${removal.after}::text,
+        'superseded_by', ${removal.supersededBy}::text, 'recorded_at', now()))
+    where workspace_id = ${target.workspace_id}::uuid and id = ${target.id}::uuid`.execute(trx);
 }

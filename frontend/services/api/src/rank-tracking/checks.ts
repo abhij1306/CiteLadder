@@ -5,6 +5,7 @@ import {
 import { sql, type Selectable } from 'kysely';
 import { z } from 'zod';
 
+import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import type { RankChecks } from '../generated/db-schema.ts';
 import type { ProjectScope as Scope } from '../projects/brand-profile.ts';
@@ -21,17 +22,21 @@ export const CHECK_COLUMNS = [
   'aio_present',
   'aio_cited',
   'aio_cited_url',
+  'parser_version',
   'competitor_positions',
   'checked_at',
 ] as const;
 
 export type CheckRow = Pick<Selectable<RankChecks>, (typeof CHECK_COLUMNS)[number]>;
 
+export const sourcesUnresolved = (row: Pick<CheckRow, 'parser_version'>) =>
+  row.parser_version === policy.rank_tracking.unresolved_sources_version;
+
 function aioOf(row: CheckRow) {
   if (row.aio_present !== true) return { kind: 'absent' } as const;
-  return row.aio_cited === true && row.aio_cited_url
-    ? ({ kind: 'cited', url: row.aio_cited_url } as const)
-    : ({ kind: 'not_cited' } as const);
+  if (row.aio_cited === true && row.aio_cited_url)
+    return { kind: 'cited', url: row.aio_cited_url } as const;
+  return { kind: sourcesUnresolved(row) ? 'unresolved' : 'not_cited' } as const;
 }
 
 export function checkView(row: CheckRow): RankRunCheck {

@@ -1,6 +1,7 @@
 import { policy } from '../config.ts';
 import { compareText } from '../text-order.ts';
 import type { NonEmpty } from '../lists.ts';
+import { ArtifactIndex, ArtifactSet } from './artifact-set.ts';
 
 export type MetricRow = {
   id: string;
@@ -77,32 +78,34 @@ export function provenance(ids: Iterable<string>) {
   return { ids: all.slice(0, policy.traffic.TRAFFIC_PROVENANCE_ID_LIMIT), total: all.length };
 }
 
-function track(
-  accum: { tracking: Tracking; rowIds: IdSample; artifactIds: Set<string> },
-  row: MetricRow,
-) {
-  if (accum.tracking === 'none') return;
-  accum.rowIds.add(row.id);
-  accum.artifactIds.add(row.source_artifact_id);
+abstract class TrackedAccum {
+  hasRows = false;
+  readonly rowIds: IdSample;
+  readonly artifactIds: ArtifactSet;
+  readonly tracking: Tracking;
+
+  constructor(tracking: Tracking = 'sampled', artifacts = new ArtifactIndex()) {
+    this.tracking = tracking;
+    this.artifactIds = new ArtifactSet(artifacts);
+    this.rowIds = new IdSample(tracking === 'sampled');
+  }
+
+  protected track(row: MetricRow) {
+    this.hasRows = true;
+    if (this.tracking === 'none') return;
+    this.rowIds.add(row.id);
+    this.artifactIds.add(row.source_artifact_id);
+  }
 }
 
-export class GscAccum {
+export class GscAccum extends TrackedAccum {
   impressions = 0;
   clicks = 0;
   weighted = 0;
   positionImpressions = 0;
-  hasRows = false;
-  readonly rowIds: IdSample;
-  readonly artifactIds = new Set<string>();
-  readonly tracking: Tracking;
-
-  constructor(tracking: Tracking = 'sampled') {
-    this.tracking = tracking;
-    this.rowIds = new IdSample(tracking === 'sampled');
-  }
 
   add(row: MetricRow) {
-    this.hasRows = true;
+    this.track(row);
     const impressions = metricCount(row, 'impressions');
     this.impressions += impressions;
     this.clicks += metricCount(row, 'clicks');
@@ -111,7 +114,6 @@ export class GscAccum {
       this.weighted += position * impressions;
       this.positionImpressions += impressions;
     }
-    track(this, row);
   }
 
   measures(observed = false) {
@@ -124,26 +126,16 @@ export class GscAccum {
   }
 }
 
-export class Ga4Accum {
+export class Ga4Accum extends TrackedAccum {
   sessions = 0;
   engaged = 0;
   events = 0;
-  hasRows = false;
-  readonly rowIds: IdSample;
-  readonly artifactIds = new Set<string>();
-  readonly tracking: Tracking;
-
-  constructor(tracking: Tracking = 'sampled') {
-    this.tracking = tracking;
-    this.rowIds = new IdSample(tracking === 'sampled');
-  }
 
   add(row: MetricRow) {
-    this.hasRows = true;
+    this.track(row);
     this.sessions += metricCount(row, 'sessions');
     this.engaged += metricCount(row, 'engagedSessions');
     this.events += numberOrNull(row.metrics?.keyEvents) ?? 0;
-    track(this, row);
   }
 
   measures() {
@@ -155,14 +147,22 @@ export class Ga4Accum {
   }
 }
 
-export function sourceFields(...accums: (GscAccum | Ga4Accum)[]) {
-  const rows = {
-    ids: provenance(accums.flatMap((a) => a.rowIds.ids())).ids,
-    total: accums.reduce((sum, a) => sum + a.rowIds.total, 0),
-  };
-  const artifacts = provenance(accums.flatMap((a) => [...a.artifactIds]));
+type Accums = readonly [GscAccum | Ga4Accum, (GscAccum | Ga4Accum)?];
+const present = ([first, second]: Accums) => (second ? [first, second] : [first]);
+const artifactsOf = ([first, second]: Accums) =>
+  second ? first.artifactIds.union(second.artifactIds) : first.artifactIds;
+
+export const sampledRowIds = (accums: Accums) =>
+  provenance(present(accums).flatMap((a) => a.rowIds.ids())).ids;
+
+export const sampledArtifactIds = (accums: Accums) => provenance(artifactsOf(accums)).ids;
+
+export function sourceCounts(accums: Accums) {
+  const rows = present(accums).reduce((sum, a) => sum + a.rowIds.total, 0);
+  const artifacts = artifactsOf(accums).size;
   const counts: Record<string, number> = {};
-  if (rows.ids.length < rows.total) counts.source_metric_row_count = rows.total;
-  if (artifacts.ids.length < artifacts.total) counts.source_artifact_count = artifacts.total;
-  return { source_metric_row_ids: rows.ids, source_artifact_ids: artifacts.ids, counts };
+  if (sampledRowIds(accums).length < rows) counts.source_metric_row_count = rows;
+  if (artifacts > policy.traffic.TRAFFIC_PROVENANCE_ID_LIMIT)
+    counts.source_artifact_count = artifacts;
+  return counts;
 }

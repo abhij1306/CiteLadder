@@ -1,3 +1,4 @@
+import { projectLive } from '../projects/live.ts';
 import { sql, type Selectable } from 'kysely';
 import type { z } from 'zod';
 import type { crawlStallReasonSchema } from '@citeladder/contracts/ai-traffic';
@@ -71,6 +72,7 @@ export async function stallQuietSources(db: Database, workspaceId: string, now =
             ]),
           )
           .where('s.status', '=', 'active')
+          .where(projectLive('s.project_id'))
           .where('s.stall_reason', 'is', null)
           .where('s.created_at', '<', since)
           .where(({ not, exists, selectFrom }) =>

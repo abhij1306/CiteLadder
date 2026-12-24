@@ -28,6 +28,7 @@ import {
   topic_id,
   prompt_id,
   projectTool,
+  SENTIMENT_MINIMUM,
 } from './tool-definitions.ts';
 
 export const promptTools = {
@@ -89,7 +90,10 @@ export const promptTools = {
     title: 'Read prompt metrics',
     description:
       "Find which prompts the brand wins or loses: one run's prompts ranked by score, or one prompt's score and answers across runs. Use read_prompt_portfolio for every prompt's wording and read_visibility_results for every answer of one run.",
-    notes: ['Null rates, win rate or sentiment are unavailable or not applicable, never zero.'],
+    notes: [
+      'Null rates, win rate or sentiment are unavailable or not applicable, never zero.',
+      SENTIMENT_MINIMUM,
+    ],
     schema: z.strictObject({
       ...project,
       market_id,
@@ -169,10 +173,10 @@ export const promptTools = {
   read_seed_queries: projectTool({
     title: 'Read seed queries',
     description:
-      "List the searches a prompt generation run could ground its wording on, for each search data source the project has: each query's id, text and topic. Only non-branded, question-like searches are listed. Pass the source as seed_source and the kept query ids as seed_query_ids to generate_prompts.",
+      "List the question-like, non-branded searches from the project's search data that CiteLadder words new prompts from: each query's id, text and topic. For query clicks and impressions use read_performance. Pass the source as seed_source and the kept query ids as seed_query_ids to generate_prompts.",
     notes: [
       'A seed steers wording and is never copied into a prompt.',
-      'There is no volume or impression count: never present a query as AI prompt volume.',
+      'There is no volume or impression count: a query here is not AI prompt volume.',
     ],
     schema: z.strictObject(project),
     read: seedQueriesRead,
@@ -180,7 +184,7 @@ export const promptTools = {
   read_actions: projectTool({
     title: 'Read Actions',
     description:
-      'List the work CiteLadder recommends to improve visibility, highest priority first: open and in-progress Actions by default. Pass action_id for one Action in full, or group_by for the grouped tree. The update_action_status change kind accepts, declines or restores one. The declare_implemented change kind records that its work is done.',
+      'List the work CiteLadder recommends to improve visibility, highest priority first: open and in-progress Actions by default. For the search demand behind them use read_demand. Pass action_id for one Action in full, or group_by for the grouped tree. The update_action_status change kind accepts, declines or restores one. The declare_implemented change kind records that its work is done.',
     notes: [
       'Statuses: open (New), in_progress (accepted), done (declared implemented; its measurement is measuring or verified) and dismissed (Declined).',
       'status_counts counts every status, whatever the filter.',

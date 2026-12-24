@@ -1,32 +1,28 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 
 import { NotFoundScreen } from '@/components/templates/not-found-screen';
 import { RecordPage } from '@/components/templates/record-page';
+import { Absence } from '@/components/ui/absence';
 import { AppGrid } from '@/components/ui/app-grid';
-import { ClampText } from '@/components/ui/clamp-text';
-import { FigureStrip } from '@/components/ui/figure-strip';
+import { FigureStrip, type FigureSegment } from '@/components/ui/figure-strip';
 import { InfoHint } from '@/components/ui/info-hint';
-import { Inline, Stack } from '@/components/ui/layout';
 import { readErrorProps } from '@/components/ui/notice';
-import { ProductImage } from '@/components/ui/product-image';
-import type { LoadingShape } from '@/components/ui/skeleton-block';
+import { RecordIdentityLoading } from '@/components/ui/record-identity';
 import { SectionStack } from '@/components/ui/section';
+import { PageShape, SkeletonFrame } from '@/components/ui/skeleton-block';
 import { StateBlock } from '@/components/ui/state-block';
-import { UrlText } from '@/components/ui/table';
-import { TabPanel, TabRow, TabsRoot } from '@/components/ui/tabs';
-import { TextLink } from '@/components/ui/text-link';
-import { Text } from '@/components/ui/typography';
+import { HeldTabRow, TabPanel, TabRow, TabsRoot } from '@/components/ui/tabs';
 import type { CommerceCatalog, CommerceProductDetail } from '@citeladder/contracts/commerce-suite';
 import { commerceQueries } from '@/lib/api/commerce';
 import { isNotFound } from '@/lib/api/errors';
+import { formatCount, formatShortDate } from '@/lib/format';
 import { promptsQueries } from '@/lib/api/prompts';
-import { MessageSquareOff } from '@/lib/icons';
 import { stringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
 import { useCompetitorDiscovery } from '@/lib/products/competitor-discovery';
 import {
-  holderCaption,
   PRODUCT_COLUMNS,
   productCell,
   type ProductRowColumn,
@@ -41,6 +37,8 @@ import { useEngineCatalog } from '@/lib/providers/engines';
 
 import { ProductCatalog } from './product-catalog';
 import { AddToTracking, ProductCatalogControls } from './product-catalog-controls';
+import { ProductIdentity } from './product-identity';
+import { ProductNotNamed } from './product-not-named';
 import { EngineOutcomes, ProductPrompts } from './product-prompts';
 import { productScopeFilters } from './product-scope-filters';
 import {
@@ -56,8 +54,6 @@ import { MissingValue } from './products-table';
 import { SetupCompetitors } from './setup-competitors';
 import { SetupPrompts } from './setup-prompts';
 
-const PRODUCT_LOADING = { kind: 'figures', count: 6 } satisfies LoadingShape;
-
 const KPIS = [
   'visibility',
   'win_rate',
@@ -65,7 +61,6 @@ const KPIS = [
   'appearances',
   'mentioned_price',
   'rating',
-  'catalog_price',
 ] as const satisfies readonly ProductRowColumn[];
 
 const TABS = ['overview', 'prompts', 'catalog'] as const;
@@ -81,20 +76,64 @@ const trailFrom = (filters: ProductScopeFilters) => [
   { label: 'Products', href: `/products?${productScopeSearch(filters)}` },
 ];
 type Trail = ReturnType<typeof trailFrom>;
+type Scope = ReturnType<typeof useProductScopeFilters>;
 
-function ProductReadState({ read, trail }: Readonly<{ read: UseQueryResult; trail: Trail }>) {
-  return (
-    <RecordPage trail={trail}>
-      {read.isError ? (
+const CRUMB_CHARS = 48;
+
+function shortName(name: string): string {
+  if (name.length <= CRUMB_CHARS) return name;
+  const start = name.slice(0, CRUMB_CHARS);
+  const space = start.lastIndexOf(' ');
+  return `${(space > 0 ? start.slice(0, space) : start).trimEnd()}…`;
+}
+
+const nameSlots = (name: string) => ({ title: name, crumb: { label: shortName(name) } });
+
+function useScopeFilterBar(scope: Scope) {
+  const promptSets = useQuery(promptsQueries.sets(useProjectScope()));
+  const engines = useEngineCatalog();
+  return {
+    filters: productScopeFilters({
+      scope,
+      engines,
+      promptSets: promptSets.data?.prompt_sets ?? [],
+    }),
+  };
+}
+
+function ProductReadState({
+  read,
+  trail,
+  scope,
+  name,
+}: Readonly<{ read: UseQueryResult; trail: Trail; scope: Scope; name?: string }>) {
+  const filters = useScopeFilterBar(scope);
+  const [tab] = useUrlState('tab', tabCodec);
+  if (read.isError)
+    return (
+      <RecordPage trail={trail} {...(name ? nameSlots(name) : {})}>
         <StateBlock
           kind="error"
           {...readErrorProps(read)}
           title="Couldn't load this product"
           fallback="This product could not be loaded."
         />
-      ) : (
-        <StateBlock kind="loading" label="Loading product" shape={PRODUCT_LOADING} />
-      )}
+      </RecordPage>
+    );
+  return (
+    <RecordPage
+      trail={trail}
+      {...(name ? nameSlots(name) : {})}
+      lead={<RecordIdentityLoading label="Loading product" />}
+      tabs={
+        <HeldTabRow labels={TABS.map((value) => TAB_LABELS[value])} selected={TAB_LABELS[tab]} />
+      }
+      filters={filters}
+    >
+      <SkeletonFrame label="Loading product" variant="product" layout="section">
+        <PageShape shape={{ kind: 'figures', count: KPIS.length }} />
+        <PageShape shape={{ kind: 'chart' }} />
+      </SkeletonFrame>
     </RecordPage>
   );
 }
@@ -105,16 +144,31 @@ export function ProductDetailScreen() {
   const scope = useProductScopeFilters();
   const catalog = useQuery(commerceQueries.catalog(projectScope));
   const trail = trailFrom(scope.filters);
-  if (catalog.isError || !catalog.data) return <ProductReadState read={catalog} trail={trail} />;
+  if (isUnread(catalog) || !catalog.data)
+    return <ProductReadState read={catalog} trail={trail} scope={scope} />;
   const category = catalog.data.categories.find((row) => row.id === targetId);
-  if (category) return <CategorySetup category={category} trail={trail} />;
-  return <ProductPage key={targetId} holderId={targetId} scope={scope} trail={trail} />;
+  if (category) return <CategorySetup category={category} catalog={catalog} trail={trail} />;
+  const listed = catalog.data.products.find((row) => row.id === targetId);
+  return (
+    <ProductPage
+      key={targetId}
+      holderId={targetId}
+      scope={scope}
+      trail={trail}
+      listedName={listed?.name}
+    />
+  );
 }
 
 function CategorySetup({
   category,
+  catalog,
   trail,
-}: Readonly<{ category: CommerceCatalog['categories'][number]; trail: Trail }>) {
+}: Readonly<{
+  category: CommerceCatalog['categories'][number];
+  catalog: UseQueryResult;
+  trail: Trail;
+}>) {
   const projectScope = useProjectScope();
   const { projectId } = projectScope;
   const competitors = useQuery(commerceQueries.competitors(projectScope));
@@ -122,6 +176,7 @@ function CategorySetup({
   const discovery = useCompetitorDiscovery(projectId);
   return (
     <RecordPage title={category.name} trail={trail}>
+      <StaleNotice read={catalog} subject="the catalog" />
       <SetupPrompts
         key={category.id}
         projectId={projectId}
@@ -143,20 +198,22 @@ function ProductPage({
   holderId,
   scope,
   trail,
+  listedName,
 }: Readonly<{
   holderId: string;
-  scope: ReturnType<typeof useProductScopeFilters>;
+  scope: Scope;
   trail: Trail;
+  listedName: string | undefined;
 }>) {
   const projectScope = useProjectScope();
   const detail = useQuery(
     commerceQueries.productDetail(projectScope, holderId, productScopeSearch(scope.filters)),
   );
-  const promptSets = useQuery(promptsQueries.sets(projectScope));
-  const engines = useEngineCatalog();
+  const filters = useScopeFilterBar(scope);
   const [tab, setTab] = useUrlState('tab', tabCodec);
   if (isNotFound(detail.error)) return <NotFoundScreen />;
-  if (detail.isError || !detail.data) return <ProductReadState read={detail} trail={trail} />;
+  if (isUnread(detail) || !detail.data)
+    return <ProductReadState read={detail} trail={trail} scope={scope} name={listedName} />;
   const data = detail.data;
   const { product } = data;
   const { catalog } = product;
@@ -165,7 +222,7 @@ function ProductPage({
   const page = (notices: ReactNode, actions: ReactNode) => (
     <TabsRoot value={shown} onValueChange={setTab}>
       <RecordPage
-        title={product.name}
+        {...nameSlots(product.name)}
         trail={trail}
         busy={detail.isFetching}
         actions={actions}
@@ -175,15 +232,11 @@ function ProductPage({
             items={tabs.map((value) => ({ value, label: TAB_LABELS[value] }))}
           />
         }
-        filters={{
-          filters: productScopeFilters({
-            scope,
-            engines,
-            promptSets: promptSets.data?.prompt_sets ?? [],
-          }),
-        }}
-        identity={<ProductIdentity product={product} notices={notices} />}
+        filters={filters}
+        lead={<ProductIdentity detail={data} onOpenCatalog={() => setTab('catalog')} />}
+        identity={notices}
       >
+        <StaleNotice read={detail} subject="the product" />
         <ProductKpis detail={data} />
         <TabPanel value={shown}>
           {shown === 'overview' ? <Overview detail={data} scope={scope.filters} /> : null}
@@ -213,14 +266,7 @@ function Overview({
   detail,
   scope,
 }: Readonly<{ detail: CommerceProductDetail; scope: ProductScopeFilters }>) {
-  if (detail.answer_total === 0)
-    return (
-      <StateBlock
-        kind="empty"
-        icon={MessageSquareOff}
-        heading={`Not named in any prompt in the last ${detail.window_days} days`}
-      />
-    );
+  if (detail.answer_total === 0) return <ProductNotNamed detail={detail} scope={scope} />;
   return (
     <SectionStack>
       <AppGrid layout="pair">
@@ -241,46 +287,41 @@ function Overview({
   );
 }
 
-function ProductIdentity({
-  product,
-  notices,
-}: Readonly<{ product: CommerceProductDetail['product']; notices: ReactNode }>) {
-  return (
-    <>
-      <Inline gap="item" align="start">
-        {product.image_url ? <ProductImage src={product.image_url} /> : null}
-        <Stack gap="compact" box="shrink">
-          {product.description ? <ClampText text="body">{product.description}</ClampText> : null}
-          {product.kind === 'owned' && product.url ? (
-            <TextLink variant="external" href={product.url} text="caption" box="row-full">
-              <UrlText url={product.url} />
-            </TextLink>
-          ) : (
-            <Text variant="caption">{holderCaption(product)}</Text>
-          )}
-        </Stack>
-      </Inline>
-      {notices}
-    </>
-  );
+function kpiSegment(detail: CommerceProductDetail, key: ProductRowColumn): FigureSegment {
+  const column = PRODUCT_COLUMNS.find((row) => row.key === key);
+  const label = column?.label ?? key;
+  const cell = productCell(detail.product, key, detail.revenue_currency);
+  return {
+    key,
+    label,
+    value: cell.kind === 'value' ? cell.text : <MissingValue cell={cell} />,
+    sub: cell.note,
+    marker: column ? <InfoHint label={`About ${label}`}>{column.hint}</InfoHint> : undefined,
+  };
+}
+
+function unnamedSegments(detail: CommerceProductDetail): FigureSegment[] {
+  const latest = detail.trend.at(-1)?.date;
+  return [
+    ...(['visibility', 'appearances'] as const).map((key) => kpiSegment(detail, key)),
+    { key: 'runs', label: 'Prompt runs checked', value: formatCount(detail.executions) },
+    {
+      key: 'latest',
+      label: 'Latest prompt run',
+      value: latest ? formatShortDate(latest) : <Absence state="none" />,
+    },
+  ];
 }
 
 function ProductKpis({ detail }: Readonly<{ detail: CommerceProductDetail }>) {
   return (
     <FigureStrip
       label="Product metrics"
-      segments={KPIS.map((key) => {
-        const column = PRODUCT_COLUMNS.find((row) => row.key === key);
-        const label = column?.label ?? key;
-        const cell = productCell(detail.product, key, detail.revenue_currency);
-        return {
-          key,
-          label,
-          value: cell.kind === 'value' ? cell.text : <MissingValue cell={cell} />,
-          sub: cell.note,
-          marker: column ? <InfoHint label={`About ${label}`}>{column.hint}</InfoHint> : undefined,
-        };
-      })}
+      segments={
+        detail.answer_total === 0
+          ? unnamedSegments(detail)
+          : KPIS.map((key) => kpiSegment(detail, key))
+      }
     />
   );
 }

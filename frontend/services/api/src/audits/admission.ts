@@ -1,6 +1,6 @@
 import { sql } from 'kysely';
 import type { Database } from '../db/database.ts';
-import { subjectXactLock } from '../db/advisory-lock.ts';
+import { patientXactLock } from '../db/advisory-lock.ts';
 import { spendBudget } from '../abuse/usage.ts';
 import { ApiError } from '../errors.ts';
 import type { prepareAudit } from './freeze.ts';
@@ -9,7 +9,7 @@ import { auditPolicy, type AuditRuntime } from './config.ts';
 export type FrozenAudit = Awaited<ReturnType<typeof prepareAudit>>;
 
 export function lockAuditEnqueue(db: Database, workspaceId: string) {
-  return subjectXactLock(db, `audit-enqueue:${workspaceId}`);
+  return patientXactLock(db, `audit-enqueue:${workspaceId}`);
 }
 
 export async function reserveAuditCapacity(

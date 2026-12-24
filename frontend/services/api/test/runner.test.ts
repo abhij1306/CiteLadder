@@ -74,7 +74,7 @@ describe('bounded runner', () => {
       const db = createDatabase(config, { execution: true });
       const run = vi.spyOn(SiteHealthWorker.prototype, 'drain').mockResolvedValue(0);
       try {
-        const owners = await runnerOwners(db, config);
+        const owners = runnerOwners(db, config);
         const peersDue = async () => false;
         await owners.lanes.find((lane) => lane.name === 'site-health')!.run(() => true, peersDue);
         expect(run).toHaveBeenCalledWith(slots, expect.any(Function), peersDue);
@@ -110,7 +110,7 @@ describe('bounded runner', () => {
       }),
     ];
     try {
-      const owners = await runnerOwners(db, config);
+      const owners = runnerOwners(db, config);
       const lanes = owners.lanes.filter((lane) =>
         ['site-health', 'audits', 'analytics-fetch'].includes(lane.name),
       );
@@ -208,6 +208,30 @@ describe('bounded runner', () => {
     });
     expect(tasks).toBe(1);
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('has a lane that refills its own slots stop claiming once memory reaches the limit', async () => {
+    const claims: string[] = [];
+    let rss = 0;
+    await drainLanes(
+      [
+        {
+          name: 'analytics',
+          refills: true,
+          run: async (canClaim) => {
+            const before = claims.length;
+            while (claims.length < 5 && canClaim()) {
+              claims.push('task');
+              if (claims.length === 2) rss = 900 * 1024 * 1024;
+              await Promise.resolve(); // NOSONAR
+            }
+            return claims.length - before;
+          },
+        },
+      ],
+      { ...options(), rss: () => rss },
+    );
+    expect(claims).toEqual(['task', 'task']);
   });
 
   it('pauses only within the remaining budget and backs off on due-but-unclaimed work', () => {

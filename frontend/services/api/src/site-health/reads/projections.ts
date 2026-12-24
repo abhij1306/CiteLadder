@@ -294,6 +294,20 @@ function unavailableArchitecture(reason: string, crawlId: string | null = null) 
   });
 }
 
+async function kindIndexability(db: Database, workspaceId: string, analysisIds: string[]) {
+  const rows = await new WorkspaceScope(workspaceId)
+    .selectFrom(db, 'site_page_analyses')
+    .select([
+      'page_kind',
+      sql<number>`count(main_content_indexable)::int`.as('checked'),
+      sql<number>`(count(*) filter (where main_content_indexable))::int`.as('indexable'),
+    ])
+    .where(sql<boolean>`id = any(${analysisIds}::uuid[])`)
+    .groupBy('page_kind')
+    .execute();
+  return new Map(rows.map((row) => [row.page_kind, row]));
+}
+
 export async function architecture(
   db: Database,
   workspaceId: string,
@@ -320,6 +334,7 @@ export async function architecture(
       'This crawl has no observed architecture yet — it is derived after the crawl finishes.',
       crawl.id,
     );
+  const indexability = await kindIndexability(db, workspaceId, model.source_analysis_ids ?? []);
   const coverageState = model.coverage_state || 'unknown';
   const linking = record(model.internal_linking);
   let orphans = typeof linking.orphan_page_count === 'number' ? linking.orphan_page_count : null;
@@ -337,12 +352,16 @@ export async function architecture(
     page_count: model.page_count,
     page_kinds: list(model.page_kinds)
       .map(record)
-      .map((row) => ({
-        page_kind: scalarText(row.page_kind) || 'other',
-        page_count: typeof row.page_count === 'number' ? row.page_count : 0,
-        indexable_count: typeof row.indexable_count === 'number' ? row.indexable_count : 0,
-        orphan_count: row.orphan_count ?? null,
-      })),
+      .map((row) => {
+        const kind = indexability.get(scalarText(row.page_kind));
+        return {
+          page_kind: scalarText(row.page_kind) || 'other',
+          page_count: typeof row.page_count === 'number' ? row.page_count : 0,
+          indexable_count: kind?.checked ? kind.indexable : null,
+          indexable_checked_count: kind?.checked ?? 0,
+          orphan_count: row.orphan_count ?? null,
+        };
+      }),
     nodes: list(model.hierarchy)
       .map(record)
       .map((row) => ({

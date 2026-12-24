@@ -10,7 +10,7 @@ import * as bulk from '../prompts/bulk.ts';
 import * as candidates from '../prompts/candidates.ts';
 import type { GenerationInput } from '../prompts/generation-input.ts';
 import { generatePrompts } from '../prompts/generation.ts';
-import { scopedPromptSet } from '../prompts/prompt-sets.ts';
+import { readPromptSet, scopedPromptSet } from '../prompts/prompt-sets.ts';
 import * as prompts from '../prompts/prompts.ts';
 import * as topicPreview from '../prompts/topic-preview.ts';
 import * as topics from '../prompts/topics.ts';
@@ -94,17 +94,28 @@ export function deletePrompts(
   return bulk.deletePrompts(db, { workspaceId: actor.workspaceId, projectId }, input);
 }
 
-export async function importPrompts(
-  db: Database,
-  actor: Writer,
-  projectId: string | null,
-  promptSetId: string,
-  body: { bytes: number; read: () => Promise<z.infer<typeof prompts.promptImport>> },
-) {
+type PromptImport = Readonly<{
+  projectId: string | null;
+  promptSetId: string;
+  bytes: number;
+  read: () => Promise<z.infer<typeof prompts.promptImport>>;
+}>;
+
+export async function importNewPrompts(db: Database, actor: Writer, input: PromptImport) {
   await spendBudget(db, budget('bulk_import', process.env), actor.workspaceId);
-  if (body.bytes > policy.prompts.import_max_bytes)
+  if (input.bytes > policy.prompts.import_max_bytes)
     throw new ApiError(413, 'Import body too large');
-  return prompts.importPrompts(db, scopeOf(actor, projectId), promptSetId, await body.read());
+  return prompts.importPrompts(
+    db,
+    scopeOf(actor, input.projectId),
+    input.promptSetId,
+    await input.read(),
+  );
+}
+
+export async function importPrompts(db: Database, actor: Writer, input: PromptImport) {
+  await importNewPrompts(db, actor, input);
+  return readPromptSet(db, actor.workspaceId, input.promptSetId);
 }
 
 export function createTopic(

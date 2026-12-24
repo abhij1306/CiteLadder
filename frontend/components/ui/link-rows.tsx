@@ -45,7 +45,7 @@ export function LinkRow({
   facts: readonly [ReactNode, ReactNode];
 }>) {
   return (
-    <li className="hover:overlay-hover px-panel-inset min-h-row relative col-span-full grid grid-cols-subgrid items-center">
+    <li className="hover:overlay-hover px-panel-inset min-h-row relative col-span-full grid grid-cols-subgrid items-center py-1">
       {tick ? <span className="z-raised relative flex">{tick}</span> : null}
       <ProjectLink href={href} onClick={onClick} look="list-row">
         {name}

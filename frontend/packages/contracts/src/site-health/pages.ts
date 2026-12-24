@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   checksRunSchema,
   crawlOverallStatusSchema,
+  crawlUrlListSchema,
   pageAnalysisStatusSchema,
   pageKindSchema,
 } from './crawl.ts';
@@ -73,6 +74,7 @@ export const rootErrorSchema = responseObject({
 
 export const pagesPageSchema = cursorPageSchema(pageSummarySchema).extend({
   root_errors: z.array(rootErrorSchema),
+  url_list: crawlUrlListSchema.optional(),
 });
 
 export const latestCrawlPagesPageSchema = pagesPageSchema.extend({
@@ -134,6 +136,8 @@ const internalLinksSchema = responseObject({
   authority_scope: z.literal('observed_crawl'),
   observed_crawl_incomplete: z.boolean(),
   anchor_diagnostics: z.array(anchorDiagnosticSchema),
+  anchor_diagnostic_counts: z.record(z.string(), z.number().int()).optional(),
+  anchor_diagnostics_truncated: z.boolean().optional(),
   top_inbound: z.array(linkNeighbourSchema),
   top_outbound: z.array(linkNeighbourSchema),
   formula_version: z.string(),

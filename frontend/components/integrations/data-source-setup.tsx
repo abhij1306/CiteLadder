@@ -14,7 +14,8 @@ import {
 } from '@/components/settings/grant-model';
 import { Button } from '@/components/ui/button';
 import { ClampText } from '@/components/ui/clamp-text';
-import { Icon } from '@/components/ui/icon';
+import { Icon, LineMark } from '@/components/ui/icon';
+import { FAMILY_ICON } from '@/components/settings/integration-row-parts';
 import { Inline, Stack } from '@/components/ui/layout';
 import { Text } from '@/components/ui/typography';
 import {
@@ -41,7 +42,13 @@ import {
   type ClaimAutoOpen,
 } from './source-buttons';
 
-import { oauthErrorMessage, useDataSources, type SourceStep } from './data-sources';
+import { StaleNotice } from '@/components/ui/retained-read';
+import {
+  oauthErrorMessage,
+  SOURCE_STEP_LABELS,
+  useDataSources,
+  type SourceStep,
+} from './data-sources';
 import { Notice } from '@/components/ui/notice';
 import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { StateBlock } from '@/components/ui/state-block';
@@ -95,13 +102,13 @@ function setupRows(
 }
 
 function RowFrame({
-  Icon: glyph,
+  family,
   title,
   status,
   action,
   children,
 }: Readonly<{
-  Icon: IconGlyph;
+  family: GrantFamily;
   title: string;
   status: ReactNode;
   action?: ReactNode;
@@ -111,7 +118,7 @@ function RowFrame({
     <Stack as="li" gap="compact">
       <Inline gap="compact" stackBelowDesktop>
         <Inline gap="compact" align="start" box="fill">
-          <Icon icon={glyph} tone="ink-2" />
+          <LineMark>{FAMILY_ICON[family]}</LineMark>
           <div className="min-w-0">
             <Text as="div" variant="body" wrap="truncate">
               {title}
@@ -164,9 +171,9 @@ function ConnectRow({
 }>) {
   return (
     <RowFrame
-      Icon={PROVIDER_META[providers[0]].Icon}
+      family={family}
       title={joinProviderLabels(providers)}
-      status={required ? 'Not connected' : 'Optional'}
+      status={required ? SOURCE_STEP_LABELS.connect : 'Optional'}
       action={
         canManage ? (
           <ConnectButton
@@ -204,7 +211,7 @@ function SourceRow({
   if (step.kind === 'reconnect')
     return (
       <RowFrame
-        Icon={source.Icon}
+        family={family}
         title={source.label}
         status={`${familyName} needs your consent again. Imported data is kept.`}
         action={
@@ -217,7 +224,7 @@ function SourceRow({
   if (step.kind === 'ready')
     return (
       <RowFrame
-        Icon={source.Icon}
+        family={family}
         title={source.label}
         status={
           <Inline as="span" gap="meta">
@@ -237,10 +244,10 @@ function SourceRow({
         }
       />
     );
-  const status = 'Connected';
+  const status = SOURCE_STEP_LABELS.choose;
   if (!canManage)
     return (
-      <RowFrame Icon={source.Icon} title={source.label} status={status}>
+      <RowFrame family={family} title={source.label} status={status}>
         <Text as="p" variant="caption">
           {CONNECT_ADMIN_ONLY}
         </Text>
@@ -248,7 +255,7 @@ function SourceRow({
     );
   return (
     <RowFrame
-      Icon={source.Icon}
+      family={family}
       title={source.label}
       status={status}
       action={<ChooseProperty connection={step.connection} claimAutoOpen={claimAutoOpen} />}
@@ -272,6 +279,10 @@ function unconnectedFamilies({
     leads.push(row.providers[0]);
   }
   return leads;
+}
+
+function StaleSources({ sources }: Readonly<{ sources: ReturnType<typeof useDataSources> }>) {
+  return sources.stale && <StaleNotice read={sources.stale} subject="your data sources" />;
 }
 
 function UnconnectedState({
@@ -355,12 +366,15 @@ export function DataSourceSetup({
   const families = unconnectedFamilies({ sources, oauth, rows });
   if (unconnected && families)
     return (
-      <UnconnectedState
-        {...unconnected}
-        families={families}
-        canManage={canManage}
-        startConnect={startConnect}
-      />
+      <>
+        <StaleSources sources={sources} />
+        <UnconnectedState
+          {...unconnected}
+          families={families}
+          canManage={canManage}
+          startConnect={startConnect}
+        />
+      </>
     );
   return (
     <SetupCard
@@ -403,6 +417,7 @@ function SetupCard({
         </SectionTitle>
       </SectionHeader>
       <SourceOAuthNotice oauth={oauth} />
+      {sources.error ? null : <StaleSources sources={sources} />}
       {sources.error ? (
         <Notice
           kind="read"

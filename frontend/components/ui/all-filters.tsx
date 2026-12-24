@@ -9,6 +9,7 @@ type FilterOption<T extends string = string> = Readonly<{
   value: T;
   label: string;
   mark?: ReactNode;
+  markKey?: string;
   detail?: string;
 }>;
 
@@ -29,15 +30,19 @@ export type FilterPages = Readonly<{
 type FilterBase = Readonly<{
   id: string;
   label: string;
+  named?: boolean;
   valueLabel: string;
   isDefault: boolean;
   defaultLabel: string;
+  valueLabels?: readonly string[];
   reset: () => void;
   icon?: FilterIcon;
   inFilters?: boolean;
   windowLabel?: string;
   disabled?: boolean;
 }>;
+
+export type MeasuredEngines = readonly string[] | 'loading' | null;
 
 export type FilterDefinition = FilterBase &
   (
@@ -46,6 +51,7 @@ export type FilterDefinition = FilterBase &
         value: string;
         defaultValue: string;
         groups: readonly FilterOptionGroup[];
+        measured?: MeasuredEngines;
         onChange: (value: string) => void;
         searchable?: boolean;
         pages?: FilterPages;
@@ -58,9 +64,11 @@ export type ChoiceFilter = Extract<FilterDefinition, { kind: 'choice' }>;
 export function choiceFilter<T extends string>({
   id,
   label,
+  named,
   value,
   defaultValue,
   groups,
+  measured,
   onChange,
   searchable,
   pages,
@@ -71,9 +79,11 @@ export function choiceFilter<T extends string>({
 }: Readonly<{
   id: string;
   label: string;
+  named?: boolean;
   value: T;
   defaultValue: T;
   groups: readonly FilterOptionGroup<T>[];
+  measured?: MeasuredEngines;
   onChange: (value: T) => void;
   searchable?: boolean;
   pages?: FilterPages;
@@ -88,6 +98,7 @@ export function choiceFilter<T extends string>({
     kind: 'choice',
     id,
     label,
+    named,
     value,
     defaultValue,
     valueLabel: valueLabel ?? labelOf(value),
@@ -98,6 +109,7 @@ export function choiceFilter<T extends string>({
     windowLabel,
     disabled,
     groups,
+    measured,
     searchable,
     pages,
     onChange: (raw) => {
@@ -137,6 +149,7 @@ export function singleFilter({
   allLabel,
   value,
   options,
+  measured,
   onChange,
   icon,
 }: Readonly<{
@@ -145,6 +158,7 @@ export function singleFilter({
   allLabel: string;
   value: string | null;
   options: readonly FilterOption<string>[];
+  measured?: MeasuredEngines;
   onChange: (value: string | null) => void;
   icon?: FilterIcon;
 }>): FilterDefinition {
@@ -155,6 +169,7 @@ export function singleFilter({
     value: value ?? EVERY,
     defaultValue: EVERY,
     groups: [{ options: [{ value: EVERY, label: allLabel }, ...options] }],
+    measured,
     onChange: (next) => onChange(next === EVERY ? null : next),
   });
 }
@@ -187,6 +202,7 @@ export function manyFilter<T extends string>({
     valueLabel: picked.length > 1 ? `${picked.length} selected` : (only?.label ?? allLabel),
     isDefault: picked.length === 0,
     defaultLabel: allLabel,
+    valueLabels: [allLabel, ...options.map((option) => option.label), `${options.length} selected`],
     reset: () => onChange([]),
     content: options.map((option) => (
       <MenuCheckboxItem

@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 
@@ -152,11 +153,12 @@ export function IntegrationSettings() {
   if (!workspaceId)
     return <StateBlock kind="loading" label="Loading your workspace…" shape={{ kind: 'list' }} />;
 
-  const settled = !connectionsQuery.isLoading && !connectionsQuery.isError;
+  const settled = !connectionsQuery.isLoading && !isUnread(connectionsQuery);
   return (
     <>
       <CallbackNotice notice={notice} />
-      {connectionsQuery.isError ? (
+      <StaleNotice read={connectionsQuery} subject="integrations" />
+      {isUnread(connectionsQuery) ? (
         <StateBlock
           kind="error"
           title="Couldn't load integrations"
@@ -171,7 +173,7 @@ export function IntegrationSettings() {
         <CrawlLogConnections
           open={crawl.open}
           onOpenChange={crawl.setOpen}
-          table={({ rows, extras }) => (
+          renderTable={({ rows, extras }) => (
             <Connected
               grants={familyGrants}
               stores={all.filter(

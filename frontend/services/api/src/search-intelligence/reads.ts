@@ -17,7 +17,7 @@ import { parseUuid } from '../http/uuid.ts';
 import { policy } from '../config.ts';
 import { preferencesBody } from '../routes/search-intelligence-contracts.ts';
 import { competitorTarget, ownedTargets, searchMarket } from './targets.ts';
-import { datasetView, rowView, runView } from './views.ts';
+import { datasetOverviewColumns, datasetView, rowView, runView } from './views.ts';
 import { backlinkFigures } from './backlink-figures.ts';
 import { isNonEmpty, lastOf, onlyOf } from '../lists.ts';
 import { surfaceMarkets } from '../search-surfaces/locations.ts';
@@ -39,11 +39,12 @@ function latestDatasets(db: Database, scope: Scope) {
     'comparison_origin',
     'location_code',
     'language_code',
-    'provider_filters',
+    sql`case when dataset_kind = 'citation_matches' then provider_filters -> 'research_scope'
+      else provider_filters end`,
   ] as const;
   let newestFirst = scope.workspace
     .selectFrom(db, 'search_intelligence_datasets')
-    .selectAll()
+    .select(datasetOverviewColumns)
     .distinctOn([...identity])
     .where('project_id', '=', scope.projectId)
     .where('status', '=', PUBLISHED);
@@ -145,34 +146,61 @@ export async function readiness(
   };
 }
 
+function runsWithinPageLimit(sizes: { planned_calls: number }[]) {
+  let requests = 0;
+  const over = sizes.findIndex((run) => (requests += run.planned_calls) > si.run_page_max_requests);
+  return over === -1 ? sizes.length : Math.max(over, 1);
+}
+
 export async function listRuns(
   db: Database,
   scope: Scope,
-  page: { offset: number; limit: number; awaitingConfirmation: boolean },
+  page: { offset: number; limit: number },
 ) {
-  let query = scope.workspace
+  const runs = scope.workspace
     .selectFrom(db, 'search_intelligence_runs')
-    .selectAll()
-    .where('project_id', '=', scope.projectId);
-  if (!page.awaitingConfirmation) query = query.where('confirmed_at', 'is not', null);
-  const runs = await query
+    .where('project_id', '=', scope.projectId)
+    .where('confirmed_at', 'is not', null)
+    .orderBy('created_at', 'desc')
+    .orderBy('id', 'desc');
+  const sizes = await runs
+    .select(['id', 'planned_calls'])
+    .offset(page.offset)
+    .limit(page.limit)
+    .execute();
+  if (sizes.length === 0) return [];
+  const fits = runsWithinPageLimit(sizes);
+  if (fits < sizes.length)
+    throw new ApiError(
+      422,
+      `These ${sizes.length} runs list more than ${si.run_page_max_requests} requests, the most one page can list. Ask again with limit=${fits}.`,
+    );
+  const ids = sizes.map((run) => run.id);
+  return (await runs.selectAll().where('id', 'in', ids).execute()).map(runView);
+}
+
+export function runSummaries(db: Database, scope: Scope, page: { offset: number; limit: number }) {
+  return scope.workspace
+    .selectFrom(db, 'search_intelligence_runs')
+    .select([
+      'id',
+      'status',
+      'action',
+      'planned_calls',
+      'completed_calls',
+      'error_code',
+      'expires_at',
+      'confirmed_at',
+      'cancelled_at',
+      'completed_at',
+      'created_at',
+    ])
+    .where('project_id', '=', scope.projectId)
     .orderBy('created_at', 'desc')
     .orderBy('id', 'desc')
     .offset(page.offset)
     .limit(page.limit)
     .execute();
-  return runs.map(runView);
-}
-
-export async function getRun(db: Database, scope: Scope, runId: string) {
-  const run = await scope.workspace
-    .selectFrom(db, 'search_intelligence_runs')
-    .selectAll()
-    .where('project_id', '=', scope.projectId)
-    .where('id', '=', runId)
-    .executeTakeFirst();
-  if (run === undefined) throw notFound('Run');
-  return runView(run);
 }
 
 export type RowPageRequest = {

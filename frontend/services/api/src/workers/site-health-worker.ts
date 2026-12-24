@@ -31,6 +31,7 @@ import {
   reconcileOverdue,
   reconcileStalled,
 } from '../site-health/lifecycle.ts';
+import { pruneSupersededUrlLists } from '../site-health/url-list-prune.ts';
 import { crawlCadences, type CrawlCadences } from '../site-health/refresh-cadence.ts';
 import { authorizeAcquisition } from '../web-evidence/acquisition.ts';
 import { urlMap, type MapSite } from '../web-evidence/url-map.ts';
@@ -46,6 +47,45 @@ const WORK: Readonly<Record<string, SiteTaskWork>> = {
   architecture: { kind: 'acquire', run: runArchitecture },
 };
 const logger = getLogger('app.workers.site_health_worker');
+
+const exceptWorkspaces =
+  (workspaceIds: readonly string[]): ClaimFilter =>
+  (column) =>
+    sql<boolean>`${column('workspace_id')} not in (${sql.join(workspaceIds)})`;
+
+class WorkspaceSlots {
+  readonly #held = new Map<string, number>();
+  readonly #share: number;
+  constructor(share: number) {
+    this.#share = share;
+  }
+  #of(workspaceId: string) {
+    return this.#held.get(workspaceId) ?? 0;
+  }
+  take(workspaceId: string) {
+    this.#held.set(workspaceId, this.#of(workspaceId) + 1);
+  }
+  free(workspaceId: string) {
+    const held = this.#of(workspaceId) - 1;
+    if (held > 0) this.#held.set(workspaceId, held);
+    else this.#held.delete(workspaceId);
+  }
+  full() {
+    return [...this.#held].flatMap(([id, held]) => (held >= this.#share ? [id] : []));
+  }
+  next(buffer: { task: SiteTask; at: number }[]) {
+    let chosen = -1;
+    let fewest = this.#share;
+    for (const [index, { task }] of buffer.entries()) {
+      const held = this.#of(task.workspace_id);
+      if (held >= fewest) continue;
+      chosen = index;
+      fewest = held;
+    }
+    return chosen < 0 ? undefined : buffer.splice(chosen, 1)[0];
+  }
+}
+
 export class SiteHealthWorker {
   readonly db: Database;
   readonly owner: string;
@@ -60,10 +100,12 @@ export class SiteHealthWorker {
   readonly #suspects?: Suspects;
   readonly #cadence: CrawlCadences;
   readonly #upkeeps: boolean;
-  #upkeep: Promise<number> | null = null;
+  #upkeep: Promise<void> | null = null;
+  #reclaimedSinceClaim = 0;
   readonly #upkeepFailures: unknown[] = [];
   #nextRecovery = 0;
   #nextMaintenance = 0;
+  #nextUrlListPrune = 0;
   readonly #reconciles = new Map<string, Promise<void>>();
   readonly #pagesRunning = new Map<string, number>();
   constructor(
@@ -114,7 +156,7 @@ export class SiteHealthWorker {
   }
   async runOnce(limit = this.settings.concurrency, canAdmit: () => boolean = () => true) {
     return this.#withUpkeep(async () =>
-      canAdmit() ? this.#claimAndExecute(limit, { refillWhile: () => false }) : 0,
+      canAdmit() ? this.#claimAndExecute(limit, { refillWhile: () => false, share: limit }) : 0,
     );
   }
   async drain(
@@ -128,8 +170,12 @@ export class SiteHealthWorker {
   }
   async #claimAndExecute(
     limit: number,
-    options: { refillWhile: () => boolean; peersDue?: PeersDue },
+    options: { refillWhile: () => boolean; peersDue?: PeersDue; share?: number },
   ) {
+    const share = options.share ?? (this.taskScope ? limit : Math.max(1, limit - 1));
+    const slots = new WorkspaceSlots(share);
+    let othersCheckedAt = -Infinity;
+    let isDry = false;
     const windowMs = this.settings.claimWindow * 1000;
     let windowEnd = performance.now() + windowMs;
     const refill = async () => {
@@ -142,31 +188,42 @@ export class SiteHealthWorker {
     const inFlight = new Set<Promise<void>>();
     const failures: unknown[] = [];
     const buffer: { task: SiteTask; at: number }[] = [];
-    const { lease, heartbeat } = this.settings;
+    const { lease, heartbeat, poll } = this.settings;
+    const pollMs = Math.max(50, poll * 1000);
     const freshMs = Math.max(lease - 2 * heartbeat, heartbeat) * 1000;
     let started = 0;
     const start = (task: SiteTask) => {
       started++;
+      slots.take(task.workspace_id);
       const running: Promise<void> = this.#settle(task)
         .then(() => undefined)
         .catch((error: unknown) => {
           failures.push(error);
         })
-        .finally(() => inFlight.delete(running));
+        .finally(() => {
+          inFlight.delete(running);
+          slots.free(task.workspace_id);
+        });
       inFlight.add(running);
     };
     const fill = async () => {
       const batch = options.refillWhile() ? 2 * limit : limit;
+      const room = limit - inFlight.size;
+      const full = slots.full();
+      if (full.length && performance.now() - othersCheckedAt < pollMs - 1) return false;
+      if (full.length) othersCheckedAt = performance.now();
       try {
+        if (isDry && !full.length && !(await this.#hasDueWork())) return false;
         const tasks = await this.queue.claim({
           owner: this.owner,
           kinds: policy.site_health.ts_owned_task_kinds,
-          limit: batch - inFlight.size,
-          where: this.#where,
+          limit: Math.max(room, batch - inFlight.size - buffer.length),
+          where: full.length ? exceptWorkspaces(full) : this.#where,
           suspects: this.#suspects,
         });
         const at = performance.now();
         buffer.push(...tasks.map((task) => ({ task, at })));
+        isDry = !tasks.length;
         return tasks.length > 0;
       } catch (error) {
         failures.push(error);
@@ -188,24 +245,29 @@ export class SiteHealthWorker {
     const claim = async () => {
       const stale = aged();
       while (inFlight.size < limit) {
-        const next = buffer.shift() ?? ((await fill()) ? buffer.shift() : undefined);
+        const next = slots.next(buffer) ?? ((await fill()) ? slots.next(buffer) : undefined);
         if (!next) break;
         start(next.task);
       }
       await handBack(stale);
     };
-    const settledOrAged = async () => {
+    const settledOrDue = async () => {
       const oldest = buffer[0];
-      if (!oldest) {
+      const polls = options.refillWhile() && !this.signal?.aborted && inFlight.size < limit;
+      const waitMs = Math.min(
+        oldest ? Math.max(0, oldest.at + freshMs - performance.now()) : Infinity,
+        polls ? pollMs : Infinity,
+      );
+      if (waitMs === Infinity) {
         await Promise.race(inFlight);
         return;
       }
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const ageing = new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, Math.max(0, oldest.at + freshMs - performance.now()));
+      const due = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, waitMs);
       });
       try {
-        await Promise.race([...inFlight, ageing]);
+        await Promise.race([...inFlight, due]);
       } finally {
         clearTimeout(timer);
       }
@@ -213,7 +275,7 @@ export class SiteHealthWorker {
     try {
       await claim();
       while (inFlight.size) {
-        await settledOrAged(); // NOSONAR
+        await settledOrDue(); // NOSONAR
         if (failures.length) {
           await handBack(buffer.splice(0)); // NOSONAR
           continue;
@@ -238,6 +300,10 @@ export class SiteHealthWorker {
       logger.exception('site health peer probe failed', error);
       return true;
     }
+  }
+  async #hasDueWork() {
+    const due = await this.nextDue();
+    return due !== null && due.getTime() <= Date.now();
   }
   nextDue(): Promise<Date | null> {
     const scope = this.taskScope;
@@ -274,7 +340,6 @@ export class SiteHealthWorker {
     this.#upkeep = this.#runUpkeep()
       .catch((error: unknown) => {
         this.#upkeepFailures.push(error);
-        return 0;
       })
       .finally(() => {
         this.#upkeep = null;
@@ -282,12 +347,12 @@ export class SiteHealthWorker {
   }
   async #upkeepPass() {
     this.#kickUpkeep();
-    return (await this.#upkeep) ?? 0;
+    await this.#upkeep;
+    return this.#reclaimedSinceClaim;
   }
   async #runUpkeep() {
-    const reclaimed = Date.now() >= this.#nextRecovery ? await this.recoverLeases() : 0;
+    if (Date.now() >= this.#nextRecovery) await this.recoverLeases();
     if (Date.now() >= this.#nextMaintenance) await this.#maintain();
-    return reclaimed;
   }
   async recoverLeases() {
     const result = await recoverExpiredLeases(
@@ -296,6 +361,7 @@ export class SiteHealthWorker {
       new Date(),
       this.taskScope,
     );
+    this.#reclaimedSinceClaim += result.reclaimed;
     this.#nextRecovery =
       result.reclaimed === this.settings.reclaimBatch
         ? 0
@@ -336,9 +402,19 @@ export class SiteHealthWorker {
       await this.#guard('cancelled task prune failed', () =>
         pruneSupersededCancelledTasks(this.db, lifecycle.pruneBatch),
       );
+      if (Date.now() >= this.#nextUrlListPrune)
+        await this.#guard('superseded URL list prune failed', () => this.#pruneUrlLists());
     } finally {
       this.#nextMaintenance = Date.now() + Math.max(50, this.settings.backstopInterval * 1000);
     }
+  }
+  async #pruneUrlLists() {
+    const settings = this.settings.urlListPrune;
+    const { pending } = await pruneSupersededUrlLists(this.db, {
+      settings,
+      canContinue: () => this.signal?.aborted !== true,
+    });
+    if (!pending) this.#nextUrlListPrune = Date.now() + settings.idleSeconds * 1000;
   }
   async #guard(message: string, body: () => Promise<unknown>) {
     try {
@@ -355,6 +431,7 @@ export class SiteHealthWorker {
     return this.#withUpkeep(async () => {
       let total = 0;
       while (admit()) {
+        this.#reclaimedSinceClaim = 0;
         const count = await this.#claimAndExecute(this.settings.concurrency, {
           refillWhile: admit,
         });

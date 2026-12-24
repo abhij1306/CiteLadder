@@ -1,3 +1,4 @@
+import { isUnread } from '@/components/ui/retained-read';
 import { useQuery } from '@tanstack/react-query';
 
 import { Absence } from '@/components/ui/absence';
@@ -44,7 +45,7 @@ export function BackfillHistory({
 }: Readonly<{ workspaceId: string; connectionId: string }>) {
   const progressQuery = useBackfillProgressQuery(workspaceId, connectionId);
   const progress = progressQuery.data;
-  if (progressQuery.isError) return <Absence state="unavailable" />;
+  if (isUnread(progressQuery)) return <Absence state="unavailable" />;
   if (!progress) return <Skeleton lines={1} label="Loading history…" />;
   if (progress.state === 'not_started') return <Text variant="description">Not started</Text>;
   return <span className="truncate">{progressLabel(progress)}</span>;

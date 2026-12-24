@@ -1,3 +1,4 @@
+import { ACTION_STATUS_ANY } from '@citeladder/contracts/action-status';
 import {
   actionGoalSchema,
   actionGroupingSchema,
@@ -67,11 +68,7 @@ export async function actionTree(db: Database, scope: Scope, raw: TreeFilters) {
   const key = groupKeySql(groupBy);
   const priority = sql<number>`coalesce(actions.priority_score, -1)`;
   const [statuses, counts, open, blocking, rows] = await Promise.all([
-    db
-      .selectFrom('actions')
-      .where('workspace_id', '=', scope.workspaceId)
-      .where('project_id', '=', scope.projectId)
-      .where(LISTED_ACTION)
+    matchingActions(db, scope, { ...rest, grouping: null, status: ACTION_STATUS_ANY })
       .select(['effective_status as status', sql<number>`count(*)::int`.as('count')])
       .groupBy('effective_status')
       .execute(),

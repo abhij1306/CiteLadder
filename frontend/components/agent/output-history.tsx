@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -11,7 +12,7 @@ import { Text } from '@/components/ui/typography';
 import { diffLines } from '@/lib/agent/diff';
 import { agentWriteFailure } from '@/lib/agent/errors';
 import { agentMutations, agentQueries, type AgentRevision } from '@/lib/api/agent';
-import { useAgentLinkHosts } from '@/lib/agent/link-hosts';
+import { useAgentTrustedLinks } from '@/lib/agent/trusted-links';
 import { ContentMarkdown } from '@/lib/markdown/markdown';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
@@ -37,7 +38,7 @@ export function OutputHistory({
   const [viewing, setViewing] = useState<View>(null);
   const restore = useMutation(agentMutations.restoreRevision(workspaceId));
 
-  if (query.isError)
+  if (isUnread(query))
     return (
       <Notice
         kind="read"
@@ -54,6 +55,7 @@ export function OutputHistory({
     setViewing((open) => (open?.id === id && open.mode === mode ? null : { id, mode }));
   return (
     <>
+      <StaleNotice read={query} subject="the revision history" />
       {restore.isError ? (
         <Notice kind="mutation" notice={agentWriteFailure(restore.error, 'restore the revision')} />
       ) : null}
@@ -101,7 +103,7 @@ function RevisionRow({
   canRestore: boolean;
   onRestore: () => void;
 }>) {
-  const knownHosts = useAgentLinkHosts(revision.web_sources);
+  const trustedLinks = useAgentTrustedLinks(revision.web_sources);
   return (
     <>
       <Inline wrap>
@@ -139,7 +141,7 @@ function RevisionRow({
           <Text as="h4" variant="label">
             {revision.title}
           </Text>
-          <ContentMarkdown markdown={revision.body} density="compact" knownHosts={knownHosts} />
+          <ContentMarkdown markdown={revision.body} density="compact" trustedLinks={trustedLinks} />
         </Stack>
       ) : null}
       {open === 'compare' && current ? <RevisionDiff before={revision} after={current} /> : null}

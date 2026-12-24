@@ -5,13 +5,14 @@ import { Text } from '@/components/ui/typography';
 import type { LiveTurn } from '@/lib/agent/live-turns';
 import { AGENT_STREAM_REPAINT_MS } from '@/lib/config/agent';
 import { useAdaptiveThrottle } from '@/lib/use-adaptive-throttle';
-import { useAgentLinkHosts } from '@/lib/agent/link-hosts';
+import { useAgentTrustedLinks } from '@/lib/agent/trusted-links';
+import type { TrustedLinks } from '@/lib/markdown/safe-url';
 import { ContentMarkdown } from '@/lib/markdown/markdown';
 import { DraftSheet } from '@/components/ui/draft-sheet';
 
 export function LiveReply({ live: latest }: Readonly<{ live: LiveTurn | undefined }>) {
   const live = useAdaptiveThrottle(latest, AGENT_STREAM_REPAINT_MS);
-  const knownHosts = useAgentLinkHosts();
+  const trustedLinks = useAgentTrustedLinks();
   if (!live) return null;
   const { thinking, reply, document } = live;
   const thought = thinking
@@ -29,11 +30,11 @@ export function LiveReply({ live: latest }: Readonly<{ live: LiveTurn | undefine
       ) : null}
       {reply.map((segment) =>
         segment.text ? (
-          <ReplySegment key={segment.ordinal} text={segment.text} knownHosts={knownHosts} />
+          <ReplySegment key={segment.ordinal} text={segment.text} trustedLinks={trustedLinks} />
         ) : null,
       )}
       {document?.body ? (
-        <LiveDocument title={document.title} body={document.body} knownHosts={knownHosts} />
+        <LiveDocument title={document.title} body={document.body} trustedLinks={trustedLinks} />
       ) : null}
     </>
   );
@@ -41,16 +42,16 @@ export function LiveReply({ live: latest }: Readonly<{ live: LiveTurn | undefine
 
 const ReplySegment = memo(function ReplySegment({
   text,
-  knownHosts,
-}: Readonly<{ text: string; knownHosts: readonly string[] }>) {
-  return <ContentMarkdown markdown={text} density="compact" knownHosts={knownHosts} />;
+  trustedLinks,
+}: Readonly<{ text: string; trustedLinks: TrustedLinks }>) {
+  return <ContentMarkdown markdown={text} density="compact" trustedLinks={trustedLinks} />;
 });
 
 const LiveDocument = memo(function LiveDocument({
   title,
   body,
-  knownHosts,
-}: Readonly<{ title: string | null; body: string; knownHosts: readonly string[] }>) {
+  trustedLinks,
+}: Readonly<{ title: string | null; body: string; trustedLinks: TrustedLinks }>) {
   return (
     <section aria-label={title ? `Writing ${title}` : 'Writing the document'} className="min-w-0">
       <DraftSheet as="div" state="draft" marker="Draft · writing">
@@ -59,7 +60,7 @@ const LiveDocument = memo(function LiveDocument({
             {title}
           </Text>
         ) : null}
-        <ContentMarkdown markdown={body} knownHosts={knownHosts} />
+        <ContentMarkdown markdown={body} trustedLinks={trustedLinks} />
       </DraftSheet>
     </section>
   );

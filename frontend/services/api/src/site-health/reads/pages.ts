@@ -10,6 +10,7 @@ import type { Database } from '../../db/database.ts';
 import { record, strings } from '../../db/json.ts';
 import { WorkspaceScope } from '../../db/workspace-scope.ts';
 import { notFound } from '../../errors.ts';
+import { anchorDiagnosticsSql, readDiagnostics } from './anchor-diagnostics.ts';
 import { loadCrawl, rootFailure, type Crawl } from './crawl.ts';
 import { pageFilterFingerprint, type PageRowFilters } from './page-filters.ts';
 import {
@@ -17,10 +18,10 @@ import {
   pageCursor,
   pageRows,
   pageWindow,
-  shownIssueFilter,
   type PageRow,
   type PageSort,
 } from './page-rows.ts';
+import { shownIssueFilter } from './shown-issues.ts';
 import {
   issueGroupId,
   issueOccurrence,
@@ -30,6 +31,7 @@ import {
   type IssueRow,
 } from './rules.ts';
 import { hash } from '../../crypto-text.ts';
+import { crawlUrlList } from '../url-list.ts';
 import { readFactsOnce } from '../facts-sql.ts';
 
 type Paging = { limit: number; cursor: string | null };
@@ -92,8 +94,15 @@ export async function inventory(
   paging: Paging,
 ) {
   const crawl = await loadCrawl(db, workspaceId, crawlId);
-  const { items, next } = await window(db, crawl, 'inventory', filters, 'url', paging);
-  return inventoryPageSchema.parse({ items: items.map(inventoryRow), next_cursor: next });
+  const [{ items, next }, urlList] = await Promise.all([
+    window(db, crawl, 'inventory', filters, 'url', paging),
+    crawlUrlList(db, crawl),
+  ]);
+  return inventoryPageSchema.parse({
+    items: items.map(inventoryRow),
+    next_cursor: next,
+    url_list: urlList,
+  });
 }
 
 export async function pages(
@@ -105,14 +114,16 @@ export async function pages(
   paging: Paging,
 ) {
   const crawl = await loadCrawl(db, workspaceId, crawlId);
-  const [{ items, next }, root] = await Promise.all([
+  const [{ items, next }, root, urlList] = await Promise.all([
     window(db, crawl, 'pages', filters, sort, paging),
     rootFailure(db, crawl),
+    crawlUrlList(db, crawl),
   ]);
   return pagesPageSchema.parse({
     items: items.map(pageSummary),
     next_cursor: next,
     root_errors: root.errors,
+    url_list: urlList,
   });
 }
 
@@ -211,7 +222,20 @@ export async function pageDetail(
     pageRows(db, crawl, { filters: { siteUrlId }, sort: 'url', limit: 1 }),
     workspace
       .selectFrom(db, 'site_page_link_metrics')
-      .selectAll()
+      .select([
+        'inbound_count',
+        'outbound_count',
+        'main_content_inbound_count',
+        'main_content_outbound_count',
+        'nofollow_inbound_count',
+        'source_page_count',
+        'authority_share',
+        'authority_rank',
+        'top_inbound',
+        'top_outbound',
+        'formula_version',
+      ])
+      .select(anchorDiagnosticsSql(1).as('diagnostics'))
       .where('project_id', '=', crawl.project_id)
       .where('crawl_id', '=', crawl.id)
       .where('site_url_id', '=', siteUrlId)
@@ -222,6 +246,7 @@ export async function pageDetail(
       .executeTakeFirst(),
   ]);
   if (row === undefined) throw notFound('Site URL');
+  const diagnostics = metric && readDiagnostics(metric.diagnostics);
   const analysisId = row.analysis_id;
   const [analysis, issues, evaluations] = await Promise.all([
     analysisId === null
@@ -303,7 +328,9 @@ export async function pageDetail(
           authority_rank: metric.authority_rank,
           authority_scope: 'observed_crawl',
           observed_crawl_incomplete: crawl.sample_mode || !crawl.inventory_complete,
-          anchor_diagnostics: metric.anchor_diagnostics ?? [],
+          anchor_diagnostics: diagnostics?.rows ?? [],
+          anchor_diagnostic_counts: diagnostics?.counts,
+          anchor_diagnostics_truncated: diagnostics?.truncated,
           top_inbound: metric.top_inbound ?? [],
           top_outbound: metric.top_outbound ?? [],
           formula_version: metric.formula_version,

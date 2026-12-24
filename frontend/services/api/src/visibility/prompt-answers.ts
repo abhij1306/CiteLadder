@@ -4,6 +4,7 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 
 import { policy } from '../config.ts';
+import { hidesSources } from '../analysis/unresolved-sources.ts';
 import type { Database } from '../db/database.ts';
 import { storedInstant, timestamptz, utcTextOf, wireUtc, wireUtcOf } from '../db/timestamps.ts';
 import type { ParsedDatetime } from '../http/datetimes.ts';
@@ -82,6 +83,7 @@ export async function getPromptAnswers(
       'ra.brand_mentioned',
       'ra.avg_position',
       'ra.owned_domain_cited',
+      hidesSources('ra.id').as('sources_unresolved'),
       'ra.search_used',
       'ra.fanout_state',
       'ra.answer_format_state',
@@ -89,15 +91,15 @@ export async function getPromptAnswers(
       'ra.in_text_link_count',
       'ra.first_named_kind',
       'ra.first_named_name',
-      utcTextOf(sql.ref('a.completed_at')).as('run_at'),
+      utcTextOf(sql.ref('a.created_at')).as('run_at'),
     ])
-    .orderBy('a.completed_at', 'desc')
+    .orderBy('a.created_at', 'desc')
     .orderBy('ra.task_id', 'desc')
     .limit(query.limit + 1);
   if (query.cursor) {
     const [at, id] = cursorPosition(query.cursor, fingerprint);
     rows = rows.where(
-      sql<boolean>`(a.completed_at, ra.task_id) < (${storedInstant(at)}, ${id}::uuid)`,
+      sql<boolean>`(a.created_at, ra.task_id) < (${storedInstant(at)}, ${id}::uuid)`,
     );
   }
   const found = await rows.execute();
@@ -121,6 +123,7 @@ export async function getPromptAnswers(
       position:
         row.brand_mentioned && row.avg_position !== null ? Math.round(row.avg_position) : null,
       cited: row.owned_domain_cited,
+      sources_unresolved: !row.owned_domain_cited && row.sources_unresolved,
       search: searchOf(row),
       answer_formats: storedAnswerFormats(row),
     })),
@@ -163,6 +166,7 @@ function matchingAnswers(db: Database, scope: RunScope, query: PromptAnswersQuer
     answers = answers.where('a.completed_at', '>=', timestamptz(query.fromAt));
   if (query.toAt !== null) answers = answers.where('a.completed_at', '<=', timestamptz(query.toAt));
   if (query.cited !== null) answers = answers.where('ra.owned_domain_cited', '=', query.cited);
+  if (query.cited === false) answers = answers.where(({ not }) => not(hidesSources('ra.id')));
   if (query.search !== null) answers = answers.where(SEARCH_FILTER[query.search]);
   if (query.brand !== null) {
     const key = identityKey(query.brand);

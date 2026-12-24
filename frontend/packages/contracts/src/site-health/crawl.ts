@@ -208,6 +208,20 @@ export const crawlRobotsChoiceSchema = responseObject({
 });
 export type CrawlRobotsChoice = z.infer<typeof crawlRobotsChoiceSchema>;
 
+export const crawlUrlListSchema = z.discriminatedUnion('kind', [
+  responseObject({ kind: z.literal('kept') }),
+  responseObject({
+    kind: z.literal('capped'),
+    found: z.number().int().nonnegative().nullable(),
+    kept: z.number().int().nonnegative(),
+  }),
+  responseObject({
+    kind: z.literal('removed'),
+    found: z.number().int().nonnegative().nullable(),
+  }),
+]);
+export type CrawlUrlList = z.infer<typeof crawlUrlListSchema>;
+
 export const siteCrawlSchema = responseObject({
   id: uuid(),
   workspace_id: uuid(),
@@ -232,9 +246,17 @@ export const siteCrawlSchema = responseObject({
   discovery_requested_count: z.number().int(),
   analysis_requested_count: z.number().int(),
   counters: crawlCountersSchema,
+  url_list: crawlUrlListSchema.optional(),
   discovered_count: z.number().int().nullable().optional(),
   total_url_count: z.number().int().nullable(),
   has_more_site_urls: z.boolean().nullable().optional(),
+  allowance_cut: z
+    .object({
+      page_limit: z.number().int().positive(),
+      tracked_pages: z.number().int().positive().nullable(),
+    })
+    .nullable()
+    .optional(),
   score_summary: siteScoreSummarySchema.nullable(),
   // REQUIRED key (the backend response model always serializes it); null
   // on healthy/partial crawls and on list projections.

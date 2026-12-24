@@ -22,7 +22,6 @@ export function SearchableSelect({
   value,
   options,
   placeholder,
-  disabled,
   onBlur,
   onSearchChange,
   onChange,
@@ -36,7 +35,6 @@ export function SearchableSelect({
     value: string;
     options: readonly SearchableSelectOption[];
     placeholder?: string;
-    disabled?: boolean;
     onBlur?: () => void;
     onSearchChange?: (query: string) => void;
     onChange: (value: string) => void;
@@ -110,7 +108,6 @@ export function SearchableSelect({
             aria-required={ariaRequired}
             autoComplete="off"
             value={text}
-            disabled={disabled}
             placeholder={placeholder}
             room={renderLeading && selected ? 'both' : 'end'}
             onFocus={() => {

@@ -56,6 +56,12 @@ export function ReferralComparison({ data }: Readonly<{ data: AiReferrals }>) {
     </DataTable>
   );
 }
+function listedPages({ landing_page_count: total, landing_pages: { length } }: AiReferrals) {
+  if (total === undefined) return ' · Total landing pages: unknown';
+  if (total <= length) return null;
+  return ` · Showing the ${formatCount(length)} with the most sessions of ${formatCount(total)}`;
+}
+
 export function ReferralLandingPages({ data }: Readonly<{ data: AiReferrals }>) {
   return (
     <DataTable
@@ -67,6 +73,7 @@ export function ReferralLandingPages({ data }: Readonly<{ data: AiReferrals }>) 
           {data.unattributed_landing === null
             ? 'Unidentified landing pages: unavailable'
             : `${formatCount(data.unattributed_landing)} sessions with an unidentified landing page`}
+          {listedPages(data)}
         </>
       }
       columns={landingColumns(data.currency_code)}

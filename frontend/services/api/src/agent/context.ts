@@ -33,6 +33,14 @@ const approvedRefSchema = z.strictObject({
 });
 export type ApprovedRef = z.infer<typeof approvedRefSchema>;
 
+const startedWriteSchema = z.object({
+  attempt: z.number().int(),
+  ordinal: z.number().int(),
+  call_id: z.string(),
+  tool: z.string(),
+});
+export type StartedWrite = z.infer<typeof startedWriteSchema>;
+
 export const manifestSchema = z.object({
   version: z.string(),
   refs: z.record(z.string(), z.json()),
@@ -43,6 +51,7 @@ export const manifestSchema = z.object({
   prompt_summary: z.record(z.string(), z.json()).optional(),
   workflow: z.object({ id: z.string(), format_id: z.string().nullable() }).optional(),
   approved: approvedRefSchema.optional(),
+  started_writes: z.array(startedWriteSchema).optional(),
 });
 export type Manifest = z.infer<typeof manifestSchema>;
 export type ContextPackage = Manifest['package'];

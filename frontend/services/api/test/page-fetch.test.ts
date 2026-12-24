@@ -14,8 +14,10 @@ import { readChat } from '../src/agent/reads.ts';
 import type { AdmittedModel } from '../src/agent/store.ts';
 import { pageFetchTask, fetchPage } from '../src/page-documents/fetch-task.ts';
 import { PAGE_FETCH_KIND } from '../src/page-documents/keys.ts';
+import { readPageDocument } from '../src/page-documents/markdown.ts';
 import { fetchedPageContext } from '../src/page-documents/reads.ts';
 import type { WebsiteFetcher } from '../src/safe-fetch.ts';
+import { MarkupLimitError } from '../src/web-evidence/html.ts';
 import { drainWorkspace } from './analytics-drain.ts';
 import { recordedSite, SiteFixtures, storedFacts, type Served } from './site-health-fixtures.ts';
 import { testDatabase } from './support.ts';
@@ -117,6 +119,75 @@ describe('reading a fetched page', () => {
         meta_description: 'Plans and prices for five CRMs.',
         json_ld: '{"@type":"Article","headline":"CRM pricing"}',
       },
+    });
+  });
+
+  it('stops before a long page address repeated in its links outgrows the reader', () => {
+    const page = { finalUrl: `https://example.test/${'p'.repeat(1000)}/x` };
+    const read = (links: number) => () =>
+      readPageDocument(Buffer.from(`<main>${'<a href="b">b</a> '.repeat(links)}</main>`), page);
+    expect(read(20)()).toMatchObject({ kind: 'document' });
+    expect(read(5000)).toThrow(MarkupLimitError);
+  });
+
+  it('calls a page too long from its text alone', () => {
+    const page = { finalUrl: 'https://example.test/x' };
+    const read = (words: number) =>
+      readPageDocument(Buffer.from(`<main>${'<i>By Jo Doe</i> '.repeat(words)}</main>`), page).kind;
+    expect([read(20), read(5000), read(25_000)]).toEqual(['document', 'too_long', 'too_long']);
+  });
+
+  it('measures only the text a document keeps', () => {
+    const countries = `<select>${'<option>Bosnia and Herzegovina</option>'.repeat(250)}</select>`;
+    const read = (html: string) =>
+      readPageDocument(Buffer.from(`<main>${html}</main>`), { finalUrl: PAGE });
+    expect(read(countries.repeat(40))).toMatchObject({
+      kind: 'document',
+      body: 'Bosnia and Herzegovina'.repeat(40),
+    });
+    expect(read('<p>Bosnia and Herzegovina</p>'.repeat(10_000)).kind).toBe('too_long');
+  });
+
+  it('writes out spanning cells, and calls a page too long when they alone fill a document', () => {
+    const read = (cells: string) =>
+      readPageDocument(
+        Buffer.from(`<main><table><tr>${cells}</tr><tr><td>c</td></tr></table></main>`),
+        {
+          finalUrl: PAGE,
+        },
+      );
+    expect(read('<td colspan="2" rowspan="2">a</td><td>b</td>')).toMatchObject({
+      kind: 'document',
+      body: '|   |   |   |\n| - | - | - |\n| a |   | b |\n|   |   | c |',
+    });
+    expect(read('<td colspan="1000" rowspan="1000">a</td>'.repeat(2)).kind).toBe('document');
+    expect(read('<td colspan="1000" rowspan="1000">a</td>'.repeat(5000)).kind).toBe('too_long');
+  });
+
+  it.each([
+    [
+      'a negative rowspan',
+      `<table><tr>${'<td colspan="1000" rowspan="-1">a</td>'.repeat(20)}</tr></table>`,
+    ],
+    [
+      'a deleted table',
+      `<del><table>${`<tr>${'<td>a</td>'.repeat(20)}</tr>`.repeat(600)}</table></del>`,
+    ],
+  ])('sizes %s as it is written', (_name, table) => {
+    const read = readPageDocument(Buffer.from(`<main><p>Text</p>${table}</main>`), {
+      finalUrl: PAGE,
+    });
+    expect(read.kind).toBe('document');
+  });
+
+  it('reads thousands of adjacent empty links in one pass, and keeps each of them', () => {
+    const read = readPageDocument(
+      Buffer.from(`<main><p>Text</p>${'<a></a>'.repeat(3000)}<ul><li>One</li></ul></main>`),
+      { finalUrl: PAGE },
+    );
+    expect(read).toMatchObject({
+      kind: 'document',
+      body: `Text\n\n${'[]()'.repeat(3000)}\n\n- One`,
     });
   });
 

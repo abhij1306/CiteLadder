@@ -4,7 +4,6 @@ import {
   firstString,
   isEmpty,
   isObject,
-  objects,
   relationshipUrl,
   values,
   type JsonObject,
@@ -47,8 +46,10 @@ export type SchemaProduct = Partial<ProductValues> & {
 export type Resolve = (value: unknown) => unknown;
 export const unresolved: Resolve = (value) => value;
 
-const isReference = (value: JsonObject) =>
-  Object.keys(value).every((key) => key === '@id' || key === '@type');
+const isReference = (value: JsonObject) => {
+  for (const key in value) if (key !== '@id' && key !== '@type') return false;
+  return true;
+};
 const idOf = (value: JsonObject) => (typeof value['@id'] === 'string' ? value['@id'].trim() : '');
 
 export function referenceResolver(nodes: readonly JsonObject[]): Resolve {
@@ -62,10 +63,24 @@ export function referenceResolver(nodes: readonly JsonObject[]): Resolve {
   return (value) => (Array.isArray(value) ? value.map(one) : one(value));
 }
 
+function distinctObjects(sources: readonly unknown[], resolve: Resolve): JsonObject[] {
+  const found = new Set<JsonObject>();
+  let examined = 0;
+  for (const source of sources)
+    for (const item of Array.isArray(source) ? source : [source]) {
+      if (++examined > sd.product_max_offers) return [...found];
+      const value = resolve(item);
+      if (isObject(value)) found.add(value);
+    }
+  return [...found];
+}
+
 export function withVariantOffers(object: JsonObject, resolve: Resolve): JsonObject {
   if (!isEmpty(object.offers) || isEmpty(object.hasVariant)) return object;
-  const offers = objects(resolve(object.hasVariant)).flatMap((variant) =>
-    objects(resolve(variant.offers)),
+  const variants = distinctObjects([object.hasVariant], resolve);
+  const offers = distinctObjects(
+    variants.map((variant) => variant.offers),
+    resolve,
   );
   return offers.length ? { ...object, offers } : object;
 }
@@ -84,9 +99,13 @@ export function imageUrls(value: unknown): string[] | undefined {
 }
 
 function offerList(object: JsonObject, resolve: Resolve): JsonObject[] {
-  const listed = objects(resolve(object.offers));
-  const nested = listed.flatMap((offer) => objects(resolve(offer.offers)));
-  return listed.length ? [...listed, ...nested] : [object];
+  const listed = distinctObjects([object.offers], resolve);
+  if (!listed.length) return [object];
+  const nested = distinctObjects(
+    listed.map((offer) => offer.offers),
+    resolve,
+  );
+  return [...new Set([...listed, ...nested])];
 }
 
 const LIST_PRICE_TYPES = ['listprice', 'strikethroughprice', 'msrp'];
@@ -97,9 +116,10 @@ const otherPriceRole = (price: JsonObject) =>
 
 function offerPrices(offers: JsonObject[], resolve: Resolve) {
   const selling = offers.filter((offer) => !otherPriceRole(offer));
-  const specs = selling
-    .flatMap((offer) => objects(resolve(offer.priceSpecification)))
-    .filter((spec) => !otherPriceRole(spec));
+  const specs = distinctObjects(
+    selling.map((offer) => offer.priceSpecification),
+    resolve,
+  ).filter((spec) => !otherPriceRole(spec));
   return {
     price: values([
       ...selling.flatMap((offer) => [offer.price, offer.lowPrice, offer.highPrice]),

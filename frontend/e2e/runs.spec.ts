@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import {
   auditPageBody,
   FIXTURE_PROJECT,
@@ -98,7 +98,7 @@ const evidence = {
   created_at: '2026-01-01T00:00:00Z',
 };
 
-test('shell → open run → open execution evidence', async ({ page }) => {
+async function stubRun(page: Page) {
   await stubAuthedShell(page);
   await page.route(/\/api\/v1\/audits(\?.*)?$/, (route) =>
     route.fulfill({ json: auditPageBody([audit]) }),
@@ -108,7 +108,10 @@ test('shell → open run → open execution evidence', async ({ page }) => {
     route.fulfill({ json: [execution] }),
   );
   await page.route(`**/api/v1/executions/${EXEC_ID}`, (route) => route.fulfill({ json: evidence }));
+}
 
+test('shell → open run → open execution evidence', async ({ page }) => {
+  await stubRun(page);
   await page.goto(fixtureProjectPath('/runs'));
 
   await expect(page.getByRole('heading', { level: 1, name: 'Runs' })).toBeVisible();
@@ -126,4 +129,51 @@ test('shell → open run → open execution evidence', async ({ page }) => {
   await expect(dialog.getByText(/is a leading CRM\./u)).toBeVisible();
   await expect(dialog.locator('[data-brand-chip="Acme"]')).toContainText('Acme');
   await expect(dialog.getByText('Acme docs')).toBeVisible();
+});
+
+test('at 390px an answer keeps Close in the top corner', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubRun(page);
+  await page.goto(fixtureProjectPath(`/runs/${AUDIT_ID}`));
+  await page.getByRole('button', { name: 'Evidence' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText(/is a leading CRM\./u)).toBeVisible();
+
+  const frame = await dialog.boundingBox();
+  const close = await dialog.getByRole('button', { name: 'Close dialog' }).boundingBox();
+  if (!frame || !close) throw new Error('the dialog and its Close button are drawn');
+  expect(close.y - frame.y).toBeLessThan(44);
+  expect(frame.x + frame.width - (close.x + close.width)).toBeLessThan(44);
+});
+
+test('a status tab picked while the page is scrolled stays where it was clicked', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await stubAuthedShell(page);
+  const runs = Array.from({ length: 24 }, (_, index) => ({
+    ...audit,
+    id: `44444444-4444-4444-8444-${String(index).padStart(12, '0')}`,
+  }));
+  const failed = { ...audit, id: EXEC_ID, status: 'failed' };
+  await page.route(/\/api\/v1\/audits(\?.*)?$/, (route) => {
+    const narrowed = route.request().url().includes('status=failed');
+    const body = auditPageBody([...runs, failed]);
+    return route.fulfill({ json: narrowed ? { ...body, items: [failed], total: 1 } : body });
+  });
+  await page.goto(fixtureProjectPath('/runs'));
+  const rows = page.getByRole('table').getByRole('link');
+  await expect(rows).toHaveCount(25);
+  const main = page.getByRole('main');
+  await main.hover();
+  await page.mouse.wheel(0, 300);
+  await expect.poll(() => main.evaluate((node) => node.scrollTop)).toBeGreaterThan(200);
+
+  const tab = page.getByRole('tab', { name: /^Failed/u });
+  const clicked = await tab.boundingBox();
+  await tab.click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toBeInViewport();
+  expect(await tab.boundingBox()).toEqual(clicked);
 });

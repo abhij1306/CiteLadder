@@ -96,6 +96,7 @@ export function applyTurnEvent(turn: LiveTurn, event: TurnEvent): LiveTurn {
         tool: event.tool,
         status: event.status,
         target: event.target,
+        writes: event.writes,
       };
       const known = turn.tools.some((item) => item.call_id === tool.call_id);
       return {
@@ -145,8 +146,8 @@ async function read(
   }
 }
 
-function retryDelayMs(response: Response): number {
-  const seconds = retryAfterSeconds(response.headers.get('retry-after'));
+function retryDelayMs(response: Response | null): number {
+  const seconds = retryAfterSeconds(response?.headers.get('retry-after') ?? null);
   return seconds === undefined ? AGENT_RUN_RETRY.defaultDelayMs : Math.ceil(seconds) * 1000;
 }
 
@@ -159,14 +160,16 @@ async function runStream(url: string, workspaceId: string | null, runId: string)
       workspaceId,
       lastEventId: null,
       signal: controller.signal,
-    });
-    if (response.status === 429 && attempt < AGENT_RUN_RETRY.maxAttempts) {
+    }).catch(() => null);
+    const refused = response?.status === 429;
+    const unreachable = response === null || response.status >= 500;
+    if ((refused || unreachable) && attempt < AGENT_RUN_RETRY.maxAttempts) {
       await new Promise<void>((resolve) => {
         setTimeout(resolve, retryDelayMs(response));
       });
       continue;
     }
-    if (!response.ok) return;
+    if (!response?.ok) return;
     await read(response, controller, (event) => {
       update(runId, (turn) => applyTurnEvent(turn, event));
       notifyNextFrame();

@@ -34,7 +34,8 @@ function errorFields(error: unknown): Fields {
 export function failureFacts(error: unknown): { error_class: string; error_code: string | null } {
   if (!(error instanceof Error)) return { error_class: typeof error, error_code: null };
   const code = 'code' in error && typeof error.code === 'string' ? error.code : null;
-  return { error_class: error.constructor.name, error_code: code };
+  const errorClass = error instanceof DOMException ? error.name : error.constructor.name;
+  return { error_class: errorClass, error_code: code };
 }
 
 export type Logger = {

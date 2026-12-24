@@ -1,0 +1,2161 @@
+{
+  "article_no_schema.html": {
+    "extraction": {
+      "state": "available",
+      "reason": "",
+      "truncated": false
+    },
+    "has_html": true,
+    "title": "Why kiln-dried oak moves less than air-dried",
+    "meta_description": "What happens to moisture content in a kiln, and why it matters for a table that lives indoors.",
+    "robots": {
+      "noindex": false,
+      "nofollow": false,
+      "nosnippet": false,
+      "max_snippet": null,
+      "directives": []
+    },
+    "canonical_url": "https://northgate.example/blog/kiln-dried-oak",
+    "canonical_declarations": ["https://northgate.example/blog/kiln-dried-oak"],
+    "open_graph": {
+      "og:title": "Why kiln-dried oak moves less than air-dried",
+      "og:description": "What happens to moisture content in a kiln.",
+      "og:type": "article"
+    },
+    "twitter": {},
+    "product_meta": {},
+    "headings": {
+      "counts": {
+        "h1": 1,
+        "h2": 3,
+        "h3": 0,
+        "h4": 0,
+        "h5": 0,
+        "h6": 0
+      },
+      "h1_count": 1,
+      "h1_texts": ["Why kiln-dried oak moves less than air-dried"],
+      "h2_texts": [
+        "What drying actually removes",
+        "Where a kiln differs from a stack",
+        "Why it matters indoors"
+      ],
+      "h3_texts": []
+    },
+    "freshness_context": {
+      "required": false,
+      "reasons": []
+    },
+    "images": {
+      "count": 0,
+      "missing_alt": 0,
+      "decorative_alt": 0
+    },
+    "accessibility": {
+      "control_count": 0,
+      "controls_missing_accessible_name": 0,
+      "controls_missing_accessible_name_descriptors": [],
+      "controls_missing_accessible_name_snippet": null,
+      "heading_levels": [1, 2, 2, 2],
+      "heading_level_skips": 0,
+      "document_language": "en"
+    },
+    "mobile": {
+      "viewport": {
+        "declared": true,
+        "content": "width=device-width, initial-scale=1"
+      }
+    },
+    "body": {
+      "text": "Why kiln-dried oak moves less than air-dried By Ruth Ellery, published 2 February 2026 Every piece of solid oak moves with the humidity of the room around it. How much it moves, and whether that movement opens a joint, is decided long before the timber reaches a workshop. What drying actually removes Freshly sawn oak carries free water in the cell cavities and bound water in the cell walls. Removing the free water costs nothing in dimension. It is the bound water, below roughly thirty percent moisture content, whose loss makes the timber shrink. Where a kiln differs from a stack Air drying in a covered stack settles at whatever the local climate allows, which in northern England is around sixteen to eighteen percent. A kiln takes the same boards down to eight to ten percent under controlled temperature and humidity, which is close to the equilibrium moisture content of a heated room. Why it matters indoors A table built at eighteen percent and then installed beside a radiator keeps drying after it is finished, and that shrinkage has to go somewhere. Building at ten percent means the remaining seasonal movement is small enough for ordinary joinery to absorb. The Timber Research EMC tables set out the expected figures by region, and the Institute drying standard gives the tolerances we build to.",
+      "word_count": 222,
+      "truncated": false
+    },
+    "cta_text": [],
+    "form_fields": [],
+    "link_context": [],
+    "entity": {
+      "region": {
+        "source": "main",
+        "card_list_count": 0
+      },
+      "product": {
+        "has_primary_price": false,
+        "has_product_detail_heading": false,
+        "has_purchase_control": false,
+        "has_variant_control": false,
+        "has_sku_marker": false,
+        "brand_names": []
+      },
+      "listing": {
+        "largest_card_list_size": 0,
+        "distinct_card_list_targets": 0,
+        "has_result_count": false,
+        "has_sort_control": false,
+        "has_filter_control": false,
+        "has_facet_control": false,
+        "has_pagination": false,
+        "has_empty_state": false,
+        "collection_evidence": {
+          "container": {
+            "tag": "",
+            "label": "",
+            "item_count": 0,
+            "distinct_targets": 0
+          },
+          "affordances": [],
+          "items": []
+        }
+      },
+      "location": {
+        "address_entity_count": 0,
+        "has_phone": false,
+        "has_hours": false
+      }
+    },
+    "structured_data": {
+      "blocks": [],
+      "count": 0,
+      "has_json_ld": false,
+      "has_microdata": false,
+      "invalid_json_ld_count": 0,
+      "types": [],
+      "declared_types": [],
+      "product": {
+        "schema_product_count": 0,
+        "name": [],
+        "sku": [],
+        "gtin": [],
+        "brand": [],
+        "mpn": [],
+        "price": [],
+        "price_currency": [],
+        "price_valid_until": [],
+        "list_price": [],
+        "group_id": [],
+        "availability": [],
+        "variants": [],
+        "ratings": [],
+        "rating": [],
+        "review_count": [],
+        "color": [],
+        "material": [],
+        "gender": [],
+        "condition": [],
+        "product_id": [],
+        "description": [],
+        "url": [],
+        "category": [],
+        "shipping": false,
+        "returns": false,
+        "images": [],
+        "image_count": null
+      }
+    },
+    "links": {
+      "anchors": [
+        {
+          "kind": "anchor",
+          "url": "https://www.timberresearch.example/emc",
+          "is_internal": false,
+          "rel": "",
+          "anchor_text": "Timber Research EMC tables",
+          "region": "main"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://www.woodworkinstitute.example/drying",
+          "is_internal": false,
+          "rel": "",
+          "anchor_text": "Institute drying standard",
+          "region": "main"
+        }
+      ],
+      "unrendered_anchors": [],
+      "images": [],
+      "scripts": [],
+      "stylesheets": [],
+      "anchors_truncated": false
+    },
+    "blocking_resources": {
+      "scripts": 0,
+      "stylesheets": 0,
+      "total": 0
+    },
+    "author": "By Ruth Ellery",
+    "dates": {
+      "published": "2 February 2026",
+      "modified": ""
+    },
+    "authorship": {
+      "visible_byline": "By Ruth Ellery",
+      "visible_profile_url": "",
+      "visible_date": "2 February 2026",
+      "declared_author": "",
+      "declared_author_source": ""
+    },
+    "landmarks": {
+      "main": true,
+      "article": true,
+      "nav": false
+    },
+    "ordered_list_steps": 0,
+    "hreflang_alternates": [],
+    "editorial_lead": "Every piece of solid oak moves with the humidity of the room around it. How much it moves, and whether that movement opens a joint, is decided long before the timber reaches a workshop.",
+    "direct_answer": "",
+    "primary_content_text": "Why kiln-dried oak moves less than air-dried By Ruth Ellery, published 2 February 2026 Every piece of solid oak moves with the humidity of the room around it. How much it moves,\n          and whether that movement opens a joint, is decided long before the timber reaches a\n          workshop. What drying actually removes Freshly sawn oak carries free water in the cell cavities and bound water in the cell\n          walls. Removing the free water costs nothing in dimension. It is the bound water, below\n          roughly thirty percent moisture content, whose loss makes the timber shrink. Where a kiln differs from a stack Air drying in a covered stack settles at whatever the local climate allows, which in\n          northern England is around sixteen to eighteen percent. A kiln takes the same boards down\n          to eight to ten percent under controlled temperature and humidity, which is close to the\n          equilibrium moisture content of a heated room. Why it matters indoors A table built at eighteen percent and then installed beside a radiator keeps drying after\n          it is finished, and that shrinkage has to go somewhere. Building at ten percent means the\n          remaining seasonal movement is small enough for ordinary joinery to absorb. The Timber Research EMC tables set out the expected figures by region, and the Institute drying standard gives the tolerances we build to.",
+    "primary_content_pre_truncation_length": 1404,
+    "primary_content_truncated": false,
+    "authored_content": true,
+    "entity_proposition": {
+      "identity": "",
+      "proposition": "Every piece of solid oak moves with the humidity of the room around it. How much it moves, and whether that movement opens a joint, is decided long before the timber reaches a workshop.",
+      "provider": "",
+      "named_capability": "",
+      "audience_or_outcome": "",
+      "next_action": ""
+    },
+    "primary_heading_outline": [
+      {
+        "level": 1,
+        "text": "Why kiln-dried oak moves less than air-dried"
+      },
+      {
+        "level": 2,
+        "text": "What drying actually removes"
+      },
+      {
+        "level": 2,
+        "text": "Where a kiln differs from a stack"
+      },
+      {
+        "level": 2,
+        "text": "Why it matters indoors"
+      }
+    ],
+    "primary_table_headers": [],
+    "primary_paragraph_word_counts": [34, 42, 52, 65],
+    "question_answer_relationships": [],
+    "source_support": {
+      "primary_content_available": true,
+      "research_sensitive": false,
+      "context_reasons": [],
+      "attached_sources": [],
+      "ambiguous_source_count": 2,
+      "invalid_source_count": 0
+    },
+    "inline_script_chars": 0,
+    "main_word_count": 222,
+    "client_redirect": {
+      "meta_refresh_url": "",
+      "meta_refresh_seconds": null,
+      "script_navigates": false
+    },
+    "contact_points": [],
+    "commerce": {
+      "breadcrumbs": [],
+      "breadcrumb_links": [],
+      "product_cards": [],
+      "category_links": [],
+      "category_role": "unknown",
+      "visible_price": "",
+      "visible_list_price": "",
+      "visible_price_context": "",
+      "visible_availability": ""
+    },
+    "content_type": "text/html"
+  },
+  "broken_pdp_schema_mismatch.html": {
+    "extraction": {
+      "state": "available",
+      "reason": "",
+      "truncated": false
+    },
+    "has_html": true,
+    "title": "Ilkley Refectory Table | Northgate Joinery",
+    "meta_description": "A solid oak refectory table built to order in the Leeds workshop.",
+    "robots": {
+      "noindex": true,
+      "nofollow": false,
+      "nosnippet": false,
+      "max_snippet": null,
+      "directives": ["noindex"]
+    },
+    "canonical_url": "https://northgate.example/oak-dining-tables/ilkley",
+    "canonical_declarations": ["https://northgate.example/oak-dining-tables/ilkley"],
+    "open_graph": {},
+    "twitter": {},
+    "product_meta": {},
+    "headings": {
+      "counts": {
+        "h1": 1,
+        "h2": 0,
+        "h3": 0,
+        "h4": 0,
+        "h5": 0,
+        "h6": 0
+      },
+      "h1_count": 1,
+      "h1_texts": ["Ilkley Refectory Table"],
+      "h2_texts": [],
+      "h3_texts": []
+    },
+    "freshness_context": {
+      "required": false,
+      "reasons": []
+    },
+    "images": {
+      "count": 0,
+      "missing_alt": 0,
+      "decorative_alt": 0
+    },
+    "accessibility": {
+      "control_count": 2,
+      "controls_missing_accessible_name": 0,
+      "controls_missing_accessible_name_descriptors": [],
+      "controls_missing_accessible_name_snippet": null,
+      "heading_levels": [1],
+      "heading_level_skips": 0,
+      "document_language": "en"
+    },
+    "mobile": {
+      "viewport": {
+        "declared": true,
+        "content": "width=device-width, initial-scale=1"
+      }
+    },
+    "body": {
+      "text": "Ilkley Refectory Table £1,240.00 Sold out — next batch cut in June Finish Hardwax oiled Lacquered Add to cart NG-ILK-1800 Cut from kiln-dried English oak and joined with drawbored mortise and tenon. Seats eight comfortably and ten at a squeeze. Built to order in the Leeds workshop over roughly six weeks.",
+      "word_count": 51,
+      "truncated": false
+    },
+    "cta_text": ["Add to cart"],
+    "form_fields": ["Finish"],
+    "link_context": [],
+    "entity": {
+      "region": {
+        "source": "main",
+        "card_list_count": 0
+      },
+      "product": {
+        "has_primary_price": true,
+        "has_product_detail_heading": false,
+        "has_purchase_control": true,
+        "has_variant_control": true,
+        "has_sku_marker": true,
+        "brand_names": []
+      },
+      "listing": {
+        "largest_card_list_size": 0,
+        "distinct_card_list_targets": 0,
+        "has_result_count": false,
+        "has_sort_control": false,
+        "has_filter_control": false,
+        "has_facet_control": false,
+        "has_pagination": false,
+        "has_empty_state": false,
+        "collection_evidence": {
+          "container": {
+            "tag": "",
+            "label": "",
+            "item_count": 0,
+            "distinct_targets": 0
+          },
+          "affordances": [],
+          "items": []
+        }
+      },
+      "location": {
+        "address_entity_count": 0,
+        "has_phone": false,
+        "has_hours": false
+      }
+    },
+    "structured_data": {
+      "blocks": [
+        {
+          "type": "Product",
+          "syntax": "json-ld",
+          "entity_index": 0,
+          "parent_property": "",
+          "required": ["name", "offers"],
+          "present": ["name", "offers"],
+          "missing": [],
+          "valid": true,
+          "schema_id": "",
+          "name": "Otley Round Pedestal Table",
+          "author": "",
+          "date_published": "",
+          "date_modified": "",
+          "same_as": [],
+          "props_present": [
+            "name",
+            "offers",
+            "offers.availability",
+            "offers.price",
+            "offers.priceCurrency",
+            "sku"
+          ],
+          "description": "",
+          "url": "",
+          "category": "",
+          "is_part_of_url": "",
+          "main_entity_id": "",
+          "main_entity_of_page_id": "",
+          "breadcrumb_items": [],
+          "product": {
+            "price": ["980.00"],
+            "price_currency": ["GBP"],
+            "list_price": [],
+            "group_id": [],
+            "sku": ["NG-OTL-1100"],
+            "gtin": [],
+            "brand": [],
+            "mpn": [],
+            "price_valid_until": [],
+            "availability": ["https://schema.org/InStock"],
+            "variants": [],
+            "ratings": [],
+            "rating": [],
+            "review_count": [],
+            "color": [],
+            "material": [],
+            "gender": [],
+            "condition": [],
+            "product_id": [],
+            "shipping": false,
+            "returns": false
+          }
+        },
+        {
+          "type": "Offer",
+          "syntax": "json-ld",
+          "entity_index": 1,
+          "parent_property": "offers",
+          "required": [],
+          "present": [],
+          "missing": [],
+          "valid": true,
+          "schema_id": "",
+          "name": "",
+          "author": "",
+          "date_published": "",
+          "date_modified": "",
+          "same_as": [],
+          "props_present": [],
+          "description": "",
+          "url": "",
+          "category": "",
+          "is_part_of_url": "",
+          "main_entity_id": "",
+          "main_entity_of_page_id": "",
+          "breadcrumb_items": [],
+          "product": {
+            "price": ["980.00"],
+            "price_currency": ["GBP"],
+            "list_price": [],
+            "group_id": [],
+            "sku": [],
+            "gtin": [],
+            "brand": [],
+            "mpn": [],
+            "price_valid_until": [],
+            "availability": ["https://schema.org/InStock"],
+            "variants": [],
+            "ratings": [],
+            "rating": [],
+            "review_count": [],
+            "color": [],
+            "material": [],
+            "gender": [],
+            "condition": [],
+            "product_id": [],
+            "shipping": false,
+            "returns": false
+          }
+        }
+      ],
+      "count": 2,
+      "has_json_ld": true,
+      "has_microdata": false,
+      "invalid_json_ld_count": 0,
+      "types": ["Offer", "Product"],
+      "declared_types": ["Offer", "Product"],
+      "product": {
+        "schema_product_count": 1,
+        "name": ["Otley Round Pedestal Table"],
+        "sku": ["NG-OTL-1100"],
+        "gtin": [],
+        "brand": [],
+        "mpn": [],
+        "price": ["980.00"],
+        "price_currency": ["GBP"],
+        "price_valid_until": [],
+        "list_price": [],
+        "group_id": [],
+        "availability": ["https://schema.org/InStock"],
+        "variants": [],
+        "ratings": [],
+        "rating": [],
+        "review_count": [],
+        "color": [],
+        "material": [],
+        "gender": [],
+        "condition": [],
+        "product_id": [],
+        "description": [],
+        "url": [],
+        "category": [],
+        "shipping": false,
+        "returns": false,
+        "images": [],
+        "image_count": null
+      }
+    },
+    "links": {
+      "anchors": [],
+      "unrendered_anchors": [],
+      "images": [],
+      "scripts": [],
+      "stylesheets": [],
+      "anchors_truncated": false
+    },
+    "blocking_resources": {
+      "scripts": 0,
+      "stylesheets": 0,
+      "total": 0
+    },
+    "author": "",
+    "dates": {
+      "published": "",
+      "modified": ""
+    },
+    "authorship": {
+      "visible_byline": "",
+      "visible_profile_url": "",
+      "visible_date": "",
+      "declared_author": "",
+      "declared_author_source": ""
+    },
+    "landmarks": {
+      "main": true,
+      "article": false,
+      "nav": false
+    },
+    "ordered_list_steps": 0,
+    "hreflang_alternates": [],
+    "editorial_lead": "Sold out — next batch cut in June",
+    "direct_answer": "",
+    "primary_content_text": "Ilkley Refectory Table £1,240.00 Sold out — next batch cut in June Finish Hardwax oiled Lacquered Add to cart NG-ILK-1800 Cut from kiln-dried English oak and joined with drawbored mortise and tenon. Seats eight\n        comfortably and ten at a squeeze. Built to order in the Leeds workshop over roughly six\n        weeks.",
+    "primary_content_pre_truncation_length": 321,
+    "primary_content_truncated": false,
+    "authored_content": false,
+    "entity_proposition": {
+      "identity": "",
+      "proposition": "Cut from kiln-dried English oak and joined with drawbored mortise and tenon. Seats eight comfortably and ten at a squeeze. Built to order in the Leeds workshop over roughly six weeks.",
+      "provider": "",
+      "named_capability": "",
+      "audience_or_outcome": "",
+      "next_action": ""
+    },
+    "primary_heading_outline": [
+      {
+        "level": 1,
+        "text": "Ilkley Refectory Table"
+      }
+    ],
+    "primary_table_headers": [],
+    "primary_paragraph_word_counts": [8, 31],
+    "question_answer_relationships": [],
+    "source_support": {
+      "primary_content_available": true,
+      "research_sensitive": false,
+      "context_reasons": [],
+      "attached_sources": [],
+      "ambiguous_source_count": 0,
+      "invalid_source_count": 0
+    },
+    "inline_script_chars": 0,
+    "main_word_count": 51,
+    "client_redirect": {
+      "meta_refresh_url": "",
+      "meta_refresh_seconds": null,
+      "script_navigates": false
+    },
+    "contact_points": [],
+    "commerce": {
+      "breadcrumbs": [],
+      "breadcrumb_links": [],
+      "product_cards": [],
+      "category_links": [],
+      "category_role": "unknown",
+      "visible_price": "£1,240.00",
+      "visible_list_price": "",
+      "visible_price_context": "Ilkley Refectory Table £1,240.00 Sold out — next batch cut in June Finish Hardwax oiled Lacquered Add to cart NG-ILK-1800 Cut from kiln-dried English oak and jo",
+      "visible_availability": "Sold out"
+    },
+    "content_type": "text/html"
+  },
+  "composite_shop_page.html": {
+    "extraction": {
+      "state": "available",
+      "reason": "",
+      "truncated": false
+    },
+    "has_html": true,
+    "title": "Trail Running Shoes | Fellside",
+    "meta_description": "Trail running shoes for wet and rocky ground.",
+    "robots": {
+      "noindex": false,
+      "nofollow": false,
+      "nosnippet": false,
+      "max_snippet": null,
+      "directives": []
+    },
+    "canonical_url": "https://shop.example/shop/trail-shoes",
+    "canonical_declarations": ["https://shop.example/shop/trail-shoes"],
+    "open_graph": {
+      "og:title": "Trail Running Shoes"
+    },
+    "twitter": {},
+    "product_meta": {},
+    "headings": {
+      "counts": {
+        "h1": 1,
+        "h2": 5,
+        "h3": 6,
+        "h4": 0,
+        "h5": 0,
+        "h6": 0
+      },
+      "h1_count": 1,
+      "h1_texts": ["Trail running shoes"],
+      "h2_texts": [
+        "What is a trail running shoe?",
+        "How do I choose a size?",
+        "More shoes",
+        "Questions",
+        "Related reading"
+      ],
+      "h3_texts": ["Ridge Runner", "Peak", "Moor", "Crag", "Fell", "Lacing guide"]
+    },
+    "freshness_context": {
+      "required": false,
+      "reasons": []
+    },
+    "images": {
+      "count": 2,
+      "missing_alt": 0,
+      "decorative_alt": 0
+    },
+    "accessibility": {
+      "control_count": 11,
+      "controls_missing_accessible_name": 1,
+      "controls_missing_accessible_name_descriptors": [
+        {
+          "tag": "input",
+          "type": "text",
+          "id": "",
+          "name": "",
+          "ordinal": 6
+        }
+      ],
+      "controls_missing_accessible_name_snippet": {
+        "html": "<div class=\"product\"><h3>[text]</h3><span data-brand=\"[redacted]\">[text]</span><b itemprop=\"[redacted]\">[text]</b><div class=\"price\"><del>[text]</del><span>[text]</span></div><fieldset><legend>[text]</legend><label><input type=\"radio\" name=\"size\" value=\"[redacted]\">[text]</label><label><input type=\"radio\" name=\"size\" value=\"[redacted]\">[text]</label></fieldset><label for=\"colour\"><span>[text]</span></label><select id=\"colour\"><option>[text]</option><option>[text]</option></select><span id=\"fit\" hidden>[text]</span><select aria-labelledby=\"fit\"><option>[text]</option></select><input type=\"text\" placeholder=\"[redacted]\"><button type=\"submit\" class=\"add-to-cart\">[text]</button></div>",
+        "truncated": false
+      },
+      "heading_levels": [1, 2, 2, 3, 2, 3, 3, 3, 3, 2, 2, 3],
+      "heading_level_skips": 0,
+      "document_language": "en"
+    },
+    "mobile": {
+      "viewport": {
+        "declared": true,
+        "content": "width=device-width"
+      }
+    },
+    "body": {
+      "text": "Home Shop About Search Go HomeShopTrail Trail running shoes By Jane Doe 3 February 2026 Fellside builds trail running shoes for people who run on wet, rocky and steep ground all year. What is a trail running shoe? A trail running shoe has a deeper tread and a firmer sole, so it grips loose and uneven ground. How do I choose a size? Measure your longest foot in the evening and leave a thumb's width of space at the front. Ridge Runner Fellside Fellside £150.00 £120.00 Choose a size 40 41 Colour Moss Slate Fit Wide Add to cart More shoes Filter Price Newest Peak£90.00 Moor£95.00New Crag£99.00 Fell Showing 4 of 48 products 2 Next Questions Can I return worn shoes? Yes. You can return worn shoes within thirty days for a full refund. How do I clean them? Brush off dry mud, then rinse the shoes with cold water and let them air dry. Where are they made? Model Drop Peak 6 mm Loosen the laces Set your heel Tighten from the toe According to a 2025 grip study, deeper lugs cut slips by 30%. Peak Related reading Lacing guide How to lace. Fellside1 Beck Lane, Keswick Email us Call",
+      "word_count": 201,
+      "truncated": false
+    },
+    "cta_text": ["Go", "Add to cart", "Filter", "How do I clean them?", "Where are they made?"],
+    "form_fields": ["size", "Colour", "Engraving", "Sort by"],
+    "link_context": [
+      "Home",
+      "Shop",
+      "About",
+      "Jane Doe",
+      "Peak",
+      "Moor",
+      "Crag",
+      "Fell",
+      "2",
+      "Next",
+      "Lacing guide"
+    ],
+    "entity": {
+      "region": {
+        "source": "main",
+        "card_list_count": 1
+      },
+      "product": {
+        "has_primary_price": true,
+        "has_product_detail_heading": false,
+        "has_purchase_control": true,
+        "has_variant_control": true,
+        "has_sku_marker": false,
+        "brand_names": ["Fellside"]
+      },
+      "listing": {
+        "largest_card_list_size": 4,
+        "distinct_card_list_targets": 4,
+        "has_result_count": false,
+        "has_sort_control": true,
+        "has_filter_control": false,
+        "has_facet_control": false,
+        "has_pagination": false,
+        "has_empty_state": false,
+        "collection_evidence": {
+          "container": {
+            "tag": "ul",
+            "label": "Peak",
+            "item_count": 4,
+            "distinct_targets": 4
+          },
+          "affordances": [
+            {
+              "class": "sort",
+              "relation": "adjacent",
+              "text": "Price Newest"
+            }
+          ],
+          "items": [
+            {
+              "title": "Peak",
+              "url": "https://shop.example/products/peak"
+            },
+            {
+              "title": "Moor",
+              "url": "https://shop.example/products/moor"
+            },
+            {
+              "title": "Crag",
+              "url": "https://shop.example/products/crag"
+            },
+            {
+              "title": "Fell",
+              "url": "https://shop.example/products/fell"
+            }
+          ]
+        }
+      },
+      "location": {
+        "address_entity_count": 0,
+        "has_phone": false,
+        "has_hours": false
+      }
+    },
+    "structured_data": {
+      "blocks": [
+        {
+          "type": "Organization",
+          "syntax": "json-ld",
+          "entity_index": 1,
+          "parent_property": "",
+          "required": ["name", "url"],
+          "present": ["name", "url"],
+          "missing": [],
+          "valid": true,
+          "schema_id": "#org",
+          "name": "Fellside",
+          "author": "",
+          "date_published": "",
+          "date_modified": "",
+          "same_as": [],
+          "props_present": ["name", "url"],
+          "description": "",
+          "url": "https://shop.example/",
+          "category": "",
+          "is_part_of_url": "",
+          "main_entity_id": "",
+          "main_entity_of_page_id": "",
+          "breadcrumb_items": [],
+          "product": {
+            "price": [],
+            "price_currency": [],
+            "list_price": [],
+            "group_id": [],
+            "sku": [],
+            "gtin": [],
+            "brand": [],
+            "mpn": [],
+            "price_valid_until": [],
+            "availability": [],
+            "variants": [],
+            "ratings": [],
+            "rating": [],
+            "review_count": [],
+            "color": [],
+            "material": [],
+            "gender": [],
+            "condition": [],
+            "product_id": [],
+            "shipping": false,
+            "returns": false
+          }
+        },
+        {
+          "type": "Product",
+          "syntax": "json-ld",
+          "entity_index": 2,
+          "parent_property": "",
+          "required": ["name", "offers"],
+          "present": ["name", "offers"],
+          "missing": [],
+          "valid": true,
+          "schema_id": "",
+          "name": "Ridge Runner",
+          "author": "",
+          "date_published": "",
+          "date_modified": "",
+          "same_as": [],
+          "props_present": [
+            "brand",
+            "hasVariant",
+            "name",
+            "offers",
+            "offers.availability",
+            "offers.price",
+            "offers.priceCurrency"
+          ],
+          "description": "",
+          "url": "",
+          "category": "",
+          "is_part_of_url": "",
+          "main_entity_id": "",
+          "main_entity_of_page_id": "",
+          "breadcrumb_items": [],
+          "product": {
+            "price": ["120.00", "120"],
+            "price_currency": ["GBP"],
+            "list_price": ["150"],
+            "group_id": [],
+            "sku": [],
+            "gtin": [],
+            "brand": ["Fellside"],
+            "mpn": [],
+            "price_valid_until": [],
+            "availability": ["https://schema.org/InStock"],
+            "variants": [],
+            "ratings": [],
+            "rating": [],
+            "review_count": [],
+            "color": [],
+            "material": [],
+            "gender": [],
+            "condition": [],
+            "product_id": [],
+            "shipping": false,
+            "returns": false
+          }
+        },
+        {
+          "type": "Product",
+          "syntax": "json-ld",
+          "entity_index": 6,
+          "parent_property": "hasVariant",
+          "required": ["name", "offers"],
+          "present": ["offers"],
+          "missing": ["name"],
+          "valid": false,
+          "schema_id": "",
+          "name": "",
+          "author": "",
+          "date_published": "",
+          "date_modified": "",
+          "same_as": [],
+          "props_present": ["offers", "sku"],
+          "description": "",
+          "url": "",
+          "category": "",
+          "is_part_of_url": "",
+          "main_entity_id": "",
+          "main_entity_of_page_id": "",
+          "breadcrumb_items": [],
+          "product": {
+            "price": ["120.00", "120"],
+            "price_currency": ["GBP"],
+            "list_price": ["150"],
+            "group_id": [],
+            "sku": ["RR-42"],
+            "gtin": [],
+            "brand": [],
+            "mpn": [],
+            "price_valid_until": [],
+            "availability": ["https://schema.org/InStock"],
+            "variants": [],
+            "ratings": [],
+            "rating": [],
+            "review_count": [],
+            "color": [],
+            "material": [],
+            "gender": [],
+            "condition": [],
+            "product_id": [],
+            "shipping": false,
+            "returns": false
+          }
+        },
+        {
+          "type": "Product",
+          "syntax": "json-ld",
+          "entity_index": 8,
+          "parent_property": "",
+          "required": ["name", "offers"],
+          "present": ["offers"],
+          "missing": ["name"],
+          "valid": false,
+          "schema_id": "#eu40",
+          "name": "",
+          "author": "",
+          "date_published": "",
+          "date_modified": "",
+          "same_as": [],
+          "props_present": ["offers", "sku"],
+          "description": "",
+          "url": "",
+          "category": "",
+          "is_part_of_url": "",
+          "main_entity_id": "",
+          "main_entity_of_page_id": "",
+          "breadcrumb_items": [],
+          "product": {
+            "price": ["120.00", "120"],
+            "price_currency": ["GBP"],
+            "list_price": ["150"],
+            "group_id": [],
+            "sku": ["RR-40"],
+            "gtin": [],
+            "brand": [],
+            "mpn": [],
+            "price_valid_until": [],
+            "availability": ["https://schema.org/InStock"],
+            "variants": [],
+            "ratings": [],
+            "rating": [],
+            "review_count": [],
+            "color": [],
+            "material": [],
+            "gender": [],
+            "condition": [],
+            "product_id": [],
+            "shipping": false,
+            "returns": false
+          }
+        },
+        {
+          "type": "Product",
+          "syntax": "json-ld",
+          "entity_index": 10,
+          "parent_property": "",
+          "required": ["name", "offers"],
+          "present": ["offers"],
+          "missing": ["name"],
+          "valid": false,
+          "schema_id": "#eu41",
+          "name": "",
+          "author": "",
+          "date_published": "",
+          "date_modified": "",
+          "same_as": [],
+          "props_present": ["offers", "sku"],
+          "description": "",
+          "url": "",
+          "category": "",
+          "is_part_of_url": "",
+          "main_entity_id": "",
+          "main_entity_of_page_id": "",
+          "breadcrumb_items": [],
+          "product": {
+            "price": ["120.00", "120"],
+            "price_currency": ["GBP"],
+            "list_price": ["150"],
+            "group_id": [],
+            "sku": ["RR-41"],
+            "gtin": [],
+            "brand": [],
+            "mpn": [],
+            "price_valid_until": [],
+            "availability": ["https://schema.org/InStock"],
+            "variants": [],
+            "ratings": [],
+            "rating": [],
+            "review_count": [],
+            "color": [],
+            "material": [],
+            "gender": [],
+            "condition": [],
+            "product_id": [],
+            "shipping": false,
+            "returns": false
+          }
+        },
+        {
+          "type": "Offer",
+          "syntax": "json-ld",
+          "entity_index": 12,
+          "parent_property": "",
+          "required": [],
+          "present": [],
+          "missing": [],
+          "valid": true,
+          "schema_id": "#offer",
+          "name": "",
+          "author": "",
+          "date_published": "",
+          "date_modified": "",
+          "same_as": [],
+          "props_present": [],
+          "description": "",
+          "url": "",
+          "category": "",
+          "is_part_of_url": "",
+          "main_entity_id": "",
+          "main_entity_of_page_id": "",
+          "breadcrumb_items": [],
+          "product": {
+            "price": ["120.00", "120"],
+            "price_currency": ["GBP"],
+            "list_price": ["150"],
+            "group_id": [],
+            "sku": [],
+            "gtin": [],
+            "brand": [],
+            "mpn": [],
+            "price_valid_until": [],
+            "availability": ["https://schema.org/InStock"],
+            "variants": [],
+            "ratings": [],
+            "rating": [],
+            "review_count": [],
+            "color": [],
+            "material": [],
+            "gender": [],
+            "condition": [],
+            "product_id": [],
+            "shipping": false,
+            "returns": false
+          }
+        },
+        {
+          "type": "Product",
+          "syntax": "microdata",
+          "parent_property": "",
+          "required": ["name", "offers"],
+          "present": ["name", "offers"],
+          "missing": [],
+          "valid": true,
+          "schema_id": "",
+          "name": "Peak",
+          "author": "",
+          "date_published": "",
+          "date_modified": "",
+          "same_as": [],
+          "props_present": ["name", "offers", "offers.price"],
+          "description": "",
+          "url": "",
+          "category": "",
+          "is_part_of_url": "",
+          "main_entity_id": "",
+          "main_entity_of_page_id": "",
+          "breadcrumb_items": [],
+          "product": {
+            "price": ["90"],
+            "price_currency": [],
+            "list_price": [],
+            "group_id": [],
+            "sku": [],
+            "gtin": [],
+            "brand": [],
+            "mpn": [],
+            "price_valid_until": [],
+            "availability": [],
+            "variants": [],
+            "ratings": [],
+            "rating": [],
+            "review_count": [],
+            "color": [],
+            "material": [],
+            "gender": [],
+            "condition": [],
+            "product_id": [],
+            "shipping": false,
+            "returns": false
+          }
+        },
+        {
+          "type": "Offer",
+          "syntax": "microdata",
+          "parent_property": "offers",
+          "required": [],
+          "present": [],
+          "missing": [],
+          "valid": true,
+          "schema_id": "",
+          "name": "",
+          "author": "",
+          "date_published": "",
+          "date_modified": "",
+          "same_as": [],
+          "props_present": [],
+          "description": "",
+          "url": "",
+          "category": "",
+          "is_part_of_url": "",
+          "main_entity_id": "",
+          "main_entity_of_page_id": "",
+          "breadcrumb_items": [],
+          "product": {
+            "price": ["90"],
+            "price_currency": [],
+            "list_price": [],
+            "group_id": [],
+            "sku": [],
+            "gtin": [],
+            "brand": [],
+            "mpn": [],
+            "price_valid_until": [],
+            "availability": [],
+            "variants": [],
+            "ratings": [],
+            "rating": [],
+            "review_count": [],
+            "color": [],
+            "material": [],
+            "gender": [],
+            "condition": [],
+            "product_id": [],
+            "shipping": false,
+            "returns": false
+          }
+        }
+      ],
+      "count": 8,
+      "has_json_ld": true,
+      "has_microdata": true,
+      "invalid_json_ld_count": 0,
+      "types": ["Offer", "Organization", "Product"],
+      "declared_types": [
+        "Offer",
+        "Organization",
+        "Product",
+        "ProductGroup",
+        "UnitPriceSpecification"
+      ],
+      "product": {
+        "schema_product_count": 5,
+        "name": ["Ridge Runner", "Peak"],
+        "sku": ["RR-42", "RR-40", "RR-41"],
+        "gtin": [],
+        "brand": ["Fellside"],
+        "mpn": [],
+        "price": ["120.00", "120", "90"],
+        "price_currency": ["GBP"],
+        "price_valid_until": [],
+        "list_price": ["150"],
+        "group_id": [],
+        "availability": ["https://schema.org/InStock"],
+        "variants": [],
+        "ratings": [],
+        "rating": [],
+        "review_count": [],
+        "color": [],
+        "material": [],
+        "gender": [],
+        "condition": [],
+        "product_id": [],
+        "description": [],
+        "url": [],
+        "category": [],
+        "shipping": false,
+        "returns": false,
+        "images": [],
+        "image_count": null
+      }
+    },
+    "links": {
+      "anchors": [
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Home",
+          "region": "nav"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/shop",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Shop",
+          "region": "nav"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/about",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "About",
+          "region": "nav"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Home",
+          "region": "nav"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/shop",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Shop",
+          "region": "nav"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/people/jane-doe",
+          "is_internal": true,
+          "rel": "author",
+          "anchor_text": "Jane Doe",
+          "region": "main"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/products/peak",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Peak",
+          "region": "main"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/products/moor",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Moor",
+          "region": "main"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/products/crag",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Crag",
+          "region": "main"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/products/fell",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Fell",
+          "region": "main"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/shop/?page=2",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "2",
+          "region": "nav"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/shop/?page=2",
+          "is_internal": true,
+          "rel": "next",
+          "anchor_text": "Next",
+          "region": "nav"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://research.example/grip-study",
+          "is_internal": false,
+          "rel": "",
+          "anchor_text": "a 2025 grip study",
+          "region": "main"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/guides/laces",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Lacing guide",
+          "region": "main"
+        }
+      ],
+      "unrendered_anchors": [
+        {
+          "url": "https://shop.example/hidden",
+          "is_internal": true,
+          "rel": ""
+        }
+      ],
+      "images": [
+        {
+          "kind": "image",
+          "url": "https://shop.example/p.jpg",
+          "is_internal": true
+        },
+        {
+          "kind": "image",
+          "url": "https://shop.example/m.jpg",
+          "is_internal": true
+        }
+      ],
+      "scripts": [],
+      "stylesheets": [
+        {
+          "kind": "stylesheet",
+          "url": "https://shop.example/site.css",
+          "is_internal": true
+        }
+      ],
+      "anchors_truncated": false
+    },
+    "blocking_resources": {
+      "scripts": 0,
+      "stylesheets": 1,
+      "total": 1
+    },
+    "author": "By Jane Doe",
+    "dates": {
+      "published": "2026-02-03",
+      "modified": "2026-02-03"
+    },
+    "authorship": {
+      "visible_byline": "By Jane Doe",
+      "visible_profile_url": "/people/jane-doe",
+      "visible_date": "3 February 2026",
+      "declared_author": "",
+      "declared_author_source": ""
+    },
+    "landmarks": {
+      "main": true,
+      "article": true,
+      "nav": true
+    },
+    "ordered_list_steps": 3,
+    "hreflang_alternates": [
+      {
+        "hreflang": "de",
+        "url": "https://shop.example/de/trail-shoes"
+      }
+    ],
+    "editorial_lead": "Fellside builds trail running shoes for people who run on wet, rocky and steep ground all year.",
+    "direct_answer": "A trail running shoe has a deeper tread and a firmer sole, so it grips loose and uneven ground.",
+    "primary_content_text": "Trail running shoes By Jane Doe 3 February 2026 Fellside builds trail running shoes for people who run on wet, rocky and steep ground all\n        year. What is a trail running shoe? A trail running shoe has a deeper tread and a firmer sole, so it grips loose and uneven\n        ground. How do I choose a size? Measure your longest foot in the evening and leave a thumb's width of space at the\n            front. Ridge Runner Fellside Fellside £150.00 £120.00 Choose a size 40 41 Colour Moss Slate Wide Add to cart More shoes Filter Price Newest Showing 4 of 48 products Questions Can I return worn shoes? Yes. You can return worn shoes within thirty days for a full refund. How do I clean them? Brush off dry mud, then rinse the shoes with cold water and let them air dry. Where are they made? Model Drop Peak 6 mm Loosen the laces Set your heel Tighten from the toe According to a 2025 grip study , deeper\n        lugs cut slips by 30%. Peak",
+    "primary_content_pre_truncation_length": 942,
+    "primary_content_truncated": false,
+    "authored_content": false,
+    "entity_proposition": {
+      "identity": "Fellside",
+      "proposition": "Fellside builds trail running shoes for people who run on wet, rocky and steep ground all year.",
+      "provider": "Fellside",
+      "named_capability": "trail running shoes",
+      "audience_or_outcome": "people who run on wet",
+      "next_action": ""
+    },
+    "primary_heading_outline": [
+      {
+        "level": 1,
+        "text": "Trail running shoes"
+      },
+      {
+        "level": 2,
+        "text": "What is a trail running shoe?"
+      },
+      {
+        "level": 2,
+        "text": "How do I choose a size?"
+      },
+      {
+        "level": 3,
+        "text": "Ridge Runner"
+      },
+      {
+        "level": 2,
+        "text": "More shoes"
+      },
+      {
+        "level": 2,
+        "text": "Questions"
+      }
+    ],
+    "primary_table_headers": [["Model", "Drop"]],
+    "primary_paragraph_word_counts": [17, 19, 17, 5, 13, 16, 12],
+    "question_answer_relationships": [
+      {
+        "question": "Can I return worn shoes?",
+        "answer": "Yes. You can return worn shoes within thirty days for a full refund.",
+        "source": "details",
+        "answer_state": "available",
+        "reason": ""
+      },
+      {
+        "question": "How do I clean them?",
+        "answer": "Brush off dry mud, then rinse the shoes with cold water and let them air dry.",
+        "source": "aria_controls",
+        "answer_state": "available",
+        "reason": ""
+      },
+      {
+        "question": "What is a trail running shoe?",
+        "answer": "A trail running shoe has a deeper tread and a firmer sole, so it grips loose and uneven ground.",
+        "source": "heading",
+        "answer_state": "available",
+        "reason": ""
+      },
+      {
+        "question": "How do I choose a size?",
+        "answer": "Measure your longest foot in the evening and leave a thumb's width of space at the front.",
+        "source": "heading",
+        "answer_state": "available",
+        "reason": ""
+      }
+    ],
+    "source_support": {
+      "primary_content_available": true,
+      "research_sensitive": false,
+      "context_reasons": [],
+      "attached_sources": [
+        {
+          "url": "https://research.example/grip-study",
+          "domain": "research.example",
+          "source_name": "a 2025 grip study",
+          "relationship": "nearby_attribution"
+        }
+      ],
+      "ambiguous_source_count": 0,
+      "invalid_source_count": 0
+    },
+    "inline_script_chars": 17,
+    "main_word_count": 183,
+    "client_redirect": {
+      "meta_refresh_url": "",
+      "meta_refresh_seconds": null,
+      "script_navigates": false
+    },
+    "contact_points": [],
+    "commerce": {
+      "breadcrumbs": ["Home", "Shop", "Trail"],
+      "breadcrumb_links": [
+        {
+          "url": "https://shop.example/",
+          "title": "Home"
+        },
+        {
+          "url": "https://shop.example/shop",
+          "title": "Shop"
+        }
+      ],
+      "product_cards": [
+        {
+          "url": "https://shop.example/products/peak",
+          "title": "Peak"
+        },
+        {
+          "url": "https://shop.example/products/moor",
+          "title": "Moor"
+        },
+        {
+          "url": "https://shop.example/products/crag",
+          "title": "Crag"
+        },
+        {
+          "url": "https://shop.example/products/fell",
+          "title": "Fell"
+        }
+      ],
+      "category_links": [],
+      "category_role": "leaf",
+      "visible_price": "£120.00",
+      "visible_list_price": "£150.00",
+      "visible_price_context": "Ridge Runner Fellside Fellside £150.00 £120.00 Choose a size 40 41 Colour Moss Slate Wide Add to cart",
+      "visible_availability": ""
+    },
+    "content_type": "text/html"
+  },
+  "faq_accordion.html": {
+    "extraction": {
+      "state": "available",
+      "reason": "",
+      "truncated": false
+    },
+    "has_html": true,
+    "title": "Delivery and returns FAQ",
+    "meta_description": "Answers to the questions we are asked most often about delivery and returns.",
+    "robots": {
+      "noindex": false,
+      "nofollow": false,
+      "nosnippet": false,
+      "max_snippet": null,
+      "directives": []
+    },
+    "canonical_url": "https://northgate.example/faq",
+    "canonical_declarations": ["https://northgate.example/faq"],
+    "open_graph": {},
+    "twitter": {},
+    "product_meta": {},
+    "headings": {
+      "counts": {
+        "h1": 1,
+        "h2": 4,
+        "h3": 0,
+        "h4": 0,
+        "h5": 0,
+        "h6": 0
+      },
+      "h1_count": 1,
+      "h1_texts": ["Delivery and returns FAQ"],
+      "h2_texts": [
+        "How long does delivery take?",
+        "Can I return a made-to-measure piece?",
+        "Do you deliver outside the United Kingdom?",
+        "What happens if nobody is home?"
+      ],
+      "h3_texts": []
+    },
+    "freshness_context": {
+      "required": false,
+      "reasons": []
+    },
+    "images": {
+      "count": 0,
+      "missing_alt": 0,
+      "decorative_alt": 0
+    },
+    "accessibility": {
+      "control_count": 0,
+      "controls_missing_accessible_name": 0,
+      "controls_missing_accessible_name_descriptors": [],
+      "controls_missing_accessible_name_snippet": null,
+      "heading_levels": [1, 2, 2, 2, 2],
+      "heading_level_skips": 0,
+      "document_language": "en"
+    },
+    "mobile": {
+      "viewport": {
+        "declared": true,
+        "content": "width=device-width, initial-scale=1"
+      }
+    },
+    "body": {
+      "text": "Delivery and returns FAQ Everything below applies to orders placed on this website and shipped within the United Kingdom. How long does delivery take? Standard delivery arrives in three to five working days. Orders placed before 1pm on a working day are dispatched the same afternoon from the Leeds workshop, and you receive a tracking link by email as soon as the carrier scans the parcel. Can I return a made-to-measure piece? Made-to-measure work is cut to your dimensions, so it falls outside the standard fourteen day return window. If a piece arrives damaged or does not match the specification you approved, we will repair or remake it at no cost to you. Do you deliver outside the United Kingdom? We ship to the Republic of Ireland and to mainland Europe. Duties and import taxes are calculated at checkout and are payable by the customer on delivery. What happens if nobody is home? The carrier attempts delivery twice and then holds the parcel at the nearest collection point for seven days. You can rearrange delivery from the tracking link at any point before that window closes.",
+      "word_count": 186,
+      "truncated": false
+    },
+    "cta_text": [],
+    "form_fields": [],
+    "link_context": [],
+    "entity": {
+      "region": {
+        "source": "main",
+        "card_list_count": 0
+      },
+      "product": {
+        "has_primary_price": false,
+        "has_product_detail_heading": false,
+        "has_purchase_control": false,
+        "has_variant_control": false,
+        "has_sku_marker": false,
+        "brand_names": []
+      },
+      "listing": {
+        "largest_card_list_size": 0,
+        "distinct_card_list_targets": 0,
+        "has_result_count": false,
+        "has_sort_control": false,
+        "has_filter_control": false,
+        "has_facet_control": false,
+        "has_pagination": false,
+        "has_empty_state": false,
+        "collection_evidence": {
+          "container": {
+            "tag": "",
+            "label": "",
+            "item_count": 0,
+            "distinct_targets": 0
+          },
+          "affordances": [],
+          "items": []
+        }
+      },
+      "location": {
+        "address_entity_count": 0,
+        "has_phone": false,
+        "has_hours": false
+      }
+    },
+    "structured_data": {
+      "blocks": [],
+      "count": 0,
+      "has_json_ld": false,
+      "has_microdata": false,
+      "invalid_json_ld_count": 0,
+      "types": [],
+      "declared_types": [],
+      "product": {
+        "schema_product_count": 0,
+        "name": [],
+        "sku": [],
+        "gtin": [],
+        "brand": [],
+        "mpn": [],
+        "price": [],
+        "price_currency": [],
+        "price_valid_until": [],
+        "list_price": [],
+        "group_id": [],
+        "availability": [],
+        "variants": [],
+        "ratings": [],
+        "rating": [],
+        "review_count": [],
+        "color": [],
+        "material": [],
+        "gender": [],
+        "condition": [],
+        "product_id": [],
+        "description": [],
+        "url": [],
+        "category": [],
+        "shipping": false,
+        "returns": false,
+        "images": [],
+        "image_count": null
+      }
+    },
+    "links": {
+      "anchors": [],
+      "unrendered_anchors": [],
+      "images": [],
+      "scripts": [],
+      "stylesheets": [],
+      "anchors_truncated": false
+    },
+    "blocking_resources": {
+      "scripts": 0,
+      "stylesheets": 0,
+      "total": 0
+    },
+    "author": "",
+    "dates": {
+      "published": "",
+      "modified": ""
+    },
+    "authorship": {
+      "visible_byline": "",
+      "visible_profile_url": "",
+      "visible_date": "",
+      "declared_author": "",
+      "declared_author_source": ""
+    },
+    "landmarks": {
+      "main": true,
+      "article": false,
+      "nav": false
+    },
+    "ordered_list_steps": 0,
+    "hreflang_alternates": [],
+    "editorial_lead": "Everything below applies to orders placed on this website and shipped within the United Kingdom.",
+    "direct_answer": "Standard delivery arrives in three to five working days. Orders placed before 1pm on a working day are dispatched the same afternoon from the Leeds workshop, and you receive a tracking link by email as soon as the carrier scans the parcel.",
+    "primary_content_text": "Delivery and returns FAQ Everything below applies to orders placed on this website and shipped within the United\n        Kingdom. How long does delivery take? Standard delivery arrives in three to five working days. Orders placed before 1pm on a\n          working day are dispatched the same afternoon from the Leeds workshop, and you receive a\n          tracking link by email as soon as the carrier scans the parcel. Can I return a made-to-measure piece? Made-to-measure work is cut to your dimensions, so it falls outside the standard fourteen\n          day return window. If a piece arrives damaged or does not match the specification you\n          approved, we will repair or remake it at no cost to you. Do you deliver outside the United Kingdom? We ship to the Republic of Ireland and to mainland Europe. Duties and import taxes are\n          calculated at checkout and are payable by the customer on delivery. What happens if nobody is home? The carrier attempts delivery twice and then holds the parcel at the nearest collection\n          point for seven days. You can rearrange delivery from the tracking link at any point\n          before that window closes.",
+    "primary_content_pre_truncation_length": 1169,
+    "primary_content_truncated": false,
+    "authored_content": false,
+    "entity_proposition": {
+      "identity": "",
+      "proposition": "Everything below applies to orders placed on this website and shipped within the United Kingdom.",
+      "provider": "",
+      "named_capability": "",
+      "audience_or_outcome": "",
+      "next_action": ""
+    },
+    "primary_heading_outline": [
+      {
+        "level": 1,
+        "text": "Delivery and returns FAQ"
+      },
+      {
+        "level": 2,
+        "text": "How long does delivery take?"
+      },
+      {
+        "level": 2,
+        "text": "Can I return a made-to-measure piece?"
+      },
+      {
+        "level": 2,
+        "text": "Do you deliver outside the United Kingdom?"
+      },
+      {
+        "level": 2,
+        "text": "What happens if nobody is home?"
+      }
+    ],
+    "primary_table_headers": [],
+    "primary_paragraph_word_counts": [15, 42, 41, 27, 33],
+    "question_answer_relationships": [
+      {
+        "question": "How long does delivery take?",
+        "answer": "Standard delivery arrives in three to five working days. Orders placed before 1pm on a working day are dispatched the same afternoon from the Leeds workshop, and you receive a tracking link by email as soon as the carrier scans the parcel.",
+        "source": "details",
+        "answer_state": "available",
+        "reason": ""
+      },
+      {
+        "question": "Can I return a made-to-measure piece?",
+        "answer": "Made-to-measure work is cut to your dimensions, so it falls outside the standard fourteen day return window. If a piece arrives damaged or does not match the specification you approved, we will repair or remake it at no cost to you.",
+        "source": "details",
+        "answer_state": "available",
+        "reason": ""
+      },
+      {
+        "question": "Do you deliver outside the United Kingdom?",
+        "answer": "We ship to the Republic of Ireland and to mainland Europe. Duties and import taxes are calculated at checkout and are payable by the customer on delivery.",
+        "source": "details",
+        "answer_state": "available",
+        "reason": ""
+      },
+      {
+        "question": "What happens if nobody is home?",
+        "answer": "The carrier attempts delivery twice and then holds the parcel at the nearest collection point for seven days. You can rearrange delivery from the tracking link at any point before that window closes.",
+        "source": "details",
+        "answer_state": "available",
+        "reason": ""
+      }
+    ],
+    "source_support": {
+      "primary_content_available": true,
+      "research_sensitive": false,
+      "context_reasons": [],
+      "attached_sources": [],
+      "ambiguous_source_count": 0,
+      "invalid_source_count": 0
+    },
+    "inline_script_chars": 0,
+    "main_word_count": 186,
+    "client_redirect": {
+      "meta_refresh_url": "",
+      "meta_refresh_seconds": null,
+      "script_navigates": false
+    },
+    "contact_points": [],
+    "commerce": {
+      "breadcrumbs": [],
+      "breadcrumb_links": [],
+      "product_cards": [],
+      "category_links": [],
+      "category_role": "unknown",
+      "visible_price": "",
+      "visible_list_price": "",
+      "visible_price_context": "",
+      "visible_availability": ""
+    },
+    "content_type": "text/html"
+  },
+  "flat_category_listing.html": {
+    "extraction": {
+      "state": "available",
+      "reason": "",
+      "truncated": false
+    },
+    "has_html": true,
+    "title": "Women's Dresses",
+    "meta_description": "",
+    "robots": {
+      "noindex": false,
+      "nofollow": false,
+      "nosnippet": false,
+      "max_snippet": null,
+      "directives": []
+    },
+    "canonical_url": "",
+    "canonical_declarations": [],
+    "open_graph": {},
+    "twitter": {},
+    "product_meta": {},
+    "headings": {
+      "counts": {
+        "h1": 1,
+        "h2": 0,
+        "h3": 0,
+        "h4": 0,
+        "h5": 0,
+        "h6": 0
+      },
+      "h1_count": 1,
+      "h1_texts": ["Women's Dresses"],
+      "h2_texts": [],
+      "h3_texts": []
+    },
+    "freshness_context": {
+      "required": false,
+      "reasons": []
+    },
+    "images": {
+      "count": 0,
+      "missing_alt": 0,
+      "decorative_alt": 0
+    },
+    "accessibility": {
+      "control_count": 2,
+      "controls_missing_accessible_name": 0,
+      "controls_missing_accessible_name_descriptors": [],
+      "controls_missing_accessible_name_snippet": null,
+      "heading_levels": [1],
+      "heading_level_skips": 0,
+      "document_language": "en"
+    },
+    "mobile": {
+      "viewport": {
+        "declared": true,
+        "content": "width=device-width, initial-scale=1"
+      }
+    },
+    "body": {
+      "text": "Tops Jeans Sleepwear Women's Dresses Filters 56 results Sort Recommended Price: Low to High Tiered Maxi Dress$39.00 Wrap Midi Dress$45.00 Linen Shift Dress$35.00 Shirred Sundress$29.00 Knit Jumper Dress$49.00 Satin Slip Dress$55.00 Denim Midi Dress$59.00 Floral Wrap Dress$42.00 Privacy",
+      "word_count": 38,
+      "truncated": false
+    },
+    "cta_text": ["Filters"],
+    "form_fields": ["Sort"],
+    "link_context": [
+      "Tops",
+      "Jeans",
+      "Sleepwear",
+      "Tiered Maxi Dress",
+      "Wrap Midi Dress",
+      "Linen Shift Dress",
+      "Shirred Sundress",
+      "Knit Jumper Dress",
+      "Satin Slip Dress",
+      "Denim Midi Dress",
+      "Floral Wrap Dress",
+      "Privacy"
+    ],
+    "entity": {
+      "region": {
+        "source": "main",
+        "card_list_count": 1
+      },
+      "product": {
+        "has_primary_price": false,
+        "has_product_detail_heading": false,
+        "has_purchase_control": false,
+        "has_variant_control": false,
+        "has_sku_marker": false,
+        "brand_names": []
+      },
+      "listing": {
+        "largest_card_list_size": 8,
+        "distinct_card_list_targets": 8,
+        "has_result_count": true,
+        "has_sort_control": true,
+        "has_filter_control": true,
+        "has_facet_control": false,
+        "has_pagination": false,
+        "has_empty_state": false,
+        "collection_evidence": {
+          "container": {
+            "tag": "ul",
+            "label": "Women's Dresses",
+            "item_count": 8,
+            "distinct_targets": 8
+          },
+          "affordances": [
+            {
+              "class": "filter",
+              "relation": "adjacent",
+              "text": "Filters"
+            },
+            {
+              "class": "result_count",
+              "relation": "adjacent",
+              "text": "56 results"
+            },
+            {
+              "class": "sort",
+              "relation": "adjacent",
+              "text": "Recommended Price: Low to High"
+            }
+          ],
+          "items": [
+            {
+              "title": "Tiered Maxi Dress",
+              "url": "https://shop.example/dress-1"
+            },
+            {
+              "title": "Wrap Midi Dress",
+              "url": "https://shop.example/dress-2"
+            },
+            {
+              "title": "Linen Shift Dress",
+              "url": "https://shop.example/dress-3"
+            },
+            {
+              "title": "Shirred Sundress",
+              "url": "https://shop.example/dress-4"
+            },
+            {
+              "title": "Knit Jumper Dress",
+              "url": "https://shop.example/dress-5"
+            },
+            {
+              "title": "Satin Slip Dress",
+              "url": "https://shop.example/dress-6"
+            },
+            {
+              "title": "Denim Midi Dress",
+              "url": "https://shop.example/dress-7"
+            },
+            {
+              "title": "Floral Wrap Dress",
+              "url": "https://shop.example/dress-8"
+            }
+          ]
+        }
+      },
+      "location": {
+        "address_entity_count": 0,
+        "has_phone": false,
+        "has_hours": false
+      }
+    },
+    "structured_data": {
+      "blocks": [],
+      "count": 0,
+      "has_json_ld": false,
+      "has_microdata": false,
+      "invalid_json_ld_count": 0,
+      "types": [],
+      "declared_types": [],
+      "product": {
+        "schema_product_count": 0,
+        "name": [],
+        "sku": [],
+        "gtin": [],
+        "brand": [],
+        "mpn": [],
+        "price": [],
+        "price_currency": [],
+        "price_valid_until": [],
+        "list_price": [],
+        "group_id": [],
+        "availability": [],
+        "variants": [],
+        "ratings": [],
+        "rating": [],
+        "review_count": [],
+        "color": [],
+        "material": [],
+        "gender": [],
+        "condition": [],
+        "product_id": [],
+        "description": [],
+        "url": [],
+        "category": [],
+        "shipping": false,
+        "returns": false,
+        "images": [],
+        "image_count": null
+      }
+    },
+    "links": {
+      "anchors": [
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/womens-tops",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Tops",
+          "region": "nav"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/womens-jeans",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Jeans",
+          "region": "nav"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/womens-pyjamas",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Sleepwear",
+          "region": "nav"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/dress-1",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Tiered Maxi Dress",
+          "region": "main"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/dress-2",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Wrap Midi Dress",
+          "region": "main"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/dress-3",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Linen Shift Dress",
+          "region": "main"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/dress-4",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Shirred Sundress",
+          "region": "main"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/dress-5",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Knit Jumper Dress",
+          "region": "main"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/dress-6",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Satin Slip Dress",
+          "region": "main"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/dress-7",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Denim Midi Dress",
+          "region": "main"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/dress-8",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Floral Wrap Dress",
+          "region": "main"
+        },
+        {
+          "kind": "anchor",
+          "url": "https://shop.example/company/privacypolicy",
+          "is_internal": true,
+          "rel": "",
+          "anchor_text": "Privacy",
+          "region": "footer"
+        }
+      ],
+      "unrendered_anchors": [],
+      "images": [],
+      "scripts": [],
+      "stylesheets": [],
+      "anchors_truncated": false
+    },
+    "blocking_resources": {
+      "scripts": 0,
+      "stylesheets": 0,
+      "total": 0
+    },
+    "author": "",
+    "dates": {
+      "published": "",
+      "modified": ""
+    },
+    "authorship": {
+      "visible_byline": "",
+      "visible_profile_url": "",
+      "visible_date": "",
+      "declared_author": "",
+      "declared_author_source": ""
+    },
+    "landmarks": {
+      "main": true,
+      "article": false,
+      "nav": true
+    },
+    "ordered_list_steps": 0,
+    "hreflang_alternates": [],
+    "editorial_lead": "",
+    "direct_answer": "",
+    "primary_content_text": "Women's Dresses Filters 56 results Sort Recommended Price: Low to High",
+    "primary_content_pre_truncation_length": 70,
+    "primary_content_truncated": false,
+    "authored_content": false,
+    "entity_proposition": {
+      "identity": "",
+      "proposition": "",
+      "provider": "",
+      "named_capability": "",
+      "audience_or_outcome": "",
+      "next_action": ""
+    },
+    "primary_heading_outline": [
+      {
+        "level": 1,
+        "text": "Women's Dresses"
+      }
+    ],
+    "primary_table_headers": [],
+    "primary_paragraph_word_counts": [],
+    "question_answer_relationships": [],
+    "source_support": {
+      "primary_content_available": true,
+      "research_sensitive": false,
+      "context_reasons": [],
+      "attached_sources": [],
+      "ambiguous_source_count": 0,
+      "invalid_source_count": 0
+    },
+    "inline_script_chars": 101,
+    "main_word_count": 42,
+    "client_redirect": {
+      "meta_refresh_url": "",
+      "meta_refresh_seconds": null,
+      "script_navigates": false
+    },
+    "contact_points": [],
+    "commerce": {
+      "breadcrumbs": [],
+      "breadcrumb_links": [],
+      "product_cards": [],
+      "category_links": [],
+      "category_role": "unknown",
+      "visible_price": "",
+      "visible_list_price": "",
+      "visible_price_context": "",
+      "visible_availability": ""
+    },
+    "content_type": "text/html"
+  }
+}

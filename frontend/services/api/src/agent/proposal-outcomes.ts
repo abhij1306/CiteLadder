@@ -4,7 +4,7 @@ import { asApiErrorCode } from '@citeladder/contracts/error-codes';
 import type { Actor } from '../auth/actor.ts';
 import { recordSecurityEvent } from '../auth/security-events.ts';
 import { confirmOnce } from '../changes/confirm-once.ts';
-import type { ChangePreview } from '../changes/kind.ts';
+import type { ChangePreview, ReadAhead } from '../changes/kind.ts';
 import { changeKinds } from '../changes/kinds.ts';
 import { authorize } from '../commands/permission.ts';
 import type { ServiceConfig } from '../config.ts';
@@ -13,7 +13,8 @@ import { ApiError, notFound } from '../errors.ts';
 import {
   isAgentChangeKind,
   memberActor,
-  storedProposals,
+  OUTDATED_CARD,
+  storedCards,
   type AgentChangeKind,
   type ConnectorProposal,
 } from './change-proposals.ts';
@@ -52,20 +53,32 @@ async function storedAt(trx: Database, scope: Pick<Scope, 'workspaceId'>, ref: P
   const chat = await workspaceChat(trx, scope.workspaceId, ref.chatId);
   const message = await trx
     .selectFrom('agent_messages')
-    .select(['id', 'proposals'])
+    .select(['id', 'proposals', 'steps'])
     .where('workspace_id', '=', scope.workspaceId)
     .where('chat_id', '=', chat.id)
     .where('id', '=', ref.messageId)
     .where('role', '=', 'agent')
     .executeTakeFirst();
-  const proposal = message ? storedProposals.parse(message.proposals)[ref.index] : undefined;
-  return { chat, proposal };
+  const card = message ? storedCards(message)[ref.index] : undefined;
+  return { chat, proposal: card?.proposal, listsAll: card?.listsAll ?? false };
 }
 
+const outcomesAt = (trx: Database, scope: Pick<Scope, 'workspaceId'>, ref: ProposalRef) =>
+  trx
+    .selectFrom('agent_proposal_outcomes')
+    .select(['state', 'created_at'])
+    .where('workspace_id', '=', scope.workspaceId)
+    .where('message_id', '=', ref.messageId)
+    .where('proposal_index', '=', ref.index);
+
+const decidedAt = (trx: Database, scope: Pick<Scope, 'workspaceId'>, ref: ProposalRef) =>
+  outcomesAt(trx, scope, ref).where('state', 'in', DECIDED).executeTakeFirst();
+
 async function proposalAt(trx: Database, scope: Pick<Scope, 'workspaceId'>, ref: ProposalRef) {
-  const { chat, proposal } = await storedAt(trx, scope, ref);
+  const { chat, proposal, listsAll } = await storedAt(trx, scope, ref);
   if (proposal?.kind !== 'change' || !isAgentChangeKind(proposal.change))
     throw notFound('Proposal');
+  if (!listsAll && !(await decidedAt(trx, scope, ref))) throw new ApiError(409, OUTDATED_CARD);
   return { chat, kind: proposal.change, payload: proposal.payload };
 }
 
@@ -136,9 +149,9 @@ async function appendOutcome(
   return created_at;
 }
 
-async function executed(run: () => Promise<unknown>, row: OutcomeRow) {
+async function executed<T>(run: () => Promise<T>, row: OutcomeRow) {
   try {
-    await run();
+    return await run();
   } catch (error) {
     if (error instanceof ApiError && error.status < 500) throw new ChangeRefused(row, error);
     throw error;
@@ -178,18 +191,15 @@ async function stillAllowed(trx: Database, input: DecisionInput, found: Opened) 
   }
 }
 
-const outcomesOf = (trx: Database, input: DecisionInput) =>
-  trx
-    .selectFrom('agent_proposal_outcomes')
-    .select(['state', 'created_at'])
-    .where('workspace_id', '=', input.scope.workspaceId)
-    .where('message_id', '=', input.ref.messageId)
-    .where('proposal_index', '=', input.ref.index);
-
-function decide(db: Database, config: ServiceConfig, input: DecisionInput, live: boolean) {
+function decide(
+  db: Database,
+  config: ServiceConfig,
+  input: DecisionInput,
+  { live, ready }: Readonly<{ live: boolean; ready: ReadAhead }>,
+) {
   const run = async (trx: Database, found: Opened) => {
     if (input.decision === 'dismiss') return;
-    const change = { id: found.changeId, projectId: found.row.project_id };
+    const change = { ...ready, id: found.changeId, projectId: found.row.project_id };
     await executed(
       () => changeKinds[found.kind].confirm(trx, config, found.actor, change, found.payload),
       found.row,
@@ -218,12 +228,11 @@ function decide(db: Database, config: ServiceConfig, input: DecisionInput, live:
       }),
     open: async (trx) => {
       const found = await opened(trx, input, proposalChangeId(input.ref));
-      if (await outcomesOf(trx, input).where('state', 'in', DECIDED).executeTakeFirst())
-        throw alreadyDecided();
+      if (await decidedAt(trx, input.scope, input.ref)) throw alreadyDecided();
       return found;
     },
     claimedAt: async (trx) => {
-      const latest = await outcomesOf(trx, input)
+      const latest = await outcomesAt(trx, input.scope, input.ref)
         .orderBy('created_at', 'desc')
         .limit(1)
         .executeTakeFirst();
@@ -336,10 +345,16 @@ export async function decideProposal(
     decision: Decision;
   }>,
 ) {
-  const { kind } = await proposalAt(db, input.scope, input.ref);
-  const { live } = changeKinds[kind];
+  const { chat, kind, payload } = await proposalAt(db, input.scope, input.ref);
+  const { live, permission, readAhead } = changeKinds[kind];
   try {
-    await decide(db, config, input, live);
+    let ready: ReadAhead = {};
+    if (readAhead && input.decision === 'confirm') {
+      authorize(await memberActor(db, input.scope), permission);
+      if (await decidedAt(db, input.scope, input.ref)) throw alreadyDecided();
+      ready = await executed(() => readAhead(payload), outcomeRow(chat, input));
+    }
+    await decide(db, config, input, { live, ready });
   } catch (error) {
     if (!(error instanceof ChangeRefused)) throw error;
     if (!live) await refused(db, error, true);
@@ -353,10 +368,11 @@ function cardName({ title, rows: [first] }: ChangePreview) {
 
 type Event = { state: string; reason: string | null; created_at: Date };
 
-function outcomeText(events: readonly Event[]) {
+function outcomeText(events: readonly Event[], listsAll: boolean) {
   const decided = events.find((event) => event.state !== 'refused');
   if (decided?.state === 'executed') return 'confirmed; the change was made';
   if (decided) return 'dismissed; nothing changed';
+  if (!listsAll) return 'expired before it was confirmed; propose it again if it is still wanted';
   const refused = events.at(-1);
   if (refused?.reason) return `still open; the person's confirm was refused: ${refused.reason}`;
   return 'still open; not confirmed yet';
@@ -397,7 +413,7 @@ export async function proposalNews(
   const touched = outcomes.filter((row) => row.created_at > since).map((row) => row.message_id);
   const messages = await db
     .selectFrom('agent_messages')
-    .select(['id', 'created_at', 'proposals'])
+    .select(['id', 'created_at', 'proposals', 'steps'])
     .where('workspace_id', '=', scope.workspaceId)
     .where('chat_id', '=', run.chat_id)
     .where('role', '=', 'agent')
@@ -409,7 +425,7 @@ export async function proposalNews(
     .orderBy('created_at')
     .execute();
   const lines = messages.flatMap((message) =>
-    storedProposals.parse(message.proposals).flatMap((proposal, index) => {
+    storedCards(message).flatMap(({ proposal, listsAll }, index) => {
       if (proposal.kind === 'declaration') return [];
       const events = outcomes.filter(
         (row) => row.message_id === message.id && row.proposal_index === index,
@@ -419,7 +435,7 @@ export async function proposalNews(
       if (!changed) return [];
       if (proposal.kind === 'connector')
         return [`- ${JSON.stringify(stepText(proposal.title))}: ${connectorText(events)}`];
-      return [`- ${JSON.stringify(cardName(proposal.preview))}: ${outcomeText(events)}`];
+      return [`- ${JSON.stringify(cardName(proposal.preview))}: ${outcomeText(events, listsAll)}`];
     }),
   );
   if (!lines.length) return null;

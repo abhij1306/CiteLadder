@@ -10,6 +10,7 @@ import { mutationOptions, queryOptions, skipToken, type QueryClient } from '@tan
 import { PROMPT_GENERATION_REQUEST_TIMEOUT_MS } from '@/lib/config/operational';
 
 import { apiClient, type ApiRequestOptions } from './client';
+import { expecting, scoped } from './request';
 import { mainPromptSet } from '@/lib/prompts/prompt-sets';
 
 import { queryKeys } from './query-keys';
@@ -36,144 +37,111 @@ import type {
   PromptSetCreateRequest,
   PromptUpdateRequest,
 } from '@citeladder/contracts/prompt-requests';
-import { strictValidate } from '@citeladder/contracts/validation';
-import type {
-  Prompt,
-  PromptCandidate,
-  PromptCandidateReviewResponse,
-  PromptGenerateResponse,
-  PromptSet,
-  PromptSetList,
-  PromptStatus,
-} from '@citeladder/contracts';
+import type { Prompt, PromptSet, PromptSetList, PromptStatus } from '@citeladder/contracts';
 import { afterMutation, afterMutationError, afterSettled } from './mutation-callbacks';
 
 const promptCandidateListSchema = z.array(promptCandidateSchema);
 
 export const promptsApi = {
-  listPromptSets: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<PromptSetList>(
+  listPromptSets: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(promptSetListSchema, 'prompts.listPromptSets').get(
       `/prompt-sets?project_id=${encodeURIComponent(projectId)}`,
       options,
-    );
-    return strictValidate(promptSetListSchema, res, 'prompts.listPromptSets');
-  },
-  createPromptSet: async (input: PromptSetCreateRequest, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<PromptSet>('/prompt-sets', input, options);
-    return strictValidate(promptSetSchema, res, 'prompts.createPromptSet');
-  },
+    ),
+  createPromptSet: async (input: PromptSetCreateRequest, options?: ApiRequestOptions) =>
+    expecting(promptSetSchema, 'prompts.createPromptSet').post('/prompt-sets', input, options),
   createPrompt: async (
     promptSetId: string,
     input: PromptCreateRequest,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.post<Prompt>(`/prompt-sets/${promptSetId}/prompts`, input, options);
-    return strictValidate(promptSchema, res, 'prompts.createPrompt');
-  },
-  updatePrompt: async (
-    promptId: string,
-    input: PromptUpdateRequest,
-    options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.patch<Prompt>(`/prompts/${promptId}`, input, options);
-    return strictValidate(promptSchema, res, 'prompts.updatePrompt');
-  },
+  ) =>
+    expecting(promptSchema, 'prompts.createPrompt').post(
+      `/prompt-sets/${promptSetId}/prompts`,
+      input,
+      options,
+    ),
+  updatePrompt: async (promptId: string, input: PromptUpdateRequest, options?: ApiRequestOptions) =>
+    expecting(promptSchema, 'prompts.updatePrompt').patch(`/prompts/${promptId}`, input, options),
   deletePrompt: (promptId: string, options?: ApiRequestOptions) =>
     apiClient.delete<void>(`/prompts/${promptId}`, options),
   bulkStatus: async (
     promptSetId: string,
     input: PromptBulkStatusRequest,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.post<PromptSet>(
+  ) =>
+    expecting(promptSetSchema, 'prompts.bulkStatus').post(
       `/prompt-sets/${promptSetId}/prompts/bulk-status`,
       input,
       options,
-    );
-    return strictValidate(promptSetSchema, res, 'prompts.bulkStatus');
-  },
+    ),
   bulkTopic: async (
     projectId: string,
     input: PromptBulkTopicRequest,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.post<unknown>(
+  ) =>
+    expecting(promptBulkResultSchema, 'prompts.bulkTopic').post(
       `/projects/${projectId}/prompts/bulk-topic`,
       input,
       options,
-    );
-    return strictValidate(promptBulkResultSchema, res, 'prompts.bulkTopic');
-  },
+    ),
   bulkDelete: async (
     projectId: string,
     input: PromptBulkDeleteRequest,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.post<unknown>(
+  ) =>
+    expecting(promptBulkResultSchema, 'prompts.bulkDelete').post(
       `/projects/${projectId}/prompts/bulk-delete`,
       input,
       options,
-    );
-    return strictValidate(promptBulkResultSchema, res, 'prompts.bulkDelete');
-  },
+    ),
   importRows: async (
     promptSetId: string,
     rows: PromptImportRowRequest[],
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.post<PromptSet>(
+  ) =>
+    expecting(promptSetSchema, 'prompts.importRows').post(
       `/prompt-sets/${promptSetId}/import`,
       { prompts: rows },
       options,
-    );
-    return strictValidate(promptSetSchema, res, 'prompts.importRows');
-  },
+    ),
   checkRows: async (
     projectId: string,
     rows: PromptCheckRequest['prompts'],
     options?: ApiRequestOptions,
   ) => {
-    const res = await apiClient.post<unknown>(
+    const { unmatched } = await expecting(promptCheckResultSchema, 'prompts.checkRows').post(
       `/projects/${projectId}/prompts/check`,
       { prompts: rows },
       options,
     );
-    return strictValidate(promptCheckResultSchema, res, 'prompts.checkRows').unmatched;
+    return unmatched;
   },
   generate: async (
     promptSetId: string,
     input: PromptGenerateRequest,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.post<PromptGenerateResponse>(
+  ) =>
+    expecting(promptGenerateResponseSchema, 'prompts.generate').post(
       `/prompt-sets/${promptSetId}/generate`,
       input,
       { timeoutMs: PROMPT_GENERATION_REQUEST_TIMEOUT_MS, ...options },
-    );
-    return strictValidate(promptGenerateResponseSchema, res, 'prompts.generate');
-  },
-  listCandidates: async (promptSetId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<PromptCandidate[]>(
+    ),
+  listCandidates: async (promptSetId: string, options?: ApiRequestOptions) =>
+    expecting(promptCandidateListSchema, 'prompts.listCandidates').get(
       `/prompt-sets/${promptSetId}/candidates`,
       options,
-    );
-    return strictValidate(promptCandidateListSchema, res, 'prompts.listCandidates');
-  },
+    ),
   reviewCandidates: async (
     promptSetId: string,
     input: PromptCandidateReviewRequest,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.post<PromptCandidateReviewResponse>(
+  ) =>
+    expecting(promptCandidateReviewResponseSchema, 'prompts.reviewCandidates').post(
       `/prompt-sets/${promptSetId}/candidates/review`,
       input,
       options,
-    );
-    return strictValidate(promptCandidateReviewResponseSchema, res, 'prompts.reviewCandidates');
-  },
+    ),
 };
-
-const scoped = (scope: ProjectScope) => ({ workspaceId: scope.workspaceId });
 
 export const promptsQueries = {
   sets: (scope: ProjectScope) =>

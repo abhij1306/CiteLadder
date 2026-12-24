@@ -53,6 +53,7 @@ import {
   type EntitySentiment,
   type VerifiedClaim,
 } from './validate.ts';
+import { frozenSettings } from '../audits/audit-row.ts';
 
 const CALLED = ['classified', 'invalid_output', 'model_error'];
 
@@ -88,7 +89,7 @@ function loadSubject(db: Database, task: QueueTask, projectId: string) {
       'ra.task_id',
       'ra.artifact_id',
       'audit.id as audit_id',
-      'audit.configuration',
+      frozenSettings('audit.configuration'),
       'artifact.answer_text',
       'snapshot.text as prompt',
       'snapshot.cohort',

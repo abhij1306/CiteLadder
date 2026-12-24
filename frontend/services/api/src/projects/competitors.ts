@@ -13,7 +13,7 @@ import { inTransaction, type Database } from '../db/database.ts';
 import { ApiError, notFound } from '../errors.ts';
 import type { Competitors } from '../generated/db-schema.ts';
 import type { ProjectScope } from './brand-profile.ts';
-import { cleanList, competitorInput } from './inputs.ts';
+import { cleanList, competitorInput, domainsToSave } from './inputs.ts';
 import { competitorLogoUrl } from './logos.ts';
 
 type Competitor = z.input<typeof competitorSchema>;
@@ -63,6 +63,18 @@ function competitorsOf(db: Database, { workspaceId, projectId }: ProjectScope) {
     .execute();
 }
 
+const domainsJson = (
+  item: Readonly<{ name: string; domains: readonly string[] }>,
+  row?: Pick<Selectable<Competitors>, 'domains'>,
+) =>
+  JSON.stringify(
+    domainsToSave({
+      label: `The domain list of ${item.name}`,
+      submitted: item.domains,
+      stored: row ? strings.parse(row.domains).length : 0,
+    }),
+  );
+
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 function refuseDuplicate(rows: readonly { name: string }[], name: string): void {
@@ -110,7 +122,7 @@ export function insertCompetitor(
       project_id: scope.projectId,
       name: fields.name,
       aliases: JSON.stringify(cleanList(fields.aliases)),
-      domains: JSON.stringify(cleanList(fields.domains)),
+      domains: domainsJson(fields),
       logo_asset_id: null,
       created_at: now,
       updated_at: now,
@@ -162,7 +174,7 @@ export function updateCompetitor(
           : { aliases: JSON.stringify(cleanList(input.aliases)) }),
         ...(input.domains === undefined
           ? {}
-          : { domains: JSON.stringify(cleanList(input.domains)) }),
+          : { domains: domainsJson({ name: current.name, domains: input.domains }, current) }),
         updated_at: new Date(),
       })
       .where('id', '=', current.id)
@@ -207,14 +219,18 @@ export function saveCompetitorList(
         .where('id', 'in', removed)
         .execute();
     const now = new Date();
-    const fields = (item: CompetitorListItem) => ({
+    const fields = (item: CompetitorListItem, row?: Selectable<Competitors>) => ({
       name: item.name,
       aliases: JSON.stringify(cleanList(item.aliases)),
-      domains: JSON.stringify(cleanList(item.domains)),
+      domains: domainsJson(item, row),
       updated_at: now,
     });
     for (const [item, row] of claimed)
-      await trx.updateTable('competitors').set(fields(item)).where('id', '=', row.id).execute(); // NOSONAR
+      await trx
+        .updateTable('competitors')
+        .set(fields(item, row))
+        .where('id', '=', row.id)
+        .execute(); // NOSONAR
     const added = items
       .filter((item) => !claimed.has(item))
       .map((item) => ({

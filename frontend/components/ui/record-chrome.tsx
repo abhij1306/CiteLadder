@@ -1,13 +1,12 @@
 import type { ReactNode, RefObject } from 'react';
 
 import { cn } from '@/lib/utils';
-import { textRoleClass } from '@/components/ui/text-role';
 
 export function RecordBody({
   busy,
-  clearsBar,
+  clearsBar = false,
   children,
-}: Readonly<{ busy?: boolean; clearsBar: boolean; children: ReactNode }>) {
+}: Readonly<{ busy?: boolean; clearsBar?: boolean; children: ReactNode }>) {
   return (
     <div
       aria-busy={busy}
@@ -46,11 +45,7 @@ export function StepsScroller({
   );
 }
 
-export function StepsNav({
-  label,
-  note,
-  children,
-}: Readonly<{ label: string; note?: ReactNode; children: ReactNode }>) {
+export function StepsNav({ label, children }: Readonly<{ label: string; children: ReactNode }>) {
   return (
     <nav
       aria-label={label}
@@ -58,7 +53,6 @@ export function StepsNav({
       className="desktop:sticky desktop:top-0 desktop:self-start w-section-rail flex shrink-0 flex-col"
     >
       <ol className="flex min-w-0 flex-col gap-1">{children}</ol>
-      {note ? <p className={cn(textRoleClass('caption'), 'px-2 pt-3')}>{note}</p> : null}
     </nav>
   );
 }

@@ -47,7 +47,8 @@ describe('DataForSEO paid submission boundary', () => {
           os: 'windows',
           depth: 10,
           load_async_ai_overview: true,
-          priority: 2,
+          resolve_goto_urls: true,
+          priority: 1,
         },
       ]);
       expect(options?.redirect).toBe('error');
@@ -77,7 +78,7 @@ describe('DataForSEO paid submission boundary', () => {
       'https://api.dataforseo.com/v3/serp/id_list',
     ]);
   });
-  it('submits Google AI Mode to its own SERP path on the priority queue without the organic depth settings', async () => {
+  it('submits Google AI Mode to its own SERP path on the standard queue without the organic depth settings', async () => {
     const c = client(async (url, options) => {
       expect(url).toBe('https://api.dataforseo.com/v3/serp/google/ai_mode/task_post');
       expect(JSON.parse(String(options?.body))).toEqual([
@@ -88,7 +89,8 @@ describe('DataForSEO paid submission boundary', () => {
           language_code: 'en',
           device: 'desktop',
           os: 'windows',
-          priority: 2,
+          resolve_goto_urls: true,
+          priority: 1,
         },
       ]);
       return Response.json({
@@ -161,6 +163,36 @@ describe('DataForSEO paid submission boundary', () => {
     await expect(
       client(async () => Response.json(body)).submit('google_ai_overview', request),
     ).rejects.toMatchObject({ code: 'rate_limit', retryable: true });
+  });
+  it('repeats a free lookup after a provider fault or a cut-off result, never a paid submission', async () => {
+    await expect(
+      client(async () =>
+        Response.json({ status_code: 20000, tasks: [{ status_code: 40103 }] }),
+      ).submit('google_ai_overview', request),
+    ).rejects.toMatchObject({ code: 'server_error', retryable: false });
+    await expect(
+      client(async () => Response.json({ status_code: 50000 })).retrieve('gemini_consumer', 'paid'),
+    ).rejects.toMatchObject({ code: 'server_error', retryable: true });
+    const cut = () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"status_code":20000,'));
+            controller.error(new TypeError('terminated'));
+          },
+        }),
+      );
+    await expect(
+      client(async () => cut()).retrieve('gemini_consumer', 'paid-task'),
+    ).rejects.toMatchObject({ code: 'connection', retryable: true });
+    await expect(client(async () => cut()).submit('chatgpt_search', request)).rejects.toMatchObject(
+      { code: 'submission_uncertain', retryable: false },
+    );
+  });
+  it('reports an oddly shaped result as unreadable and does not fetch it again', async () => {
+    await expect(
+      client(async () => Response.json({ status_code: 'odd' })).retrieve('gemini_consumer', 'paid'),
+    ).rejects.toMatchObject({ code: 'parse_error', retryable: false });
   });
   it('retrieves for free using only the committed ID', async () => {
     let calls = 0;

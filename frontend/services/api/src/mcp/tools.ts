@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { CHANGE_KINDS } from '../changes/kinds.ts';
 import type { Database } from '../db/database.ts';
 import { isRecord, plainJson } from '../db/json.ts';
+import { holdsMoreValuesThan } from '../http/json-values.ts';
+import { clippedText } from '../http/params.ts';
+import { mcpPolicy } from './config.ts';
 import { principalForCall } from './data.ts';
 import { McpInputError, type Evidence, type EvidencePrincipal } from './types.ts';
 import { type Definition } from './tool-definitions.ts';
@@ -86,9 +89,13 @@ function isToolName(name: string): name is ToolName {
   return Object.hasOwn(definitions, name);
 }
 export function argumentProblem(error: z.ZodError) {
-  return `Invalid arguments: ${error.issues
-    .map((issue) => `${issue.path.join('.') || 'arguments'}: ${issue.message}`)
-    .join('; ')}`;
+  const shown = error.issues.slice(0, mcpPolicy.argument_problems_shown);
+  const problems = shown.map(
+    (issue) => `${clippedText(issue.path.join('.')) || 'arguments'}: ${clippedText(issue.message)}`,
+  );
+  const more = error.issues.length - shown.length;
+  if (more) problems.push(`and ${more} more`);
+  return `Invalid arguments: ${problems.join('; ')}`;
 }
 
 export async function dispatchTool(
@@ -101,6 +108,10 @@ export async function dispatchTool(
 ): Promise<Evidence> {
   if (!isToolName(name)) throw new McpInputError(`Unknown tool: ${name}`);
   const definition: Definition<z.ZodObject> = definitions[name];
+  if (holdsMoreValuesThan(input, mcpPolicy.tool_arguments_max_values))
+    throw new McpInputError(
+      `Invalid arguments: more than ${mcpPolicy.tool_arguments_max_values} values`,
+    );
   const parsed = definition.schema.safeParse(input);
   if (!parsed.success) throw new McpInputError(argumentProblem(parsed.error));
   const call = principalForCall(principal);

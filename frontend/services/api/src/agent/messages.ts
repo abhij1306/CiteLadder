@@ -4,7 +4,16 @@ import { z } from 'zod';
 import { agentAttachmentSchema } from '@citeladder/contracts/agent';
 import type { Database } from '../db/database.ts';
 import { notFound } from '../errors.ts';
-import type { Chat, Json, Run, Scope } from './contracts.ts';
+import {
+  AgentError,
+  agentPolicy,
+  type Chat,
+  type Json,
+  type Run,
+  type Scope,
+} from './contracts.ts';
+import type { TurnInput } from './turn-request.ts';
+import { possibleWrites } from './connector-writes.ts';
 
 export async function workspaceChat(db: Database, workspaceId: string, id: string): Promise<Chat> {
   const chat = await db
@@ -28,6 +37,29 @@ export async function getChat(db: Database, scope: Scope, id: string, lock = fal
   if (!chat) throw notFound('Chat');
   return chat;
 }
+export async function requireChatRoom(
+  db: Database,
+  chat: Chat,
+  turn: Pick<TurnInput, 'message' | 'attachments' | 'approved'>,
+) {
+  if (turn.approved) return;
+  const stored = await db
+    .selectFrom('agent_messages')
+    .select(
+      sql<string>`coalesce(sum(length(content) + length(attachments::text)
+        + length(proposals::text)), 0)::text`.as('chars'),
+    )
+    .where('workspace_id', '=', chat.workspace_id)
+    .where('chat_id', '=', chat.id)
+    .executeTakeFirstOrThrow();
+  const added = (turn.attachments ?? []).reduce(
+    (sum, item) => sum + item.text.length,
+    turn.message.length,
+  );
+  if (Number(stored.chars) + added > agentPolicy.chat_text_max_chars)
+    throw new AgentError('agent_chat_full');
+}
+
 export async function appendMessage(
   db: Database,
   chat: Chat,
@@ -79,30 +111,36 @@ export async function appendMessage(
     .returningAll()
     .executeTakeFirstOrThrow();
 }
-export function chatConnectorsOff(chat: Pick<Chat, 'connectors_off'>) {
-  return z.array(z.string()).parse(chat.connectors_off);
-}
+const WRITTEN_UUID =
+  '(?<![A-Za-z0-9_])([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![A-Za-z0-9_])';
 export async function turnRequest(db: Database, chat: Chat, messageId: string) {
-  const messages = await db
+  const request = await db
     .selectFrom('agent_messages')
-    .select(['id', 'content', 'attachments'])
+    .select(['content', 'attachments'])
     .where('workspace_id', '=', chat.workspace_id)
     .where('chat_id', '=', chat.id)
     .where('role', '=', 'user')
-    .execute();
-  const parsed = messages.map((message) => ({
-    id: message.id,
-    text: message.content,
-    attachments: z.array(agentAttachmentSchema).parse(message.attachments),
-  }));
-  const request = parsed.find((message) => message.id === messageId);
+    .where('id', '=', messageId)
+    .executeTakeFirst();
   if (!request) throw new Error('The turn has no request message');
+  const written = await sql<{ id: string }>`
+    select distinct lower(found.id[1]) as id
+    from agent_messages as message
+    cross join lateral (
+      select message.content as body
+      union all
+      select attachment ->> 'text' from jsonb_array_elements(message.attachments) as attachment
+    ) as part
+    cross join lateral regexp_matches(part.body, ${WRITTEN_UUID}, 'gi') as found(id)
+    where message.workspace_id = ${chat.workspace_id}
+      and message.chat_id = ${chat.id}
+      and message.role = 'user'`.execute(db);
   return {
-    request: { text: request.text, attachments: request.attachments },
-    written: parsed.flatMap((message) => [
-      message.text,
-      ...message.attachments.map((attachment) => attachment.text),
-    ]),
+    request: {
+      text: request.content,
+      attachments: z.array(agentAttachmentSchema).parse(request.attachments),
+    },
+    written: written.rows.map(({ id }) => id),
   };
 }
 const RECOVERY: Record<string, string> = {
@@ -134,7 +172,10 @@ const RECOVERY: Record<string, string> = {
 };
 const GENERIC_RECOVERY =
   'I couldn’t complete this request. Nothing was saved; your messages and existing work are still here. Try again in this chat.';
-export function recoveryReply(code: string) {
+const WRITE_RECOVERY =
+  'This turn stopped before I could finish. An action in a connected app may have run, so check that app before you ask for it again.';
+export function recoveryReply(code: string, wrote = false) {
+  if (wrote) return WRITE_RECOVERY;
   return RECOVERY[code] ?? GENERIC_RECOVERY;
 }
 export function touchChat(db: Database, workspaceId: string, chatId: string) {
@@ -149,9 +190,10 @@ export function touchChat(db: Database, workspaceId: string, chatId: string) {
 }
 export async function appendRecoveryReply(db: Database, run: Run, code: string) {
   const chat = await touchChat(db, run.workspace_id, run.chat_id);
+  const writes = await possibleWrites(db, run);
   await appendMessage(db, chat, {
     role: 'agent',
     replyTo: run.user_message_id,
-    content: recoveryReply(code),
+    content: recoveryReply(code, writes.length > 0),
   });
 }

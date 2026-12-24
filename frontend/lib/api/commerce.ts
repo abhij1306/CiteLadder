@@ -1,7 +1,8 @@
 import { mutationOptions, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 
-import { apiClient, type ApiRequestOptions } from './client';
+import { type ApiRequestOptions } from './client';
+import { expecting, scoped } from './request';
 import { startInteractiveWork } from './interactive-work';
 import { retainPreviousDataForScope, keepScope } from './query-client';
 import { integrationsApi } from './integrations';
@@ -9,9 +10,8 @@ import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
 import {
   COMMERCE_BUYER_PROMPT_REQUEST_TIMEOUT_MS,
-  COMMERCE_STORE_IMPORT_REQUEST_TIMEOUT_MS,
+  COMMERCE_IMPORT_REQUEST_TIMEOUT_MS,
 } from '@/lib/config/operational';
-import { strictValidate } from '@citeladder/contracts/validation';
 import type {
   BuyerPromptDecisionRequest,
   BuyerPromptGenerateRequest,
@@ -48,38 +48,29 @@ const path = (projectId: string, suffix: string) => `/projects/${projectId}/comm
 
 export const commerceApi = {
   catalog: async (projectId: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      commerceCatalogSchema,
-      await apiClient.get(path(projectId, 'catalog'), options),
-      'commerce.catalog',
-    ),
+    expecting(commerceCatalogSchema, 'commerce.catalog').get(path(projectId, 'catalog'), options),
   catalogProjection: async (projectId: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      commerceProjectionSchema,
-      await apiClient.get(path(projectId, 'catalog/projection'), options),
-      'commerce.catalogProjection',
+    expecting(commerceProjectionSchema, 'commerce.catalogProjection').get(
+      path(projectId, 'catalog/projection'),
+      options,
     ),
   stageImport: async (
     projectId: string,
     input: CatalogImportRequest,
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      catalogImportStageSchema,
-      await apiClient.post(
-        path(projectId, 'catalog/imports'),
-        input,
-        input.source === 'shopify' || input.source === 'bigcommerce'
-          ? { ...options, timeoutMs: COMMERCE_STORE_IMPORT_REQUEST_TIMEOUT_MS }
-          : options,
-      ),
-      'commerce.stageImport',
+    expecting(catalogImportStageSchema, 'commerce.stageImport').post(
+      path(projectId, 'catalog/imports'),
+      input,
+      {
+        ...options,
+        timeoutMs: COMMERCE_IMPORT_REQUEST_TIMEOUT_MS,
+      },
     ),
   storeSync: async (projectId: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      catalogStoreSyncSchema.nullable(),
-      await apiClient.get(path(projectId, 'catalog/store-sync'), options),
-      'commerce.storeSync',
+    expecting(catalogStoreSyncSchema.nullable(), 'commerce.storeSync').get(
+      path(projectId, 'catalog/store-sync'),
+      options,
     ),
   applyImport: async (
     {
@@ -89,27 +80,28 @@ export const commerceApi = {
     }: Readonly<{ projectId: string; importId: string; input: CatalogImportApplyRequest }>,
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      catalogImportSchema,
-      await apiClient.post(path(projectId, `catalog/imports/${importId}/apply`), input, options),
-      'commerce.applyImport',
+    expecting(catalogImportSchema, 'commerce.applyImport').post(
+      path(projectId, `catalog/imports/${importId}/apply`),
+      input,
+      {
+        ...options,
+        timeoutMs: COMMERCE_IMPORT_REQUEST_TIMEOUT_MS,
+      },
     ),
   competitors: async (projectId: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      z.array(competitorCandidateSchema),
-      await apiClient.get(path(projectId, 'competitors'), options),
-      'commerce.competitors',
+    expecting(z.array(competitorCandidateSchema), 'commerce.competitors').get(
+      path(projectId, 'competitors'),
+      options,
     ),
   discoverCompetitors: async (
     projectId: string,
     input: CompetitorDiscoveryRequest,
     options?: ApiRequestOptions,
   ) => {
-    const discovery = strictValidate(
+    const discovery = await expecting(
       competitorDiscoverySchema,
-      await apiClient.post(path(projectId, 'competitors/discover'), input, options),
       'commerce.discoverCompetitors',
-    );
+    ).start(path(projectId, 'competitors/discover'), input, options);
     startInteractiveWork(path(projectId, 'competitors/discoveries/run'), options, discovery);
     return discovery;
   },
@@ -120,10 +112,9 @@ export const commerceApi = {
   ) => {
     const query = (taskIds ?? []).map((id) => `task_ids=${encodeURIComponent(id)}`).join('&');
     const search = query ? `?${query}` : '';
-    return strictValidate(
-      z.array(competitorDiscoveryTaskSchema),
-      await apiClient.get(`${path(projectId, 'competitors/discoveries')}${search}`, options),
-      'commerce.competitorDiscoveries',
+    return expecting(z.array(competitorDiscoveryTaskSchema), 'commerce.competitorDiscoveries').get(
+      `${path(projectId, 'competitors/discoveries')}${search}`,
+      options,
     );
   },
   decideCompetitor: async (
@@ -134,39 +125,38 @@ export const commerceApi = {
     }: Readonly<{ projectId: string; candidateId: string; input: CompetitorDecisionRequest }>,
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      competitorCandidateSchema,
-      await apiClient.patch(path(projectId, `competitors/${candidateId}`), input, options),
-      'commerce.decideCompetitor',
+    expecting(competitorCandidateSchema, 'commerce.decideCompetitor').patch(
+      path(projectId, `competitors/${candidateId}`),
+      input,
+      options,
     ),
   buyerPrompts: async (projectId: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      z.array(buyerPromptSchema),
-      await apiClient.get(path(projectId, 'buyer-prompts'), options),
-      'commerce.buyerPrompts',
+    expecting(z.array(buyerPromptSchema), 'commerce.buyerPrompts').get(
+      path(projectId, 'buyer-prompts'),
+      options,
     ),
   generateBuyerPrompts: async (
     projectId: string,
     input: BuyerPromptGenerateRequest,
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      z.array(buyerPromptSchema),
-      await apiClient.post(path(projectId, 'buyer-prompts/generate'), input, {
+    expecting(z.array(buyerPromptSchema), 'commerce.generateBuyerPrompts').post(
+      path(projectId, 'buyer-prompts/generate'),
+      input,
+      {
         ...options,
         timeoutMs: COMMERCE_BUYER_PROMPT_REQUEST_TIMEOUT_MS,
-      }),
-      'commerce.generateBuyerPrompts',
+      },
     ),
   addBuyerPrompt: async (
     projectId: string,
     input: BuyerPromptManualRequest,
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      buyerPromptSchema,
-      await apiClient.post(path(projectId, 'buyer-prompts/manual'), input, options),
-      'commerce.addBuyerPrompt',
+    expecting(buyerPromptSchema, 'commerce.addBuyerPrompt').post(
+      path(projectId, 'buyer-prompts/manual'),
+      input,
+      options,
     ),
   decideBuyerPrompt: async (
     {
@@ -176,10 +166,10 @@ export const commerceApi = {
     }: Readonly<{ projectId: string; promptId: string; input: BuyerPromptDecisionRequest }>,
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      buyerPromptSchema,
-      await apiClient.patch(path(projectId, `buyer-prompts/${promptId}`), input, options),
-      'commerce.decideBuyerPrompt',
+    expecting(buyerPromptSchema, 'commerce.decideBuyerPrompt').patch(
+      path(projectId, `buyer-prompts/${promptId}`),
+      input,
+      options,
     ),
   editProduct: async (
     {
@@ -189,14 +179,10 @@ export const commerceApi = {
     }: Readonly<{ projectId: string; productId: string; input: ProductEditRequest }>,
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      commerceProductSchema,
-      await apiClient.patch(
-        path(projectId, 'products/' + encodeURIComponent(productId)),
-        input,
-        options,
-      ),
-      'commerce.editProduct',
+    expecting(commerceProductSchema, 'commerce.editProduct').patch(
+      path(projectId, 'products/' + encodeURIComponent(productId)),
+      input,
+      options,
     ),
   setProductLifecycle: async (
     {
@@ -206,14 +192,10 @@ export const commerceApi = {
     }: Readonly<{ projectId: string; productId: string; input: ProductLifecycleRequest }>,
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      commerceProductSchema,
-      await apiClient.put(
-        path(projectId, `products/${encodeURIComponent(productId)}/lifecycle`),
-        input,
-        options,
-      ),
-      'commerce.setProductLifecycle',
+    expecting(commerceProductSchema, 'commerce.setProductLifecycle').put(
+      path(projectId, `products/${encodeURIComponent(productId)}/lifecycle`),
+      input,
+      options,
     ),
   products: async (
     {
@@ -225,23 +207,20 @@ export const commerceApi = {
   ) => {
     const params = new URLSearchParams(search);
     if (cursor) params.set('cursor', cursor);
-    return strictValidate(
-      commerceProductListSchema,
-      await apiClient.get(`${path(projectId, 'products')}?${params.toString()}`, options),
-      'commerce.products',
+    return expecting(commerceProductListSchema, 'commerce.products').get(
+      `${path(projectId, 'products')}?${params.toString()}`,
+      options,
     );
   },
   overview: async (projectId: string, search: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      commerceShoppingOverviewSchema,
-      await apiClient.get(`${path(projectId, 'overview')}?${search}`, options),
-      'commerce.overview',
+    expecting(commerceShoppingOverviewSchema, 'commerce.overview').get(
+      `${path(projectId, 'overview')}?${search}`,
+      options,
     ),
   marketplaces: async (projectId: string, search: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      commerceMarketplacesSchema,
-      await apiClient.get(`${path(projectId, 'marketplaces')}?${search}`, options),
-      'commerce.marketplaces',
+    expecting(commerceMarketplacesSchema, 'commerce.marketplaces').get(
+      `${path(projectId, 'marketplaces')}?${search}`,
+      options,
     ),
   productDetail: async (
     {
@@ -252,18 +231,12 @@ export const commerceApi = {
     options?: ApiRequestOptions,
   ) => {
     const resource = path(projectId, 'products/' + encodeURIComponent(holderId));
-    return strictValidate(
-      commerceProductDetailSchema,
-      await apiClient.get(`${resource}?${search}`, options),
-      'commerce.productDetail',
+    return expecting(commerceProductDetailSchema, 'commerce.productDetail').get(
+      `${resource}?${search}`,
+      options,
     );
   },
 };
-
-const scoped = (scope: ProjectScope, signal?: AbortSignal) => ({
-  signal,
-  workspaceId: scope.workspaceId,
-});
 
 const STORE_SYNC_POLL_MS = 3_000;
 const STORE_SYNC_ACTIVE = new Set(['queued', 'leased', 'running', 'retry_wait']);

@@ -5,7 +5,18 @@ import { createApp } from '../src/app.ts';
 import { cancelCrawl } from '../src/site-health/controls.ts';
 import { nextOccurrence, updateSchedule } from '../src/site-health/schedules.ts';
 import { CrawlScheduler, crawlSchedulerSettings } from '../src/workers/crawl-scheduler.ts';
-import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
+import { setLogSink } from '../src/logging.ts';
+import { databaseInterruption } from '../src/config/execution.ts';
+import { databaseGateway } from './database-gateway.ts';
+import {
+  databaseFault,
+  failingInserts,
+  sessionToken,
+  testConfig,
+  testDatabase,
+  timingOutInserts,
+  holdClock,
+} from './support.ts';
 import { SiteFixtures } from './site-health-fixtures.ts';
 import type { Tenant } from './visibility-fixtures.ts';
 
@@ -146,7 +157,126 @@ describe('scheduled crawl occurrences', () => {
     expect(await budgetUse(db, full, seed.workspaceId)).toMatchObject({ used: 1 });
   });
 
+  it('keeps a schedule on, uncounted, through a database failure that passes', async () => {
+    const seed = await fixtures.crawl('completed');
+    await allow(seed, 5);
+    await weekly(seed);
+    const once = { ...settings, max_consecutive_failures: 1 };
+    const slow = new CrawlScheduler(timingOutInserts(db, 'site_crawls'), once, { now: () => due });
+    expect(await slow.runOnce(due)).toBe(0);
+    expect(await schedule(seed)).toMatchObject({
+      enabled: true,
+      next_run_at: expect.any(Date),
+      failure_count: 0,
+      last_error: 'database_interrupted',
+      lease_owner: null,
+    });
+  });
+
+  it.each(['57P01', '53300', '57014'])(
+    'keeps a schedule with earlier failures on through hours of database error %s, asking at least every fifteen minutes',
+    async (code) => {
+      const seed = await fixtures.crawl('completed');
+      await allow(seed, 5);
+      await weekly(seed);
+      await db
+        .updateTable('crawl_schedules')
+        .set({ failure_count: 4, last_error: 'invalid_root' })
+        .where('project_id', '=', seed.projectId)
+        .execute();
+      const down = failingInserts(db, 'site_crawls', databaseFault(code));
+      const errors: string[] = [];
+      const restore = setLogSink((line) => {
+        if ((JSON.parse(line) as { level: string }).level === 'error') errors.push(line);
+      });
+      const end = due.getTime() + 12 * 3_600_000;
+      const waits: number[] = [];
+      const quiet = databaseInterruption.outageQuietSeconds;
+      databaseInterruption.outageQuietSeconds = -1;
+      for (let at = due; at.getTime() < end;) {
+        const now = at;
+        await new CrawlScheduler(down, settings, { now: () => now }).runOnce(now);
+        databaseInterruption.outageQuietSeconds = quiet;
+        const row = await schedule(seed);
+        expect(row).toMatchObject({
+          enabled: true,
+          failure_count: 4,
+          last_error: 'database_interrupted',
+          last_failure_at: due,
+        });
+        at = row.next_run_at!;
+        waits.push((at.getTime() - now.getTime()) / 60_000);
+      }
+      setLogSink(restore);
+      databaseInterruption.outageQuietSeconds = quiet;
+      expect(errors).toEqual([expect.stringContaining('scheduled_crawl_deferred')]);
+      expect(Math.min(...waits)).toBeGreaterThanOrEqual(7.5);
+      expect(Math.max(...waits)).toBeLessThanOrEqual(15);
+      expect(new Set(waits).size).toBeGreaterThan(waits.length / 2);
+
+      await db
+        .updateTable('projects')
+        .set({ website_url: 'not a website' })
+        .where('id', '=', seed.projectId)
+        .execute();
+      const { next_run_at: next } = await schedule(seed);
+      await new CrawlScheduler(db, settings, { now: () => next! }).runOnce(next!);
+      expect(await schedule(seed)).toMatchObject({ enabled: false, failure_count: 5 });
+    },
+  );
+
+  it.each([
+    { minutes: 1, answers: true },
+    { minutes: 10, answers: true },
+    { minutes: 420, answers: true },
+    { minutes: 1, answers: false },
+    { minutes: 10, answers: false },
+    { minutes: 420, answers: false },
+  ])(
+    'starts every schedule within fifteen minutes of a $minutes minute outage (server answers: $answers)',
+    async ({ minutes, answers }) => {
+      const seeds = [];
+      for (let index = 0; index < 6; index += 1) {
+        const seed = await fixtures.crawl('completed'); // NOSONAR
+        await allow(seed, 5); // NOSONAR
+        await weekly(seed); // NOSONAR
+        seeds.push(seed);
+      }
+      const proxy = await databaseGateway();
+      const away = testDatabase(testConfig({ DATABASE_URL: proxy.url }));
+      if (!answers) await proxy.stop();
+      const { budgetMs } = databaseInterruption;
+      databaseInterruption.budgetMs = 1;
+      const failing = answers ? failingInserts(db, 'site_crawls', databaseFault('53300')) : away;
+      const at = (minute: number) => new Date(due.getTime() + minute * 60_000);
+      const step = minutes > 60 ? 5 : 1;
+      for (let minute = 0; minute < minutes; minute += step) {
+        const now = at(minute);
+        const tick = new CrawlScheduler(failing, settings, { now: () => now }).runOnce(now);
+        await tick.catch((error: unknown) => {
+          if (answers) throw error;
+        });
+      }
+      databaseInterruption.budgetMs = budgetMs;
+      if (!answers) await proxy.start();
+      const started: number[] = [];
+      for (let minute = 0; minute <= 15; minute += 1) {
+        const now = at(minutes + minute);
+        started.push(
+          await new CrawlScheduler(away, settings, { now: () => now }).runOnce(now, () => true),
+        );
+      }
+      await away.destroy();
+      await proxy.stop();
+      expect(started.reduce((sum, count) => sum + count, 0)).toBe(6);
+      if (answers) expect(Math.max(...started)).toBeLessThan(6);
+      for (const seed of seeds)
+        expect(await schedule(seed)).toMatchObject({ enabled: true, failure_count: 0 });
+    },
+  );
+
   it('draws on the full-crawl budget and skips its cycle with that reason when it is used up', async () => {
+    holdClock();
     const seed = await fixtures.crawl('completed');
     allow();
     await weekly(seed);

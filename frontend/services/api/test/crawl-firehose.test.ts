@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { createApp } from '../src/app.ts';
-import { testConfig, testDatabase } from './support.ts';
+import { testConfig, testDatabase, holdClock } from './support.ts';
 import { VisibilityFixtures, type Tenant } from './visibility-fixtures.ts';
 import { crawlLogs } from '../src/config/crawl-logs.ts';
 import { createSource, createSourceSchema, mutateSource } from '../src/crawl-logs/sources.ts';
@@ -146,6 +146,7 @@ describe('Firehose delivery', () => {
     });
   });
   it('replays a retried request ID with its original receipt and no quota spend', async () => {
+    holdClock();
     const { id, token } = await firehoseSource();
     crawlLogs.batches_per_source_per_hour = 1;
     try {
@@ -181,6 +182,21 @@ describe('Firehose delivery', () => {
     expect((await receipts(id)).map((r) => [r.idempotency_key, r.lines_matched])).toEqual([
       ['firehose:req-chunks:0', 2],
       ['firehose:req-chunks:1', 1],
+    ]);
+  });
+  it('stores a delivery whose last chunk holds only requests without a user agent', async () => {
+    const { id, token } = await firehoseSource();
+    crawlLogs.max_lines_per_batch = 2;
+    try {
+      const silent = log({ 'cs(User-Agent)': '-' });
+      const body = envelope('req-silent', [record(log(), log(), silent, silent)]);
+      expect((await deliver(id, token, body, { requestId: 'req-silent' })).status).toBe(200);
+    } finally {
+      crawlLogs.max_lines_per_batch = original.max_lines_per_batch;
+    }
+    expect((await receipts(id)).map((r) => [r.status, r.lines_matched])).toEqual([
+      ['accepted', 2],
+      ['accepted', 0],
     ]);
   });
   it.each([

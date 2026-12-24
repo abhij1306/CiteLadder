@@ -5,16 +5,17 @@ import { approvedEndpoint } from '../providers/connections.ts';
 import { openaiReasoning, providerPolicy, type ProviderSettings } from '../providers/config.ts';
 import { answerRequestSchema, type Answer, type AnswerRequest } from './contracts.ts';
 import { ProviderError } from '../providers/errors.ts';
+import { UnusableAnswer } from './unusable-answer.ts';
 import { parseAnswer } from './parse.ts';
 import { executePerplexity, perplexityPayload } from './perplexity.ts';
 import { grokPayload, parseGrok } from './grok.ts';
-import { boundedJson } from '../providers/response.ts';
+import { bodyFailure, boundedJson, discardBody } from '../providers/response.ts';
 import { isOutOfCredit, mayBeOutOfCredit, OUT_OF_CREDIT_CODE } from '../providers/out-of-credit.ts';
 
 async function failureBody(response: Response, settings: ProviderSettings, signal: AbortSignal) {
   if (mayBeOutOfCredit(response.status))
     return boundedJson(response, settings.maxResponseBytes, signal).catch(() => null);
-  await response.body?.cancel();
+  discardBody(response);
   return null;
 }
 
@@ -107,7 +108,7 @@ function authHeaders(
   if (provider === 'google') return { 'x-goog-api-key': secret };
   return { 'x-api-key': secret, 'anthropic-version': settings.anthropicVersion };
 }
-function assertNoAnthropicSearchError(payload: unknown) {
+function anthropicSearchError(payload: unknown) {
   const parsed = z.object({ content: z.array(z.unknown()).optional() }).safeParse(payload);
   for (const block of parsed.data?.content ?? []) {
     const error = z
@@ -120,9 +121,10 @@ function assertNoAnthropicSearchError(payload: unknown) {
       })
       .safeParse(block).data;
     if (error?.content.error_code === 'too_many_requests')
-      throw new ProviderError('rate_limit', true);
-    if (error?.content.error_code === 'unavailable') throw new ProviderError('server_error', true);
+      return new ProviderError('rate_limit', true);
+    if (error?.content.error_code === 'unavailable') return new ProviderError('server_error', true);
   }
+  return null;
 }
 
 export async function executeAnswer(
@@ -173,12 +175,23 @@ export async function executeAnswer(
   let payload: unknown;
   try {
     payload = await boundedJson(response, settings.maxResponseBytes, signal);
-  } catch {
-    throw new ProviderError(signal.aborted ? 'timeout' : 'parse_error', signal.aborted);
+  } catch (error) {
+    throw new ProviderError(bodyFailure(error, signal), signal.aborted);
   }
-  if (request.transport_provider === 'anthropic') assertNoAnthropicSearchError(payload);
-  const answer = parsedAnswer(payload, request, Math.round(performance.now() - started));
+  const answer = searchedAnswer(payload, request, Math.round(performance.now() - started));
   return finished(answer, payload, settings);
+}
+
+function searchedAnswer(payload: unknown, request: AnswerRequest, latencyMs: number) {
+  const failure = request.transport_provider === 'anthropic' ? anthropicSearchError(payload) : null;
+  let answer: Answer;
+  try {
+    answer = parsedAnswer(payload, request, latencyMs);
+  } catch (error) {
+    throw failure ?? error;
+  }
+  if (failure) throw new UnusableAnswer(answer, failure);
+  return answer;
 }
 
 function parsedAnswer(payload: unknown, request: AnswerRequest, latencyMs: number) {
@@ -208,10 +221,13 @@ function rawBody(payload: unknown, limitBytes: number) {
     : { kind: 'stored' as const, bytes, body: payload };
 }
 const UNFINISHED = new Set<Answer['finish_reason']>(['error', 'cancelled', 'paused']);
+const unusable = (answer: Answer, code: string) =>
+  new UnusableAnswer(answer, { code, retryable: true });
 function answered(answer: Answer): Answer {
-  if (UNFINISHED.has(answer.finish_reason)) throw new ProviderError('answer_unfinished', true);
+  if (UNFINISHED.has(answer.finish_reason)) throw unusable(answer, 'answer_unfinished');
   if (answer.answer_text) return answer;
-  if (answer.finish_reason === 'length') throw new ProviderError('truncated_before_answer', true);
-  if (answer.finish_reason === 'content_filter') throw new ProviderError('content_filter');
-  throw new ProviderError('empty_answer', true);
+  if (answer.finish_reason === 'length') throw unusable(answer, 'truncated_before_answer');
+  if (answer.finish_reason === 'content_filter')
+    throw new UnusableAnswer(answer, { code: 'content_filter', retryable: false });
+  throw unusable(answer, 'empty_answer');
 }

@@ -15,9 +15,8 @@ import {
   type FilterIcon,
   type FilterPages,
 } from '@/components/ui/all-filters';
-import { IconButton } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
-import { TRIGGER_BOX, TRIGGER_FACE } from '@/components/ui/input';
+import { TRIGGER_BOX } from '@/components/ui/input';
 import {
   Menu,
   MenuContent,
@@ -38,15 +37,18 @@ import {
   Globe,
   Tag,
   UserRound,
-  X,
   type IconGlyph,
 } from '@/lib/icons-shell';
+import { MEDIA } from '@/lib/breakpoints';
+import { useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/lib/utils';
 import { textRoleClass } from '@/components/ui/text-role';
 
 export function FilterTrigger({
   label,
   value,
+  values = [],
+  named = false,
   lead,
   iconOnly = false,
   active = false,
@@ -57,6 +59,8 @@ export function FilterTrigger({
   Omit<ComponentPropsWithoutRef<'button'>, 'children'> & {
     label: string;
     value?: string;
+    values?: readonly string[];
+    named?: boolean;
     lead?: ReactNode;
     iconOnly?: boolean;
     active?: boolean;
@@ -70,6 +74,7 @@ export function FilterTrigger({
         ref={ref}
         type="button"
         data-active={active || undefined}
+        data-icon-only={iconOnly || undefined}
         aria-label={name}
         className={cn(
           TRIGGER_BOX,
@@ -82,13 +87,24 @@ export function FilterTrigger({
         {...props}
       >
         {lead ? (
-          <span className={cn('text-ink-2 flex shrink-0 items-center', iconOnly && 'ps-control-x')}>
+          <span
+            className={cn(
+              'flex shrink-0 items-center',
+              active ? 'text-ink' : 'text-ink-2',
+              iconOnly && 'ps-control-x',
+            )}
+          >
             {lead}
           </span>
         ) : null}
         {iconOnly || value === undefined ? null : (
-          <span data-filter-value="" className="text-ink min-w-0 truncate">
-            {value}
+          <span
+            data-values={(values.length > 0 ? values : [value])
+              .map((text) => (named ? `${label}: ${text}` : text))
+              .join('\n')}
+            className="text-ink grid min-w-0 after:invisible after:h-0 after:max-w-48 after:overflow-hidden after:whitespace-pre after:content-[attr(data-values)]"
+          >
+            <span className="min-w-0 truncate contain-inline-size">{named ? name : value}</span>
           </span>
         )}
         <Icon icon={ChevronDown} size="flush" tone="placeholder" />
@@ -106,18 +122,48 @@ const GLYPHS: Record<FilterIcon, IconGlyph> = {
   persona: UserRound,
 };
 
-function engineStack(filter: FilterDefinition): ReactNode {
-  if (filter.kind !== 'choice') return null;
+type EngineOption = ChoiceFilter['groups'][number]['options'][number];
+
+const markOf = (option: EngineOption) => option.markKey ?? option.value;
+
+function restingMarks(filter: ChoiceFilter): readonly EngineOption[] | 'pending' {
+  const { measured } = filter;
   const options = filter.groups.flatMap((group) => group.options);
-  const shown = filter.isDefault
-    ? options.filter((option) => option.mark).slice(0, 3)
-    : options.filter((option) => option.value === filter.value && option.mark);
-  if (shown.length === 0)
-    return filter.isDefault && options.length === 1 ? <EngineStackPending /> : null;
+  if (measured === 'loading' || options.length === 1) return 'pending';
+  if (measured === null) return [];
+  const marked = options.filter(
+    ({ value, mark }) => mark && (!measured || measured.includes(value)),
+  );
+  return [...new Map(marked.map((option) => [markOf(option), option])).values()];
+}
+
+function EngineLead({ filter }: Readonly<{ filter: ChoiceFilter }>) {
+  const resting = restingMarks(filter);
+  const [held, setHeld] = useState<readonly EngineOption[]>([]);
+  if (
+    filter.isDefault &&
+    resting !== 'pending' &&
+    resting.map(markOf).join() !== held.map(markOf).join()
+  )
+    setHeld(resting);
+  if (filter.isDefault && resting === 'pending') return <EngineStackPending />;
+  const chosen = filter.groups
+    .flatMap((group) => group.options)
+    .find((option) => option.value === filter.value && option.mark);
+  const slots = held.length > 0 || resting === 'pending' ? held : resting;
+  const slotted = !chosen || slots.some((option) => markOf(option) === markOf(chosen));
+  const shown = slotted ? slots : [chosen, ...slots.slice(1)];
+  if (shown.length === 0) return <Icon icon={GLYPHS.engines} size="flush" />;
   return (
     <span className="flex items-center gap-0.5 [&_svg]:size-3.5">
       {shown.map((option) => (
-        <span key={option.value} className="flex">
+        <span
+          key={option.value}
+          className={cn(
+            'flex',
+            chosen && markOf(option) !== markOf(chosen) && 'opacity-disabled grayscale',
+          )}
+        >
           {option.mark}
         </span>
       ))}
@@ -139,25 +185,32 @@ function EngineStackPending() {
 
 function filterLead(filter: FilterDefinition): ReactNode {
   if (!filter.icon) return null;
-  const marks = filter.icon === 'engines' ? engineStack(filter) : null;
-  if (marks) return marks;
-  const Glyph = GLYPHS[filter.icon];
-  return <Icon icon={Glyph} size="flush" />;
+  if (filter.icon === 'engines' && filter.kind === 'choice') return <EngineLead filter={filter} />;
+  return <Icon icon={GLYPHS[filter.icon]} size="flush" />;
 }
+
+const printedValues = (filter: FilterDefinition): readonly string[] =>
+  filter.kind === 'choice'
+    ? filter.groups.flatMap((group) => group.options.map((option) => option.label))
+    : (filter.valueLabels ?? [filter.defaultLabel]);
 
 export function FilterChip({
   filter,
   align = 'start',
-}: Readonly<{ filter: FilterDefinition; align?: 'start' | 'end' }>) {
-  const lead = filterLead(filter);
+  iconOnly = false,
+}: Readonly<{ filter: FilterDefinition; align?: 'start' | 'end'; iconOnly?: boolean }>) {
+  const phone = useMediaQuery(MEDIA.phone);
+  const lead = phone && !iconOnly ? null : filterLead(filter);
   return (
     <Menu>
       <MenuTrigger asChild>
         <FilterTrigger
           label={filter.label}
+          named={filter.named}
           value={filter.valueLabel}
+          values={printedValues(filter)}
           lead={lead}
-          iconOnly={lead !== null && filter.isDefault}
+          iconOnly={iconOnly && lead !== null}
           active={!filter.isDefault}
           disabled={filter.disabled}
         />
@@ -166,29 +219,6 @@ export function FilterChip({
         <FilterOptions filter={filter} />
       </MenuContent>
     </Menu>
-  );
-}
-
-export function ValueChip({ filter }: Readonly<{ filter: FilterDefinition }>) {
-  return (
-    <Tooltip content={filter.label}>
-      <span
-        className={cn(
-          TRIGGER_FACE,
-          textRoleClass('plain'),
-          'rounded-control min-h-control-md pe-tray-inset inline-flex max-w-full min-w-0 shrink-0 items-center gap-1 ps-control-x',
-        )}
-      >
-        <span className="min-w-0 truncate">{filter.valueLabel}</span>
-        <IconButton
-          icon={X}
-          label={`Remove ${filter.label} filter`}
-          shape="close"
-          tooltip={false}
-          onClick={filter.reset}
-        />
-      </span>
-    </Tooltip>
   );
 }
 
@@ -313,8 +343,11 @@ export function DefaultHint() {
   );
 }
 
+export const fieldRaisesKeyboard = () => globalThis.matchMedia?.(MEDIA.coarse).matches ?? false;
+
 export function focusFieldOnEntry(event: FocusEvent<HTMLDivElement>) {
   if (event.target !== event.currentTarget) return;
+  if (fieldRaisesKeyboard()) return;
   const input = event.currentTarget.querySelector('input');
   if (input) queueMicrotask(() => input.focus());
 }

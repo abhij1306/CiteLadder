@@ -79,6 +79,35 @@ describe('served Agent cutover on PostgreSQL', () => {
     );
     return { accepted, response };
   }
+  it('starts an answer only for the member who sent the message', async () => {
+    const { scope, headers } = await setup();
+    const chats = `/api/v1/projects/${scope.projectId}/agent/chats`;
+    const colleague = await fixtures.user();
+    await fixtures.member(scope.workspaceId, colleague, 'member');
+    const token = await sessionToken({ sub: colleague, ver: 0 });
+    const accepted = agentTurnAcceptedSchema.parse(
+      await (
+        await app.request(chats, {
+          method: 'POST',
+          headers: { ...headers, 'Idempotency-Key': randomUUID() },
+          body: JSON.stringify({ message: 'Explain our visibility' }),
+        })
+      ).json(),
+    );
+    const start = (cookie: string) =>
+      app.request(`/api/v1/agent/chats/${accepted.chat_id}/runs/${accepted.run.id}/run`, {
+        method: 'POST',
+        headers: { ...headers, cookie },
+      });
+    expect((await start(`${TEST_SESSION_COOKIE}=${token}`)).status).toBe(403);
+    const { status } = await db
+      .selectFrom('agent_runs')
+      .select('status')
+      .where('id', '=', accepted.run.id)
+      .executeTakeFirstOrThrow();
+    expect(status).toBe('queued');
+    expect((await start(headers.cookie)).status).toBe(200);
+  });
   it('streams thinking, tool states, the document and the reply, then saves the same reply', async () => {
     const { scope, bindings, headers } = await setup();
     const long = `Here is the answer. ${'Detail. '.repeat(40)}`.trim();

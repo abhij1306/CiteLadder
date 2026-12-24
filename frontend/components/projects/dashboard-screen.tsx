@@ -1,4 +1,6 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useQuery } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 
 import { ReportPage } from '@/components/templates/report-page';
 import { AppGrid } from '@/components/ui/app-grid';
@@ -31,7 +33,7 @@ export function DashboardScreen({
         <OverviewLoading />
       </ReportPage>
     );
-  if (commandCenter.isError || !commandCenter.data)
+  if (isUnread(commandCenter) || !commandCenter.data)
     return (
       <ReportPage>
         <StateBlock
@@ -46,6 +48,7 @@ export function DashboardScreen({
   return (
     <DashboardData
       data={commandCenter.data}
+      stale={<StaleNotice read={commandCenter} subject="the Overview" />}
       reads={reads}
       activeProject={project}
       onEditProject={onEditProject}
@@ -55,11 +58,13 @@ export function DashboardScreen({
 
 function DashboardData({
   data,
+  stale,
   reads,
   activeProject,
   onEditProject,
 }: Readonly<{
   data: CommandCenter;
+  stale: ReactNode;
   reads: ReturnType<typeof useOverviewReads>;
   activeProject: Project;
   onEditProject?: (project: Project) => void;
@@ -79,6 +84,7 @@ function DashboardData({
         />
       }
     >
+      {stale}
       {download.failed ? (
         <Notice tone="negative">The report could not be downloaded. Try again.</Notice>
       ) : null}

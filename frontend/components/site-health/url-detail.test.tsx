@@ -58,8 +58,11 @@ async function openIssues(count: number) {
   renderDrawer();
   const drawer = await opened();
   await user.click(await within(drawer).findByRole('tab', { name: /^Issues/ }));
-  const heading = await within(drawer).findByRole('heading', { name: `All issues (${count})` });
-  return { user, list: heading.closest('section')! };
+  const list = await within(drawer).findByRole('region', { name: 'Issues' });
+  expect(
+    within(drawer).getByRole('tab', { name: new RegExp(`^Issues\\s*\\(${count}\\)$`) }),
+  ).toBeInTheDocument();
+  return { user, list };
 }
 
 async function openHistory(history: HttpResponseResolver) {
@@ -400,9 +403,9 @@ describe('URL drawer', () => {
     const { user, list } = await openIssues(3);
     const rows = within(list).getAllByRole('button', { expanded: false });
     expect(rows.map((row) => row.textContent)).toEqual([
-      'WebSite schema is missingHighAEO',
-      'Missing meta descriptionMediumAEO',
-      'FAQ schema not presentLowAEO',
+      'WebSite schema is missingAEOHigh',
+      'Missing meta descriptionAEOMedium',
+      'FAQ schema not presentAEOLow',
     ]);
     await user.click(rows[2]!);
     await user.click(rows[0]!);

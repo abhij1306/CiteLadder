@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 
 import { BackfillHistory } from '@/components/settings/backfill-progress';
@@ -24,6 +24,7 @@ import {
   useActiveMapping,
   usePropertyPicker,
 } from '@/components/settings/property-picker';
+import { useFollowedSync } from '@/components/settings/use-followed-sync';
 import { Joined } from '@/components/ui/joined';
 import { StatusMark } from '@/components/ui/status-mark';
 import { IconButton } from '@/components/ui/button';
@@ -33,15 +34,13 @@ import { hardNavigate } from '@/lib/navigation/hard-navigate';
 import {
   integrationsApi,
   integrationsMutations,
-  integrationsQueries,
-  refreshImportedReads,
   type AnalyticsConnection,
+  type IntegrationPropertyMapping,
 } from '@/lib/api/integrations';
 import { humanizeApiError } from '@/lib/api/errors';
-import { formatCount, formatShortDate } from '@/lib/format';
+import { formatCount, formatShortDate, pluralCount } from '@/lib/format';
 import { DisplayTime } from '@/components/ui/display-time';
-import { isSyncInFlight, pollSyncRun, SYNC_RUN_STATES } from '@/lib/integrations/status';
-import { useOnSettle } from '@/lib/jobs/use-on-settle';
+import { SYNC_RUN_STATES } from '@/lib/integrations/status';
 import { ClampText } from '@/components/ui/clamp-text';
 import { Icon } from '@/components/ui/icon';
 import { Inline } from '@/components/ui/layout';
@@ -82,6 +81,8 @@ const TEST_FAILURE: Record<string, string> = {
   token_refresh_failed: 'The provider did not renew access. Try again, or reconnect.',
   property_not_accessible: 'This account can no longer read the selected property.',
   rate_limited: 'The provider is rate limiting requests. Try again in a few minutes.',
+  provider_rate_limited: 'The store is rate limiting requests. Try again in a few minutes.',
+  store_not_found: 'No open store answers to this store hash. Check it in BigCommerce.',
 };
 
 function DisconnectGrant({
@@ -419,10 +420,23 @@ function ConnectionStatus({
   return <SelectedPropertyMark connection={connection} />;
 }
 
+function partialReasons(mapping: IntegrationPropertyMapping | null): string {
+  const read = mapping?.partial_catalog?.products_read;
+  const notAdded = mapping?.catalog_full?.products_not_added;
+  return [
+    read === undefined ? '' : `${formatCount(read)} products read, catalog limit reached`,
+    notAdded === undefined
+      ? ''
+      : `${pluralCount(notAdded, 'product')} not added, the catalog is full`,
+  ]
+    .filter(Boolean)
+    .join('; ');
+}
+
 function ConnectionRowView({
   connection,
   grant,
-  property,
+  mapping,
   testMutation,
   syncMutation,
   removeMutation,
@@ -434,7 +448,7 @@ function ConnectionRowView({
 }: Readonly<{
   connection: AnalyticsConnection;
   grant: GrantModel;
-  property: string;
+  mapping: IntegrationPropertyMapping | null;
   testMutation: ConnectionMutation;
   syncMutation: ConnectionMutation;
   removeMutation: ConnectionMutation;
@@ -445,6 +459,8 @@ function ConnectionRowView({
   busy: boolean;
 }>) {
   const { label } = PROVIDER_META[connection.provider];
+  const property = mapping?.property_ref ?? '';
+  const partial = partialReasons(mapping);
   const actionError = syncMutation.error ?? removeMutation.error;
   let working: string | null = null;
   if (testMutation.isPending) working = 'Testing…';
@@ -453,7 +469,14 @@ function ConnectionRowView({
 
   return (
     <TableRow data-testid={`connection-row-${connection.provider}`}>
-      <NameCell icon={FAMILY_ICON[grant.family]} name={label} detail={property || undefined} />
+      <NameCell
+        icon={FAMILY_ICON[grant.family]}
+        name={label}
+        detail={mapping?.property_ref}
+        note={
+          partial ? <ClampText text="description">{`Partial: ${partial}`}</ClampText> : undefined
+        }
+      />
       <StatusCell>
         <ConnectionStatus
           connection={connection}
@@ -490,13 +513,12 @@ export function ConnectionRow({
 }: Readonly<{ connection: AnalyticsConnection; grant: GrantModel }>) {
   const [testState, setTestState] = useState<{ ok: boolean; message: string } | null>(null);
   const { activeProject } = useProjectContext();
-  const client = useQueryClient();
   const mapping = useActiveMapping(
     connection.workspace_id,
     connection.id,
     activeProject?.id ?? null,
   );
-  const [activeSyncId, setActiveSyncId] = useState<string | null>(null);
+  const followed = useFollowedSync(connection, mapping);
   const testMutation = useMutation({
     ...integrationsMutations.test(connection.workspace_id, connection.id),
     onMutate: () => {
@@ -510,7 +532,8 @@ export function ConnectionRow({
           : {
               ok: false,
               message: `Connection failed. ${
-                TEST_FAILURE[result.error_code] ?? 'The provider did not accept the request.'
+                TEST_FAILURE[result.error_code] ??
+                'The provider did not answer as expected. Try again in a few minutes.'
               }`,
             },
       );
@@ -529,20 +552,9 @@ export function ConnectionRow({
     syncMutation.mutate(activeProject ? { project_id: activeProject.id } : {}, {
       onSuccess: (enqueued) => {
         setTestState(null);
-        setActiveSyncId(enqueued.sync_run_id);
+        followed.follow(enqueued.sync_run_id);
       },
     });
-  const syncRunQuery = useQuery({
-    ...integrationsQueries.sync(connection.workspace_id, connection.id, activeSyncId),
-    refetchInterval: (query) => pollSyncRun(query.state.data),
-  });
-  const activeRun = syncRunQuery.data ?? null;
-  const runActive = activeRun !== null && SYNC_RUN_STATES[activeRun.status].active;
-  const runInFlight = activeRun !== null && isSyncInFlight(activeRun);
-  const runTerminal = activeRun !== null && !runInFlight;
-
-  useOnSettle(runTerminal ? activeSyncId : null, () => void refreshImportedReads(client));
-
   const removeMutation = useMutation(integrationsMutations.deleteMapping(connection.workspace_id));
   const removeMapping = () => {
     if (mapping) removeMutation.mutate(mapping.id);
@@ -553,14 +565,14 @@ export function ConnectionRow({
     <ConnectionRowView
       connection={connection}
       grant={grant}
-      property={mapping?.property_ref ?? ''}
+      mapping={mapping}
       testMutation={connectionAction(testMutation, () => testMutation.mutate())}
       syncMutation={connectionAction(syncMutation, startSync)}
       removeMutation={connectionAction(removeMutation, removeMapping)}
       testState={testState}
-      activeRun={activeRun}
-      runActive={runActive}
-      runInFlight={runInFlight}
+      activeRun={followed.run}
+      runActive={followed.active}
+      runInFlight={followed.inFlight}
       busy={busy}
     />
   );

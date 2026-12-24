@@ -2,11 +2,18 @@
   "reads": {
     "robots_history_default_limit": 5,
     "robots_history_max_limit": 20,
+    "robots_history_body_chars": 2000000,
     "page_default_limit": 50,
     "page_max_limit": 200,
     "terminal_grace_polls": 2,
     "export_page_size": 200,
-    "pages_export_page_size": 5000,
+    "pages_export_page_size": 2000,
+    "pages_export_ahead_max_urls": 60000,
+    "inventory_reads": {
+      "total": 3,
+      "per_workspace": 2,
+      "waiting_per_workspace": 20
+    },
     "max_detail_evaluations": 200,
     "scoring_version": "sh-scoring-3",
     "rule_dimensions": ["aeo", "technical"],
@@ -60,6 +67,7 @@
         "access_blocked",
         "bot_blocked",
         "robots_unavailable",
+        "robots_rules_limit",
         "ssrf_blocked"
       ],
       "gone_status_codes": [404, 410]

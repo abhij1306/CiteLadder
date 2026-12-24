@@ -3,6 +3,7 @@ import { expect, it, onTestFinished, vi } from 'vite-plus/test';
 import { projectScope, renderWithProviders } from '@/test/render';
 import { makeProject } from '@/test/fixtures/project';
 import { OverviewFigures } from './overview-signals';
+import { ReferralLandingPages } from './referral-details';
 
 const projectId = '88888888-8888-4888-8888-888888888888';
 const crawl = {
@@ -37,6 +38,7 @@ const referrals = {
   source_measures: [],
   channel_comparison: [],
   landing_pages: [],
+  landing_page_count: 0,
 };
 const citations = {
   unit: 'tracked_citations' as const,
@@ -197,4 +199,11 @@ it("offers GA4's own next step once, under the figures, until a referral snapsho
   expect(
     screen.queryByRole('button', { name: 'Connect Google Analytics 4' }),
   ).not.toBeInTheDocument();
+});
+
+it('says that the number of landing pages is unknown when the API does not send it', () => {
+  const view = renderWithProviders(<ReferralLandingPages data={referrals} />);
+  expect(screen.queryByText(/Total landing pages: unknown/u)).toBeNull();
+  view.rerender(<ReferralLandingPages data={{ ...referrals, landing_page_count: undefined }} />);
+  expect(screen.getByText(/Total landing pages: unknown/u)).toBeVisible();
 });

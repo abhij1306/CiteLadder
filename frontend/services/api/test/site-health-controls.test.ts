@@ -15,7 +15,13 @@ import { controls } from '../src/site-health/planner-policy.ts';
 import { rerunPage } from '../src/site-health/selection.ts';
 import { publishCancelledCrawls, reconcileCrawl } from '../src/site-health/lifecycle.ts';
 import { record } from '../src/db/json.ts';
-import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
+import {
+  TEST_SESSION_COOKIE,
+  sessionToken,
+  testConfig,
+  testDatabase,
+  holdClock,
+} from './support.ts';
 import { FinalizeFixtures } from './site-health-finalize-fixtures.ts';
 import type { Tenant } from './visibility-fixtures.ts';
 
@@ -85,6 +91,7 @@ describe('crawl control admission', () => {
       requested_page_limit: 2,
       page_profile_rule_version: policy.site_health.versions.rules,
     });
+    expect(record(crawl.configuration)).not.toHaveProperty('allowance_page_limit');
     const tracked = await db
       .selectFrom('monitored_site_urls as m')
       .innerJoin('site_urls as u', 'u.id', 'm.site_url_id')
@@ -254,6 +261,7 @@ describe('crawl-control HTTP contracts', () => {
   });
 
   it('uses read, write and run capabilities and counts only created crawls on the full-crawl budget', async () => {
+    holdClock();
     const seed = await fixtures.crawl();
     const viewer = await fixtures.user();
     await fixtures.member(seed.workspaceId, viewer, 'viewer');

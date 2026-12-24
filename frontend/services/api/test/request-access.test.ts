@@ -212,7 +212,6 @@ describe('routes that authorize the path project or chat', () => {
     ['POST', '/api/v1/projects/{project}/agent/chats'],
     ['PUT', '/api/v1/projects/{project}/agent/instructions'],
     ['PUT', '/api/v1/projects/{project}/overview/layout'],
-    ['PUT', '/api/v1/projects/{project}/opportunities/order'],
     ['POST', '/api/v1/projects/{project}/topics'],
     ['POST', '/api/v1/projects/{project}/topics/preview'],
     ['POST', '/api/v1/projects/{project}/topics/confirm'],

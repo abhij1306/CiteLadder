@@ -8,7 +8,22 @@ import { preferencesBody, reviewBody } from '../routes/search-intelligence-contr
 import { deriveCitationMatches } from '../search-intelligence/citations.ts';
 import { createReview } from '../search-intelligence/reviews.ts';
 import { cancelRun, confirmRun, savePreferences } from '../search-intelligence/runs.ts';
-import { changeKind, MEMBER_RUN, MEMBER_WRITE, plural, type PreviewContext } from './kind.ts';
+import {
+  changeKind,
+  comparedRows,
+  MEMBER_RUN,
+  MEMBER_WRITE,
+  minuteOf,
+  plural,
+  type PreviewContext,
+} from './kind.ts';
+import {
+  frozenRows,
+  preferenceRows,
+  researchProject,
+  reviewRows,
+  savedPreferences,
+} from './research-preview.ts';
 
 type Scope = Readonly<{ workspaceId: string; projectId: string }>;
 
@@ -25,7 +40,16 @@ const runPayload = z.strictObject({ run_id: z.uuid() });
 async function projectRun(context: PreviewContext, runId: string) {
   const run = await context.db
     .selectFrom('search_intelligence_runs')
-    .selectAll()
+    .select([
+      'status',
+      'confirmed_at',
+      'created_at',
+      'credential_source',
+      'estimated_cost_usd',
+      'planned_calls',
+      'planned_rows',
+      'frozen_scope',
+    ])
     .where('workspace_id', '=', context.workspaceId)
     .where('project_id', '=', context.projectId)
     .where('id', '=', runId)
@@ -34,17 +58,37 @@ async function projectRun(context: PreviewContext, runId: string) {
   return run;
 }
 
-async function competitorNames(context: PreviewContext, ids: readonly string[]) {
-  if (!ids.length) return [];
-  const rows = await context.db
-    .selectFrom('competitors')
-    .select('name')
-    .where('workspace_id', '=', context.workspaceId)
-    .where('project_id', '=', context.projectId)
-    .where('id', 'in', ids)
-    .orderBy('name')
-    .execute();
-  return rows.map((row) => row.name);
+async function citationSources(
+  context: PreviewContext,
+  payload: z.output<typeof searchCitationMatchRequestSchema>,
+) {
+  const [dataset, audits] = await Promise.all([
+    context.db
+      .selectFrom('search_intelligence_datasets')
+      .select(['target_domain', 'comparison_origin', 'unique_rows_saved', 'created_at'])
+      .where('workspace_id', '=', context.workspaceId)
+      .where('project_id', '=', context.projectId)
+      .where('id', '=', payload.backlink_dataset_id)
+      .executeTakeFirstOrThrow(),
+    context.db
+      .selectFrom('audits')
+      .select(['created_at', 'status'])
+      .where('workspace_id', '=', context.workspaceId)
+      .where('project_id', '=', context.projectId)
+      .where('id', 'in', payload.audit_ids)
+      .orderBy('created_at', 'desc')
+      .execute(),
+  ]);
+  return [
+    {
+      label: 'Referring domains',
+      value: `${dataset.comparison_origin || dataset.target_domain}, ${plural(dataset.unique_rows_saved, 'domain')}, saved ${minuteOf(dataset.created_at)}`,
+    },
+    ...audits.map((audit) => ({
+      label: 'Audit',
+      value: `${minuteOf(audit.created_at)}, ${audit.status}`,
+    })),
+  ];
 }
 
 function runSpend(run: Awaited<ReturnType<typeof projectRun>>) {
@@ -88,22 +132,9 @@ export const researchKinds = {
       };
     },
     async preview(context, payload) {
-      const competitors = await competitorNames(
-        context,
-        payload.datasets.flatMap((item) => (item.competitor_id ? [item.competitor_id] : [])),
-      );
       return {
         title: `Quote Keyword research for ${plural(payload.datasets.length, 'dataset')}`,
-        rows: [
-          {
-            label: 'Datasets',
-            value: [
-              ...new Set(payload.datasets.map((item) => item.kind.replaceAll('_', ' '))),
-            ].join(', '),
-          },
-          ...(competitors.length ? [{ label: 'Competitors', value: competitors.join(', ') }] : []),
-          { label: 'Spend', value: 'Nothing until the quoted run is confirmed' },
-        ],
+        rows: await reviewRows(context, payload),
         spend: null,
         opens: null,
       };
@@ -132,6 +163,7 @@ export const researchKinds = {
         title: 'Start a Keyword research run',
         rows: [
           started(run),
+          ...(await frozenRows(context, run.frozen_scope)),
           { label: 'Provider calls', value: String(run.planned_calls) },
           { label: 'Rows', value: String(run.planned_rows) },
         ],
@@ -177,18 +209,13 @@ export const researchKinds = {
       return { summary: 'Saved the Keyword research defaults.' };
     },
     async preview(context, payload) {
-      const competitors = await competitorNames(context, payload.competitor_ids);
+      const saved = await researchProject(context);
       return {
         title: 'Save Keyword research defaults',
-        rows: [
-          { label: 'Research scope', value: payload.research_scope.replaceAll('_', ' ') },
-          { label: 'Competitors', value: competitors.join(', ') || 'None' },
-          {
-            label: 'Market',
-            value: `${payload.location_code ?? 'project'} · ${payload.language_code || 'project'}`,
-          },
-          { label: 'Reuse recent data', value: payload.reuse_recent ? 'Yes' : 'No' },
-        ],
+        rows: comparedRows({
+          now: preferenceRows(saved, savedPreferences(saved)),
+          after: preferenceRows(saved, payload),
+        }),
         spend: null,
         opens: null,
       };
@@ -211,12 +238,12 @@ export const researchKinds = {
         matches: dataset.unique_rows_saved,
       };
     },
-    async preview(_context, payload, rehearse) {
+    async preview(context, payload, rehearse) {
       const { matches } = await rehearse();
       return {
         title: 'Match referring domains to cited sources',
         rows: [
-          { label: 'Audits', value: String(payload.audit_ids.length) },
+          ...(await citationSources(context, payload)),
           { label: 'Matches', value: String(matches) },
         ],
         spend: null,

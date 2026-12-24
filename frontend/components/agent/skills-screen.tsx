@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useQuery } from '@tanstack/react-query';
 
 import { SkillsLoading } from '@/components/agent/skills-loading';
@@ -33,7 +34,7 @@ export function SkillsScreen() {
   const query = useQuery(agentQueries.skills(workspaceId));
 
   let body;
-  if (query.isError)
+  if (isUnread(query))
     body = (
       <StateBlock
         kind="error"
@@ -45,7 +46,12 @@ export function SkillsScreen() {
   else if (!query.data) body = <SkillsLoading />;
   else body = <SkillGroups skills={query.data.skills} />;
 
-  return <ReportPage>{body}</ReportPage>;
+  return (
+    <ReportPage>
+      <StaleNotice read={query} subject="skills" />
+      {body}
+    </ReportPage>
+  );
 }
 
 const OUTPUT_ICONS: Readonly<Record<string, IconGlyph>> = {

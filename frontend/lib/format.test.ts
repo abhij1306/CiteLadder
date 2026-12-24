@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vite-plus/test';
 
 import {
   formatCount,
-  formatCountry,
   formatDisplayDate,
   formatDisplayTimestamp,
+  formatFixed,
   formatMonth,
   formatPercent,
   formatShortDate,
@@ -17,6 +17,7 @@ import {
   urlCellText,
   urlCut,
 } from './format';
+import { formatCountry } from './format-country';
 
 describe('readableUrl', () => {
   it('decodes a doubly encoded path to what a reader expects', () => {
@@ -61,6 +62,14 @@ describe('formatPercent', () => {
 });
 
 describe('counts', () => {
+  it('groups thousands and keeps the decimals asked for', () => {
+    expect([formatFixed(1455, 0), formatFixed(1455.26, 1), formatFixed(3, 1)]).toEqual([
+      '1,455',
+      '1,455.3',
+      '3.0',
+    ]);
+  });
+
   it('groups thousands with no stray spaces and never abbreviates', () => {
     expect([0, 999, 50_000, 1_162_000].map(formatCount)).toEqual([
       '0',

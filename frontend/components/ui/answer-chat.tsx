@@ -126,7 +126,7 @@ export function SourceCard({
   );
 }
 
-export function YouMark() {
+function YouMark() {
   return (
     <span className="bg-accent-wash text-accent-text rounded-mark text-eyebrow font-emphasis px-1">
       You

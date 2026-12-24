@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
 import { record } from '../src/db/json.ts';
@@ -62,6 +63,13 @@ describe('the crawl a project asks for next', () => {
     });
 
     await finish(rerun.crawl_id, 'completed');
+    const moveTo = (website_url: string) =>
+      db.updateTable('projects').set({ website_url }).where('id', '=', tenant.projectId).execute();
+    const next = () => crawlRequest(db, tenant.workspaceId, tenant.projectId);
+    await moveTo('https://elsewhere.test/');
+    expect(await next()).toEqual({ project_id: tenant.projectId, robots: 'respect' });
+    await moveTo('https://www.example.test/');
+    expect(await next()).toMatchObject({ robots: 'ignore', robots_decision: decision });
     const respecting = await create(tenant, { robots: 'respect' });
     await finish(respecting.id, 'completed');
     const failed = await create(tenant, { robots: 'ignore', robots_decision: decision });
@@ -70,6 +78,44 @@ describe('the crawl a project asks for next', () => {
       project_id: tenant.projectId,
       robots: 'respect',
     });
+  });
+
+  it('follows robots.txt on a new website when a crawl starts while the website changes', async () => {
+    const tenant = await fixtures.tenant({ websiteUrl: 'https://example.test/' });
+    const decision = {
+      user_id: tenant.userId,
+      email: 'owner@example.test',
+      decided_at: '2026-11-01T00:00:00.000Z',
+    };
+    const ignoring = await create(tenant, { robots: 'ignore', robots_decision: decision });
+    await finish(ignoring.id, 'completed');
+    let starting: Promise<{ id: string }> | undefined;
+    await db.transaction().execute(async (change) => {
+      const { rows } = await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(change);
+      await change
+        .updateTable('projects')
+        .set({ website_url: 'https://elsewhere.test/' })
+        .where('id', '=', tenant.projectId)
+        .execute();
+      starting = db
+        .transaction()
+        .execute(async (trx) =>
+          createCrawl(
+            trx,
+            tenant.workspaceId,
+            await crawlRequest(trx, tenant.workspaceId, tenant.projectId),
+          ),
+        );
+      await vi.waitFor(async () => {
+        const waiting = await sql`
+          select 1 from pg_stat_activity where ${rows[0]!.pid} = any(pg_blocking_pids(pid))`.execute(
+          db,
+        );
+        expect(waiting.rows).toHaveLength(1);
+      }, 10_000);
+    });
+    const started = await starting!;
+    expect(await frozen(started.id)).toMatchObject({ robots: 'respect' });
   });
 
   it('takes its inventory lineage from full site crawls, never a page rerun', async () => {

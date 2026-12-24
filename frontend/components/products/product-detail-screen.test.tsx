@@ -43,6 +43,7 @@ const ROAD_DETAIL: CommerceProductDetail = {
     mentioned_price: { median: null, currency: 'USD', quoted: 0, other_currency: 0 },
     rating: { median: 4.8, reviews: 537 },
     catalog_price: { min: 120, max: 120, list: null, currency: 'USD' },
+    catalog_rating: null,
     merchants: [],
     feed: {
       gtin: false,
@@ -196,18 +197,14 @@ describe('ProductDetailScreen', () => {
     expect(screen.getByText('A daily trainer for road miles.')).toBeVisible();
     const kpis = within(screen.getByRole('group', { name: 'Product metrics' }));
     expect(kpis.getAllByRole('term').map((label) => label.textContent)).toEqual(
-      [
-        'Visibility',
-        'Win rate',
-        'Position',
-        'Appearances',
-        'Mentioned price',
-        'Rating',
-        'Catalog price',
-      ].map((label) => expect.stringMatching(new RegExp(`^${label}`))),
+      ['Visibility', 'Win rate', 'Position', 'Appearances', 'Mentioned price', 'Rating'].map(
+        (label) => expect.stringMatching(new RegExp(`^${label}`)),
+      ),
     );
     expect(kpis.getByText('75.0%')).toBeInTheDocument();
-    expect(kpis.getByText('$120.00')).toBeInTheDocument();
+    const facts = within(screen.getByLabelText('Key catalog facts'));
+    expect(facts.getByText('$120.00')).toBeInTheDocument();
+    expect(facts.getByText('RR-1')).toBeInTheDocument();
     expect(kpis.getByText('None')).toBeInTheDocument();
     expect(kpis.getByText('4.8 (537 reviews)')).toBeInTheDocument();
 
@@ -250,6 +247,56 @@ describe('ProductDetailScreen', () => {
     expect(screen.queryByRole('heading', { name: 'Setup' })).toBeNull();
   });
 
+  it.each([
+    [
+      40,
+      0,
+      '0.0%',
+      'Not named in the last 30 days',
+      'None of the 40 prompt runs checked named it.',
+    ],
+    [
+      0,
+      null,
+      'Not measured',
+      'No prompt runs in the last 30 days',
+      'Nothing was checked, so its visibility is not measured.',
+    ],
+  ])(
+    'tells a product no run named from one no run checked: %i runs',
+    async (executions, visibility, shown, title, found) => {
+      serve({
+        [ROAD]: {
+          ...ROAD_DETAIL,
+          window_days: 30,
+          executions,
+          product: { ...ROAD_DETAIL.product, visibility, appearances: 0 },
+          answers: [],
+          answer_total: 0,
+          prompts: [],
+          trend: executions
+            ? [{ date: '2026-11-01', executions, appearances: 0, visibility, win_rate: null }]
+            : [],
+        },
+      });
+      renderAt(`/products/${ROAD}`);
+
+      expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument();
+      expect(screen.getByText(found)).toBeInTheDocument();
+      const kpis = within(screen.getByRole('group', { name: 'Product metrics' }));
+      expect(kpis.getByText(shown)).toBeInTheDocument();
+      expect(kpis.getAllByRole('definition').map((value) => value.textContent)[2]).toBe(
+        String(executions),
+      );
+      expect(screen.queryAllByText(/came from a prompt written for/)).toHaveLength(
+        executions ? 1 : 0,
+      );
+      expect(
+        within(screen.getByLabelText('Catalog completeness')).getByText('31'),
+      ).toBeInTheDocument();
+    },
+  );
+
   it('lists its prompts on their own tab, opens a prompt into its answers, and its catalog record on another', async () => {
     serve({ [ROAD]: ROAD_DETAIL });
     renderAt(`/products/${ROAD}`);
@@ -284,6 +331,54 @@ describe('ProductDetailScreen', () => {
       .map((link) => new URL(link.getAttribute('href')!, 'https://app.test').searchParams);
     expect(agent.map((params) => params.get('action_id'))).toEqual([null, ACTION]);
     expect(agent[0]!.get('target_url')).toBe('https://shop.example/products/road');
+  });
+
+  it.each([
+    [{ products_read: 9500 }, 1],
+    [null, 0],
+  ])('says when a sync stopped before reaching the product: %j', async (partial, shown) => {
+    const connection = '33333333-3333-4333-8333-333333333333';
+    const { workspace_id } = makeProject({ id: PROJECT_ID });
+    const dates = { created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' };
+    const source = { workspace_id, provider: 'merchant_center', ...dates };
+    let mappingReads = 0;
+    serve({ [ROAD]: { ...ROAD_DETAIL, merchant_center: { kind: 'not_synced' } } });
+    mswServer.use(
+      http.get('/api/v1/integrations', () =>
+        HttpResponse.json([
+          {
+            ...source,
+            id: connection,
+            grant_id: ACTION,
+            label: 'Merchant Center',
+            account_ref: '424242',
+            grant_status: 'connected',
+            granted_scopes: [],
+            last_synced_at: null,
+          },
+        ]),
+      ),
+      http.get(`/api/v1/integrations/${connection}/mappings`, () => {
+        mappingReads += 1;
+        return HttpResponse.json([
+          {
+            ...source,
+            id: AUDIT,
+            connection_id: connection,
+            property_ref: '424242',
+            project_id: PROJECT_ID,
+            status: 'active',
+            partial_catalog: partial,
+          },
+        ]);
+      }),
+    );
+    renderAt(`/products/${ROAD}?window=90`);
+    await userEvent.setup().click(await screen.findByRole('tab', { name: 'Catalog' }));
+    await waitFor(() => expect(mappingReads).toBe(1));
+    const message =
+      'Not reached: the latest sync read 9,500 products, then stopped at the catalog limit.';
+    await waitFor(() => expect(screen.queryAllByText(message)).toHaveLength(shown));
   });
 
   it('opens a prompt into the answers with its id, even under an older wording, and says when they are older than the loaded ones', async () => {
@@ -349,6 +444,7 @@ describe('ProductDetailScreen', () => {
     expect(screen.getByRole('heading', { name: 'Competing products' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit product' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /to tracking/ })).not.toBeInTheDocument();
+    expect(screen.getByText('A daily trainer for road miles.')).toBeVisible();
   });
 
   it('saves only the edited fields of a catalog product', async () => {

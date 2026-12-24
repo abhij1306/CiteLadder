@@ -1,15 +1,14 @@
 import { policy } from '../../config.ts';
 import { resolveSettingSpec, type SettingSource } from '../../config/settings.ts';
-import { onlyOf } from '../../lists.ts';
+import { groupBy, onlyOf } from '../../lists.ts';
 import {
-  ancestors,
   anchorElements,
   attribute,
   document,
+  documentPrefix,
   elements,
   hasAttribute,
-  parentElement,
-  textContent,
+  isElement,
   textNodes,
   type HtmlElement,
   type HtmlNode,
@@ -24,8 +23,10 @@ import {
   formFields,
   orderedListSteps,
 } from './content-facts.ts';
+import { embeddedState, emptyEmbeddedState } from './embedded-state.ts';
 import { emptyEntityFacts, entityFacts } from './entity-facts.ts';
 import { serverRenderSignals } from './delivery-checks.ts';
+import { AnalysisLimitError, hiddenFromReaders, plainText } from './document-index.ts';
 import { analysisPolicy, limits, squash, words } from './policy.ts';
 import { mergeRobotsHeader, robotsMeta } from './robots-directives.ts';
 import {
@@ -106,13 +107,14 @@ function metaPropertyMap(root: HtmlNode, prefix: string) {
 }
 
 function canonicalDeclarations(root: HtmlNode, baseUrl: string) {
-  const declarations: string[] = [];
+  const declarations = new Set<string>();
   for (const link of elements(root, 'link')) {
+    if (declarations.size >= limits.canonical_declarations) break;
     if (attribute(link, 'rel').toLowerCase() !== 'canonical') continue;
     const href = resolvedHref(attribute(link, 'href').trim(), baseUrl).slice(0, limits.url_chars);
-    if (href && !declarations.includes(href)) declarations.push(href);
+    if (href) declarations.add(href);
   }
-  return declarations;
+  return [...declarations];
 }
 
 function contactHref(href: string) {
@@ -172,25 +174,22 @@ function linksAndAssets(root: HtmlNode, baseUrl: string, baseHost: string, maxLi
     if (anchors.length >= maxLinks && unrendered.length >= maxLinks) break;
     const raw = attribute(anchor, 'href').trim();
     if (!raw || NON_NAVIGABLE.some((prefix) => raw.toLowerCase().startsWith(prefix))) continue;
+    const rendered = !inTemplate && nodeIsRendered(anchor);
+    if ((rendered ? anchors : unrendered).length >= maxLinks) continue;
     const href = resolvedHref(raw, baseUrl);
-    if (inTemplate || !nodeIsRendered(anchor)) {
-      if (unrendered.length < maxLinks)
-        unrendered.push({
-          url: href.slice(0, limits.url_chars),
-          is_internal: isInternal(href, baseHost),
-          rel: attribute(anchor, 'rel').slice(0, 128),
-        });
-      continue;
-    }
-    if (anchors.length >= maxLinks) continue;
-    anchors.push({
-      kind: 'anchor',
+    const link = {
       url: href.slice(0, limits.url_chars),
       is_internal: isInternal(href, baseHost),
       rel: attribute(anchor, 'rel').slice(0, 128),
-      anchor_text: textContent(anchor).slice(0, limits.anchor_text_chars),
-      region: elementRegion(anchor),
-    });
+    };
+    if (rendered)
+      anchors.push({
+        kind: 'anchor',
+        ...link,
+        anchor_text: plainText(anchor).slice(0, limits.anchor_text_chars),
+        region: elementRegion(anchor),
+      });
+    else unrendered.push(link);
   }
   const assets = (
     tag: string,
@@ -235,25 +234,19 @@ function linkContext(anchors: { is_internal: boolean; anchor_text: string }[]) {
 }
 
 function headingFacts(root: HtmlNode) {
-  const rendered = (node: HtmlElement) =>
-    [node, ...ancestors(node)].every(
-      (item) =>
-        item.tagName !== 'template' &&
-        !hasAttribute(item, 'hidden') &&
-        !hasAttribute(item, 'inert') &&
-        attribute(item, 'aria-hidden').trim().toLowerCase() !== 'true',
-    );
-  const byLevel = new Map<string, HtmlElement[]>();
-  for (const node of elements(root))
-    if (/^h[1-6]$/u.test(node.tagName) && rendered(node))
-      byLevel.set(node.tagName, [...(byLevel.get(node.tagName) ?? []), node]);
+  const byLevel = groupBy(
+    [...elements(root)].filter(
+      (node) => /^h[1-6]$/u.test(node.tagName) && !hiddenFromReaders(node),
+    ),
+    (node) => node.tagName,
+  );
   const counts = Object.fromEntries(
     [1, 2, 3, 4, 5, 6].map((level) => [`h${level}`, byLevel.get(`h${level}`)?.length ?? 0]),
   );
   const texts = (tag: string) =>
     (byLevel.get(tag) ?? [])
       .slice(0, limits.headings_kept)
-      .map((node) => textContent(node).slice(0, limits.heading_chars));
+      .map((node) => plainText(node).slice(0, limits.heading_chars));
   return {
     counts,
     h1_count: counts.h1 ?? 0,
@@ -325,7 +318,7 @@ function inlineScriptChars(root: HtmlNode) {
   for (const script of elements(root, 'script')) {
     const type = attribute(script, 'type').trim().toLowerCase();
     if (attribute(script, 'src').trim() || (type && !JAVASCRIPT_TYPES.has(type))) continue;
-    total += textContent(script).length;
+    total += plainText(script).length;
     if (total >= limits.inline_script_chars) return limits.inline_script_chars;
   }
   return total;
@@ -371,7 +364,7 @@ function scriptNavigates(root: HtmlNode) {
   for (const script of elements(root, 'script')) {
     const type = attribute(script, 'type').trim().toLowerCase();
     if (attribute(script, 'src').trim() || (type && !JAVASCRIPT_TYPES.has(type))) continue;
-    const code = textContent(script).slice(0, limits.inline_script_chars - scanned);
+    const code = plainText(script).slice(0, limits.inline_script_chars - scanned);
     scanned += code.length;
     if (SCRIPT_NAVIGATION.test(code)) return true;
     if (scanned >= limits.inline_script_chars) return false;
@@ -389,18 +382,9 @@ function blockingResources(root: HtmlNode, stylesheets: number) {
 
 function bodyText(root: HtmlNode, maxChars: number) {
   const body: HtmlNode = elements(root, 'body').next().value ?? root;
-  let raw = '';
-  for (const node of textNodes(body)) {
-    let pruned = false;
-    for (
-      let current = parentElement(node);
-      current && current !== body;
-      current = parentElement(current)
-    )
-      if (PRUNED_BODY_TAGS.has(current.tagName)) pruned = true;
-    if (!pruned) raw += node.value;
-  }
-  const full = squash(raw);
+  const read = (node: HtmlNode) =>
+    node === body || !isElement(node) || !PRUNED_BODY_TAGS.has(node.tagName);
+  const full = squash([...textNodes(body, read)].map((node) => node.value).join(''));
   const text = full.slice(0, maxChars);
   return { text, word_count: text ? text.split(' ').length : 0, truncated: full.length > maxChars };
 }
@@ -459,6 +443,7 @@ function emptyFacts() {
     commerce: widen<ReturnType<typeof emptyCommerceFacts> & { visible_price_context?: string }>(
       emptyCommerceFacts(),
     ),
+    embedded_state: emptyEmbeddedState(),
   };
 }
 type DocumentFacts = ReturnType<typeof emptyFacts>;
@@ -479,6 +464,7 @@ function clearPageOwned<T extends DocumentFacts>(facts: T, reason: string): T {
     authorship: emptyAuthorship(),
     contact_points: [],
     commerce: emptyCommerceFacts(),
+    embedded_state: emptyEmbeddedState(),
     extraction: { state: 'unavailable', reason, truncated: facts.extraction.truncated },
   };
 }
@@ -504,11 +490,11 @@ function extractDocument(
   const articleMeta = metaPropertyMap(root, 'article:');
   const allMeta = metaPropertyMap(root, '');
   const modifiedMeta = MODIFIED_META_KEYS.map((key) => allMeta[key]).find(Boolean) ?? '';
-  const facts: DocumentFacts = {
+  const observed: DocumentFacts = {
     ...emptyFacts(),
     has_html: true,
     extraction: { state: 'available', reason: '', truncated: false },
-    title: title ? textContent(title).slice(0, limits.title_chars) : '',
+    title: title ? plainText(title).slice(0, limits.title_chars) : '',
     meta_description: metaContent(root, 'description'),
     robots: robotsMeta(root),
     canonical_declarations: declarations,
@@ -517,33 +503,46 @@ function extractDocument(
     twitter: metaPropertyMap(root, 'twitter:'),
     product_meta: metaPropertyMap(root, 'product:'),
     headings,
-    freshness_context: freshnessContext(finalUrl, title ? textContent(title) : '', headings),
+    freshness_context: freshnessContext(finalUrl, title ? plainText(title) : '', headings),
     images: images(root),
     accessibility: accessibilityFacts(root, limits.headings_kept),
     mobile: { viewport: { declared: Boolean(viewport), content: viewport } },
     structured_data: sd,
-    entity: entityFacts(page),
     links,
     cta_text: ctaTexts(root),
     form_fields: formFields(root),
     link_context: linkContext(links.anchors),
-    contact_points: contactPoints(root),
     landmarks: Object.fromEntries(
       ['main', 'article', 'nav'].map((tag) => [tag, !elements(root, tag).next().done]),
     ),
     ordered_list_steps: orderedListSteps(page),
     hreflang_alternates: hreflangAlternates(root, page.baseUrl),
-    ...contentFacts(page),
-    source_support: sourceSupportFacts(page),
     inline_script_chars: inlineScriptChars(root),
     main_word_count: words(regionText(page.region)).length,
     client_redirect: clientRedirect(root, finalUrl, page.baseUrl),
     blocking_resources: blockingResources(root, links.stylesheets.length),
     body: bodyText(root, settings.maxTextChars),
-    ...authorshipFacts(page, sd.blocks, articleMeta, metaContent(root, 'author'), modifiedMeta),
-    commerce: commerceFacts(page),
   };
-  return serverRenderSignals(facts)[0] ? clearPageOwned(facts, 'client_rendering_required') : facts;
+  if (serverRenderSignals(observed)[0])
+    return clearPageOwned(observed, 'client_rendering_required');
+  try {
+    return {
+      ...observed,
+      ...contentFacts(page),
+      ...authorshipFacts(page, sd.blocks, articleMeta, metaContent(root, 'author'), modifiedMeta),
+      entity: entityFacts(page),
+      source_support: sourceSupportFacts(page),
+      contact_points: contactPoints(root),
+      commerce: commerceFacts(page),
+      embedded_state: embeddedState(root, {
+        urls: [finalUrl, observed.canonical_url],
+        heading: headings.h1_texts[0] ?? '',
+      }),
+    };
+  } catch (error) {
+    if (!(error instanceof AnalysisLimitError)) throw error;
+    return clearPageOwned(observed, 'document_too_complex');
+  }
 }
 
 function deliveryFacts(delivery: Delivery, headers: Record<string, string>) {
@@ -580,12 +579,12 @@ export function extractPageFacts(
   let facts = emptyFacts();
   if (!body.length) facts.extraction.reason = 'empty_response_body';
   else {
-    const root =
+    const { root, complete } =
       parsed && body.length <= settings.maxHtmlBytes
-        ? parsed
-        : document(body.subarray(0, settings.maxHtmlBytes), delivery.charset);
+        ? { root: parsed, complete: true }
+        : documentPrefix(body.subarray(0, settings.maxHtmlBytes), delivery.charset);
     facts = extractDocument(root, delivery.finalUrl, settings);
-    facts.extraction.truncated = body.length > settings.maxHtmlBytes;
+    facts.extraction.truncated = !complete || body.length > settings.maxHtmlBytes;
   }
   const headers = Object.fromEntries(
     Object.entries(delivery.headers ?? {}).map(([key, value]) => [

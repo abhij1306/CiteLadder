@@ -16,6 +16,7 @@ export async function generateMetaSuggestions(
   db: Database,
   input: Parameters<typeof requestMetaSuggestions>[1] &
     Readonly<{
+      userId: string;
       config: ServiceConfig;
       signal: AbortSignal;
       gateway?: () => ModelGateway | null;
@@ -33,7 +34,10 @@ async function runInline(
   const { taskId } = input;
   const gateway = input.gateway ?? configuredGateway;
   if (gateway() === null) return;
-  const slot = interactiveSlots.tryAcquire();
+  const slot = interactiveSlots.tryAcquire({
+    workspaceId: input.workspaceId,
+    userId: input.userId,
+  });
   if (slot === null) return;
   try {
     const signal = AbortSignal.any([

@@ -1,5 +1,6 @@
 import { Absence } from '@/components/ui/absence';
 import { textRoleClass } from '@/components/ui/text-role';
+import { formatFixed } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 export type DeltaPolicy = 'higher-is-better' | 'lower-is-better' | 'neutral';
@@ -49,8 +50,6 @@ export function Delta({
   unit = '',
   missingReason,
   context,
-  spokenContext,
-  className,
 }: Readonly<{
   value: number | null | undefined;
   policy?: DeltaPolicy;
@@ -58,11 +57,9 @@ export function Delta({
   unit?: string;
   missingReason?: string;
   context?: string;
-  spokenContext?: string;
-  className?: string;
 }>) {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return <Absence state="not_measured" reason={missingReason} className={className} />;
+    return <Absence state="not_measured" reason={missingReason} />;
   }
   const { direction, magnitude } = roundedChange(value, precision);
   const outcome = outcomeOf(direction, policy);
@@ -70,7 +67,7 @@ export function Delta({
     <span
       data-direction={direction}
       data-outcome={outcome}
-      className={cn(DELTA_FACE, OUTCOME_INK[outcome], className)}
+      className={cn(DELTA_FACE, OUTCOME_INK[outcome])}
     >
       {direction === 'flat' ? (
         <>
@@ -82,13 +79,12 @@ export function Delta({
           <span className="sr-only">{`${SPOKEN[direction]} `}</span>
           <span>
             <span aria-hidden>{SIGN[direction]}</span>
-            {magnitude.toFixed(precision)}
+            {formatFixed(magnitude, precision)}
             {unit}
           </span>
         </>
       )}
       {context ? <span className={cn(textRoleClass('caption'), 'ms-0.5')}>{context}</span> : null}
-      {spokenContext ? <span className="sr-only">{` ${spokenContext}`}</span> : null}
     </span>
   );
 }

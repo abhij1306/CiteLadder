@@ -26,6 +26,7 @@ const STRUCTURAL_NA = new Set(r.structural_na_reasons);
 const UNKNOWN_REASONS = new Set([...r.unavailable_reasons, ...r.unknown_reasons]);
 const FAILING = new Set(policy.site_health.reads.failing_outcomes);
 const AUTHORED_CHECKS = new Set(r.authored_content_check_ids);
+const CONSISTENCY_CHECKS = new Set(r.consistency_check_ids);
 const PURPOSE_CHECKS = new Set(r.purpose_confirmed_check_ids);
 const PURPOSE_KINDS = new Set(r.purpose_confirmed_page_kinds);
 
@@ -192,7 +193,9 @@ const needsExtraction = (rule: Rule) =>
 const CLIENT_RENDERED = 'client_rendering_required';
 const needsRenderedContent = (rule: Rule) => rule.applicability_key.includes('content');
 const failsUnrendered = (rule: Rule, facts: Facts) =>
-  needsRenderedContent(rule) && !purposeUnconfirmed(rule, facts);
+  needsRenderedContent(rule) &&
+  !purposeUnconfirmed(rule, facts) &&
+  !(CONSISTENCY_CHECKS.has(rule.rule_id) && runCheck(rule, facts).outcome === 'not_applicable');
 
 function runCheck(
   rule: Rule,

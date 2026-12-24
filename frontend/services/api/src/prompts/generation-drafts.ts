@@ -257,10 +257,9 @@ async function suggestMaps(
   deadline: AbortSignal,
 ): Promise<OfferingMap[]> {
   const business = record(context.context.business_context);
+  const offeringsOf = topicOfferings(business);
   const covered = new Set(
-    context.selected.flatMap((topic) =>
-      topicOfferings(business, topic).map((name) => name.toLowerCase()),
-    ),
+    context.selected.flatMap((topic) => offeringsOf(topic).map((name) => name.toLowerCase())),
   );
   const wanted = context.offerings.filter(
     (name) =>

@@ -28,6 +28,6 @@ describe('toCsv', () => {
     expect(toCsv(['A', 'B'], [[null, undefined]])).toBe('A,B\r\n,');
   });
   it('neutralizes formula triggers following whitespace', () => {
-    expect(toCsv(['Title'], [['  =1+1'], ['\t@cmd']])).toBe("Title\r\n'  =1+1\r\n'\t@cmd");
+    expect(toCsv(['Title'], [['  =1+1'], ['\t@cmd']])).toBe("Title\r\n'  =1+1\r\n'\t'@cmd");
   });
 });

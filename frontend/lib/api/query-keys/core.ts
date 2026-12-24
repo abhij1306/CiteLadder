@@ -10,11 +10,20 @@ export const workspaceKeys = {
   list: () => ['workspaces', 'list'] as const,
 };
 
-export function isAccessRecoveryKey(key: readonly unknown[]): boolean {
-  const [domain, resource] = key;
-  return (
-    domain === 'auth' || (domain === 'workspaces' && (resource === 'list' || resource === 'access'))
-  );
+export function isWorkspaceAccessKey([domain, resource]: readonly unknown[]): boolean {
+  return domain === 'workspaces' && (resource === 'list' || resource === 'access');
+}
+
+const isAccessRecoveryKey = (key: readonly unknown[]) =>
+  key[0] === 'auth' || isWorkspaceAccessKey(key);
+
+export function isAccessRecoveryQuery(
+  query: Readonly<{
+    queryKey: readonly unknown[];
+    meta?: Record<string, unknown> | undefined;
+  }>,
+): boolean {
+  return isAccessRecoveryKey(query.queryKey) || query.meta?.accessRecovery === true;
 }
 
 const projects = scopedKeys('projects');

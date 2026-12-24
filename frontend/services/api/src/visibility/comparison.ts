@@ -5,6 +5,7 @@ import { frozenComparisonKey } from '../analysis/comparison.ts';
 import { executionFrozenProvenance } from '../analysis/provenance.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
+import { enginesOf, unresolvedEngines } from '../analysis/unresolved-sources.ts';
 import { record, strings } from '../db/json.ts';
 import { wireUtc } from '../db/timestamps.ts';
 import {
@@ -14,6 +15,7 @@ import {
   measurementCounts,
   metricDeltas,
   metricValues,
+  ratio,
   rankingRows,
   type Metrics,
   type RankingRow,
@@ -192,7 +194,7 @@ function exactComparison(
     status,
     baseline_audit_id: previous.auditId,
     baseline_audit_ids: [previous.auditId],
-    baseline_at: wireUtc(previous.completedAt),
+    baseline_at: wireUtc(previous.createdAt),
     baseline_counts: previousCounts,
     current_counts: currentCounts,
     rankings: rankingRows(before),
@@ -203,6 +205,7 @@ function exactComparison(
 export type ComparisonCell = {
   brandMentioned: boolean;
   ownedCited: boolean;
+  sourcesUnresolved: boolean;
   score: Record<string, unknown>;
 };
 
@@ -244,7 +247,11 @@ export async function loadComparisonCells(
     [current.auditId, new Map()],
     [previous.auditId, new Map()],
   ]);
-  for (const row of await query.execute()) {
+  const [rows, unresolved] = await Promise.all([
+    query.execute(),
+    unresolvedEngines(db, current, [current.auditId, previous.auditId]),
+  ]);
+  for (const row of rows) {
     const configuration =
       row.audit_id === current.auditId ? current.configuration : previous.configuration;
     const retrieval = executionFrozenProvenance({
@@ -268,6 +275,7 @@ export async function loadComparisonCells(
     cells.get(row.audit_id)!.set(key, {
       brandMentioned: row.brand_mentioned,
       ownedCited: row.owned_domain_cited,
+      sourcesUnresolved: enginesOf(unresolved, row.audit_id).has(row.logical_engine),
       score,
     });
   }
@@ -289,22 +297,27 @@ function cellMetrics(rows: readonly ComparisonCell[], configuration: unknown): M
   const counts: Record<string, number> = {
     [brand]: rows.filter((row) => row.brandMentioned).length,
   };
-  const named = (name: string, field: string) =>
-    rows.filter((row) => strings(row.score[field]).includes(name)).length;
+  const sourced = rows.filter((row) => !row.sourcesUnresolved);
+  const named = (name: string, field: string, among = rows) =>
+    among.filter((row) => strings(row.score[field]).includes(name)).length;
   for (const name of names)
     counts[name] = (counts[name] ?? 0) + named(name, 'competitors_mentioned');
   const total = rows.length;
-  const owned = rows.filter((row) => row.ownedCited).length;
+  const owned = sourced.filter((row) => row.ownedCited).length;
   const presences = Object.values(counts).reduce((sum, value) => sum + value, 0);
   return {
     total_completed: total,
     brand_mention_count: counts[brand],
-    owned_citation_response_count: owned,
+    owned_citation_response_count: sourced.length ? owned : null,
+    citation_response_count: sourced.length,
     brand_mention_rate: counts[brand]! / total,
-    owned_citation_rate: owned / total,
+    owned_citation_rate: ratio(owned, sourced.length),
     competitor_mention_rate: Object.fromEntries(names.map((name) => [name, counts[name]! / total])),
     competitor_citation_rate: Object.fromEntries(
-      names.map((name) => [name, named(name, 'competitor_domains_cited') / total]),
+      names.map((name) => [
+        name,
+        ratio(named(name, 'competitor_domains_cited', sourced), sourced.length),
+      ]),
     ),
     share_of_voice: {
       mention_counts: counts,
@@ -318,7 +331,7 @@ function cellMetrics(rows: readonly ComparisonCell[], configuration: unknown): M
 export function compareCells(
   after: ReadonlyMap<string, ComparisonCell>,
   before: ReadonlyMap<string, ComparisonCell>,
-  runs: { current: CellRun; previous: CellRun & { completedAt: string } },
+  runs: { current: CellRun; previous: CellRun & { createdAt: string } },
 ): VisibilityComparison | null {
   const matched = [...after.keys()].filter((key) => before.has(key));
   if (matched.length === 0) return null;
@@ -333,7 +346,7 @@ export function compareCells(
   return emptyComparison({
     status: 'matched_subset',
     baseline_audit_id: runs.previous.auditId,
-    baseline_at: wireUtc(runs.previous.completedAt),
+    baseline_at: wireUtc(runs.previous.createdAt),
     baseline_audit_ids: [runs.previous.auditId],
     current_counts: measurementCounts(current),
     baseline_counts: measurementCounts(previous),

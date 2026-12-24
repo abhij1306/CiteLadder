@@ -5,6 +5,7 @@ import type { MeteredFeature } from '../models/pricing.ts';
 import type { Meter } from '../models/metering.ts';
 import { policy } from '../config.ts';
 import { ApiError } from '../errors.ts';
+import { ProviderResponseTooLargeError } from '../providers/response.ts';
 import { failureFacts, getLogger } from '../logging.ts';
 import { EVIDENCE_HEADERS, FetchError, publicUrl, type FetchedPage } from '../safe-fetch.ts';
 import {
@@ -66,6 +67,19 @@ function refusal(
   return { requestedUrl, via, kind, reason, status };
 }
 
+class Retained {
+  #bytes = 0;
+  keep(outcome: ExtractOutcome) {
+    if (outcome.kind !== 'page') return outcome;
+    const { requestedUrl, via, page } = outcome;
+    if (this.#bytes + page.body.length <= x.retained_max_bytes) {
+      this.#bytes += page.body.length;
+      return outcome;
+    }
+    return refusal(requestedUrl, 'batch_too_large', via && { via, status: page.status });
+  }
+}
+
 function evidenceHeaders(raw: Record<string, unknown> | undefined) {
   const headers: Record<string, string> = {};
   for (const [name, value] of Object.entries(raw ?? {})) {
@@ -111,8 +125,11 @@ export function pageExtract(context: {
   const { authorize, meter, feature, transport = fetch, settings = nimbleSettings() } = context;
   const client = { settings, transport };
   const failure = 'web_extract_failed';
-  const read = <T>(url: string, schema: z.ZodType<T>, signal?: AbortSignal) =>
-    nimbleRequest(client, { url, failure, schema, signal });
+  const read = <T>(
+    url: string,
+    schema: z.ZodType<T>,
+    { signal, maxBytes = x.control_max_bytes }: { signal?: AbortSignal; maxBytes?: number },
+  ) => nimbleRequest(client, { url, failure, schema, signal, maxBytes });
 
   async function admit(url: string) {
     try {
@@ -133,7 +150,10 @@ export function pageExtract(context: {
       });
     if (task.state !== 'success') return refusal(url, 'provider_timeout', { via: sent, status });
     const results = `${x.tasks_endpoint}/${encodeURIComponent(task.id)}/results`;
-    const body = await read(results, resultSchema, options.signal);
+    const body = await read(results, resultSchema, {
+      signal: options.signal,
+      maxBytes: x.control_max_bytes + Math.ceil(options.maxBytes * x.envelope_ratio),
+    });
     return resultOutcome(body, { url, status, maxBytes: options.maxBytes });
   }
 
@@ -143,13 +163,18 @@ export function pageExtract(context: {
     let completed = false;
     while (!completed && performance.now() < deadline) {
       await delay(settings.web_extract_poll_seconds * 1000, undefined, { signal: options.signal }); // NOSONAR
-      const progress = await read(`${batch}/progress`, progressSchema, options.signal); // NOSONAR
-      completed = progress.completed;
+      completed = await read(`${batch}/progress`, progressSchema, { signal: options.signal }) // NOSONAR
+        .then((progress) => progress.completed)
+        .catch((error: unknown) => {
+          options.signal?.throwIfAborted();
+          logger.info('web_extract_progress_failed', failureFacts(error));
+          return false;
+        });
     }
-    return (await read(batch, detailsSchema, options.signal)).tasks;
+    return (await read(batch, detailsSchema, { signal: options.signal })).tasks;
   }
 
-  async function runBatch(urls: readonly string[], options: BatchOptions) {
+  async function runBatch(urls: readonly string[], options: BatchOptions, retained: Retained) {
     const submitted = await meteredNimbleRequest(
       client,
       { meter, feature, model: x.provider_version, requests: urls.length },
@@ -157,6 +182,7 @@ export function pageExtract(context: {
         url: x.batch_endpoint,
         failure,
         schema: submittedSchema,
+        maxBytes: x.control_max_bytes,
         body: {
           inputs: urls.map((url) => ({ url })),
           shared_inputs: { driver: x.driver, formats: x.formats },
@@ -183,11 +209,15 @@ export function pageExtract(context: {
       Array.from({ length: Math.min(x.result_concurrency, tasks.length) }, async () => {
         for (const [task, url] of queue) {
           try {
-            outcomes.set(url, await taskOutcome(task, url, options)); // NOSONAR
+            outcomes.set(url, retained.keep(await taskOutcome(task, url, options))); // NOSONAR
           } catch (error) {
             options.signal?.throwIfAborted();
             logger.info('web_extract_result_failed', failureFacts(error));
-            outcomes.set(url, refusal(url, 'provider_error', { via: sent, status: null }));
+            const reason =
+              error instanceof ProviderResponseTooLargeError
+                ? 'response_too_large'
+                : 'provider_error';
+            outcomes.set(url, refusal(url, reason, { via: sent, status: null }));
           }
         }
       }),
@@ -206,6 +236,7 @@ export function pageExtract(context: {
     const refused = await Promise.all(unique.map(admit));
     const outcomes = new Map<string, ExtractOutcome>();
     const admitted: string[] = [];
+    const retained = new Retained();
     unique.forEach((url, index) => {
       const outcome = refused[index];
       if (outcome) outcomes.set(url, outcome);
@@ -216,7 +247,7 @@ export function pageExtract(context: {
       let settled: Map<string, ExtractOutcome>;
       try {
         if (!settings.nimble_api_key) throw new Error('web_extract_unavailable');
-        settled = await runBatch(chunk, options); // NOSONAR
+        settled = await runBatch(chunk, options, retained); // NOSONAR
       } catch (error) {
         options.signal?.throwIfAborted();
         logger.warning('web_extract_batch_failed', failureFacts(error));

@@ -6,7 +6,6 @@ import type {
   RankKeywordsImportRequest,
 } from '@citeladder/contracts/rank-tracking';
 import { parse } from 'csv-parse/sync';
-import { sql } from 'kysely';
 
 import { casefold } from '../casefold.ts';
 import { policy } from '../config.ts';
@@ -14,7 +13,7 @@ import { inTransaction, type Database } from '../db/database.ts';
 import { fitsIndexKey } from '../db/index-key.ts';
 import { ApiError, notFound } from '../errors.ts';
 import type { ProjectScope as Scope } from '../projects/brand-profile.ts';
-import { enqueueOpportunityRefresh } from '../opportunities/enqueue.ts';
+import { enqueueDerivedOpportunityRefresh } from '../opportunities/enqueue.ts';
 import { resolveMarkets } from '../projects/markets.ts';
 import { acquireProjectLock } from '../prompts/locks.ts';
 
@@ -54,7 +53,7 @@ const tooLong = (keyword: string, key: string) =>
   !fitsIndexKey(key);
 
 const refreshActions = (db: Database, scope: Scope, triggerId: string) =>
-  enqueueOpportunityRefresh(db, {
+  enqueueDerivedOpportunityRefresh(db, {
     workspaceId: scope.workspaceId,
     projectId: scope.projectId,
     triggerKind: 'rank_keywords',
@@ -172,16 +171,23 @@ export async function importKeywords(
   return addKeywords(db, scope, { ...input, keywords });
 }
 
-export async function stopKeyword(db: Database, scope: Scope, keywordId: string) {
-  const stopped = await db
-    .updateTable('rank_keywords')
-    .set({ stopped_at: sql<Date>`coalesce(stopped_at, now())` })
-    .where('workspace_id', '=', scope.workspaceId)
-    .where('project_id', '=', scope.projectId)
-    .where('id', '=', keywordId)
-    .executeTakeFirst();
-  if (stopped.numUpdatedRows === 0n) throw notFound('Keyword');
-  await refreshActions(db, scope, `stop:${keywordId}:${Date.now()}`);
+export function stopKeyword(db: Database, scope: Scope, keywordId: string) {
+  return inTransaction(db, async (trx) => {
+    const keyword = await rankKeywords(trx, scope)
+      .select('stopped_at')
+      .where('id', '=', keywordId)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!keyword) throw notFound('Keyword');
+    if (keyword.stopped_at) return;
+    await trx
+      .updateTable('rank_keywords')
+      .set({ stopped_at: new Date() })
+      .where('workspace_id', '=', scope.workspaceId)
+      .where('id', '=', keywordId)
+      .execute();
+    await refreshActions(trx, scope, `stop:${keywordId}`);
+  });
 }
 
 export async function stopMarketKeywords(

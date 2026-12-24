@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Database } from '../db/database.ts';
 import { hash } from '../crypto-text.ts';
 import { crawlLogs } from '../config/crawl-logs.ts';
+import { projectLive } from '../projects/live.ts';
 import { ApiError, notFound } from '../errors.ts';
 import { recordSecurityEvent } from '../auth/security-events.ts';
 import { lockAuthorizedWorkspace } from '../workspaces/service.ts';
@@ -98,6 +99,14 @@ export function requireCrawlLogs() {
       code: asApiErrorCode('crawl_logs_disabled'),
     });
 }
+function memberOf(trx: Database, workspaceId: string, userId: string) {
+  return trx
+    .selectFrom('workspace_members')
+    .select('id')
+    .where('workspace_id', '=', workspaceId)
+    .where('user_id', '=', userId)
+    .executeTakeFirstOrThrow();
+}
 export async function createSource(
   db: Database,
   scope: CrawlScope,
@@ -161,12 +170,7 @@ export async function createSource(
       existing.some((s) => s.host === host && isLiveKind(s.kind) && s.status === 'active')
     )
       throw new ApiError(409, 'An active live source already covers this host');
-    const member = await trx
-      .selectFrom('workspace_members')
-      .select('id')
-      .where('workspace_id', '=', scope.workspaceId)
-      .where('user_id', '=', actorId)
-      .executeTakeFirstOrThrow();
+    const member = await memberOf(trx, scope.workspaceId, actorId);
     const secret = kind === 'webhook' ? token() : null;
     const id = randomUUID();
     await trx
@@ -226,12 +230,17 @@ export async function mutateSource(
     if (action === 'rotate' && (source.status !== 'active' || source.kind !== 'webhook'))
       throw new ApiError(409, 'Source cannot rotate');
     if (action === 'revoke' && source.status === 'revoked') return { id, token: null };
+    const member = await memberOf(trx, scope.workspaceId, actorId);
     const secret = action === 'rotate' ? token() : null;
     await trx
       .updateTable('crawl_log_sources')
       .set(
         action === 'rotate'
-          ? { token_hash: hash(secret!), token_prefix: secret!.slice(0, 12) }
+          ? {
+              token_hash: hash(secret!),
+              token_prefix: secret!.slice(0, 12),
+              created_by_member_id: member.id,
+            }
           : { status: 'revoked', revoked_at: new Date() },
       )
       .where('workspace_id', '=', scope.workspaceId)
@@ -259,6 +268,7 @@ export function findLivePullSource(db: Database, scope: CrawlScope, id: string) 
     .where('id', '=', id)
     .where('kind', '=', 'pull')
     .where('status', '=', 'active')
+    .where(projectLive('crawl_log_sources.project_id'))
     .executeTakeFirst();
 }
 export async function pullSourceFor(db: Database, scope: CrawlScope, id: string) {
@@ -301,6 +311,7 @@ export async function authorizeToken(db: Database, id: string, authorization: st
   const source = await db
     .selectFrom('crawl_log_sources')
     .selectAll()
+    .select(projectLive('crawl_log_sources.project_id').as('project_live'))
     .where('id', '=', id)
     .where('kind', '=', 'webhook')
     .executeTakeFirst();
@@ -308,7 +319,8 @@ export async function authorizeToken(db: Database, id: string, authorization: st
   const actual = Buffer.from(hash(supplied), 'hex');
   if (!source || !supplied || !timingSafeEqual(actual, expected))
     throw new ApiError(401, 'Invalid crawl log token');
-  if (source.status !== 'active') throw new ApiError(409, 'Crawl log source revoked');
+  if (source.status !== 'active' || !source.project_live)
+    throw new ApiError(409, 'Crawl log source revoked');
   requireCrawlLogs();
   return source;
 }

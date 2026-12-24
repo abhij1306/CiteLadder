@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { isGrantGone } from '@/components/settings/grant-model';
 import {
@@ -22,27 +22,42 @@ import { TableActionsCell, TableRow } from '@/components/ui/table';
 import { integrationsMutations, type IntegrationConnection } from '@/lib/api/integrations';
 import { MoreHorizontal, PlugZap, ShoppingBag, Unplug } from '@/lib/icons';
 
-export function ConnectBigCommerce({ workspaceId }: Readonly<{ workspaceId: string }>) {
+export function ConnectBigCommerce({
+  workspaceId,
+  store,
+  onConnected,
+  returnFocusRef,
+}: Readonly<{
+  workspaceId: string;
+  store?: IntegrationConnection;
+  onConnected?: () => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
+}>) {
   const [open, setOpen] = useState(false);
-  const [storeHash, setStoreHash] = useState('');
+  const [storeHash, setStoreHash] = useState(store?.account_ref ?? '');
   const [token, setToken] = useState('');
   const connect = useMutation(integrationsMutations.connectBigCommerce(workspaceId));
   const close = () => {
     setOpen(false);
-    setStoreHash('');
+    setStoreHash(store?.account_ref ?? '');
     setToken('');
     connect.reset();
   };
   const ready = storeHash.trim().length > 0 && token.trim().length > 0;
   return (
     <>
-      <ConnectButton name="BigCommerce" onConnect={() => setOpen(true)} />
+      <ConnectButton
+        name={store?.label ?? 'BigCommerce'}
+        act={store ? 'Reconnect' : 'Connect'}
+        onConnect={() => setOpen(true)}
+      />
       <Dialog
         open={open}
         onOpenChange={(next) => {
           if (!next && !connect.isPending) close();
         }}
-        title="Connect a BigCommerce store"
+        returnFocusRef={returnFocusRef}
+        title={store ? `Reconnect ${store.label}` : 'Connect a BigCommerce store'}
         footer={
           <>
             <Button variant="quiet" disabled={connect.isPending} onClick={close}>
@@ -54,13 +69,18 @@ export function ConnectBigCommerce({ workspaceId }: Readonly<{ workspaceId: stri
               pendingLabel="Checking…"
               disabled={!ready || connect.isPending}
               onClick={() =>
-                connect.mutate(
-                  { store_hash: storeHash.trim(), access_token: token.trim() },
-                  { onSuccess: close },
-                )
+                void connect
+                  .mutateAsync({ store_hash: storeHash.trim(), access_token: token.trim() })
+                  .then(
+                    () => {
+                      onConnected?.();
+                      close();
+                    },
+                    () => undefined,
+                  )
               }
             >
-              Connect
+              {store ? 'Reconnect' : 'Connect'}
             </Button>
           </>
         }
@@ -71,6 +91,7 @@ export function ConnectBigCommerce({ workspaceId }: Readonly<{ workspaceId: stri
               <Input
                 {...props}
                 value={storeHash}
+                readOnly={store !== undefined}
                 autoComplete="off"
                 onChange={(event) => setStoreHash(event.target.value)}
               />
@@ -123,9 +144,12 @@ export function StoreRow({
   canManage,
 }: Readonly<{ connection: IntegrationConnection; canManage: boolean }>) {
   const [confirming, setConfirming] = useState(false);
+  const actions = useRef<HTMLButtonElement>(null);
   const test = useStoreTest(connection);
   const disconnect = useMutation(integrationsMutations.disconnect(connection.workspace_id));
   const gone = isGrantGone(connection.grant_status);
+  const refused =
+    connection.grant_status === 'needs_reauth' || test.data?.error_code === 'grant_auth_failed';
   return (
     <TableRow data-testid="connection-row-bigcommerce">
       <NameCell
@@ -138,9 +162,18 @@ export function StoreRow({
       <TableActionsCell>
         {canManage && !gone ? (
           <>
+            {refused ? (
+              <ConnectBigCommerce
+                workspaceId={connection.workspace_id}
+                store={connection}
+                onConnected={test.reset}
+                returnFocusRef={actions}
+              />
+            ) : null}
             <Menu>
               <MenuTrigger asChild>
                 <IconButton
+                  ref={actions}
                   icon={MoreHorizontal}
                   label={`${connection.label} actions`}
                   disabled={test.isPending}

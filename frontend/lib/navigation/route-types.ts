@@ -44,8 +44,9 @@ export type RouteLoading =
       kind: 'cards';
       tabs?: HeldTabs;
       rail?: HeldRail;
-      filters?: true | 'toolbar';
+      filters?: true | 'dated' | 'toolbar';
       actions?: number;
+      identity?: true;
       shapes: readonly LoadingShape[];
     }>
   | Readonly<{

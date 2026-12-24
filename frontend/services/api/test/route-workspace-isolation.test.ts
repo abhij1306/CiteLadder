@@ -1,17 +1,20 @@
 import { randomUUID } from 'node:crypto';
 
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../src/app.ts';
 import { createDiscovery } from '../src/projects/discovery.ts';
 import { discoveryCreate } from '../src/projects/discovery-inputs.ts';
 import { createConnection } from '../src/providers/connections.ts';
 import { createConnectionInput } from '../src/providers/inputs.ts';
+import { enqueueSyncRun } from '../src/integrations/sync.ts';
+import { markProjectDeleted } from '../src/projects/service.ts';
 import { providerSettings } from '../src/providers/config.ts';
 import { PRODUCT_ROUTES } from '../src/routes/index.ts';
 import { auditTestKey } from './audit-fixtures.ts';
 import { actionRow, opportunityRow } from './opportunity-fixtures.ts';
 import { prompt, promptSet, topic } from './prompt-fixtures.ts';
+import { seedProject } from './referral-fixtures.ts';
 import { SiteFixtures, type SiteSeed } from './site-health-fixtures.ts';
 import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
 
@@ -291,12 +294,9 @@ it('has a resource factory for every registered route family outside a project p
 
 it('serves each family resource to its own workspace, so the stranger 404s are not missing rows', async () => {
   const session = `${TEST_SESSION_COOKIE}=${await sessionToken({ sub: owner.userId, ver: 0 })}`;
-  // Every read that names only the family's resource, nothing nested, except reads
-  // that need more state than one bare row: finished executions.
-  const stateful = new Set(['/api/v1/audits/{audit_id}/metrics']);
+  // Every read that names only the family's resource, nothing nested.
   const reads = ROUTES.filter(
-    ({ method, path, family }) =>
-      method === 'GET' && !path.includes('{', family.length) && !stateful.has(path),
+    ({ method, path, family }) => method === 'GET' && !path.includes('{', family.length),
   );
   const answers = [];
   for (const { path, family } of reads) {
@@ -363,4 +363,160 @@ it('hides every other-workspace resource from a stranger on every registered rou
     sets: sets.length,
     members: members.map((row) => row.user_id),
   }).toEqual({ revoked: null, chats: 1, sets: 1, members: [owner.userId] });
+});
+
+const WORKSPACE_OWNED = new Set([
+  '/api/v1/agent/connectors/workspaces/{workspace_id}',
+  '/api/v1/api-keys/{key_id}',
+  '/api/v1/integrations/{connection_id}',
+  '/api/v1/integrations/workspaces/{workspace_id}',
+  '/api/v1/mcp/connections/{grant_id}',
+  '/api/v1/provider-connections/{connection_id}',
+  '/api/v1/workspaces/{workspace_id}',
+]);
+
+const OTHER_IDS = new Set(['connector_id', 'grant_id', 'invitation_id', 'member_id']);
+
+async function deletedProjectRequests() {
+  const session = `${TEST_SESSION_COOKIE}=${await sessionToken({ sub: owner.userId, ver: 0 })}`;
+  const other = await fixtures.tenant();
+  const live = await seedProject(db, owner.workspaceId);
+  await db
+    .updateTable('brand_discoveries')
+    .set({ project_id: owner.projectId })
+    .where('id', '=', resources.get('/api/v1/brand-discoveries/{discovery_id}')!)
+    .execute();
+  const browser = { cookie: session, 'x-workspace-id': owner.workspaceId };
+  const deleted = owner.projectId;
+  const inProject = (path: string) => path.replace('{project_id}', deleted);
+  const unknown: string[] = [];
+  const filled = (path: string) => path.replaceAll(/\{[a-z_]+\}/gu, () => randomUUID());
+  const records = ROUTES.filter(({ family }) => !WORKSPACE_OWNED.has(family)).flatMap(
+    ({ method, path, family }) => {
+      const record = path.replace(/\{[a-z_]+\}/u, resources.get(family)!);
+      return [
+        '',
+        `?project_id=${randomUUID()}`,
+        `?project_id=${live}`,
+        `?project_id=${other.projectId}`,
+        `?project_id=${live}&project_id=${deleted}&chat_id=${randomUUID()}`,
+      ].map((query) => ({ method, path: filled(record) + query, headers: browser }));
+    },
+  );
+  const mapping = await db
+    .selectFrom('integration_property_mappings')
+    .selectAll()
+    .where('id', '=', resources.get('/api/v1/integrations/mappings/{mapping_id}')!)
+    .executeTakeFirstOrThrow();
+  const { sync_run_id: syncRun } = await enqueueSyncRun(db, {
+    workspaceId: owner.workspaceId,
+    connectionId: mapping.connection_id,
+    mappingId: mapping.id,
+  });
+  const PROJECT_IDS: Record<string, string> = { mapping_id: mapping.id, sync_run_id: syncRun };
+  const beside = ROUTES.filter(({ family }) => WORKSPACE_OWNED.has(family)).flatMap(
+    ({ method, path, family }) => {
+      const names = [...path.slice(family.length).matchAll(/\{([a-z_]+)\}/gu)].map(
+        ([, name]) => name!,
+      );
+      const { query } = PRODUCT_ROUTES.find(
+        ({ contract }) => contract.path === path && contract.method.toUpperCase() === method,
+      )!.params;
+      const named = [...names, ...Object.keys(query)].filter((name) => name.endsWith('_id'));
+      unknown.push(...named.filter((name) => !(name in PROJECT_IDS) && !OTHER_IDS.has(name)));
+      const parent = family.startsWith('/api/v1/integrations/{')
+        ? mapping.connection_id
+        : resources.get(family)!;
+      return named
+        .filter((name) => name in PROJECT_IDS)
+        .map((name) => ({
+          method,
+          path: `${filled(
+            path.replace(/\{[a-z_]+\}/u, parent).replace(`{${name}}`, PROJECT_IDS[name]!),
+          )}?project_id=${live}${name in query ? `&${name}=${PROJECT_IDS[name]}` : ''}`,
+          headers: browser,
+        }));
+    },
+  );
+  const lists = PRODUCT_ROUTES.filter(
+    ({ contract, params }) => !contract.path.includes('{') && 'project_id' in params.query,
+  ).flatMap(({ contract }) =>
+    [[deleted], [live, deleted], [deleted, live], [other.projectId, deleted]].map((ids) => ({
+      method: contract.method.toUpperCase(),
+      path: `${contract.path}?${ids.map((id) => `project_id=${id}`).join('&')}`,
+      headers: browser,
+    })),
+  );
+  const issued = await app.request('/api/v1/api-keys', {
+    method: 'POST',
+    headers: { ...browser, 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Deleted project', scopes: ['read'] }),
+  });
+  const { secret } = (await issued.json()) as { secret: string };
+  const nested = PRODUCT_ROUTES.flatMap(({ contract, publicContract }) =>
+    publicContract ? [contract, publicContract] : [contract],
+  )
+    .filter(
+      ({ path, method }) =>
+        path.startsWith('/api/v1/projects/{project_id}') ||
+        (path.startsWith('/v1/projects/{project_id}') && method === 'get'),
+    )
+    .map(({ method, path }) => ({
+      method: method.toUpperCase(),
+      path: `${filled(inProject(path))}?project_id=${live}`,
+      headers: path.startsWith('/v1/') ? { authorization: `Bearer ${secret}` } : browser,
+    }));
+  await markProjectDeleted(db, { workspaceId: owner.workspaceId, projectId: deleted }, new Date());
+  return {
+    records,
+    lists,
+    nested,
+    beside,
+    unknown,
+    live: { path: `/api/v1/prompt-sets?project_id=${live}`, headers: browser },
+  };
+}
+
+describe('a deleted project', () => {
+  let requests: Awaited<ReturnType<typeof deletedProjectRequests>>;
+  beforeAll(async () => {
+    requests = await deletedProjectRequests();
+  });
+
+  it('names every id that sits beside a record of the workspace', () => {
+    expect(requests.unknown).toEqual([]);
+  });
+
+  it.each([
+    ['records', 10],
+    ['lists', 10],
+    ['nested', 10],
+    ['beside', 2],
+  ] as const)(
+    'is not found through any of its %s routes, whatever other ids the request carries',
+    async (group, fewest) => {
+      const pending = [...requests[group]];
+      expect(pending.length).toBeGreaterThan(fewest);
+      const served: unknown[] = [];
+      const send = async () => {
+        for (let next = pending.pop(); next; next = pending.pop()) {
+          const { method, path, headers } = next;
+          const { status } = await app.request(path, {
+            method,
+            headers: {
+              'content-type': 'application/json',
+              'idempotency-key': randomUUID(),
+              ...headers,
+            },
+            ...(method === 'GET' ? {} : { body: '{}' }),
+          });
+          if (status !== 404) served.push([method, path, status]);
+        }
+      };
+      await Promise.all(Array.from({ length: 6 }, send));
+      expect(served).toEqual([]);
+      const { path, headers } = requests.live;
+      expect((await app.request(path, { headers })).status).toBe(200);
+    },
+  );
 });

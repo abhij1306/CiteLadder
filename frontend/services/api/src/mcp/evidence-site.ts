@@ -13,13 +13,16 @@ import {
   rootFailure,
   type ViewCrawl,
 } from '../site-health/reads/crawl.ts';
-import { comparableUrl } from '../site-health/reads/content-fragments.ts';
 import {
-  currentIssueRules,
-  currentRuleEvidence,
-  pageRows,
-} from '../site-health/reads/page-rows.ts';
+  anchorCountsSql,
+  anchorDiagnosticsSql,
+  readDiagnostics,
+} from '../site-health/reads/anchor-diagnostics.ts';
+import { comparableUrl } from '../site-health/reads/content-fragments.ts';
+import { pageRows, type PageRow } from '../site-health/reads/page-rows.ts';
+import { currentIssueRules, currentRuleEvidence } from '../site-health/reads/shown-issues.ts';
 import { isKnownRule, ruleTitle } from '../site-health/reads/rules.ts';
+import { crawlUrlList } from '../site-health/url-list.ts';
 import { referenceSnippetSchema } from '../site-health/issue-catalog.ts';
 import { policy } from '../config.ts';
 
@@ -136,8 +139,8 @@ const neighbors = (value: unknown) =>
     return parsed.success ? [{ ...parsed.data, url: withoutQuery(parsed.data.url) }] : [];
   });
 
-function anchorDiagnostics(value: unknown) {
-  return neighborList.parse(value).map((item) => {
+function anchorDiagnostics(rows: readonly unknown[]) {
+  return rows.map((item) => {
     const diagnostic = record(item);
     const text = diagnostic.anchor_text;
     return {
@@ -152,13 +155,17 @@ function anchorDiagnostics(value: unknown) {
   });
 }
 
-function diagnosticCounts(value: unknown): Record<string, number> {
-  const counts: Record<string, number> = {};
-  for (const item of neighborList.parse(value)) {
-    const kind = record(item).kind;
-    if (typeof kind === 'string') counts[kind] = (counts[kind] ?? 0) + 1;
-  }
-  return counts;
+const diagnosticsSql = (listed: boolean, pages: number) =>
+  listed ? anchorDiagnosticsSql(pages) : anchorCountsSql;
+
+function diagnosticFields(value: unknown, listed: boolean) {
+  const { rows, counts, truncated } = readDiagnostics(value);
+  return {
+    ...(listed
+      ? { anchor_diagnostics: anchorDiagnostics(rows), anchor_diagnostics_truncated: truncated }
+      : {}),
+    anchor_diagnostic_counts: counts,
+  };
 }
 
 export async function siteLinks(
@@ -185,7 +192,19 @@ export async function siteLinks(
         .onRef('u.id', '=', 'site_page_link_metrics.site_url_id')
         .onRef('u.workspace_id', '=', 'site_page_link_metrics.workspace_id'),
     )
-    .selectAll('site_page_link_metrics')
+    .select([
+      'site_page_link_metrics.id',
+      'site_page_link_metrics.site_url_id',
+      'site_page_link_metrics.inbound_count',
+      'site_page_link_metrics.outbound_count',
+      'site_page_link_metrics.main_content_inbound_count',
+      'site_page_link_metrics.main_content_outbound_count',
+      'site_page_link_metrics.nofollow_inbound_count',
+      'site_page_link_metrics.source_page_count',
+      'site_page_link_metrics.top_inbound',
+      'site_page_link_metrics.top_outbound',
+    ])
+    .select(diagnosticsSql(pages.length === 0, count).as('diagnostics'))
     .select(sql<string>`coalesce(nullif(u.display_url, ''), u.normalized_url)`.as('url'));
   if (args.cursor) {
     const [key, id] = decodeCursor(args.cursor, 2);
@@ -215,9 +234,7 @@ export async function siteLinks(
     source_page_count: row.source_page_count,
     top_inbound: neighbors(row.top_inbound).slice(0, sample),
     top_outbound: neighbors(row.top_outbound).slice(0, sample),
-    ...(sample === undefined
-      ? { anchor_diagnostics: anchorDiagnostics(row.anchor_diagnostics) }
-      : { anchor_diagnostic_counts: diagnosticCounts(row.anchor_diagnostics) }),
+    ...diagnosticFields(row.diagnostics, pages.length === 0),
   }));
   return {
     state: 'available',
@@ -355,6 +372,36 @@ async function pageCursor({ db, scope }: ProjectRead, cursor: string, filterKey:
   return { value: page.normalized_url, id: siteUrlId };
 }
 
+function scoreCursor(cursor: string, filterKey: string) {
+  const [fingerprint, value, id] = decodeCursor(cursor, 3);
+  const siteUrlId = parseUuid(id);
+  if (fingerprint !== filterKey || !siteUrlId || !value || !Number.isFinite(Number(value)))
+    throw new McpInputError('cursor is invalid');
+  return { value, id: siteUrlId };
+}
+
+type PageOrder = 'url' | 'aeo_readiness';
+
+async function pageOrder(
+  read: ProjectRead,
+  args: { sort?: PageOrder; cursor?: string | null },
+  selection: readonly (string | null)[],
+) {
+  const sort = args.sort ?? 'url';
+  const byScore = sort === 'aeo_readiness';
+  const filterKey = JSON.stringify(byScore ? [...selection, sort] : selection);
+  const resume = (cursor: string) =>
+    byScore ? scoreCursor(cursor, filterKey) : pageCursor(read, cursor, filterKey);
+  return {
+    sort,
+    after: args.cursor ? await resume(args.cursor) : null,
+    cursorAt: (row: PageRow) =>
+      byScore
+        ? encodeCursor(filterKey, row.sort_value, row.site_url_id)
+        : encodeCursor(filterKey, row.site_url_id),
+  };
+}
+
 export async function sitePages(
   read: ProjectRead,
   args: Page & {
@@ -363,6 +410,7 @@ export async function sitePages(
     status?: string | null;
     rule_id?: string | null;
     url?: string | null;
+    sort?: PageOrder;
   },
 ): Promise<Evidence> {
   if (args.rule_id && !isKnownRule(args.rule_id))
@@ -374,15 +422,14 @@ export async function sitePages(
   if (!crawl)
     return { ...unavailable('no_site_crawl'), items: [], pagination: pagination([], null) };
   const count = args.limit ?? mcpPolicy.default_list_limit;
-  const filterKey = JSON.stringify([
+  const { sort, after, cursorAt } = await pageOrder(read, args, [
     crawl.id,
     args.page_kind ?? null,
     args.status ?? null,
     args.rule_id ?? null,
     url,
   ]);
-  const after = args.cursor ? await pageCursor(read, args.cursor, filterKey) : null;
-  const [rows, root] = await Promise.all([
+  const [rows, root, urlList] = await Promise.all([
     pageRows(read.db, crawl, {
       filters: {
         pageKind: args.page_kind ?? null,
@@ -390,18 +437,19 @@ export async function sitePages(
         rule: args.rule_id ?? null,
         query: url,
       },
-      sort: 'url',
+      sort,
       limit: count,
       after,
     }),
     rootFailure(read.db, crawl),
+    crawlUrlList(read.db, crawl),
   ]);
   const selected = rows.slice(0, count);
   const analysisIds = selected.flatMap((row) => (row.analysis_id ? [row.analysis_id] : []));
   const [rules, evidence, snippet] = await Promise.all([
     currentIssueRules(read.db, crawl, analysisIds),
     args.rule_id
-      ? currentRuleEvidence(read.db, crawl, analysisIds, args.rule_id)
+      ? currentRuleEvidence(read.db, crawl, { analysisIds, ruleId: args.rule_id })
       : Promise.resolve(new Map<string, unknown>()),
     args.rule_id ? familySnippet(read, crawl.id, args.rule_id) : Promise.resolve(null),
   ]);
@@ -443,14 +491,12 @@ export async function sitePages(
       analyzed_urls: crawl.analyzed_url_count,
       failed_urls: crawl.failed_url_count,
       inventory_complete: crawl.inventory_complete,
+      url_list: urlList,
       root_errors: root.errors,
     },
     items,
     ...(snippet ? { reference_snippet: snippet } : {}),
-    pagination: pagination(
-      items,
-      rows.length > count && last ? encodeCursor(filterKey, last.site_url_id) : null,
-    ),
+    pagination: pagination(items, rows.length > count && last ? cursorAt(last) : null),
     artifact_refs: [
       reference('site_crawl', crawl.id),
       ...selected.flatMap((row) =>

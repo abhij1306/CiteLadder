@@ -30,6 +30,7 @@ import { revisionDraft } from '@/components/agent/revision-draft';
 import { StateBlock } from '@/components/ui/state-block';
 import { QuietLink } from '@/components/ui/actions';
 
+const REPLY_ID = 'agent-panel-reply';
 const EMPTY_SEED: AgentHandoff = { context: {} };
 
 export function AgentPanel() {
@@ -52,6 +53,7 @@ export function AgentPanel() {
       title="Agent"
       closeLabel="Close agent"
       body="dock"
+      focusField
     >
       {chatId ? (
         <PanelChat
@@ -236,6 +238,7 @@ function PanelConversation({
     [chatId, navigate, onLeave, projectHref],
   );
   const { scrollRef, showJump, jumpToLatest } = useFollowLatest();
+  useEffect(() => document.getElementById(REPLY_ID)?.focus(), []);
   return (
     <DockedThread
       label="Agent conversation"
@@ -243,7 +246,7 @@ function PanelConversation({
       onJumpToLatest={showJump ? jumpToLatest : null}
       dock={
         <ReplyComposer
-          id="agent-panel-reply"
+          id={REPLY_ID}
           thread={thread}
           detail={detail}
           placeholder="Ask a follow-up"

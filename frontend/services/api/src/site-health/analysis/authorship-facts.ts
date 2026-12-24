@@ -1,13 +1,19 @@
 import {
-  ancestors,
   attribute,
   elements,
   hasAttribute,
-  textNodes,
+  parentElement,
   type HtmlElement,
-  type HtmlNode,
 } from '../../web-evidence/html.ts';
 import { stripTrailing } from '../../text-order.ts';
+import {
+  anchorsIn,
+  inherited,
+  nearest,
+  ownAttributes,
+  readText,
+  spacedText,
+} from './document-index.ts';
 import { analysisPolicy, limits, regionPolicy, squash } from './policy.ts';
 import { outsideContainers, regionNodeIsVisible, type PageScope } from './regions.ts';
 import type { SchemaBlock } from './structured-data.ts';
@@ -34,48 +40,56 @@ function visibleAuthorName(text: string) {
   return AUTHOR_NAME.test(candidate) && !ROLE_LABELS.has(candidate.toLowerCase()) ? candidate : '';
 }
 
-const spacedText = (node: HtmlNode) =>
-  squash([...textNodes(node)].map((part) => part.value).join(' '));
-const attributeTokens = (node: HtmlElement) =>
-  new Set(
-    ['class', 'id', 'itemprop', 'rel']
-      .map((name) => attribute(node, name))
-      .join(' ')
-      .replaceAll(/([a-z0-9])([A-Z])/gu, '$1 $2')
-      .toLowerCase()
-      .split(/[^a-z0-9]+/u)
-      .filter(Boolean),
-  );
+const attributeTokens = ownAttributes(
+  (node) =>
+    new Set(
+      ['class', 'id', 'itemprop', 'rel']
+        .map((name) => attribute(node, name))
+        .join(' ')
+        .replaceAll(/([a-z0-9])([A-Z])/gu, '$1 $2')
+        .toLowerCase()
+        .split(/[^a-z0-9]+/u)
+        .filter(Boolean),
+    ),
+);
 const withoutAttribution = (value: string) =>
   value.replace(ATTRIBUTION_PREFIX, '').replace(/^the\s+/iu, '');
 
+const isLink = (node: HtmlElement) => node.tagName === 'a' && hasAttribute(node, 'href');
+const enclosingLink = nearest(isLink);
+
+function* profileLinks(node: HtmlElement): Generator<HtmlElement> {
+  if (node.tagName === 'a') {
+    yield node;
+    return;
+  }
+  const enclosing = enclosingLink(node);
+  if (enclosing) yield enclosing;
+  for (const item of anchorsIn(node)) if (isLink(item)) yield item;
+}
+
 function profileUrl(node: HtmlElement, author: string) {
-  const links =
-    node.tagName === 'a'
-      ? [node]
-      : [
-          ...[...ancestors(node)]
-            .filter((item) => item.tagName === 'a' && hasAttribute(item, 'href'))
-            .slice(0, 1),
-          ...[...elements(node, 'a')].filter((item) => item !== node && hasAttribute(item, 'href')),
-        ];
   const expected = withoutAttribution(squash(author.toLowerCase()));
-  const link = links.find((item) => {
-    const named = withoutAttribution(squash(spacedText(item).toLowerCase()));
-    return attribute(item, 'href') && named && named === expected;
-  });
-  return (link ? attribute(link, 'href').trim() : '').slice(0, limits.url_chars);
+  for (const link of profileLinks(node)) {
+    const href = attribute(link, 'href');
+    const named = withoutAttribution(readText(link, spacedText(link)).toLowerCase());
+    if (href && named && named === expected) return href.trim().slice(0, limits.url_chars);
+  }
+  return '';
 }
 
 const hasAuthorToken = (tokens: Set<string>) =>
   [...tokens].some((token) => AUTHOR_TOKENS.has(token));
 
-const insideAuthorContainer = (node: HtmlElement) =>
-  [...ancestors(node)].some((item) => hasAuthorToken(attributeTokens(item)));
+const inAuthorContainer = inherited((node) => hasAuthorToken(attributeTokens(node)));
+function insideAuthorContainer(node: HtmlElement) {
+  const parent = parentElement(node);
+  return parent !== null && inAuthorContainer(parent);
+}
 
 function leadingLinkedName(node: HtmlElement, name: string) {
-  for (const link of elements(node, 'a')) {
-    const linked = visibleAuthorName(spacedText(link));
+  for (const link of anchorsIn(node)) {
+    const linked = visibleAuthorName(readText(link, spacedText(link)));
     if (linked && hasAttribute(link, 'href') && name.startsWith(`${linked} `)) return linked;
   }
   return name;
@@ -97,14 +111,16 @@ function authorCandidate(node: HtmlElement, text: string, authorTokens: boolean)
   return '';
 }
 
-function observedAuthor(node: HtmlElement, text: string, tokens: Set<string>) {
+function observedAuthor(node: HtmlElement, tokens: Set<string>) {
   let author = '';
-  if (['p', 'small', 'span'].includes(node.tagName))
+  if (['p', 'small', 'span'].includes(node.tagName)) {
+    const text = readText(node, spacedText(node));
     author =
       stripTrailing((PUBLISHER.exec(text)?.[1] ?? '').trim(), '.,;:') || visibleByline(text, true);
+  }
   const authorTokens = hasAuthorToken(tokens);
   if (!author && (authorTokens || ['h1', 'h2', 'h3'].includes(node.tagName)))
-    author = authorCandidate(node, text, authorTokens);
+    author = authorCandidate(node, readText(node, spacedText(node)), authorTokens);
   return author;
 }
 
@@ -115,9 +131,8 @@ function visibleValues(page: PageScope) {
     if (++scanned > regionPolicy.max_containers_scanned) break;
     if (!regionNodeIsVisible(node) || !outsideContainers(node, page.cards)) continue;
     const tokens = attributeTokens(node);
-    const text = spacedText(node);
-    const author = observedAuthor(node, text, tokens);
-    if (!found.author && author) {
+    const author = found.author ? '' : observedAuthor(node, tokens);
+    if (author) {
       found.author = author;
       found.profile = profileUrl(node, author);
     }
@@ -125,7 +140,7 @@ function visibleValues(page: PageScope) {
       !found.published &&
       (node.tagName === 'time' || [...tokens].some((t) => DATE_TOKENS.has(t)))
     )
-      found.published = visibleDate(text);
+      found.published = visibleDate(readText(node, spacedText(node)));
     if (found.author && found.published) break;
   }
   return found;

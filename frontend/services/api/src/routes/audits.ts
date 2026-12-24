@@ -7,8 +7,6 @@ import {
   auditScopeSchema,
   auditStatusSchema,
   auditEstimateSchema,
-  auditPerformanceSchema,
-  auditMetricsSchema,
   executionSchema,
 } from '@citeladder/contracts/audits';
 import { auditEventSchema } from '@citeladder/contracts/audit-events';
@@ -32,15 +30,14 @@ import {
   pageAudits,
   listExecutions,
   type AuditMarketFilter,
-  readAuditMetrics,
   auditEvents,
 } from '../audits/reads.ts';
-import { auditPerformance } from '../audits/performance.ts';
 import { createRepairAudit, repairInput } from '../audits/repair.ts';
 import { exportAudit } from '../audits/exports.ts';
 import { auditEventStreamResponse } from '../audits/events.ts';
 import { resumeCursor } from '../http/event-stream.ts';
 import { streamOwner } from '../http/stream-slots.ts';
+import { startHeaders, startOnce } from '../public-api/idempotency.ts';
 import { defineGetRoute, definePostRoute } from './define.ts';
 
 const family = 'audits',
@@ -93,15 +90,14 @@ export const auditRoutes = [
     params: empty,
     status: 201,
     permission: AUDITS_RUN,
+    headers: startHeaders,
     body: auditRequestInput,
     response: auditSchema.array(),
     handle: async ({ c, db, config }) =>
-      createQueuedAudit(
-        db,
-        config,
-        routeActor(c, AUDITS_RUN),
-        await readBody(c, auditRequestInput),
-      ),
+      createQueuedAudit(db, config, routeActor(c, AUDITS_RUN), {
+        input: await readBody(c, auditRequestInput),
+        once: startOnce(db, c),
+      }),
   }),
   definePostRoute({
     family,
@@ -166,15 +162,6 @@ export const auditRoutes = [
       return readAudit(db, c.get('workspace').workspaceId, path.audit_id);
     },
   }),
-  defineGetRoute({
-    family,
-    path: `${root}/{audit_id}/performance`,
-    params,
-    response: auditPerformanceSchema,
-    async handle({ c, db }, { path }) {
-      return auditPerformance(db, c.get('workspace').workspaceId, path.audit_id);
-    },
-  }),
   definePostRoute({
     family,
     exposure: 'both',
@@ -215,15 +202,6 @@ export const auditRoutes = [
     response: executionSchema.array(),
     async handle({ c, db }, { path }) {
       return listExecutions(db, c.get('workspace').workspaceId, path.audit_id);
-    },
-  }),
-  defineGetRoute({
-    family,
-    path: `${root}/{audit_id}/metrics`,
-    params,
-    response: auditMetricsSchema,
-    async handle({ c, db }, { path }) {
-      return readAuditMetrics(db, c.get('workspace').workspaceId, path.audit_id);
     },
   }),
   exportRoute('csv'),

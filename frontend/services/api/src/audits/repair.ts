@@ -1,14 +1,15 @@
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
+import { sql } from 'kysely';
 import { auditRepairRequestSchema } from '@citeladder/contracts/audit-requests';
 import type { z } from 'zod';
 import { inTransaction, type Database } from '../db/database.ts';
 import { policy } from '../config.ts';
-import { record } from '../db/json.ts';
 import { ApiError, notFound } from '../errors.ts';
 import { auditPolicy, type AuditRuntime } from './config.ts';
 import { lockAuditEnqueue, reserveAuditCapacity } from './admission.ts';
 import { auditEvent, transitionAudit } from './state.ts';
 import { compareText } from '../text-order.ts';
+import { AUDIT_ROW } from './audit-row.ts';
 
 export const repairInput = auditRepairRequestSchema;
 const denied = (message: string) => new ApiError(409, message);
@@ -24,6 +25,17 @@ function repairable<Audit extends { audit_scope: string; status: string }>(
   return parent;
 }
 
+const repairConfiguration = (
+  parent: { id: string; workspace_id: string },
+  tasks: readonly { id: string }[],
+) => sql<string>`(
+    SELECT coalesce(configuration, '{}'::jsonb) || ${JSON.stringify({
+      repair_parent_audit_id: parent.id,
+      repair_source_task_ids: tasks.map((task) => task.id),
+    })}::jsonb
+    FROM audits WHERE workspace_id = ${parent.workspace_id} AND id = ${parent.id}
+  )`;
+
 /** A repair is an immutable child audit of selected failed frozen slots. */
 export function createRepairAudit(
   db: Database,
@@ -38,7 +50,7 @@ export function createRepairAudit(
     const parent = repairable(
       await trx
         .selectFrom('audits')
-        .selectAll()
+        .select(AUDIT_ROW)
         .where('workspace_id', '=', workspaceId)
         .where('id', '=', auditId)
         .forUpdate()
@@ -125,11 +137,7 @@ export function createRepairAudit(
         requested_count: tasks.length,
         completed_count: 0,
         failed_count: 0,
-        configuration: JSON.stringify({
-          ...record(parent.configuration),
-          repair_parent_audit_id: parent.id,
-          repair_source_task_ids: tasks.map((task) => task.id),
-        }),
+        configuration: repairConfiguration(parent, tasks),
         error_message: '',
         analyzer_version: '',
         summary: null,

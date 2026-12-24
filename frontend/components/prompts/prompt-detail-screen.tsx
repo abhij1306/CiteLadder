@@ -1,9 +1,12 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 
+import type { PromptHistory } from '@citeladder/contracts';
 import { NotFoundScreen } from '@/components/templates/not-found-screen';
 import { RecordPage } from '@/components/templates/record-page';
 import { ActionButton } from '@/components/ui/actions';
+import type { MeasuredEngines } from '@/components/ui/all-filters';
 import { Button } from '@/components/ui/button';
 import { Stack } from '@/components/ui/layout';
 import { Notice, readErrorProps } from '@/components/ui/notice';
@@ -13,6 +16,7 @@ import { agentHandoffHref } from '@/lib/agent/handoff';
 import { httpErrorStatus } from '@/lib/api/errors';
 import { promptsMutations } from '@/lib/api/prompts';
 import { visibilityQueries } from '@/lib/api/visibility-queries';
+import { enginesAsked } from '@/lib/prompts/history';
 import { optionalStringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
@@ -38,9 +42,14 @@ export function PromptDetailScreen() {
     enabled: Boolean(promptId),
   });
 
-  const filters = { filters: answerFilters.definitions };
+  const measured = measuredEngines(query, answerFilters.answers.from);
+  const filters = {
+    filters: answerFilters.definitions.map((filter) =>
+      filter.id === 'engine' ? { ...filter, measured } : filter,
+    ),
+  };
   if (httpErrorStatus(query.error) === 404) return <NotFoundScreen />;
-  if (query.isError)
+  if (isUnread(query))
     return (
       <RecordPage filters={filters}>
         <StateBlock
@@ -74,6 +83,7 @@ export function PromptDetailScreen() {
         ) : undefined
       }
     >
+      <StaleNotice read={query} subject="this prompt" />
       {history.points.length ? (
         <PromptKeyFigures history={history} />
       ) : (
@@ -99,6 +109,14 @@ export function PromptDetailScreen() {
       <PromptImplementations history={history} />
     </RecordPage>
   );
+}
+
+function measuredEngines(
+  { data, isLoading }: Readonly<{ data?: PromptHistory; isLoading: boolean }>,
+  from: string | undefined,
+): MeasuredEngines {
+  if (isLoading) return 'loading';
+  return data ? enginesAsked(data.points, from) : null;
 }
 
 function ActionHandoff({ actionId }: Readonly<{ actionId: string }>) {

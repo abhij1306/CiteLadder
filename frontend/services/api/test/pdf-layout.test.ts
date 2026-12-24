@@ -1,8 +1,18 @@
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+
+import { create as createFont } from 'fontkit';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { pdfText } from './pdf-text.ts';
 import { PdfReport } from '../src/documents/pdf.ts';
+import { policy } from '../src/config.ts';
+import { PdfDraft } from '../src/documents/pdf-draft.ts';
 
+const INTER = createRequire(import.meta.url).resolve(
+  '@fontsource/inter/files/inter-latin-400-normal.woff',
+);
 const words = (count: number) =>
   Array.from({ length: count }, (_, index) => `w${String(index + 1).padStart(3, '0')}`);
 const WORD = /w\d{3}/u;
@@ -64,5 +74,41 @@ describe('PDF blocks taller than a page', () => {
       { label: 'Offerings', value: chips },
     ]);
     await expectPaginated(report, [...long, ...words(60)]);
+  });
+
+  it('shapes a line once for finding, placing and drawing it', async () => {
+    const report = await PdfReport.create({ title: 'Shaping' });
+    const shaped = vi.spyOn(Object.getPrototypeOf(createFont(await readFile(INTER))), 'layout');
+    const texts = () => shaped.mock.calls.map(([text]) => text);
+    report.table({
+      columns: [{ header: 'Brand', width: 1, align: 'right' }],
+      rows: [['Tree Runner'], ['Tree Dasher'], ['Tree Runner']],
+    });
+    await report.save();
+    expect(texts()).toContain('Tree Runner');
+    expect(new Set(texts()).size).toBe(texts().length);
+    shaped.mockRestore();
+  });
+
+  it('renders a large report off the request thread with the same pages', async () => {
+    const paragraph = 'Comfortable shoes made from natural materials for everyday wear. '.repeat(
+      70,
+    );
+    const draft = new PdfDraft();
+    draft.cover({ eyebrow: 'Overview', title: 'Acme', lines: ['acme.example'] });
+    draft.text(paragraph);
+    const direct = await PdfReport.create({ title: 'Acme', footer: 'Acme' });
+    direct.cover({ eyebrow: 'Overview', title: 'Acme', lines: ['acme.example'] });
+    direct.text(paragraph);
+    const expected = await pdfText(await direct.save());
+    const limits = policy.projects.overview_report_render;
+    const inline = limits.off_thread_min_bytes;
+    limits.off_thread_min_bytes = 0;
+    const create = vi.spyOn(PdfReport, 'create');
+    const pages = await pdfText(await draft.save({ title: 'Acme', footer: 'Acme' }, 'pdf'));
+    expect(create).not.toHaveBeenCalled();
+    create.mockRestore();
+    limits.off_thread_min_bytes = inline;
+    expect(pages).toEqual(expected);
   });
 });

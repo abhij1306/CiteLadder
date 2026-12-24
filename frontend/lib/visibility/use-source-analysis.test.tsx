@@ -141,6 +141,7 @@ function serveSources(reads: string[], urlsHeld: Promise<void>) {
         buckets: [],
         bucket_responses: [],
         series: [],
+        other: null,
       });
     }),
     http.get('/api/v1/projects/:projectId/visibility/sources/url', ({ request }) => {

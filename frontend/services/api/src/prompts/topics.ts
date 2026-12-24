@@ -145,6 +145,23 @@ export async function listTopics(db: Database, scope: ProjectScope): Promise<Top
   return topics.map((topic) => topicView(topic, counts.get(topic.id) ?? 0));
 }
 
+async function admitTopics(
+  trx: Kysely<DB>,
+  scope: ProjectScope,
+  { added, removed = [] }: { added: number; removed?: readonly string[] },
+) {
+  if (added === 0) return;
+  const stored = await brandTopics(trx, scope).select('topics.id').execute();
+  const leaving = new Set(removed);
+  const kept = stored.filter((topic) => !leaving.has(topic.id)).length;
+  const limit = P.topics_per_project_max;
+  if (kept + added > Math.max(limit, stored.length))
+    throw new ApiError(
+      409,
+      `A project can have at most ${limit} topics. Delete topics you no longer use, or use fewer new ones.`,
+    );
+}
+
 export async function createTopic(
   db: Database,
   workspaceId: string,
@@ -157,6 +174,7 @@ export async function createTopic(
       await acquireProjectLock(trx, projectId);
       const parentId = input.parent_id ?? null;
       if (parentId !== null) await validateParent(trx, { workspaceId, projectId }, parentId, null);
+      await admitTopics(trx, { workspaceId, projectId }, { added: 1 });
       const now = new Date();
       const row = await trx
         .insertInto('topics')
@@ -279,6 +297,11 @@ export async function confirmTopics(
       );
       const named = [...input.delete, ...input.rename.map((item) => item.id)];
       if (named.some((id) => !owned.has(id))) throw notFound('Topic');
+      await admitTopics(
+        trx,
+        { workspaceId, projectId },
+        { added: input.create.length, removed: input.delete },
+      );
       const now = new Date();
       if (input.delete.length)
         await trx.deleteFrom('topics').where('id', 'in', input.delete).execute();
@@ -353,6 +376,7 @@ export async function resolveTopicsByName(
   const now = new Date();
   const created = [...wanted].filter(([key]) => !resolved.has(key));
   if (created.length > 0) {
+    await admitTopics(db, { workspaceId, projectId }, { added: created.length });
     const rows = await db
       .insertInto('topics')
       .values(

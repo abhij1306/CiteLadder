@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useState } from 'react';
 import { useMutation, useQuery, type UseQueryResult } from '@tanstack/react-query';
 
@@ -29,10 +30,10 @@ import { RankKeywordTable } from './rank-keyword-table';
 type Cadence = RankCadence | 'off';
 
 const CADENCES = [
-  { value: 'off', label: 'Off' },
-  { value: 'daily', label: 'Daily' },
-  { value: 'weekly', label: 'Weekly' },
-  { value: 'monthly', label: 'Monthly' },
+  { value: 'off', label: 'Checks: Off' },
+  { value: 'daily', label: 'Checks: Daily' },
+  { value: 'weekly', label: 'Checks: Weekly' },
+  { value: 'monthly', label: 'Checks: Monthly' },
 ] as const satisfies readonly { value: Cadence; label: string }[];
 
 export function RankTrackingScreen() {
@@ -139,7 +140,7 @@ function RankBody({
   const mayWrite = useWorkspaceCapability('write');
   if (read.isPending)
     return <StateBlock kind="loading" label="Loading rank tracking" shape={{ kind: 'figures' }} />;
-  if (read.isError)
+  if (isUnread(read))
     return (
       <StateBlock
         kind="error"
@@ -151,26 +152,43 @@ function RankBody({
   const data = read.data;
   if (!data.keywords.length)
     return (
-      <StateBlock
-        kind="empty"
-        heading="No tracked keywords"
-        action={
-          mayWrite ? (
-            <Button onClick={() => onAdd('add')}>
-              <Icon icon={Plus} />
-              Add keywords
-            </Button>
-          ) : undefined
-        }
-      />
+      <>
+        <StaleNotice read={read} subject="rank tracking" />
+        <StateBlock
+          kind="empty"
+          heading="No tracked keywords"
+          action={
+            mayWrite ? (
+              <Button onClick={() => onAdd('add')}>
+                <Icon icon={Plus} />
+                Add keywords
+              </Button>
+            ) : undefined
+          }
+        />
+      </>
     );
   return (
     <>
+      <StaleNotice read={read} subject="rank tracking" />
       <RankFigures data={data} />
       {data.trend.length ? <RankTrend data={data} /> : null}
       <RankKeywordTable data={data} onOpen={onOpen} />
     </>
   );
+}
+
+function overviewFigure(
+  summary: RankTracking['summary'],
+  unmeasured: 'unavailable' | 'not_run',
+): FigureSegment {
+  const figure = { key: 'aio', label: 'Cited in AI Overview' };
+  const readable = summary.aio_shown - (summary.aio_unresolved ?? 0);
+  if (readable > 0)
+    return { ...figure, value: `${formatCount(summary.aio_cited)} of ${formatCount(readable)}` };
+  if (summary.aio_shown > 0) return { ...figure, value: null, missingState: 'unavailable' };
+  if (summary.observed === 0) return { ...figure, value: null, missingState: unmeasured };
+  return { ...figure, value: null, missingState: 'none', missingLabel: 'No AI Overview' };
 }
 
 function RankFigures({ data }: Readonly<{ data: RankTracking }>) {
@@ -200,19 +218,7 @@ function RankFigures({ data }: Readonly<{ data: RankTracking }>) {
           missingLabel: measured ? 'Not ranked' : undefined,
         }
       : { key: 'average', label: 'Average position', value: formatMean(summary.average_position) },
-    summary.aio_shown > 0
-      ? {
-          key: 'aio',
-          label: 'Cited in AI Overview',
-          value: `${formatCount(summary.aio_cited)} of ${formatCount(summary.aio_shown)}`,
-        }
-      : {
-          key: 'aio',
-          label: 'Cited in AI Overview',
-          value: null,
-          missingState: measured ? 'none' : unmeasured,
-          missingLabel: measured ? 'No AI Overview' : undefined,
-        },
+    overviewFigure(summary, unmeasured),
     { key: 'not_run', label: 'Not run yet', value: formatCount(summary.not_run) },
   ];
   return <FigureStrip label="Rank tracking figures" segments={segments} />;

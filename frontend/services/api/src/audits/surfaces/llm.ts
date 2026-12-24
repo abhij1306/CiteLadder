@@ -1,12 +1,18 @@
+import { randomUUID } from 'node:crypto';
 import { record } from '../../db/json.ts';
 import { failureFacts, getLogger } from '../../logging.ts';
-import { answerRequestSchema } from '../../answer-engines/contracts.ts';
+import { answerRequestSchema, type Answer } from '../../answer-engines/contracts.ts';
+import { UnusableAnswer } from '../../answer-engines/unusable-answer.ts';
+import { providerRetries } from '../../config/provider-retries.ts';
+import { isTransientDatabaseError } from '../../db/errors.ts';
 import { ProviderError } from '../../providers/errors.ts';
-import { auditPolicy } from '../config.ts';
-import { pauseUnavailableAccount, type ExecutionContext } from '../execution-context.ts';
+import { withRetries } from '../../providers/retry.ts';
 import { searchPolicy } from '../../search-surfaces/dataforseo.ts';
+import { auditPolicy } from '../config.ts';
+import type { ExecutionContext } from '../execution-context.ts';
 import { persistAnswerFailure, persistExecutionSuccess } from '../result-persistence.ts';
 import type { PhaseDeps, SurfaceAdapter, TaskFailure } from './adapter.ts';
+import { pauseRefused } from './refusals.ts';
 
 export function directRequest(context: ExecutionContext) {
   const { task, audit, config, measurement } = context;
@@ -55,6 +61,38 @@ export function failureFor(failure: TaskFailure): {
   }
 }
 
+async function saveAnswer(deps: PhaseDeps, context: ExecutionContext, answer: Answer) {
+  const { task } = context;
+  const callId = randomUUID();
+  let derive: Awaited<ReturnType<PhaseDeps['derivation']>> | undefined;
+  try {
+    await withRetries(
+      async () => {
+        derive ??= await deps.derivation(context, answer);
+        return persistExecutionSuccess(deps.db, task, deps.owner, answer, derive, {
+          at: deps.now(),
+          callId,
+        });
+      },
+      {
+        policy: providerRetries.answer_save,
+        advise: (error) => (isTransientDatabaseError(error) ? {} : null),
+      },
+    );
+  } catch (error) {
+    getLogger('workers.audit').warning('audit_answer_unsaved', {
+      task_id: task.id,
+      engine: task.logical_engine,
+      ...failureFacts(error),
+    });
+    throw new UnusableAnswer(answer, {
+      code: searchPolicy.constants.error_result_unsaved,
+      retryable: false,
+      callId,
+    });
+  }
+}
+
 export const llmSurface: SurfaceAdapter = {
   capacity: (_task, context) => context.capacity,
   recoveryDeadline: () => null,
@@ -80,29 +118,19 @@ export const llmSurface: SurfaceAdapter = {
         persisted_code: safe.code,
       });
       state.rateError = safe;
-      if (safe.code === searchPolicy.constants.error_account_unavailable)
-        await pauseUnavailableAccount(deps.db, context, deps.runtime, deps.now());
+      await pauseRefused(deps, safe, context);
       await persistAnswerFailure(deps.db, claimed, deps.owner, safe, deps.runtime, {
         called: true,
-        context,
         at: deps.now(),
       });
       return;
     }
-    await persistExecutionSuccess(
-      deps.db,
-      claimed,
-      deps.owner,
-      answer,
-      await deps.derivation(context, answer),
-      { at: deps.now() },
-    );
+    await saveAnswer(deps, context, answer);
   },
-  fail(deps, { task, context, failure }) {
+  fail(deps, { task, failure }) {
     const { error, called } = failureFor(failure);
     return persistAnswerFailure(deps.db, task, deps.owner, error, deps.runtime, {
       called,
-      ...(context ? { context } : {}),
       at: deps.now(),
     });
   },

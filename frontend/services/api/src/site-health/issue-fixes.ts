@@ -6,7 +6,13 @@ import { notFound } from '../errors.ts';
 import { markIssueFixed } from './issue-states.ts';
 import { crawlError } from './planner-policy.ts';
 import { loadCrawl, pageAuditsSql, viewIssuesSql, type Crawl } from './reads/crawl.ts';
-import { issueGroupId, siteLevelRule, siteLevelScope } from './reads/rules.ts';
+import {
+  catalogRuleOf,
+  issueGroupId,
+  ruleTitle,
+  siteLevelRule,
+  siteLevelScope,
+} from './reads/rules.ts';
 import { rerunTrackedPages } from './selection.ts';
 
 const FIXED_STATES = ['marked_fixed', 'resolved'];
@@ -88,18 +94,32 @@ export async function issueFixes(
 
 type IssuePage = { site_url_id: string; state: string | null; rerunnable: boolean };
 
-async function issueGroup(db: Database, crawl: Crawl, groupId: string) {
-  const groups = await sql<{ rule_id: string }>`
+async function retiredRuleOf(db: Database, crawl: Crawl, groupId: string) {
+  const { rows } = await sql<{ rule_id: string }>`
     select distinct i.rule_id ${issuePagesFrom(crawl)}`.execute(db);
-  const group = groups.rows.find((row) => issueGroupId(crawl.id, row.rule_id) === groupId);
-  if (group === undefined) throw notFound('Issue');
+  return rows.find((row) => issueGroupId(crawl.id, row.rule_id) === groupId)?.rule_id;
+}
+
+async function issueGroup(db: Database, crawl: Crawl, groupId: string) {
+  const ruleId = catalogRuleOf(crawl.id, groupId) ?? (await retiredRuleOf(db, crawl, groupId));
+  if (ruleId === undefined) throw notFound('Issue');
   const pages = await sql<IssuePage>`
     select i.site_url_id, s.state, bool_and(${rerunnable}) as rerunnable
     ${issuePagesFrom(crawl)}
-    where i.rule_id = ${group.rule_id}
+    where i.rule_id = ${ruleId}
     group by i.site_url_id, s.state
     order by i.site_url_id`.execute(db);
-  return { ruleId: group.rule_id, pages: pages.rows };
+  if (pages.rows.length === 0) throw notFound('Issue');
+  return { ruleId, pages: pages.rows };
+}
+
+export async function issueTitle(
+  db: Database,
+  workspaceId: string,
+  issue: Readonly<{ crawl_id: string; group_id: string }>,
+) {
+  const crawl = await loadCrawl(db, workspaceId, issue.crawl_id);
+  return ruleTitle((await issueGroup(db, crawl, issue.group_id)).ruleId);
 }
 
 export async function markIssueGroupFixed(

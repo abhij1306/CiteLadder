@@ -9,7 +9,13 @@ import { createApp } from '../src/app.ts';
 import { previewTopics } from '../src/prompts/topic-preview.ts';
 import { recordingMeter } from './meter-fixtures.ts';
 import { echoDependencies, prompt, promptSet, topic } from './prompt-fixtures.ts';
-import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
+import {
+  TEST_SESSION_COOKIE,
+  sessionToken,
+  testConfig,
+  testDatabase,
+  holdClock,
+} from './support.ts';
 import { VisibilityFixtures, type Tenant } from './visibility-fixtures.ts';
 
 type Topic = z.infer<typeof topicSchema>;
@@ -108,11 +114,12 @@ describe('topic preview', () => {
       ],
       overflow: [],
     });
-    expect(features).toEqual(['prompt_generation']);
+    expect(features).toEqual(['onboarding_prompts']);
     expect(await topicRows()).toEqual([{ name: 'Trail running shoes', origin: 'manual' }]);
   });
 
   it('spends the provider-call window recovery uses before any model call', async () => {
+    holdClock();
     const calls = budget('agent_provider_call', {});
     await spendBudget(db, calls, t.workspaceId, { amount: calls.limit });
     const deps = echoDependencies();

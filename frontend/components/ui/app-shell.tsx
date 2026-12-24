@@ -1,10 +1,11 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 
 import { IconButton } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
 import { SidebarResizeHandle } from '@/components/ui/sidebar-resize-handle';
 import { Menu } from '@/lib/icons-shell';
 import { useSidebarCollapsed, useSidebarRail, useSidebarWidth } from '@/lib/sidebar-width';
+import { useHeldScroll } from '@/lib/use-held-scroll';
 import './app-shell.css';
 
 const FRAME =
@@ -35,6 +36,9 @@ export function AppShellFrame({
   children,
 }: Readonly<{ state?: ShellState; sidebar: ReactNode; children: ReactNode }>) {
   const sidebarId = useId();
+  const mainRef = useRef<HTMLElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  useHeldScroll(mainRef, pageRef);
   const { width, track, state } = useFrameState();
   const [shownState, setShownState] = useState(state);
   const [toggled, setToggled] = useState(false);
@@ -66,8 +70,10 @@ export function AppShellFrame({
           <SidebarResizeHandle sidebarId={sidebarId} />
         ) : null}
       </aside>
-      <main id="main" tabIndex={-1} data-main-column="" className={PANEL}>
-        <div className={PAGE}>{children}</div>
+      <main ref={mainRef} id="main" tabIndex={-1} data-main-column="" className={PANEL}>
+        <div ref={pageRef} className={PAGE}>
+          {children}
+        </div>
       </main>
     </div>
   );

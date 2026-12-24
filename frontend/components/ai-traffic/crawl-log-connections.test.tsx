@@ -30,6 +30,7 @@ const source = (overrides: Record<string, unknown>) => ({
   stall_reason: null,
   stalled_at: null,
   token_prefix: 'clw_abcdefgh',
+  token_holder_left: false,
   connection: 'connected',
   last_accepted_batch: null,
   last_processed_at: null,
@@ -127,6 +128,7 @@ describe('sink filter confirmation', () => {
         origin: 'https://' + host,
         host,
         token_prefix: null,
+        token_holder_left: false,
         pull: {
           subscription: 'projects/acme-prod/subscriptions/' + host,
           verification_nonce: 'abcdefghijklmnopqrstuvwxyz',

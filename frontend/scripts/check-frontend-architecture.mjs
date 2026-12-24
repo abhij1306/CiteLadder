@@ -79,7 +79,7 @@ for (const file of ['apps/app/src', 'components', 'lib'].flatMap(sourceFiles)) {
 }
 
 const IMPORT_SPECIFIER =
-  /(?:^|[;\n}])\s*(?:import|export)\s+(type\s+)?(?:([^;]*?)\s+from\s+)?['"]([^'"]+)['"]/g;
+  /(?:^|[;\n}])\s?(?:import|export)\s(type\s)?(?:([^;]*?)\sfrom\s)?['"]([^'"]+)['"]/g;
 const RESOLVE_SUFFIXES = ['', '.ts', '.tsx', '/index.ts', '/index.tsx'];
 
 const CONTRACTS = '@citeladder/contracts';
@@ -127,7 +127,10 @@ function staticImportGraph(entry) {
     files.add(file);
     if (!/\.tsx?$/.test(file)) continue;
     const source = fs.readFileSync(path.join(root, file), 'utf8');
-    const code = source.replace(BLOCK_COMMENT, '').replace(/^[ \t]*\/\/.*$/gm, '');
+    const code = source
+      .replace(BLOCK_COMMENT, '')
+      .replace(/^[ \t]*\/\/.*$/gm, '')
+      .replace(/\s+/g, (space) => (space.includes('\n') ? '\n' : ' '));
     for (const [, typeOnly, clause, specifier] of code.matchAll(IMPORT_SPECIFIER)) {
       if (typeOnly || (clause && typeOnlyClause(clause))) continue;
       const target = resolveImport(file, specifier);

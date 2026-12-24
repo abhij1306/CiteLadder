@@ -2,6 +2,7 @@ import type { visibilitySourceNearMissesSchema } from '@citeladder/contracts/vis
 import { sql } from 'kysely';
 import type { z } from 'zod';
 
+import { citedDomain } from '../analysis/unresolved-sources.ts';
 import type { Database } from '../db/database.ts';
 import { utcTextOf, wireUtc } from '../db/timestamps.ts';
 import { compareText } from '../text-order.ts';
@@ -57,7 +58,7 @@ export async function attachRetrieved(
     .filter((key): key is string => Boolean(key));
   const counts = new Map<string, number>();
   if (keys.length) {
-    const column = pages ? 'source.url_hash' : 'source.domain';
+    const column = pages ? sql<string>`source.url_hash` : citedDomain('source');
     const rows = await db
       .selectFrom('retrieved_sources as source')
       .innerJoin(
@@ -68,7 +69,7 @@ export async function attachRetrieved(
       .where('source.workspace_id', '=', selection.workspaceId)
       .where(column, 'in', keys)
       .select([
-        sql<string>`${sql.ref(column)}`.as('key'),
+        column.as('key'),
         sql<number>`count(distinct source.analysis_id)::int`.as('retrieved'),
       ])
       .groupBy(column)

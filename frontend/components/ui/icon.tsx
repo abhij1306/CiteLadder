@@ -31,7 +31,6 @@ type IconFlags = Partial<Record<(typeof ICON_FLAGS)[number][0], boolean>>;
 
 export function Icon({
   icon: Glyph,
-  label,
   tone,
   size = 'text',
   flip,
@@ -39,7 +38,6 @@ export function Icon({
 }: Readonly<
   {
     icon: IconGlyph;
-    label?: string;
     tone?: TextTone | 'accent';
     size?: IconSize;
     flip?: boolean;
@@ -56,15 +54,17 @@ export function Icon({
         flip && 'rotate-180',
         ICON_FLAGS.map(([name, classes]) => flags[name] && classes),
       )}
-      aria-hidden={label ? undefined : true}
-      aria-label={label}
-      role={label ? 'img' : undefined}
+      aria-hidden
     />
   );
 }
 
 export function LineMark({ children }: Readonly<{ children: ReactNode }>) {
   return <span className="h-body-line flex shrink-0 items-center">{children}</span>;
+}
+
+export function MarkSlot({ children }: Readonly<{ children: ReactNode }>) {
+  return <span className="flex w-4 shrink-0 justify-center">{children}</span>;
 }
 
 export function TitleMark({ children }: Readonly<{ children: ReactNode }>) {

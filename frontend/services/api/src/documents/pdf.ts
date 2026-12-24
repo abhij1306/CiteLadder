@@ -1,5 +1,6 @@
 import PDFDocument from 'pdfkit';
 
+import { LineBreaker } from './line-breaks.ts';
 import {
   brandPalette,
   drawLogo,
@@ -21,11 +22,18 @@ const TABLE_HEADER = 20;
 
 type Run = { font: string; text: string; width: number };
 type Ink = Readonly<{ size: number; style: Style; tone: Tone }>;
-export type Column = { header: string; width: number; align?: 'left' | 'right' };
+type Column = { header: string; width: number; align?: 'left' | 'right' };
 export type Stat = { label: string; value: string; note: string };
 export type Tag = { label: string; tone: 'danger' | 'warning' | 'neutral' };
 export type RankedItem = { rank: string; title: string; detail: string; tag: Tag | null };
 export type Fact = { label: string; value: string | readonly string[] };
+export type Cover = Readonly<{ eyebrow: string; title: string; lines: readonly string[] }>;
+export type Callout = Readonly<{ eyebrow: string; title: string; detail: string | null }>;
+export type Table = Readonly<{
+  columns: readonly Column[];
+  rows: readonly (readonly string[])[];
+}>;
+export type TextOptions = Readonly<{ size?: number; style?: Style; tone?: Tone }>;
 type Chip = { label: string; x: number; width: number };
 
 const TAG_TONES: Record<Tag['tone'], { ink: Tone; fill: Tone }> = {
@@ -37,6 +45,16 @@ const TAG_TONES: Record<Tag['tone'], { ink: Tone; fill: Tone }> = {
 export class PdfReport {
   private readonly document: PDFKit.PDFDocument;
   private readonly faces: Record<Style, FaceChain>;
+  private readonly covering: Record<Style, Map<number, FaceChain[number] | null>> = {
+    text: new Map(),
+    medium: new Map(),
+    display: new Map(),
+    figure: new Map(),
+    figureMedium: new Map(),
+  };
+  private readonly breaker = new LineBreaker((text, { size, style }) =>
+    this.measure(text, size, style),
+  );
   private readonly palette: Palette;
   private readonly footer: string;
   private readonly completed: Promise<Uint8Array>;
@@ -83,12 +101,20 @@ export class PdfReport {
     return this.document.page.height - BOTTOM_GAP;
   }
 
+  private faceOf(code: number, style: Style) {
+    const known = this.covering[style].get(code);
+    if (known !== undefined) return known;
+    const face = this.faces[style].find((item) => item.characters.has(code)) ?? null;
+    this.covering[style].set(code, face);
+    return face;
+  }
+
   private runs(text: string, size: number, style: Style): Run[] {
     const faces = this.faces[style];
     const runs: Run[] = [];
     for (const character of text) {
       const code = character.codePointAt(0) ?? 0;
-      const face = faces.find((item) => item.characters.has(code));
+      const face = this.faceOf(code, style);
       const font = face?.name ?? faces[0].name;
       const value = face ? character : `[U+${code.toString(16).toUpperCase()}]`;
       const previous = runs.at(-1);
@@ -108,45 +134,11 @@ export class PdfReport {
   }
 
   private wrap(text: string, size: number, style: Style, width: number): string[] {
-    const lines: string[] = [];
-    for (const paragraph of text.replaceAll(/\r\n?/gu, '\n').split('\n')) {
-      let line = '';
-      for (const word of paragraph.trim().split(/\s+/u)) {
-        if (line && this.measure(`${line} ${word}`, size, style) <= width) {
-          line += ` ${word}`;
-          continue;
-        }
-        if (line) lines.push(line);
-        line = this.breakWord(word, lines, size, style, width);
-      }
-      lines.push(line);
-    }
-    return lines;
-  }
-
-  private breakWord(
-    word: string,
-    lines: string[],
-    size: number,
-    style: Style,
-    width: number,
-  ): string {
-    let line = '';
-    for (const character of word) {
-      if (line && this.measure(line + character, size, style) > width) {
-        lines.push(line);
-        line = '';
-      }
-      line += character;
-    }
-    return line;
+    return this.breaker.wrap(text, { size, style }, width);
   }
 
   private fit(text: string, size: number, style: Style, width: number): string {
-    if (this.measure(text, size, style) <= width) return text;
-    let cut = text;
-    while (cut && this.measure(`${cut}…`, size, style) > width) cut = cut.slice(0, -1);
-    return `${cut.trimEnd()}…`;
+    return this.breaker.fit(text, { size, style }, width);
   }
 
   private draw(text: string, x: number, baseline: number, { size, style, tone }: Ink): void {
@@ -220,11 +212,7 @@ export class PdfReport {
     } while (start < heights.length);
   }
 
-  cover({
-    eyebrow,
-    title,
-    lines,
-  }: Readonly<{ eyebrow: string; title: string; lines: readonly string[] }>): void {
+  cover({ eyebrow, title, lines }: Cover): void {
     const titleLines = this.wrap(title, 26, 'display', this.width);
     const contextLines = lines.flatMap((line) => this.wrap(line, 9.5, 'text', this.width));
     const height = 128 + titleLines.length * 31 + contextLines.length * 14;
@@ -268,7 +256,7 @@ export class PdfReport {
     this.y += 6;
   }
 
-  text(text: string, options: Readonly<{ size?: number; style?: Style; tone?: Tone }> = {}): void {
+  text(text: string, options: TextOptions = {}): void {
     const size = options.size ?? 9.5;
     const style = options.style ?? 'text';
     const tone = options.tone ?? 'ink';
@@ -300,11 +288,7 @@ export class PdfReport {
     this.y += 10;
   }
 
-  callout({
-    eyebrow,
-    title,
-    detail,
-  }: Readonly<{ eyebrow: string; title: string; detail: string | null }>): void {
+  callout({ eyebrow, title, detail }: Callout): void {
     const inner = this.width - 28;
     const titleInk: Ink = { size: 12, style: 'medium', tone: 'ink' };
     const detailInk: Ink = { size: 9, style: 'text', tone: 'ink2' };
@@ -372,10 +356,7 @@ export class PdfReport {
     this.y = top + height + 4;
   }
 
-  table({
-    columns,
-    rows,
-  }: Readonly<{ columns: readonly Column[]; rows: readonly (readonly string[])[] }>): void {
+  table({ columns, rows }: Table): void {
     if (!columns.length || columns.some((column) => column.width <= 0))
       throw new Error('Invalid PDF columns');
     const sum = columns.reduce((total, column) => total + column.width, 0);

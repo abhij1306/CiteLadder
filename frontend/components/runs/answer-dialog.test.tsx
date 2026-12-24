@@ -116,7 +116,7 @@ describe('Answer dialog', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'best plumber' });
     await within(dialog).findByText('From the first engine.', {}, { timeout: 15_000 });
-    expect(await within(dialog).findByText('Succeeded')).toBeVisible();
+    expect(await within(dialog).findByText('Completed')).toBeVisible();
     const conversation = within(dialog).getByRole('list', { name: 'Conversation' });
     expect(within(conversation).getByText('best plumber near me')).toBeVisible();
     expect(within(dialog).getAllByText('best plumber')).toHaveLength(1);

@@ -235,10 +235,23 @@ async function crawlerBreakdowns(
   const [statuses, verifications, folders, resources, reasons] = await Promise.all([
     base().select(['bot_id', 'status_code', count]).groupBy(['bot_id', 'status_code']).execute(),
     base().select(['bot_id', 'verification', count]).groupBy(['bot_id', 'verification']).execute(),
-    base()
-      .select(['bot_id', 'folder', count])
-      .groupBy(['bot_id', 'folder'])
-      .orderBy('count', 'desc')
+    db
+      .selectFrom(
+        base()
+          .select([
+            'bot_id',
+            'folder',
+            count,
+            sql<number>`row_number() over (partition by bot_id order by sum(requests) desc, folder)`.as(
+              'position',
+            ),
+          ])
+          .groupBy(['bot_id', 'folder'])
+          .as('ranked'),
+      )
+      .select(['bot_id', 'folder', 'count'])
+      .where('position', '<=', crawlLogs.max_page_size)
+      .orderBy('position')
       .execute(),
     base()
       .select(['bot_id', 'resource_class', count])
@@ -258,12 +271,11 @@ async function crawlerBreakdowns(
   const bucket = <T extends { bot_id: string; count: number }>(
     list: T[],
     key: (row: T) => string,
-    cap = Infinity,
   ) => {
     const out = new Map<string, Record<string, number>>();
     for (const row of list) {
       const counts = out.get(row.bot_id) ?? {};
-      if (Object.keys(counts).length < cap) counts[key(row)] = row.count;
+      counts[key(row)] = row.count;
       out.set(row.bot_id, counts);
     }
     return out;
@@ -271,7 +283,7 @@ async function crawlerBreakdowns(
   return {
     statuses: bucket(statuses, (s) => String(s.status_code)),
     verifications: bucket(verifications, (s) => s.verification),
-    folders: bucket(folders, (s) => s.folder, crawlLogs.max_page_size),
+    folders: bucket(folders, (s) => s.folder),
     resources: bucket(resources, (s) => s.resource_class),
     reasons: bucket(reasons, (s) => s.reason),
   };

@@ -14,6 +14,9 @@ import {
   persistAnswerFailure,
   type ExecutionResult,
 } from '../src/audits/result-persistence.ts';
+import { executeAnswer } from '../src/answer-engines/execute.ts';
+import { pauseRefused } from '../src/audits/surfaces/refusals.ts';
+import { OUT_OF_CREDIT_CODE } from '../src/providers/out-of-credit.ts';
 import { ProviderError } from '../src/providers/errors.ts';
 import { record } from '../src/db/json.ts';
 import { deriveExecution } from '../src/audits/derivation.ts';
@@ -82,6 +85,7 @@ const result: ExecutionResult = {
     provider_cost_microusd: null,
   },
 };
+type Refusal = { rotated: boolean; paused: boolean; code?: string };
 describe('atomic audit execution persistence', () => {
   it('commits evidence and the terminal queue state once', async () => {
     const t = await seed();
@@ -237,7 +241,7 @@ describe('atomic audit execution persistence', () => {
         .execute(),
     ).toHaveLength(0);
   });
-  it('parks the retry for a timeout, then pauses only the failing credential revision', async () => {
+  it('parks the retry for a timeout, then records the refused last attempt', async () => {
     const t = await seed();
     const failure = await persistAnswerFailure(
       db,
@@ -262,26 +266,52 @@ describe('atomic audit execution persistence', () => {
       })
       .where('id', '=', t.context.task.id)
       .execute();
-    await db
-      .updateTable('provider_connections')
-      .set({ credential_revision: randomUUID() })
-      .where('id', '=', t.connectionId)
-      .execute();
     await persistAnswerFailure(
       db,
       t.context.task,
       'worker',
       new ProviderError('auth_failure'),
       runtime,
-      { called: true, context: t.context },
+      { called: true },
     );
-    const connection = await db
-      .selectFrom('provider_connections')
-      .select('paused_at')
-      .where('id', '=', t.connectionId)
-      .executeTakeFirstOrThrow();
-    expect(connection.paused_at).toBeNull();
   });
+  it.each([
+    { rotated: false, paused: true },
+    { rotated: true, paused: false },
+    { rotated: false, paused: true, code: OUT_OF_CREDIT_CODE },
+  ] as Refusal[])(
+    'pauses a refused credential: rotated $rotated, $code -> $paused',
+    async ({ rotated, paused, code = 'auth_failure' }) => {
+      const t = await seed();
+      await db
+        .updateTable('provider_connections')
+        .set({ credential_revision: rotated ? randomUUID() : t.context.revision })
+        .where('id', '=', t.connectionId)
+        .execute();
+      await pauseRefused(
+        {
+          db,
+          owner: t.owner,
+          runtime,
+          now: () => new Date(),
+          executeAnswer,
+          derivation: async () => deriveExecution,
+          send: async () => {
+            throw new Error('a stored key needs no probe');
+          },
+        },
+        new ProviderError(code),
+        t.context,
+      );
+      const reason = code === 'auth_failure' ? 'auth' : 'provider_account';
+      const connection = await db
+        .selectFrom('provider_connections')
+        .select('pause_reason')
+        .where('id', '=', t.connectionId)
+        .executeTakeFirstOrThrow();
+      expect(connection.pause_reason).toBe(paused ? reason : '');
+    },
+  );
   it('records no attempt for a pre-call rejection', async () => {
     const t = await seed();
     expect(

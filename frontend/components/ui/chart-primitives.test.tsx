@@ -87,7 +87,7 @@ describe('PartDonut', () => {
 describe('Sparkline', () => {
   it('is a named image when labelled and hidden when a number sits beside it', () => {
     const { rerender } = render(
-      <Sparkline values={[1, 3, null, 2]} tone="accent" label="Mentions, last 4 weeks" />,
+      <Sparkline values={[1, 3, null, 2]} label="Mentions, last 4 weeks" />,
     );
     expect(screen.getByRole('img')).toHaveAccessibleName('Mentions, last 4 weeks');
     rerender(<Sparkline values={[1, 3, null, 2]} />);

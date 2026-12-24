@@ -20,15 +20,9 @@ import {
 } from '../crawl-logs/reads.ts';
 import type { CrawlScope } from '../crawl-logs/state.ts';
 import { citationCoverage, citationRuns, type CitationCoverage } from './citation-runs.ts';
-import {
-  pageCount,
-  pageDataset,
-  pageSortKey,
-  pageSorts,
-  aiBots,
-  type JoinedPage,
-  type PageOptions,
-} from './pages-data.ts';
+import { pageDataset, pageDatasetBatches, aiBots, type JoinedPage } from './pages-data.ts';
+import { pageSortKey, pageSorts } from './page-order.ts';
+import type { PageOptions } from './page-sources.ts';
 import { observesZero, partitionQuality } from '../integrations/partitions.ts';
 import { persistedSearchPageQuality } from '../traffic/search-quality.ts';
 import { strings, record } from '../db/json.ts';
@@ -39,8 +33,6 @@ import {
   InvalidCursorError,
 } from '../http/keyset-cursor.ts';
 import { ApiError } from '../errors.ts';
-import { crawlLogs } from '../config/crawl-logs.ts';
-import { assertExportBound, keysetBatches } from '../http/table-export.ts';
 import { inventoryCrawlIds } from '../site-health/reads/crawl.ts';
 import { isoDateText } from '../db/timestamps.ts';
 import { compareText } from '../text-order.ts';
@@ -91,7 +83,9 @@ export async function pageContext(db: Database, scope: CrawlScope, input: CrawlR
       citationRuns(db, scope, bounds).execute(),
       db
         .selectFrom('ai_referrals_snapshots')
-        .select('metrics')
+        .select(
+          sql<unknown>`metrics -> 'analytics_quality' -> 'ga4_landing_daily'`.as('landing_quality'),
+        )
         .where('workspace_id', '=', scope.workspaceId)
         .where('project_id', '=', scope.projectId)
         .where('window_start', '<=', sql<Date>`${w.start}::date`)
@@ -114,7 +108,7 @@ export async function pageContext(db: Database, scope: CrawlScope, input: CrawlR
     ]);
   const reportedSearchDays = searchDays.filter((q) => !q.not_yet_reported);
   const searchComplete = reportedSearchDays.length > 0 && reportedSearchDays.every(observesZero);
-  const saved = record(record(snapshot?.metrics).analytics_quality).ga4_landing_daily;
+  const saved = snapshot?.landing_quality;
   const quality = partitions.map((q) => {
     const match = Array.isArray(saved) ? saved.find((v) => record(v).day === q.day) : null;
     const fresh =
@@ -402,7 +396,12 @@ export async function pagesRead(db: Database, scope: CrawlScope, input: PageOpti
     ),
   });
 }
-export async function pagesExport(db: Database, scope: CrawlScope, input: PageOptions = {}) {
+export type ExportedPage = ReturnType<typeof pageRow> & { currency_code: string | null };
+export async function pagesExport(
+  db: Database,
+  scope: CrawlScope,
+  { options: input, each }: { options: PageOptions; each: (rows: ExportedPage[]) => void },
+) {
   const { options, urlHashes } = await patternScope(
     db,
     scope,
@@ -410,30 +409,17 @@ export async function pagesExport(db: Database, scope: CrawlScope, input: PageOp
   );
   const w = crawlWindow(options),
     { cursor: _cursor, limit: _limit, ...rest } = options,
-    filters = { ...rest, range: null, start_date: w.start, end_date: w.end, url_hashes: urlHashes },
-    sort = pageSortKey(filters.sort);
-  const [count, context] = await Promise.all([
-    pageCount(db, scope, filters),
-    pageContext(db, scope, filters),
-  ]);
-  assertExportBound(count, crawlLogs.max_export_rows);
-  let hasInventory = false;
-  const batches = keysetBatches({
-    read: async (last: JoinedPage | undefined, take) => {
-      const after = last ? [String(last[pageSorts[sort]] ?? -1), last.url_hash] : [];
-      const data = await pageDataset(db, scope, { ...filters, after, dataset_limit: take });
-      hasInventory = !!data.crawl;
-      return data.rows;
-    },
-    size: crawlLogs.export_batch_rows,
-    max: crawlLogs.max_export_rows,
+    filters = { ...rest, range: null, start_date: w.start, end_date: w.end, url_hashes: urlHashes };
+  const context = await pageContext(db, scope, filters);
+  await pageDatasetBatches(db, scope, {
+    options: filters,
+    each: ({ rows, crawl }) =>
+      each(
+        aiTrafficPagesSchema.shape.items
+          .parse(rows.map((r) => pageRow(r, context, !!crawl)))
+          .map((r) => ({ ...r, currency_code: context.currencyCode })),
+      ),
   });
-  return (async function* () {
-    for await (const rows of batches)
-      yield aiTrafficPagesSchema.shape.items
-        .parse(rows.map((r) => pageRow(r, context, hasInventory)))
-        .map((r) => ({ ...r, currency_code: context.currencyCode }));
-  })();
 }
 async function sitePage(
   db: Database,

@@ -9,6 +9,7 @@ import type { z } from 'zod';
 import type { Database } from '../../db/database.ts';
 import { record, strings } from '../../db/json.ts';
 import type { ProjectedCrawl } from '../site-task.ts';
+import { crawlUrlList } from '../url-list.ts';
 import { countDisclosure, type Crawl, type FailureSummary } from './crawl.ts';
 import { crawlCounters } from './crawl-counters.ts';
 
@@ -86,7 +87,11 @@ export async function crawlProjection(
   crawl: ProjectedCrawl,
   options: { failureSummary?: FailureSummary | null } = {},
 ) {
-  return projectCrawl(crawl, await crawlCounters(db, crawl), options);
+  const [counters, urlList] = await Promise.all([
+    crawlCounters(db, crawl),
+    crawlUrlList(db, crawl),
+  ]);
+  return projectCrawl(crawl, { counters, urlList }, options);
 }
 
 function robotsChoice(crawl: Crawl) {
@@ -101,9 +106,20 @@ function robotsChoice(crawl: Crawl) {
   };
 }
 
+function allowanceCut(crawl: Crawl) {
+  const {
+    allowance_page_limit: limit,
+    allowance_left_out: leftOut,
+    allowance_reached: reached,
+  } = record(crawl.configuration);
+  if (typeof limit !== 'number') return null;
+  if (typeof leftOut === 'number') return { page_limit: limit, tracked_pages: limit + leftOut };
+  return reached === true ? { page_limit: limit, tracked_pages: null } : null;
+}
+
 export function projectCrawl(
   crawl: ProjectedCrawl,
-  counters: Counters,
+  { counters, urlList }: { counters: Counters; urlList: Awaited<ReturnType<typeof crawlUrlList>> },
   options: { failureSummary?: FailureSummary | null } = {},
 ) {
   const disclose = countDisclosure(crawl);
@@ -130,9 +146,11 @@ export function projectCrawl(
     discovery_requested_count: crawl.discovery_requested_count,
     analysis_requested_count: crawl.analysis_requested_count,
     counters,
+    url_list: urlList,
     discovered_count: disclose ? inventoryTotal : null,
     total_url_count: disclose && crawl.inventory_complete ? inventoryTotal : null,
     has_more_site_urls: disclose ? !crawl.inventory_complete : null,
+    allowance_cut: disclose ? allowanceCut(crawl) : null,
     score_summary: summary,
     failure_summary: options.failureSummary ?? null,
     site_facts: crawl.site_facts === null ? null : record(crawl.site_facts),

@@ -2,6 +2,7 @@ import { agentConnectorListSchema } from '@citeladder/contracts/agent-connectors
 import type { Context } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { z } from 'zod';
+import { signedInUserId } from '../auth/session.ts';
 import type { AppEnv } from '../context.ts';
 import { agentConnectors } from '../config/agent-connectors.ts';
 import { revokeAllow } from '../connectors/allows.ts';
@@ -11,7 +12,13 @@ import { completeSignIn, startSignIn } from '../connectors/sign-in.ts';
 import { integrationSecrets } from '../integrations/config.ts';
 import { oauthCookieOptions, oauthReturnPath } from '../integrations/oauth.ts';
 import { getLogger } from '../logging.ts';
-import { defineDeleteRoute, defineGetRoute, definePutRoute, type ProductRoute } from './define.ts';
+import {
+  defineDeleteRoute,
+  defineGetRoute,
+  definePutRoute,
+  fromAnotherSite,
+  type ProductRoute,
+} from './define.ts';
 
 const family = 'agent-connectors';
 const base = '/api/v1/agent/connectors';
@@ -118,6 +125,11 @@ export const agentConnectorRoutes: readonly ProductRoute[] = [
     response: z.null(),
     async handle({ c, db }, { path, query }) {
       const returnTo = oauthReturnPath(query.return_to);
+      if (fromAnotherSite(c))
+        return landing(
+          { params: { error: 'connector_state_invalid' }, returnTo: null },
+          clearCookie(),
+        );
       try {
         const started = await startSignIn(db, {
           ...member(c),
@@ -144,7 +156,7 @@ export const agentConnectorRoutes: readonly ProductRoute[] = [
     raw: true,
     params: { path: {}, query: { code: optional, state: optional, error: optional } },
     response: z.null(),
-    async handle({ c, db }, { query }) {
+    async handle({ c, db, config }, { query }) {
       if (query.code && !query.state && !query.error)
         return landing({ params: {}, returnTo: null }, clearCookie());
       if (query.error || !query.code || !query.state)
@@ -160,6 +172,7 @@ export const agentConnectorRoutes: readonly ProductRoute[] = [
           state: query.state,
           code: query.code,
           nonce: getCookie(c, cookie) ?? '',
+          signedInUserId: await signedInUserId(c, config, db),
           io: fetch,
         });
         return landing(

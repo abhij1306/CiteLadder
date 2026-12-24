@@ -1,7 +1,10 @@
 import {
   analyticsAppPath,
   type AnalyticsSelection,
+  type McpVisibilityOverview,
   type McpVisibilitySources,
+  type McpVisibilityTrend,
+  mcpVisibilityTrendSchema,
 } from '@citeladder/contracts/mcp-app';
 import { visibilitySchema } from '@citeladder/contracts/visibility';
 import { visibilityTrendListSchema } from '@citeladder/contracts/visibility-trends';
@@ -9,6 +12,7 @@ import { WorkspaceScope } from '../db/workspace-scope.ts';
 import type { Database } from '../db/database.ts';
 import { parseDatetime } from '../http/datetimes.ts';
 import { scopedSelection } from '../visibility/dashboard.ts';
+import { engineRankings } from '../visibility/engine-rankings.ts';
 import { segmentBlock } from '../visibility/segments.ts';
 import { getVisibilityMatrix } from '../visibility/matrix.ts';
 import { getRankedVisibility } from '../visibility/ranking-sentiment.ts';
@@ -73,21 +77,29 @@ export function notYetMeasured(error: unknown, named: boolean, ranRun = false): 
   return unavailable(error.reason === 'metrics_pending' ? 'metrics_pending' : 'no_completed_run');
 }
 
+type TrendWindow = { from_at?: string | null; to_at?: string | null };
+
+function trendWindow(args: TrendWindow) {
+  const to_at = args.to_at ?? new Date().toISOString();
+  const span = mcpPolicy.trend_default_window_days * 86400000;
+  return { from_at: args.from_at ?? new Date(Date.parse(to_at) - span).toISOString(), to_at };
+}
+
 export async function visibilityTrends(
   read: ProjectRead,
-  args: Selection & {
-    from_at: string;
-    to_at: string;
-    granularity: string;
-    transport_model?: string | null;
-    retrieval_enabled?: boolean | null;
-  },
+  args: Selection &
+    TrendWindow & {
+      granularity: string;
+      transport_model?: string | null;
+      retrieval_enabled?: boolean | null;
+    },
 ): Promise<Evidence> {
-  const fromAt = parseDatetime(args.from_at);
-  const toAt = parseDatetime(args.to_at);
+  const window = trendWindow(args);
+  const fromAt = parseDatetime(window.from_at);
+  const toAt = parseDatetime(window.to_at);
   if (!fromAt || !toAt) throw new McpInputError('Trends window must contain valid datetimes');
   if (
-    Date.parse(args.to_at) - Date.parse(args.from_at) >
+    Date.parse(window.to_at) - Date.parse(window.from_at) >
     mcpPolicy.trend_max_window_days * 86400000
   )
     throw new McpInputError(`Trend windows are limited to ${mcpPolicy.trend_max_window_days} days`);
@@ -104,11 +116,11 @@ export async function visibilityTrends(
       cohort: args.cohort,
     }),
   );
-  if (!points.length) return { ...unavailable('no_measured_runs'), window: args };
+  if (!points.length) return { ...unavailable('no_measured_runs'), window };
   return {
     state: 'available',
-    window: { from_at: args.from_at, to_at: args.to_at },
-    points,
+    window,
+    points: points satisfies McpVisibilityTrend,
     artifact_refs: [...new Set(points.flatMap((p) => p.source_audit_ids ?? []))].map((id) =>
       reference('audit', id),
     ),
@@ -282,14 +294,22 @@ export async function visibilityOverview(read: ProjectRead, args: OverviewArgs):
         baselineId: args.baseline_id ?? null,
       }),
     );
-    const run = await new WorkspaceScope(scope.workspaceId)
-      .selectFrom(db, 'audits')
-      .select(['status', 'requested_count', 'completed_count', 'failed_count', 'completed_at'])
-      .where('project_id', '=', scope.projectId)
-      .where('id', '=', projection.audit_id)
-      .executeTakeFirstOrThrow();
+    const [run, engine_rankings] = await Promise.all([
+      new WorkspaceScope(scope.workspaceId)
+        .selectFrom(db, 'audits')
+        .select(['status', 'requested_count', 'completed_count', 'failed_count', 'completed_at'])
+        .where('project_id', '=', scope.projectId)
+        .where('id', '=', projection.audit_id)
+        .executeTakeFirstOrThrow(),
+      engineRankings(db, inMarket(scope, args), {
+        auditId: projection.audit_id,
+        logicalEngine: args.engine ?? null,
+        cohort: args.cohort,
+      }),
+    ]);
     return {
       state: 'available',
+      engine_rankings,
       ...projection,
       run: {
         status: run.status,
@@ -300,7 +320,7 @@ export async function visibilityOverview(read: ProjectRead, args: OverviewArgs):
       },
       link: appLink(read.origin, `/runs/${projection.audit_id}`, scope.projectId),
       artifact_refs: [reference('audit', projection.audit_id)],
-    };
+    } satisfies McpVisibilityOverview & Evidence;
   } catch (error) {
     return notYetMeasured(error, named, topicInRun);
   }
@@ -443,8 +463,8 @@ export async function sourceUrl(
 
 function validateSelection(selection: AnalyticsSelection) {
   const { view } = selection;
-  if (view === 'trends' && (!selection.from_at || !selection.to_at || selection.audit_id))
-    throw new McpInputError('Trends requires an explicit window and no audit_id');
+  if (view === 'trends' && selection.audit_id)
+    throw new McpInputError('Trends reads a window of runs: omit audit_id');
   if (
     view === 'site_health' &&
     (selection.audit_id || selection.engine || selection.competitor || selection.cohort !== 'core')
@@ -482,6 +502,18 @@ function validateCompetitor(selection: AnalyticsSelection, evidence: Evidence) {
     throw new McpInputError('Competitor is absent from the selected evidence');
 }
 
+function drawnTrend(evidence: Evidence, competitor?: string | null): Evidence {
+  const points = mcpVisibilityTrendSchema.safeParse(evidence.points);
+  if (!points.success) return evidence;
+  return {
+    ...evidence,
+    points: points.data.map((point) => ({
+      ...point,
+      rankings: point.rankings.filter((row) => row.name === competitor),
+    })),
+  };
+}
+
 export async function renderAnalytics(
   db: Database,
   scope: ReadScope,
@@ -497,12 +529,8 @@ export async function renderAnalytics(
     evidence = await siteSnapshot(read, selection);
     if (typeof evidence.snapshot_id === 'string') resolved.snapshot_id = evidence.snapshot_id;
   } else if (view === 'trends') {
-    evidence = await visibilityTrends(read, {
-      ...selection,
-      from_at: selection.from_at ?? '',
-      to_at: selection.to_at ?? '',
-      granularity: 'run',
-    });
+    Object.assign(resolved, trendWindow(selection));
+    evidence = await visibilityTrends(read, { ...resolved, granularity: 'run' });
   } else {
     const overview = await visibilityOverview(read, { ...selection, view: 'summary' });
     if (typeof overview.audit_id === 'string') resolved.audit_id = overview.audit_id;
@@ -513,7 +541,7 @@ export async function renderAnalytics(
   return {
     surface: 'citeladder_analytics',
     selection: resolved,
-    evidence,
+    evidence: view === 'trends' ? drawnTrend(evidence, selection.competitor) : evidence,
     links: { application: appLink(origin, analyticsAppPath(view), scope.projectId) },
   };
 }

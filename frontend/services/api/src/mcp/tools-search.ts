@@ -58,7 +58,7 @@ export const searchTools = {
   read_rank_tracking: projectTool({
     title: 'Read rank tracking',
     description:
-      "Read the project's tracked keywords and their Google checks: the site's best organic position and URL, competitors' positions and whether an AI Overview cited the brand. Pass keyword_id for one keyword's checks.",
+      "Read the keywords the project tracks in Google: the site's best organic position and URL, competitors' positions and AI Overview citations. Pass keyword_id for one keyword's checks. For Search Console positions use read_performance.",
     notes: [
       'A keyword never checked is not_run, a failed check is failed, and an observed check with position null means the site was not in the results checked; none of these is position zero.',
       'This tool never runs a check. keyword_id returns checks from the last year, newest first, at most 400.',
@@ -78,7 +78,7 @@ export const searchTools = {
     description:
       'Read the rows of one saved keyword or backlink research dataset, after read_search_intelligence has named it: keyword volumes, rankings, competitor keywords or referring domains. Columns depend on the dataset kind.',
     notes: [
-      'Referring-domain and page totals are provider aggregates, not individual links: never report them as a link list.',
+      'Referring-domain and page totals are provider aggregates, not a list of individual links.',
       'Rows are as saved at research time and are never refreshed by this read.',
       'Each row has a citeladder:// id for fetch; keep the same sort when paging.',
     ],

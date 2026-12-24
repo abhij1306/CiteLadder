@@ -2,12 +2,9 @@ import { Tag } from '@/components/ui/tag';
 import { Absence } from '@/components/ui/absence';
 import { pageKindLabel } from '@/lib/site-health/page-kinds';
 
-export function PageKindBadge({
-  pageKind,
-  className,
-}: Readonly<{ pageKind: string | null | undefined; className?: string }>) {
+export function PageKindBadge({ pageKind }: Readonly<{ pageKind: string | null | undefined }>) {
   if (!pageKind) {
-    return <Absence state="not_measured" className={className} />;
+    return <Absence state="not_measured" />;
   }
-  return <Tag className={className}>{pageKindLabel(pageKind)}</Tag>;
+  return <Tag>{pageKindLabel(pageKind)}</Tag>;
 }

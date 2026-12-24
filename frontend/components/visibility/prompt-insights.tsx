@@ -84,6 +84,7 @@ export function CompetitorSuggestions({
               <Inline as="span">
                 <BrandMark
                   name={candidate.name}
+                  initials={false}
                   websiteUrl={
                     candidate.kind === 'cited_domain' ? `https://${candidate.domain}` : null
                   }
@@ -165,7 +166,7 @@ function DecisionFailure({
 function columns(canWrite: boolean): DataTableColumn[] {
   return [
     { key: 'name', label: 'Name', kind: 'identity' },
-    { key: 'found', label: 'Found by', kind: 'status', width: 'category' },
+    { key: 'found', label: 'Found by', kind: 'status', width: 'phrase' },
     { key: 'seen', label: 'Seen in', kind: 'number', width: 'metric' },
     { key: 'engines', label: 'Engines', kind: 'number' },
     ...(canWrite ? [{ key: 'actions', label: 'Actions', kind: 'actions' } as const] : []),

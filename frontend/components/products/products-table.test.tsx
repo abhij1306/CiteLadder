@@ -44,6 +44,7 @@ function row(overrides: Partial<CommerceProductRow>): CommerceProductRow {
     position: 4 / 3,
     mentioned_price: { median: 120, currency: 'USD', quoted: 2, other_currency: 1 },
     catalog_price: { min: 120, max: 120, list: null, currency: 'USD' },
+    catalog_rating: null,
     rating: { median: 4.75, reviews: 537 },
     merchants: [
       { name: 'Runner Store', domain: 'runnerstore.com', count: 2 },
@@ -75,6 +76,7 @@ const ITEMS = [
     mentioned_price: { median: null, currency: '', quoted: 0, other_currency: 0 },
     rating: { median: null, reviews: null },
     catalog_price: null,
+    catalog_rating: null,
     merchants: [],
     feed: null,
     merchant_issues: null,
@@ -90,6 +92,7 @@ const ITEMS = [
     mentioned_price: { median: null, currency: '', quoted: 0, other_currency: 0 },
     rating: { median: null, reviews: null },
     catalog_price: null,
+    catalog_rating: null,
     merchants: [],
     ai_revenue: 0,
     merchant_issues: null,

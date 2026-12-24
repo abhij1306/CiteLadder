@@ -1,18 +1,19 @@
 import { randomInt } from 'node:crypto';
 import { isActiveCrawl } from '@citeladder/contracts/site-health';
-import type { Selectable } from 'kysely';
+import { sql, type Selectable } from 'kysely';
 
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { timeOrderedId } from '../db/ids.ts';
 import { isRetryableContention } from '../db/errors.ts';
+import { databaseFaultRetrySeconds, withTaskCalls } from '../queue/task-calls.ts';
 import { record } from '../db/json.ts';
 import type { SiteCrawls } from '../generated/db-schema.ts';
 import { getLogger } from '../logging.ts';
 import { TaskCancelledError } from '../queue/executor.ts';
 import { leaseSignal, maintainLease } from '../queue/heartbeat.ts';
 import { releaseOwnedLeases } from '../queue/recovery.ts';
-import { logLaneFailure } from '../queue/lane-log.ts';
+import { logLaneFailure, logLaneFault } from '../queue/lane-log.ts';
 import { isWorkerOutOfMemory, WorkerMemoryLimitError } from '../workers/compute-thread.ts';
 import {
   asyncCommit,
@@ -20,6 +21,8 @@ import {
   type SiteTask,
   type TaskQueue,
 } from '../queue/task-queue.ts';
+import { MarkupLimitError } from '../web-evidence/html.ts';
+import { interpretingFor, InterpretationTimeoutError } from './analysis/off-thread.ts';
 import type { MapSite } from '../web-evidence/url-map.ts';
 import type { SitePageFetcher } from './page-fetch.ts';
 import type { CrawlCadences } from './refresh-cadence.ts';
@@ -66,6 +69,7 @@ export type HeldTask = { crawl: Crawl; task: SiteTask };
 
 export const statuses = policy.task_queue.statuses;
 export class Abandoned extends Error {}
+export class SetupHandedOverError extends Error {}
 class CrawlStopped extends Abandoned {}
 const COUNT_BEARING = new Set<string>(policy.site_health.reads.event_count_bearing_keys);
 const logger = getLogger('app.workers.site_health_worker');
@@ -141,10 +145,18 @@ export async function cancelTask(db: Database, task: SiteTask, owner: string) {
 export async function loadScope(db: Database, claimed: SiteTask) {
   const row = await db
     .selectFrom('site_crawls as crawl')
-    .innerJoin('site_crawl_tasks as task', (join) =>
-      join
-        .onRef('task.crawl_id', '=', 'crawl.id')
-        .onRef('task.workspace_id', '=', 'crawl.workspace_id'),
+    .innerJoin(
+      (eb) =>
+        eb
+          .selectFrom('site_crawl_tasks')
+          .select(['crawl_id', 'workspace_id', 'status', 'lease_owner', 'attempt_count'])
+          .where('id', '=', claimed.id)
+          .offset(0)
+          .as('task'),
+      (join) =>
+        join
+          .onRef('task.crawl_id', '=', 'crawl.id')
+          .onRef('task.workspace_id', '=', 'crawl.workspace_id'),
     )
     .select(CRAWL_COLUMNS.map((column) => `crawl.${column}` as const))
     .select([
@@ -152,7 +164,6 @@ export async function loadScope(db: Database, claimed: SiteTask) {
       'task.lease_owner as task_lease_owner',
       'task.attempt_count as task_attempt_count',
     ])
-    .where('task.id', '=', claimed.id)
     .where('crawl.id', '=', claimed.crawl_id)
     .where('crawl.workspace_id', '=', claimed.workspace_id)
     .executeTakeFirst();
@@ -450,18 +461,51 @@ export async function runInTransaction(
   });
 }
 
+export class InterruptedProgress extends Error {
+  constructor(cause: unknown) {
+    super('A database interruption stopped a task that keeps its progress', { cause });
+  }
+}
+
+function finalLimit(error: unknown) {
+  if (error instanceof InterpretationTimeoutError) return 'analysis_timeout';
+  const memory =
+    error instanceof WorkerMemoryLimitError ||
+    error instanceof MarkupLimitError ||
+    isWorkerOutOfMemory(error);
+  return memory ? 'memory_limit' : null;
+}
+
+function thrownOutcome(ctx: SiteTaskContext, claimed: SiteTask, error: unknown): SiteTaskOutcome {
+  if (error instanceof InterruptedProgress)
+    return { kind: 'deferred', delaySeconds: retryDelay(ctx.settings, 1) };
+  const errorDetail = failureDetail(error);
+  if (isRetryableContention(error)) return { kind: 'conflict', errorDetail, cause: error };
+  const wait = databaseFaultRetrySeconds(error, { since: claimed.created_at, at: new Date() });
+  if (wait !== null) {
+    logLaneFailure(SITE_HEALTH_LANE.table, claimed, {
+      phase: claimed.task_kind,
+      startedAt: ctx.startedAt,
+      attempt: claimed.attempt_count,
+      outcome: 'retry',
+      error,
+      code: 'database_interrupted',
+    });
+    return { kind: 'deferred', delaySeconds: wait };
+  }
+  const limit = finalLimit(error);
+  return {
+    kind: 'failed',
+    retryable: !limit,
+    errorCode: limit ?? 'task_failed',
+    errorDetail,
+    cause: error,
+  };
+}
+
 async function settleThrown(ctx: SiteTaskContext, claimed: SiteTask, error: unknown) {
   const detail = failureDetail(error);
-  const memoryLimit = error instanceof WorkerMemoryLimitError || isWorkerOutOfMemory(error);
-  const outcome: SiteTaskOutcome = isRetryableContention(error)
-    ? { kind: 'conflict', errorDetail: detail, cause: error }
-    : {
-        kind: 'failed',
-        retryable: !memoryLimit,
-        errorCode: memoryLimit ? 'memory_limit' : 'task_failed',
-        errorDetail: detail,
-        cause: error,
-      };
+  const outcome: SiteTaskOutcome = thrownOutcome(ctx, claimed, error);
   try {
     await asyncCommit(ctx.db, async (trx) => {
       const held = await lockSiteTask(trx, ctx, claimed);
@@ -480,12 +524,26 @@ async function settleThrown(ctx: SiteTaskContext, claimed: SiteTask, error: unkn
   }
 }
 
-export async function runSiteTask(runner: SiteTaskRunner, claimed: SiteTask, work: SiteTaskWork) {
+export function runSiteTask(runner: SiteTaskRunner, claimed: SiteTask, work: SiteTaskWork) {
+  return withTaskCalls(claimed.id, () => runHeldTask(runner, claimed, work));
+}
+
+async function runHeldTask(runner: SiteTaskRunner, claimed: SiteTask, work: SiteTaskWork) {
   const heartbeat = maintainLease(
     () =>
       runner.queue.heartbeat(claimed.id, runner.owner, claimed.workspace_id, claimed.attempt_count),
     runner.settings.heartbeat * 1000,
-    (error) => logger.exception('heartbeat failed', error, { task_id: claimed.id }),
+    (error) =>
+      logLaneFault(
+        logger,
+        {
+          event: 'heartbeat failed',
+          lane: SITE_HEALTH_LANE.table,
+          kind: claimed.task_kind,
+          error,
+        },
+        { task_id: claimed.id },
+      ),
   );
   const ctx: SiteTaskContext = {
     ...runner,
@@ -494,10 +552,12 @@ export async function runSiteTask(runner: SiteTaskRunner, claimed: SiteTask, wor
     classification: { expected: false },
   };
   try {
-    if (work.kind === 'acquire') await work.run(ctx, claimed);
-    else await runInTransaction(ctx, claimed, work.run);
+    await interpretingFor(claimed.workspace_id, () =>
+      work.kind === 'acquire' ? work.run(ctx, claimed) : runInTransaction(ctx, claimed, work.run),
+    );
   } catch (error) {
-    if (runner.signal?.aborted && !heartbeat.signal.aborted) {
+    const leaves = runner.signal?.aborted || error instanceof SetupHandedOverError;
+    if (leaves && !heartbeat.signal.aborted) {
       await releaseOwnedLeases(runner.db, SITE_HEALTH_LANE, {
         owner: runner.owner,
         tasks: [claimed],
@@ -509,4 +569,19 @@ export async function runSiteTask(runner: SiteTaskRunner, claimed: SiteTask, wor
   } finally {
     await heartbeat.stop();
   }
+}
+
+export async function mergeCrawlConfiguration(
+  db: Database,
+  crawl: Pick<Crawl, 'id' | 'workspace_id'>,
+  patch: Record<string, string | number | boolean>,
+) {
+  await db
+    .updateTable('site_crawls')
+    .set({
+      configuration: sql`coalesce(configuration, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
+    })
+    .where('workspace_id', '=', crawl.workspace_id)
+    .where('id', '=', crawl.id)
+    .execute();
 }

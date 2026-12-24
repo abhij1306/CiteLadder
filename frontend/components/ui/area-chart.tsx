@@ -102,7 +102,6 @@ export function AreaChart({
   eventLegend = false,
   you = true,
   lonePoint = 'list',
-  breakNote = 'hint',
   empty,
 }: Readonly<{
   data: readonly TrendPoint[];
@@ -121,7 +120,6 @@ export function AreaChart({
   eventLegend?: boolean;
   you?: boolean;
   lonePoint?: 'list' | 'plot';
-  breakNote?: 'caption' | 'hint';
   empty?: string;
 }>) {
   const notes = useTrendNotes();
@@ -162,7 +160,7 @@ export function AreaChart({
     const value = shown(line.values[at]);
     return asOf && !isAbsent(value) ? `${value} · as of ${asOf.axisLabel ?? asOf.label}` : value;
   };
-  const note = legend ? breakNote : 'caption';
+  const note = legend ? 'hint' : 'caption';
   return (
     <ChartFrame height={heightRole} summary={summarise({ label, data, lines, shown })}>
       <div className="flex min-w-0 flex-col gap-4">
@@ -230,6 +228,8 @@ function AreaPlot({
   const [plotRef, width] = useChartWidth<HTMLDivElement>();
   const xs = pointXs(data);
   const rows = chartRows(data, lines);
+  const filled =
+    lines.find((line) => line.tone === 'you') ?? (lines.length === 1 ? lines[0] : null);
   const yTicks = niceTicks({
     values: lines.flatMap((line) => line.values.filter((value) => value !== null)),
     yMin,
@@ -256,16 +256,16 @@ function AreaPlot({
         margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
       >
         <defs>
-          {lines.map((line, index) => (
-            <linearGradient key={line.name} id={`${id}-${index}`} x1="0" y1="0" x2="0" y2="1">
+          {filled ? (
+            <linearGradient id={`${id}-fill`} x1="0" y1="0" x2="0" y2="1">
               <stop
                 offset="0%"
-                stopColor={seriesColor(line.tone)}
-                stopOpacity={line.tone === 'you' ? 0.28 : 0.08}
+                stopColor={seriesColor(filled.tone)}
+                stopOpacity={filled.tone === 'you' ? 0.28 : 0.08}
               />
-              <stop offset="100%" stopColor={seriesColor(line.tone)} stopOpacity={0} />
+              <stop offset="100%" stopColor={seriesColor(filled.tone)} stopOpacity={0} />
             </linearGradient>
-          ))}
+          ) : null}
         </defs>
         <CartesianGrid {...GRID_PROPS} />
         <XAxis
@@ -355,7 +355,7 @@ function AreaPlot({
               isAnimationActive={false}
               stroke={color}
               strokeWidth={seriesWeight(line.tone === 'you')}
-              fill={`url(#${id}-${at})`}
+              fill={line === filled ? `url(#${id}-fill)` : 'none'}
               activeDot={{
                 r: CHART_MARKER.active,
                 fill: color,

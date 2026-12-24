@@ -36,15 +36,9 @@ import {
   saveAgentOutput,
   type AttachTarget,
 } from './outputs.ts';
-import { lockRun, terminalize } from './queue.ts';
-import {
-  appendMessage,
-  appendRecoveryReply,
-  chatConnectorsOff,
-  getChat,
-  touchChat,
-  turnRequest,
-} from './messages.ts';
+import { lockRun, recordWriteStart, terminalize } from './queue.ts';
+import { chatConnectorsOff } from './connector-choices.ts';
+import { appendMessage, appendRecoveryReply, getChat, touchChat, turnRequest } from './messages.ts';
 import {
   readSources,
   scrubRecordRefs,
@@ -68,6 +62,7 @@ import { AGENT_LANE } from '../queue/task-queue.ts';
 import { ToolRegistry, type ToolOutcome } from './tools.ts';
 import type { TurnConnectors } from './connector-tools.ts';
 import { approvedCall, approvedResult, stageConnectorCard } from './connector-proposals.ts';
+import { unfinishedWrites } from './connector-writes.ts';
 import {
   nextSearches,
   noReply,
@@ -102,7 +97,7 @@ export type RuntimeDependencies = {
   config: () => ServiceConfig;
   connectors: (
     db: Database,
-    input: { scope: Scope; signal?: AbortSignal; off: readonly string[] },
+    input: { scope: Scope; signal?: AbortSignal; off: readonly string[]; approved: boolean },
   ) => Promise<TurnConnectors>;
 };
 export type Turn = Awaited<ReturnType<AgentRuntime['load']>> & { connectors: TurnConnectors };
@@ -165,8 +160,10 @@ export class AgentRuntime {
         pages: await pageStates(trx, scope.workspaceId, pageDocuments(documents)),
         rules: offeredRuleIds({ sections: manifest.package.sections, action: manifest.action }),
         context: suppliedManifest(manifest, budget.context_package_max_chars),
-        transcripts: await chatTranscripts(trx, scope, chat.id),
-        proposalNews: await proposalNews(trx, scope, run),
+        history: await chatTranscripts(trx, scope, chat.id),
+        news: [await proposalNews(trx, scope, run), await unfinishedWrites(trx, scope, run)].filter(
+          (text) => text !== null,
+        ),
         budget,
       };
     });
@@ -212,7 +209,7 @@ export class AgentRuntime {
   }
   private opened(turn: Turn, model: AgentModel, latest: Progress) {
     const { budget } = turn;
-    const { kept, dropped } = replayed(turn.transcripts, model.adapter, budget);
+    const { kept, dropped } = replayed(turn.history.transcripts, model.adapter, budget);
     const state = initialState(this.deps.catalog, turn);
     latest.open = { turn, model, state };
     const opening = openingMessage({
@@ -231,7 +228,7 @@ export class AgentRuntime {
             text: methodology(state.skill, state, budget),
           }
         : null,
-      proposals: turn.proposalNews,
+      notes: [...turn.news, turn.connectors.missing()].filter((note) => note !== null),
       request: turn.request,
     });
     state.messages.push(opening.message);
@@ -240,7 +237,7 @@ export class AgentRuntime {
       included_sections: turn.context.included,
       omissions: turn.context.omissions,
       replayed_turns: kept.length,
-      dropped_turns: dropped,
+      dropped_turns: dropped + turn.history.older,
     };
     return { state, kept };
   }
@@ -254,7 +251,8 @@ export class AgentRuntime {
     const connectors = await this.deps.connectors(this.db, {
       scope: loaded.scope,
       signal,
-      off: chatConnectorsOff(loaded.chat),
+      off: chatConnectorsOff(loaded.chat, loaded.scope.userId),
+      approved: loaded.manifest.approved !== undefined,
     });
     try {
       return await this.converse(lease, { ...loaded, connectors }, { latest, signal, events });
@@ -396,8 +394,9 @@ export class AgentRuntime {
     const pending = calls.map((call, index) => {
       const callId = (call.id || `call_${index}`).slice(0, 64);
       const target = isBuiltin(call.name) ? null : stepTarget(call.input);
+      const writes = turn.connectors.writes(call.name);
       const tool = (status: Parameters<NonNullable<TurnEvents['tool']>>[0]['status']) =>
-        events?.tool?.({ ordinal, call_id: callId, tool: call.name, status, target });
+        events?.tool?.({ ordinal, call_id: callId, tool: call.name, status, target, writes });
       tool('started');
       if (last) {
         tool('refused');
@@ -454,6 +453,8 @@ export class AgentRuntime {
     );
     const maxChars = turn.budget.tool_result_max_chars;
     let outcome = limit;
+    if (!outcome && turn.connectors.writes(call.name))
+      await this.startWrite(lease, turn.scope, { ordinal, call });
     if (!outcome && turn.connectors.has(call.name))
       outcome = await turn.connectors.call(call.name, call.input, { signal: callSignal, maxChars });
     outcome ??= await this.deps.tools.execute(
@@ -479,9 +480,22 @@ export class AgentRuntime {
       status: outcome.status,
       call_id: call.id,
       target: stepTarget(call.input),
+      writes: turn.connectors.writes(call.name),
     });
     state.read.push(...readSources(outcome.received));
     return outcome;
+  }
+  private startWrite(
+    lease: Lease,
+    scope: Scope,
+    { ordinal, call }: { ordinal: number; call: ToolCall },
+  ) {
+    return this.db.transaction().execute(async (trx) => {
+      const run = await lockRun(trx, lease);
+      await authorize(trx, scope);
+      const write = { attempt: lease.attempt, ordinal, call_id: call.id, tool: call.name };
+      await recordWriteStart(trx, run, write);
+    });
   }
   private recordTool(
     lease: Lease,

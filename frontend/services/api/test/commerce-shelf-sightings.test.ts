@@ -5,6 +5,7 @@ import { carousel, carouselAnswer, carouselCard } from './commerce-answer-fixtur
 import { cleanupShelf, shelfAudit } from './commerce-shelf-support.ts';
 import { AuditQueue } from '../src/queue/audit-queue.ts';
 import { persistExecutionSuccess } from '../src/audits/result-persistence.ts';
+import { findOrCreateCandidate, KnownCandidates } from '../src/commerce/competitor-identity.ts';
 import { prepareShelfExecution } from '../src/commerce/shelf.ts';
 import type { ShelfResolver } from '../src/commerce/shelf-parsing.ts';
 
@@ -119,6 +120,42 @@ describe('Commerce shelf sightings', () => {
     expect(
       rows.filter((row) => row.observed_title === 'Solo').map((row) => row.competitor_candidate_id),
     ).toEqual([solo[0]!.id, solo[0]!.id]);
+  });
+  it('reads the known competitors once for an answer and finds what the answer itself added', async () => {
+    const { t } = await shoeAudit(1);
+    const scope = { workspaceId: t.workspaceId, projectId: t.projectId };
+    const read: string[] = [];
+    const counting = db.withPlugin({
+      transformQuery({ node }) {
+        return node;
+      },
+      transformResult({ result }) {
+        for (const row of result.rows)
+          if (typeof row.product_name === 'string') read.push(row.product_name);
+        return Promise.resolve(result);
+      },
+    });
+    const observed = (title: string, brand = '') => ({ title, brand, evidence: {} });
+    await findOrCreateCandidate(db, scope, null, observed('Kite Wallet'), '');
+    const page = 'https://nova.example/products/solo';
+    const found = await counting.transaction().execute(async (trx) => {
+      const ctx = { ...scope, candidates: new KnownCandidates() };
+      const solo = await findOrCreateCandidate(trx, ctx, null, observed('Nova Solo'), '');
+      const linked = await findOrCreateCandidate(trx, ctx, null, observed('The Nova Solo'), page);
+      const kite = await findOrCreateCandidate(
+        trx,
+        ctx,
+        null,
+        observed('Kite Wallets', 'Kite'),
+        '',
+      );
+      const other = await findOrCreateCandidate(trx, ctx, null, observed('Ridge'), page);
+      return { solo, linked, kite, other };
+    });
+    expect(found.linked).toMatchObject({ id: found.solo.id, canonical_url: page });
+    expect(found.other.id).toBe(found.solo.id);
+    expect(found.kite.product_name).toBe('Kite Wallet');
+    expect(read.filter((name) => name === 'Kite Wallet')).toHaveLength(2);
   });
   it("stores no merchant link for an answer engine's own card URL and keeps the seller name", async () => {
     const { t, auditId } = await shoeAudit(1);

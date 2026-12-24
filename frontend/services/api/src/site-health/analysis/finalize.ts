@@ -1,6 +1,6 @@
 import { policy } from '../../config.ts';
 import { strings } from '../../db/json.ts';
-import { scalarText } from '../../text-order.ts';
+import { compareText, scalarText } from '../../text-order.ts';
 import { onlyOf } from '../../lists.ts';
 import { count as integer, list } from './read-facts.ts';
 import { membership, type RuleEvaluation } from './rules.ts';
@@ -199,7 +199,7 @@ export function sitemapOrphan(count: number, orphans: string[], coverage: string
   return finalizeEvaluation(rule, orphans.length ? 'missing' : 'satisfied', {
     sitemap_url_count: count,
     orphan_count: orphans.length,
-    orphan_urls: bounded(orphans),
+    orphan_urls: bounded(orphans.toSorted(compareText)),
   });
 }
 

@@ -177,6 +177,7 @@ describe('AgentPanel', () => {
     expect(within(panel).getByLabelText('Message the agent')).toHaveValue(
       'Fix the missing meta description.',
     );
+    expect(within(panel).getByLabelText('Message the agent')).toHaveFocus();
     expect(within(panel).getByText('Selected page')).toBeVisible();
     await user.click(within(panel).getByRole('button', { name: 'Send' }));
 
@@ -190,6 +191,7 @@ describe('AgentPanel', () => {
       },
     ]);
     expect(within(panel).getByRole('button', { name: 'Edit last request' })).toBeVisible();
+    expect(within(panel).getByLabelText('Reply to the agent')).toHaveFocus();
     await user.click(within(panel).getByLabelText('Reply to the agent'));
     await user.paste('y'.repeat(AGENT_PASTE_ATTACHMENT_MIN_CHARS));
     expect(

@@ -1,4 +1,7 @@
 import { record } from '../db/json.ts';
+import { policy } from '../config.ts';
+import { forEachYielding } from '../event-loop.ts';
+import { WorkerMemoryLimitError } from '../workers/compute-thread.ts';
 import { linkTargetUrl } from './discovery-links.ts';
 
 export type LinkPage = {
@@ -80,23 +83,27 @@ export class LinkCompactor {
   readonly strings: string[] = [];
   readonly pages: CompactPage[] = [];
   links = 0;
+  #chars = 0;
   readonly #index = new Map<string, number>();
   #id(value: string) {
     let index = this.#index.get(value);
     if (index === undefined) {
+      this.#chars += value.length;
+      if (this.#chars > policy.site_health.link_metrics.max_text_chars)
+        throw new WorkerMemoryLimitError('link text');
       index = this.strings.length;
       this.strings.push(value);
       this.#index.set(value, index);
     }
     return index;
   }
-  add(page: LinkPage) {
+  async add(page: LinkPage, signal?: AbortSignal) {
     const { facts } = page;
     const pageNofollow = record(facts.robots).nofollow === true;
     const links: number[] = [];
-    for (const { anchor, rendered } of pageAnchors(facts)) {
+    const link = ({ anchor, rendered }: ReturnType<typeof pageAnchors>[number]) => {
       const url = internalTarget(anchor, page.finalUrl);
-      if (!url) continue;
+      if (!url) return;
       const text = rendered ? anchorText(anchor) : '';
       links.push(
         this.#id(url),
@@ -104,7 +111,8 @@ export class LinkCompactor {
         text ? this.#id(text) : -1,
         text ? this.#id(regionOf(anchor)) : -1,
       );
-    }
+    };
+    await forEachYielding(pageAnchors(facts), link, signal);
     this.links += links.length / LINK_STRIDE;
     this.pages.push({
       id: page.id,

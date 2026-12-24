@@ -9,6 +9,7 @@ import {
 import type { Database } from '../db/database.ts';
 import { crawlLogs } from '../config/crawl-logs.ts';
 import { ApiError, notFound } from '../errors.ts';
+import { budget, spendBudget } from '../abuse/usage.ts';
 import { lockCrawlState, enqueueRollup, type CrawlScope } from './state.ts';
 import { requireCrawlLogs } from './sources.ts';
 import { lockAuthorizedWorkspace } from '../workspaces/service.ts';
@@ -46,6 +47,7 @@ export async function createUpload(
     await lockCrawlState(trx, scope);
     await sourceForUpload(trx, scope, sourceId);
     const now = new Date();
+    await spendBudget(trx, budget('crawl_log_uploads'), scope.projectId, { at: now });
     return trx
       .insertInto('crawl_log_uploads')
       .values({

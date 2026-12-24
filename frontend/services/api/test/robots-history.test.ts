@@ -1,6 +1,7 @@
 import { robotsHistoryPageSchema } from '@citeladder/contracts/site-health';
 import { afterAll, expect, it } from 'vitest';
 import { createApp } from '../src/app.ts';
+import { policy } from '../src/config.ts';
 import { insertRobotsSnapshot } from '../src/site-health/robots-snapshots.ts';
 import { crawlerRootFacts } from '../src/site-health/crawler-policy.ts';
 import { robotsPolicy } from '../src/web-evidence/acquisition.ts';
@@ -120,4 +121,36 @@ it('bounds snapshot UTF-8 bodies while hashing the complete response', async () 
     .executeTakeFirstOrThrow();
   expect(retained).toEqual({ body: 'a', truncated: true });
   expect(second.id).not.toBe(first.id);
+});
+
+it('shares one body limit between the snapshots of a page, marks the cut ones and shows no control characters', async () => {
+  const seed = await fixtures.crawl();
+  const second = await fixtures.sibling(seed);
+  await observe(seed, seed.crawlId, 'a\u0001b', Date.UTC(2026, 0, 1));
+  await observe(seed, second, 'User-agent: *\nDisallow: /long', Date.UTC(2026, 0, 2));
+  const bodies = async () =>
+    new Map(
+      robotsHistoryPageSchema
+        .parse(await (await get(seed)).json())
+        .snapshots.map(({ body, truncated }) => [body, truncated]),
+    );
+  expect(await bodies()).toEqual(
+    new Map([
+      ['User-agent: *\nDisallow: /long', false],
+      ['a\ufffdb', false],
+    ]),
+  );
+  const reads = policy.site_health.reads;
+  const limit = reads.robots_history_body_chars;
+  reads.robots_history_body_chars = 13;
+  try {
+    expect(await bodies()).toEqual(
+      new Map([
+        ['User-agent', true],
+        ['a\ufffdb', false],
+      ]),
+    );
+  } finally {
+    reads.robots_history_body_chars = limit;
+  }
 });

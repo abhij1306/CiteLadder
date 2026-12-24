@@ -37,6 +37,7 @@ import { useCrawlBudget } from '@/lib/site-health/crawl-budget';
 import type { ProjectScope } from '@/lib/api/query-keys/scope';
 import { stringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
 import { Notice, readErrorProps } from '@/components/ui/notice';
+import { StaleNotice } from '@/components/ui/retained-read';
 import { READ_FAILED, StateBlock } from '@/components/ui/state-block';
 
 export function SiteHealthScreen() {
@@ -51,11 +52,11 @@ function SiteHealthContent({
   projectId: string;
   workspaceId: string;
 }>) {
-  const screen = useSiteHealthScreen();
-  const { crawl, active, startPending, cancelMutation, startCrawl, cancelCrawl } = screen;
   const [tab, selectTab] = useUrlState('tab', TAB_CODEC, {
     clearKeys: ['cursor', 'sort', ...PAGES_INVENTORY_URL_KEYS],
   });
+  const screen = useSiteHealthScreen({ currentOnly: CURRENT_TABS.has(tab) });
+  const { crawl, active, startPending, cancelMutation, startCrawl, cancelCrawl } = screen;
   const blocking = projectBlockingState(screen);
   // Crawl controls are offered only to a role that may run crawls; the
   // schedule, a saved setting, only to one that may write.
@@ -160,6 +161,7 @@ function CrawlStatusLine({
   return (
     <StatusStrip
       crawl={crawl}
+      selected={screen.selected}
       phase={screen.phase}
       cancelPending={screen.cancelMutation.isPending}
       startPending={screen.startPending}
@@ -212,7 +214,12 @@ function SiteHealthBlocked({ blocking }: Readonly<{ blocking: BlockingState }>) 
 function projectBlockingState(
   screen: ReturnType<typeof useSiteHealthScreen>,
 ): BlockingState | null {
-  return screenBlockingState({ dashboard: screen.dashboardQuery, phase: screen.phase });
+  return screenBlockingState({
+    dashboard: screen.dashboardQuery,
+    phase: screen.phase,
+    selected: screen.selected,
+    onLatest: screen.showLatest,
+  });
 }
 
 function isAccessFailure(error: unknown): boolean {
@@ -225,14 +232,10 @@ function SiteHealthRefreshFailures({
 }: Readonly<{ screen: ReturnType<typeof useSiteHealthScreen> }>) {
   return (
     <>
-      {screen.dashboardQuery.isError && screen.dashboardQuery.data ? (
-        <Notice
-          kind="read"
-          {...readErrorProps(screen.dashboardQuery)}
-          fallback={READ_FAILED}
-          title="Couldn't load the latest Site health crawl"
-        />
-      ) : null}
+      <StaleNotice
+        read={screen.dashboardQuery}
+        subject={screen.selected ? 'this Site health crawl' : 'the latest Site health crawl'}
+      />
     </>
   );
 }
@@ -269,7 +272,7 @@ function SiteHealthNotices({
   return (
     <>
       {screen.exportError ? <Notice tone="negative">{screen.exportError}</Notice> : null}
-      {screen.createMutation.isError ? (
+      {screen.startFailed ? (
         <Notice
           kind="mutation"
           error={screen.createMutation.error}
@@ -294,6 +297,8 @@ const TAB_CODEC = stringUrlCodec<SiteHealthTab>(
   SITE_HEALTH_TABS.map((item) => item.value),
   'pages',
 );
+
+const CURRENT_TABS: ReadonlySet<SiteHealthTab> = new Set(['internal-links', 'changes']);
 
 function AnalysisPanel({
   tab,
@@ -364,14 +369,34 @@ function FirstCrawl({
   );
 }
 
-function screenBlockingState({
-  dashboard,
-  phase,
-}: Readonly<{
+const UNKNOWN_CRAWL: ReadonlySet<number | undefined> = new Set([404, 422]);
+
+type CrawlRead = Readonly<{
   dashboard: ReturnType<typeof useSiteHealthScreen>['dashboardQuery'];
-  phase: string;
-}>): BlockingState | null {
-  if (dashboard.isError && (!dashboard.data || isAccessFailure(dashboard.error)))
+  selected: boolean;
+  onLatest: () => void;
+}>;
+
+function crawlReadFailure({ dashboard, selected, onLatest }: CrawlRead): BlockingState | null {
+  if (!dashboard.isError) return null;
+  if (selected && UNKNOWN_CRAWL.has(httpErrorStatus(dashboard.error)))
+    return {
+      kind: 'state',
+      node: (
+        <StateBlock
+          kind="empty"
+          icon={ICONS.siteHealth}
+          heading="That crawl is unavailable"
+          description="It may have been deleted, or it belongs to another project."
+          action={
+            <Button variant="secondary" onClick={onLatest}>
+              Show the latest crawl
+            </Button>
+          }
+        />
+      ),
+    };
+  if (!dashboard.data || isAccessFailure(dashboard.error))
     return {
       kind: 'state',
       node: (
@@ -379,12 +404,30 @@ function screenBlockingState({
           kind="error"
           {...readErrorProps(dashboard)}
           fallback={READ_FAILED}
-          title="Couldn't load the latest Site health crawl"
+          title={
+            selected
+              ? "Couldn't load this Site health crawl"
+              : "Couldn't load the latest Site health crawl"
+          }
         />
       ),
     };
+  return null;
+}
+
+function screenBlockingState({
+  dashboard,
+  phase,
+  selected,
+  onLatest,
+}: CrawlRead & Readonly<{ phase: string }>): BlockingState | null {
+  const unread = crawlReadFailure({ dashboard, selected, onLatest });
+  if (unread) return unread;
   if (dashboard.isLoading || phase === 'resolving')
-    return { kind: 'loading', label: 'Loading your latest Site health crawl…' };
+    return {
+      kind: 'loading',
+      label: `Loading ${selected ? 'this' : 'your latest'} Site health crawl…`,
+    };
   return null;
 }
 

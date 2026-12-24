@@ -4,6 +4,7 @@ import type { Database } from '../db/database.ts';
 import type { KnownUrls } from './analysis/measurement-aggregation.ts';
 import { inventoryCrawlIds } from './reads/crawl.ts';
 import type { Crawl } from './site-task.ts';
+import { withFoundByKind } from './url-list.ts';
 
 function latestKinds(crawl: Crawl) {
   const lineage = inventoryCrawlIds(crawl);
@@ -30,5 +31,5 @@ export async function knownUrlsByKind(db: Database, crawl: Crawl): Promise<Known
   const { rows } = await sql<{ kind: string; urls: number }>`
     select k.value_kind as kind, count(*)::int as urls
     from (${latestKinds(crawl)}) k group by k.value_kind`.execute(db);
-  return new Map(rows.map((row) => [row.kind, row.urls]));
+  return withFoundByKind(crawl, new Map(rows.map((row) => [row.kind, row.urls])));
 }

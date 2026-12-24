@@ -12,14 +12,19 @@ export type SyncIdentity = {
   property_ref: string;
 };
 
-export async function activeSyncTarget(db: Database, run: SyncIdentity) {
-  const connection = await db
+export async function activeSyncTarget(
+  db: Database,
+  run: SyncIdentity,
+  connectionLock: 'keyShare' | 'noKeyUpdate',
+) {
+  const owned = db
     .selectFrom('integration_connections')
     .selectAll()
     .where('id', '=', run.connection_id)
-    .where('workspace_id', '=', run.workspace_id)
-    .forUpdate()
-    .executeTakeFirst();
+    .where('workspace_id', '=', run.workspace_id);
+  const connection = await (
+    connectionLock === 'keyShare' ? owned.forKeyShare() : owned.forNoKeyUpdate()
+  ).executeTakeFirst();
   if (!connection)
     throw new IntegrationError('unmapped_property', 'Integration connection no longer exists');
   const mapping = await db

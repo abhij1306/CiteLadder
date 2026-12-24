@@ -22,6 +22,7 @@ import { ChevronDown, MessagesSquare, RefreshCw } from '@/lib/icons';
 import { CHAT_ORIGIN_LABELS } from '@/lib/agent/handoff';
 import { isChatLiveTurnConnected, onLiveTurnClosed } from '@/lib/agent/live-turns';
 import { agentQueries, type AgentChatSummary } from '@/lib/api/agent';
+import { ApiError } from '@/lib/api/errors';
 import { AGENT_CHAT_LIST_POLL_MS, AGENT_CHAT_SEARCH_DEBOUNCE_MS } from '@/lib/config/agent';
 import { useShownLocation } from '@/lib/navigation/pending-location';
 import { useProjectHref } from '@/lib/navigation/project-destination';
@@ -56,6 +57,7 @@ function useChatList() {
     setSearch,
     rows,
     state,
+    failure: loadFailed(chats.error),
     searching: chats.isFetching && !chats.isFetchingNextPage && !chats.isRefetching,
     more: chats.hasNextPage
       ? { busy: chats.isFetchingNextPage, load: () => void chats.fetchNextPage() }
@@ -73,10 +75,15 @@ function chatListNotice(list: ChatList): string | null {
 
 const LOAD_FAILED = "Couldn't load chats.";
 
-function ChatListError({ onRetry }: Readonly<{ onRetry: () => void }>) {
+const loadFailed = (error: unknown) =>
+  error instanceof ApiError && error.code?.startsWith('agent_search_')
+    ? error.message
+    : LOAD_FAILED;
+
+function ChatListError({ message, onRetry }: Readonly<{ message: string; onRetry: () => void }>) {
   return (
     <HistoryFailed
-      message={LOAD_FAILED}
+      message={message}
       retry={
         <Button variant="quiet" onClick={onRetry}>
           Retry
@@ -131,7 +138,9 @@ export function ChatSection() {
       }
     >
       {notice ? <HistoryNotice>{notice}</HistoryNotice> : null}
-      {list.state === 'error' ? <ChatListError onRetry={list.retry} /> : null}
+      {list.state === 'error' ? (
+        <ChatListError message={list.failure} onRetry={list.retry} />
+      ) : null}
       {list.rows.length > 0 ? (
         <HistoryRows label="Chats">
           {list.rows.map((chat) => {
@@ -178,7 +187,7 @@ export function ChatsFlyout() {
       {list.state === 'error' ? (
         <>
           <RailFlyoutSlot>
-            <HistoryNotice>{LOAD_FAILED}</HistoryNotice>
+            <HistoryNotice>{list.failure}</HistoryNotice>
           </RailFlyoutSlot>
           <MenuItem
             icon={<Icon icon={RefreshCw} />}

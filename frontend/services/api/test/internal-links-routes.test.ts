@@ -5,12 +5,22 @@ import { internalLinksReadSchema } from '@citeladder/contracts/site-health';
 
 import { createApp } from '../src/app.ts';
 import { actionFixture, type ActionSeed } from './action-support.ts';
-import { TEST_SESSION_COOKIE, asOwner, sessionToken, testConfig, testDatabase } from './support.ts';
+import {
+  TEST_SESSION_COOKIE,
+  asOwner,
+  sessionToken,
+  testConfig,
+  testDatabase,
+  holdClock,
+} from './support.ts';
 import { record } from '../src/db/json.ts';
-import { publishInternalLinks } from '../src/site-health/internal-link-publish.ts';
+import { projectLinks, publishInternalLinks } from '../src/site-health/internal-link-publish.ts';
 import { recomputeOpportunities } from '../src/opportunities/refresh.ts';
 import type { LinkCandidate } from '../src/site-health/internal-link-candidates.ts';
 import { enqueueTask } from '../src/queue/enqueue.ts';
+import { policy } from '../src/config.ts';
+import { interactiveCapacity } from '../src/config/execution.ts';
+import { interactiveSlots } from '../src/http/interactive-slots.ts';
 import { loadLinkPages } from '../src/site-health/internal-link-pages.ts';
 import { prepareInternalLinks } from '../src/site-health/internal-link-prepare.ts';
 import { failLinkRun } from '../src/site-health/internal-link-runs.ts';
@@ -100,6 +110,33 @@ describe('internal link analysis admission', () => {
     expect(
       internalLinksReadSchema.parse(await (await request(other)).json()).analysis,
     ).toMatchObject({ id: otherId, state: 'queued' });
+  });
+  it('leaves the analysis to the runner while the workspace has no free place for it', async () => {
+    const seed = await actionFixture<ActionSeed>('content');
+    seeds.push(seed);
+    const admitted = internalLinksReadSchema.parse(
+      await (
+        await request(seed, '/analyses', {
+          crawl_id: seed.crawl_id,
+          idempotency_key: randomUUID(),
+        })
+      ).json(),
+    );
+    const run = async () => {
+      const response = await request(seed, `/analyses/${admitted.analysis!.id}/run`, {});
+      expect(response.status).toBe(200);
+      return internalLinksReadSchema.parse(await response.json()).analysis!.state;
+    };
+    const holder = { workspaceId: seed.workspace_id, userId: seed.user_id };
+    const held = Array.from({ length: interactiveCapacity.slotsPerHolder }, () =>
+      interactiveSlots.acquire(holder),
+    );
+    try {
+      expect(await run()).toBe('queued');
+    } finally {
+      for (const slot of held) slot.release();
+    }
+    expect(await run()).toBe('unavailable');
   });
   it('publishes frozen links into page Actions and declares the explicit selection with the other page findings', async () => {
     const seed = await actionFixture<ActionSeed>('content');
@@ -322,6 +359,7 @@ describe('internal link analysis admission', () => {
   });
 
   it('bounds daily analyses per workspace while replays stay free', async () => {
+    holdClock();
     const seed = await actionFixture<ActionSeed>('content');
     const other = await actionFixture<ActionSeed>('content');
     seeds.push(seed, other);
@@ -386,6 +424,62 @@ describe('internal link analysis admission', () => {
       selected: pages.length,
       search_console: 'not_connected',
     });
+  });
+
+  it('reports the sources whose link addresses do not fit the run and ends partial', async () => {
+    const seed = await actionFixture<ActionSeed>('content');
+    seeds.push(seed);
+    const scope = { workspaceId: seed.workspace_id, projectId: seed.project_id };
+    const before = (await loadLinkPages(db, scope, seed.crawl_id)).pages;
+    const links = {
+      anchors_truncated: false,
+      anchors: [
+        { url: '/linked', is_internal: true },
+        ...before.map(({ url }) => ({ url, is_internal: true })),
+      ],
+    };
+    await asOwner((owner) =>
+      owner
+        .updateTable('site_fetch_artifacts')
+        .set({
+          normalized_facts: sql`jsonb_set(normalized_facts, '{links}', ${JSON.stringify(links)}::jsonb)`,
+        })
+        .where('workspace_id', '=', seed.workspace_id)
+        .execute(),
+    );
+    const read = async () =>
+      (await loadLinkPages(db, scope, seed.crawl_id)).pages.map((page) => [
+        page.links_complete,
+        page.contextual_targets.length,
+      ]);
+    const complete = await read();
+    expect(complete.length).toBeGreaterThan(1);
+    expect(complete).toEqual(complete.map(() => [true, before.length]));
+    const limits = policy.internal_links;
+    const original = { ...limits };
+    try {
+      Object.assign(limits, { max_selected_target_chars: 10 });
+      expect(await read()).toEqual(complete.map(() => [false, 0]));
+      Object.assign(limits, original, { max_contextual_target_chars: 10 });
+      expect(await read()).toEqual(complete.map(() => [false, 0]));
+      const started = await request(seed, '/analyses', {
+        crawl_id: seed.crawl_id,
+        idempotency_key: randomUUID(),
+      });
+      expect(started.status).toBe(202);
+      await prepare(seed);
+    } finally {
+      Object.assign(limits, original);
+    }
+    const run = await db
+      .selectFrom('site_internal_link_runs')
+      .select('manifest')
+      .where('workspace_id', '=', seed.workspace_id)
+      .executeTakeFirstOrThrow();
+    const { state, recommendations } = projectLinks(record(run.manifest), new Map());
+    expect([state, recommendations]).toEqual(['partial', []]);
+    const shown = internalLinksReadSchema.parse(await (await request(seed)).json());
+    expect(shown.analysis!.selection).toMatchObject({ unscored_sources: before.length });
   });
 
   it('marks a run failed with a reason when preparation finds too few pages or gives up', async () => {

@@ -67,11 +67,11 @@ const schema = z.strictObject({
   max_classifications_per_workspace_per_day: positive,
   max_attempts: positive,
   task_max_attempts: positive,
-  quotes_default_limit: positive,
-  quotes_max_limit: positive,
   project_themes: z.strictObject({
     fallback: z.string().trim().min(1),
     name_max_chars: positive,
+    user_max: positive,
+    prompt_max: positive,
     research_max: positive,
     research_max_words: positive,
     research_min_confidence: share,
@@ -122,8 +122,6 @@ function loadPerception(input: unknown) {
   if (!result.success)
     throw new ConfigError('Invalid perception configuration: ' + result.error.message);
   const config = result.data;
-  if (config.quotes_default_limit > config.quotes_max_limit)
-    throw new ConfigError('Perception quote default limit exceeds its maximum');
   for (const slot of [
     '{prompt}',
     '{language}',

@@ -1,4 +1,5 @@
 import { afterAll, expect, it } from 'vitest';
+import { queryEvidencePage } from '../src/demand/reads.ts';
 import { sql } from 'kysely';
 import { enqueuePostSyncProjections } from '../src/integrations/projections.ts';
 import { readProjectReadiness } from '../src/integrations/readiness.ts';
@@ -173,18 +174,17 @@ it('takes a first connect through both workers to analysis_ready without provide
   const tablePath = `performance/table?snapshot_id=${dashboard.body.selected.snapshot_id}`;
   const first = await request(tablePath);
   expect(first.body.items.length).toBeGreaterThan(0);
-  const queries = await request(
-    `demand/query-evidence?window_start=${WINDOW[0]}&window_end=${WINDOW[1]}&limit=2`,
-  );
-  expect(queries.response.status, JSON.stringify(queries.body)).toBe(200);
-  expect(queries.body.items).toHaveLength(2);
-  const next = await request(
-    `demand/query-evidence?window_start=${WINDOW[0]}&window_end=${WINDOW[1]}&limit=2&cursor=${encodeURIComponent(queries.body.next_cursor!)}`,
-  );
-  expect(next.body.items).toHaveLength(2);
-  expect(
-    next.body.items.some((row) => queries.body.items.some((first) => first.id === row.id)),
-  ).toBe(false);
+  const evidence = (cursor: string | null) =>
+    queryEvidencePage(
+      db,
+      { ...t, windowStart: WINDOW[0], windowEnd: WINDOW[1] },
+      { limit: 2, cursor, query: null, site_url_id: null, resolution_outcome: null },
+    );
+  const queries = await evidence(null);
+  expect(queries.items).toHaveLength(2);
+  const next = await evidence(queries.next_cursor);
+  expect(next.items).toHaveLength(2);
+  expect(next.items.some((row) => queries.items.some((first) => first.id === row.id))).toBe(false);
   expect(await readProjectReadiness(db, t)).toMatchObject({
     stage: 'analysis_ready',
     connection_count: 2,

@@ -13,8 +13,6 @@ import type { RankingRow, VisibilityTrendEvent, VisibilityTrendPoint } from '@ci
 import type { VISIBILITY_METRICS } from '@/lib/config/visibility';
 import {
   availabilityLabel,
-  formatDisplayDate,
-  formatDisplayShortDate,
   formattedText,
   formatShortDate,
   formatWindowDate,
@@ -23,6 +21,7 @@ import {
 } from '@/lib/format';
 import { formatPositionExact } from '@/lib/visibility/dashboard';
 import { formatNet, sentimentReading } from '@/lib/visibility/perception';
+import { launchedAt, runDates } from '@/lib/visibility/run-dates';
 
 export type TrendGranularity = 'run' | 'day' | 'week' | 'month';
 
@@ -96,15 +95,28 @@ export function trendAxis(metric: TrendMetric, lines: readonly (readonly Plotted
   };
 }
 
-function pointDates(point: VisibilityTrendPoint, timeZone: string) {
-  if (point.audit_id === null) {
+type ChartPoint = Pick<
+  VisibilityTrendPoint,
+  | 'audit_id'
+  | 'completed_at'
+  | 'created_at'
+  | 'comparison_key'
+  | 'analyzer_versions'
+  | 'scoring_rule_versions'
+  | 'spans_version_boundary'
+>;
+
+function pointDates(points: readonly ChartPoint[], timeZone: string) {
+  const single = points.filter((point) => point.audit_id !== null);
+  const runs = new Map(
+    runDates(single, timeZone).map((date, index) => [single[index], date] as const),
+  );
+  return points.map((point) => {
+    const run = runs.get(point);
+    if (run) return run;
     const day = point.completed_at.slice(0, 10);
     return { label: formatShortDate(day), dateLabel: formatWindowDate(day) };
-  }
-  return {
-    label: formatDisplayShortDate(point.completed_at, timeZone),
-    dateLabel: formatDisplayDate(point.completed_at, timeZone),
-  };
+  });
 }
 
 function metricValue(point: VisibilityTrendPoint, metric: TrendMetric): number | null {
@@ -132,17 +144,30 @@ function metricValue(point: VisibilityTrendPoint, metric: TrendMetric): number |
 export function toChartPoints({
   points,
   metric,
-  timeZone = 'UTC',
+  timeZone,
   readValue = (point) => metricValue(point, metric),
 }: Readonly<{
   points: readonly VisibilityTrendPoint[];
   metric: TrendMetric;
   timeZone?: string;
   readValue?: (point: VisibilityTrendPoint) => number | null;
+}>) {
+  return toValuePoints({ points, readValue, timeZone });
+}
+
+export function toValuePoints<Point extends ChartPoint>({
+  points,
+  readValue,
+  timeZone = 'UTC',
+}: Readonly<{
+  points: readonly Point[];
+  readValue: (point: Point) => number | null;
+  timeZone?: string;
 }>): (TrendPoint & { dateLabel: string })[] {
   let prevVersions: string | null = null;
   let previousIdentity: string | null | undefined = undefined;
-  return points.map((point) => {
+  const dates = pointDates(points, timeZone);
+  return points.map((point, index) => {
     const value = readValue(point);
     const versionKey = [...point.analyzer_versions, ...point.scoring_rule_versions].join('|');
     const changed = prevVersions !== null && versionKey !== prevVersions;
@@ -152,9 +177,10 @@ export function toChartPoints({
     previousIdentity = point.comparison_key;
     prevVersions = versionKey;
     return {
-      ...pointDates(point, timeZone),
+      label: dates[index]?.label ?? '',
+      dateLabel: dates[index]?.dateLabel ?? '',
       value,
-      timestamp: new Date(point.completed_at).getTime(),
+      timestamp: new Date(launchedAt(point)).getTime(),
       breakBefore: changed || identityChanged || !point.comparison_key,
       versionChange:
         changed || point.spans_version_boundary ? { note: versionChangeNote(point) } : null,
@@ -162,7 +188,7 @@ export function toChartPoints({
   });
 }
 
-function versionChangeNote(point: VisibilityTrendPoint): string {
+function versionChangeNote(point: ChartPoint): string {
   const scoring = point.scoring_rule_versions.join(', ') || 'unknown';
   return point.spans_version_boundary
     ? `Mixed scoring versions in this bucket (${scoring})`
@@ -281,12 +307,13 @@ export function toTrendEvents(
   points: readonly VisibilityTrendPoint[],
   { timeZone, engineLabel }: Readonly<{ timeZone: string; engineLabel: (key: string) => string }>,
 ): TrendEvent[] {
-  return points.flatMap((point) =>
+  const dates = pointDates(points, timeZone);
+  return points.flatMap((point, at) =>
     point.events.map((event, index) => ({
       key: `${point.completed_at}:${index}`,
-      timestamp: new Date(point.completed_at).getTime(),
+      timestamp: new Date(launchedAt(point)).getTime(),
       kind: EVENT_KIND[event.kind],
-      label: `${pointDates(point, timeZone).label} · ${eventText(event, engineLabel)}`,
+      label: `${dates[at]?.label} · ${eventText(event, engineLabel)}`,
     })),
   );
 }

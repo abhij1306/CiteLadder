@@ -134,7 +134,7 @@ describe('leased audit worker phases', () => {
     expect(calls).toBe(3);
     const attempts = await db
       .selectFrom('provider_attempts')
-      .select(['status', 'error_code', 'artifact_id'])
+      .select(['status', 'error_code', 'artifact_id', 'usage'])
       .where('task_id', '=', t.task.id)
       .orderBy('attempt_number')
       .execute();
@@ -143,6 +143,7 @@ describe('leased audit worker phases', () => {
         status: 'failed',
         error_code: 'truncated_before_answer',
         artifact_id: null,
+        usage: expect.objectContaining({ uncached_input_tokens: 40, output_tokens: 800 }),
       })),
     );
     const observations = await Promise.all(
@@ -166,6 +167,103 @@ describe('leased audit worker phases', () => {
       .where('id', '=', t.auditId)
       .executeTakeFirstOrThrow();
     expect(audit).toEqual({ completed_count: 0, failed_count: 1 });
+  });
+  const saved = { status: 'succeeded', error_code: '' };
+  const unsaved = { status: 'failed', error_code: 'result_unsaved' };
+  it.each([
+    ['08006', 1, saved, null],
+    ['53200', 1, saved, null],
+    ['57P02', 1, saved, null],
+    ['57P03', 1, saved, null],
+    ['defect', Infinity, unsaved, { output_tokens: 5 }],
+  ])(
+    'asks once for an answer whose save fails with %s',
+    async (code, failures, expected, usage) => {
+      const t = await seed();
+      let calls = 0;
+      let saves = 0;
+      let prepared = 0;
+      const w = worker(
+        t,
+        async () => {
+          calls++;
+          return Response.json({
+            status: 'completed',
+            output: [
+              { type: 'message', content: [{ type: 'output_text', text: 'Acme Running.' }] },
+            ],
+            usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+          });
+        },
+        undefined,
+        undefined,
+        {
+          prepare: async () => {
+            prepared++;
+            return async (...input) => {
+              saves++;
+              if (saves <= failures) throw Object.assign(new Error('save failed'), { code });
+              return deriveExecution(...input);
+            };
+          },
+        },
+      );
+      await w.runOnce();
+      expect(await stored(t.task.id)).toMatchObject({ ...expected, attempt_count: 1 });
+      expect({ calls, prepared }).toEqual({ calls: 1, prepared: 1 });
+      const attempts = await db
+        .selectFrom('provider_attempts')
+        .select('usage')
+        .where('task_id', '=', t.task.id)
+        .execute();
+      expect(attempts).toMatchObject([{ usage }]);
+    },
+  );
+  it('keeps the cost of a charged attempt that failed before the answer that succeeded', async () => {
+    const t = await seed();
+    let calls = 0;
+    const w = worker(t, async () => {
+      calls++;
+      return Response.json({
+        status: 'completed',
+        output:
+          calls === 1
+            ? []
+            : [{ type: 'message', content: [{ type: 'output_text', text: 'Acme Running.' }] }],
+        usage: { input_tokens: 10, output_tokens: calls, total_tokens: 10 + calls },
+      });
+    });
+    await w.runOnce();
+    await ready(t.task.id);
+    await db
+      .updateTable('audit_tasks')
+      .set({ status: 'failed', completed_at: new Date() })
+      .where('audit_id', '=', t.auditId)
+      .where('id', '!=', t.task.id)
+      .execute();
+    await w.runOnce();
+    const audit = await db
+      .selectFrom('audits')
+      .select(['status', 'completed_count'])
+      .where('id', '=', t.auditId)
+      .executeTakeFirstOrThrow();
+    expect(audit).toEqual({ status: 'partially_completed', completed_count: 1 });
+    const failed = await db
+      .selectFrom('provider_attempts')
+      .select(['attempt_number', 'usage'])
+      .where('task_id', '=', t.task.id)
+      .where('usage', 'is not', null)
+      .execute();
+    expect(failed).toEqual([
+      { attempt_number: 1, usage: expect.objectContaining({ output_tokens: 1 }) },
+    ]);
+    const answers = await db
+      .selectFrom('raw_response_artifacts as answer')
+      .leftJoin('execution_cost_projections as cost', 'cost.raw_response_artifact_id', 'answer.id')
+      .select(['answer.task_id', 'cost.output_tokens'])
+      .where('answer.audit_id', '=', t.auditId)
+      .execute();
+    expect(answers).toEqual([{ task_id: t.task.id, output_tokens: 2 }]);
   });
   it.each([
     {

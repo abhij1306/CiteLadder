@@ -1,21 +1,54 @@
 import {
+  type plannedDatasetSchema,
   searchDatasetSchema,
   type searchRowSchema,
   type searchRunSchema,
   searchRunStatusSchema,
 } from '@citeladder/contracts/search-intelligence';
-import type { Selectable } from 'kysely';
+import { sql, type Selectable } from 'kysely';
 import type { z } from 'zod';
 
-import { jsonObject, jsonObjects } from '../db/json.ts';
+import { jsonObject, jsonObjects, record } from '../db/json.ts';
+import { scalarText } from '../text-order.ts';
 import type {
+  JsonValue,
   SearchIntelligenceDatasets,
   SearchIntelligenceRows,
   SearchIntelligenceRuns,
 } from '../generated/db-schema.ts';
 
+const DATASET_OVERVIEW = [
+  'id',
+  'run_id',
+  'dataset_kind',
+  'target_domain',
+  'target_hostname',
+  'target_origin',
+  'comparison_origin',
+  'location_code',
+  'language_code',
+  'status',
+  'coverage',
+  'requested_rows',
+  'raw_rows_received',
+  'unique_rows_saved',
+  'provider_total',
+  'truncated',
+  'summary',
+  'collection_started_at',
+  'collection_ended_at',
+  'published_at',
+] as const satisfies readonly (keyof SearchIntelligenceDatasets)[];
+export const datasetOverviewColumns = [
+  ...DATASET_OVERVIEW,
+  sql<JsonValue>`provider_filters - 'citation_ids'`.as('provider_filters'),
+] as const;
+
 type Run = Selectable<SearchIntelligenceRuns>;
-type Dataset = Selectable<SearchIntelligenceDatasets>;
+type Dataset = Pick<
+  Selectable<SearchIntelligenceDatasets>,
+  (typeof DATASET_OVERVIEW)[number] | 'provider_filters'
+>;
 type Row = Selectable<SearchIntelligenceRows>;
 
 const researchScope = searchDatasetSchema.shape.research_scope;
@@ -23,7 +56,31 @@ const UNRECORDED_RESEARCH_SCOPE = 'exact_host';
 
 const iso = (value: Date | null): string | null => value?.toISOString() ?? null;
 
+type Page = Record<string, unknown>;
+type PlannedDataset = z.input<typeof plannedDatasetSchema>;
+
+function plannedDatasets(pages: Page[]): PlannedDataset[] {
+  return pages
+    .filter((page) => page.page === 0)
+    .map((first) => {
+      const own = pages.filter((page) => page.dataset_key === first.dataset_key);
+      const microusd = own.reduce(
+        (sum, page) => sum + Math.round(Number(page.estimated_cost_usd ?? 0) * 1e6),
+        0,
+      );
+      return {
+        dataset_key: scalarText(first.dataset_key),
+        dataset_kind: scalarText(first.dataset_kind),
+        target_origin: scalarText(record(first.target).origin),
+        comparison_origin: scalarText(record(first.comparison).origin),
+        requested_rows: Number(first.requested_rows ?? 0),
+        requests: own.length,
+        estimated_cost_usd: (microusd / 1e6).toFixed(6),
+      };
+    });
+}
 export function runView(run: Run): z.input<typeof searchRunSchema> {
+  const plan = jsonObjects(run.call_plan, 'search_intelligence_runs.call_plan');
   return {
     id: run.id,
     status: searchRunStatusSchema.parse(run.status),
@@ -43,7 +100,8 @@ export function runView(run: Run): z.input<typeof searchRunSchema> {
     cancelled_at: iso(run.cancelled_at),
     completed_at: iso(run.completed_at),
     frozen_scope: jsonObject(run.frozen_scope, 'search_intelligence_runs.frozen_scope'),
-    call_plan: jsonObjects(run.call_plan, 'search_intelligence_runs.call_plan'),
+    call_plan: plan,
+    planned_datasets: plannedDatasets(plan),
     reused_datasets: jsonObjects(run.reused_datasets, 'search_intelligence_runs.reused_datasets'),
     created_at: run.created_at.toISOString(),
   };

@@ -110,7 +110,7 @@ function scoreMetrics({ summary }: MetricContext): AuditMetric[] {
 function measurementMetric(context: MetricContext): AuditMetric {
   const source = context.overview ?? context.summary;
   return {
-    title: 'AEO checklist completion',
+    title: 'Pages with an AEO score',
     valueUnit: 'percent',
     value: percentRatio(source?.aeo_measurement_coverage),
     href: '/aeo-readiness',

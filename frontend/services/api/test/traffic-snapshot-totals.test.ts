@@ -1,13 +1,15 @@
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { policy } from '../src/config.ts';
-import { GscAccum, sourceFields } from '../src/traffic/accumulators.ts';
+import { GscAccum, sampledRowIds, sourceCounts } from '../src/traffic/accumulators.ts';
+import { createDatabase } from '../src/db/database.ts';
+import { PageDays, projectPageDays } from '../src/traffic/page-days.ts';
 import { refreshTrafficSnapshot } from '../src/traffic/snapshot.ts';
 import { TaskCancelledError } from '../src/queue/executor.ts';
 import { persistedSearchPageQuality } from '../src/traffic/search-quality.ts';
 import { getPerformanceTable } from '../src/traffic/performance.ts';
 import { addDays, inclusiveDays } from '../src/calendar-days.ts';
-import { Fixtures, testDatabase } from './support.ts';
+import { Fixtures, testConfig, testDatabase } from './support.ts';
 import { importSeed, metric, task, tenant, WINDOW, type Tenant } from './traffic-fixtures.ts';
 
 const db = testDatabase(),
@@ -168,6 +170,132 @@ describe('traffic snapshot totals', () => {
     ]);
   });
 
+  it('rewrites only the page days whose rows, page identity or formula changed', async () => {
+    const seed = await importSeed(db, t);
+    const landing = await importSeed(db, t, 'ga4_landing_daily');
+    const days = ['2026-07-25', '2026-07-26', '2026-07-27'];
+    for (const date of days) {
+      await metric(db, seed, {
+        dataset: 'gsc_page_daily',
+        date,
+        values: ['https://example.test/guide', date],
+        metrics: { clicks: 3, impressions: 7, position: 1.1 },
+      });
+      await metric(db, landing, {
+        dataset: 'ga4_landing_daily',
+        date,
+        values: ['/guide', 'google', 'organic', 'example.test', date],
+        metrics: { sessions: 5, keyEvents: 0.3 },
+      });
+    }
+    const refresh = async () =>
+      refreshTrafficSnapshot(await task(db, t, 'traffic_snapshot_refresh'), context);
+    const stored = async (table: 'search_console_page_daily' | 'organic_landing_daily') =>
+      new Map(
+        (
+          await db
+            .selectFrom(table)
+            .select([sql<string>`reporting_date::text`.as('day'), 'id'])
+            .where('project_id', '=', t.projectId)
+            .execute()
+        ).map((row) => [row.day, row.id]),
+      );
+    const rewritten = async (change: () => Promise<unknown>) => {
+      const before = [
+        await stored('search_console_page_daily'),
+        await stored('organic_landing_daily'),
+      ];
+      await change();
+      await refresh();
+      const after = [
+        await stored('search_console_page_daily'),
+        await stored('organic_landing_daily'),
+      ];
+      expect(after.map((table) => [...table.keys()].sort())).toEqual([days, days]);
+      return days.filter((day) =>
+        after.some((table, index) => table.get(day) !== before[index]?.get(day)),
+      );
+    };
+    await refresh();
+    expect(await rewritten(async () => undefined)).toEqual([]);
+    expect(
+      await rewritten(() =>
+        metric(db, seed, {
+          dataset: 'gsc_page_daily',
+          date: '2026-07-26',
+          values: ['https://EXAMPLE.test/guide', '2026-07-26'],
+          metrics: { clicks: 1, impressions: 2, position: 4 },
+        }),
+      ),
+    ).toEqual(['2026-07-26']);
+    expect(
+      await rewritten(() =>
+        db
+          .updateTable('organic_landing_daily')
+          .set({ formula_version: 'earlier' })
+          .where('project_id', '=', t.projectId)
+          .where('reporting_date', '=', sql<Date>`'2026-07-25'::date`)
+          .execute(),
+      ),
+    ).toEqual(['2026-07-25']);
+  });
+
+  it('waits past the lock limit for another refresh and keeps the page day it wrote', async () => {
+    const seed = await importSeed(db, t);
+    await metric(db, seed, {
+      dataset: 'gsc_page_daily',
+      values: ['https://example.test/guide', WINDOW[1]],
+      metrics: { clicks: 3, impressions: 7, position: 1.1 },
+    });
+    const project = (database: typeof db) =>
+      projectPageDays(
+        database,
+        {
+          workspaceId: t.workspaceId,
+          projectId: t.projectId,
+          start: WINDOW[0],
+          end: WINDOW[1],
+        },
+        {
+          days: new PageDays('https://example.test', new Set(['example.test'])),
+          checkCancelled: context.checkCancelled,
+        },
+      );
+    const stored = (database: typeof db) =>
+      database
+        .selectFrom('search_console_page_daily')
+        .select(['id', 'canonical_url', 'clicks'])
+        .where('project_id', '=', t.projectId)
+        .execute();
+    const impatient = createDatabase(testConfig({ DB_LOCK_TIMEOUT_MS: '200' }));
+    try {
+      const { waiting, written } = await db.transaction().execute(async (first) => {
+        const { rows } = await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(first);
+        await project(first);
+        const outcome = project(impatient).then(
+          () => 'done',
+          (error: unknown) => String(error),
+        );
+        const waits = new Set<string>();
+        await expect
+          .poll(async () => {
+            const blocked = await sql<{ started: string }>`
+              select query_start::text as started from pg_stat_activity
+              where ${rows[0]!.pid} = any(pg_blocking_pids(pid))`.execute(db);
+            for (const row of blocked.rows) waits.add(row.started);
+            return waits.size;
+          })
+          .toBeGreaterThan(1);
+        return { waiting: outcome, written: await stored(first) };
+      });
+      expect(await waiting).toBe('done');
+      expect(written).toMatchObject([{ canonical_url: 'https://example.test/guide', clicks: 3 }]);
+      expect(await stored(db)).toEqual(written);
+    } finally {
+      await impatient.destroy();
+    }
+  });
+
   it('commits each window whole, so a cancelled refresh keeps finished windows and the retry completes', async () => {
     const seed = await importSeed(db, t);
     await metric(db, seed, { metrics: { impressions: 50, clicks: 5 } });
@@ -272,9 +400,7 @@ describe('traffic snapshot totals', () => {
       });
     expect(accum.rowIds.held).toBeLessThanOrEqual(2 * limit);
     expect(accum.measures()).toMatchObject({ clicks: 20 * limit, impressions: 40 * limit });
-    expect(sourceFields(accum)).toMatchObject({
-      source_metric_row_ids: ids.slice(0, limit),
-      counts: { source_metric_row_count: 20 * limit },
-    });
+    expect(sampledRowIds([accum])).toEqual(ids.slice(0, limit));
+    expect(sourceCounts([accum])).toEqual({ source_metric_row_count: 20 * limit });
   });
 });

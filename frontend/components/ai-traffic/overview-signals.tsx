@@ -251,7 +251,7 @@ function referralSetup(ga4: SourceStep | null): { note: string; actionable: bool
       return { note: 'GA4 needs your consent again.', actionable: true };
     case 'choose':
       return {
-        note: 'No GA4 property chosen.',
+        note: 'No GA4 property selected.',
         actionable: true,
       };
     case 'ready':

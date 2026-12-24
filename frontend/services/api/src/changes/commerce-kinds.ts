@@ -15,12 +15,14 @@ import { decideBuyerPrompt, decideCandidate } from '../commerce/decisions.ts';
 import { discoveryInput, enqueueDiscoveries } from '../commerce/discovery.ts';
 import { editProduct, productEditInput, setProductLifecycle } from '../commerce/edits.ts';
 import { commerceMissing, type CommerceScope } from '../commerce/reads.ts';
+import { productCategories } from './catalog-preview.ts';
 import {
   changeKind,
   MEMBER_RUN,
   MEMBER_WRITE,
+  nowAfter,
   plural,
-  shownValue,
+  words,
   type PreviewContext,
 } from './kind.ts';
 
@@ -123,6 +125,7 @@ export const commerceKinds = {
         rows: [
           { label: 'Targets', value: (await targetNames(context, payload.targets)).join(', ') },
           { label: 'Prompts each', value: `Up to ${payload.count}` },
+          ...(payload.hero ? [{ label: 'Hero products', value: 'Yes' }] : []),
         ],
         spend: `Up to ${plural(payload.targets.length, 'model call')} on your own model key`,
         opens: PRODUCTS,
@@ -167,17 +170,17 @@ export const commerceKinds = {
     async preview(context, payload) {
       const row = await product(context, payload.product_id);
       const current: Record<string, unknown> = row;
+      const categories = await productCategories(context.db, context, [row.id]);
       return {
         title: 'Edit a product',
         rows: [
           { label: 'Product', value: row.name },
-          ...Object.entries(payload.edit).map(([field, value]) => ({
-            label: field.replaceAll('_', ' '),
-            value:
-              field === 'categories'
-                ? `Replaced by ${shownValue(value)}`
-                : `${shownValue(current[field])} → ${shownValue(value)}`,
-          })),
+          ...Object.entries(payload.edit).flatMap(([field, value]) =>
+            nowAfter(words(field), {
+              now: field === 'categories' ? categories.get(row.id) : current[field],
+              after: value,
+            }),
+          ),
         ],
         spend: null,
         opens: null,

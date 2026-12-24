@@ -38,12 +38,10 @@ export type ControlName =
 
 type SelectProps<T extends string> = ControlName & {
   value?: T;
-  defaultValue?: T;
   onValueChange?: (value: T) => void;
   options: readonly SelectOption<T>[];
   placeholder?: string;
   disabled?: boolean;
-  invalid?: boolean;
   numeric?: boolean;
   'aria-invalid'?: boolean;
   box?: keyof typeof SELECT_BOX;
@@ -54,13 +52,11 @@ type SelectProps<T extends string> = ControlName & {
 
 export function Select<T extends string>({
   value,
-  defaultValue,
   onValueChange,
   options,
   placeholder,
   ariaLabel,
   disabled,
-  invalid,
   numeric = false,
   'aria-invalid': ariaInvalid,
   box,
@@ -73,7 +69,6 @@ export function Select<T extends string>({
   return (
     <SelectPrimitive.Root
       value={shownValue(value, options)}
-      defaultValue={radixValue(defaultValue)}
       onValueChange={(next) => onValueChange?.((next === EMPTY_VALUE ? '' : next) as T)}
       disabled={disabled}
     >
@@ -81,12 +76,13 @@ export function Select<T extends string>({
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
         aria-describedby={ariaDescribedBy}
-        aria-invalid={invalid || ariaInvalid || undefined}
+        aria-invalid={ariaInvalid || undefined}
         aria-required={required || undefined}
         id={id}
         className={cn(
           'focus-input press',
           TRIGGER_BOX,
+          'site:border-control-line',
           'data-[placeholder]:text-ink-placeholder flex w-auto min-w-0 items-center justify-between gap-2 text-start disabled:cursor-not-allowed disabled:opacity-disabled',
           box && SELECT_BOX[box],
           numeric && 'tabular-nums',

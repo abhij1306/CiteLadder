@@ -31,7 +31,11 @@ export const alertRoutes = [
     path: settingsPath,
     params: projectParams,
     response: alertSettingsSchema,
-    handle: ({ c, db }, { path }) => readAlertSettings(db, projectScopeOf(c, path.project_id)),
+    handle: ({ c, db }, { path }) =>
+      readAlertSettings(db, projectScopeOf(c, path.project_id), {
+        userId: c.get('user').id,
+        seesMembers: c.get('workspace').allows('write'),
+      }),
   }),
   definePutRoute({
     family,

@@ -6,6 +6,7 @@ import {
   connectorFetch,
   ConnectorError,
   streamOf,
+  type ConnectorErrorCode,
   type ConnectorFetch,
 } from './http.ts';
 
@@ -17,12 +18,21 @@ const rpcResponse = z.object({
 });
 type RpcResponse = z.infer<typeof rpcResponse>;
 
+const REFUSALS = new Map<number, ConnectorErrorCode>([
+  [401, 'connector_unauthorized'],
+  [403, 'connector_forbidden'],
+  [429, 'connector_rate_limited'],
+]);
+const REFUSED_CALL_CODES = new Set([-32700, -32600, -32601, -32602]);
+
 export class McpRpcError extends Error {
   readonly rpcCode: number;
+  readonly refused: boolean;
   constructor(rpcCode: number, message: string) {
     super(message);
     this.name = 'McpRpcError';
     this.rpcCode = rpcCode;
+    this.refused = REFUSED_CALL_CODES.has(rpcCode);
   }
 }
 
@@ -122,10 +132,14 @@ export class McpSession {
     });
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
-      if (response.status === 401) throw new ConnectorError('connector_unauthorized');
-      if (response.status === 404 && this.#sessionId)
-        throw new ConnectorError('connector_session_expired');
-      throw new ConnectorError('connector_unavailable', `MCP server answered ${response.status}`);
+      const { status } = response;
+      const code =
+        status === 404 && this.#sessionId ? 'connector_session_expired' : REFUSALS.get(status);
+      throw new ConnectorError(
+        code ?? 'connector_unavailable',
+        `MCP server answered ${status}`,
+        status < 500 && status !== 408,
+      );
     }
     this.#sessionId ??= response.headers.get('mcp-session-id');
     return response;
@@ -154,6 +168,7 @@ export class McpSession {
       url: connector.server_url,
       method: 'DELETE',
       headers: this.#headers(),
+      signal: AbortSignal.timeout(agentConnectors.close_timeout_ms),
     })
       .then((response) => response.body?.cancel())
       .catch(() => undefined);

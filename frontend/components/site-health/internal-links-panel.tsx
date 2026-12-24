@@ -25,6 +25,7 @@ import {
   type LinksRead,
 } from './internal-links-panel-bands';
 import { Notice } from '@/components/ui/notice';
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { READ_FAILED, StateBlock } from '@/components/ui/state-block';
 import { SearchField } from '@/components/ui/search-field';
 import { ExportAction } from '@/components/ui/export-action';
@@ -74,7 +75,7 @@ function Notices({ read }: Readonly<{ read: LinksRead }>) {
     : null;
   return (
     <>
-      {read.query.isError ? (
+      {isUnread(read.query) ? (
         <StateBlock
           kind="error"
           error={read.query.error}
@@ -83,6 +84,7 @@ function Notices({ read }: Readonly<{ read: LinksRead }>) {
           onRetry={() => void read.query.refetch()}
         />
       ) : null}
+      <StaleNotice read={read.query} subject="internal links" />
       {failure ? <Notice kind="mutation" notice={failure} /> : null}
       {read.query.isPending ? (
         <Section>
@@ -197,7 +199,10 @@ const LINK_COLUMNS: readonly DataTableColumn[] = [
 function emptyReason(analysis: InternalLinkAnalysis): string {
   const summary = analysis.diagnostics;
   if (analysis.recommendations.length) return 'No matches.';
-  if (!summary?.candidates) return 'No candidate placements.';
+  if (!summary?.candidates)
+    return analysis.selection?.unscored_sources
+      ? 'Not every page could be checked for links.'
+      : 'No candidate placements.';
   return `${formatCount(summary.completed)} page pairs checked, none qualified`;
 }
 

@@ -106,7 +106,7 @@ describe('ExecutionsTable', () => {
     await user.click(screen.getByRole('button', { name: 'Next page' }));
     expect(shown()).toEqual(['Question 11.', 'Question 12.']);
 
-    await chooseFilterOption(user, 'Status', 'Succeeded');
+    await chooseFilterOption(user, 'Status', 'Completed');
     expect(shown()).toEqual(rows.slice(0, 10).map((row) => row.prompt_text));
     await chooseFilterOption(user, 'Engine', /chatgpt/iu);
     expect(screen.getByText('No executions match your filters')).toBeVisible();

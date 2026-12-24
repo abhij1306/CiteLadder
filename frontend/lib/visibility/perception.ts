@@ -1,6 +1,8 @@
 import type { NetSentiment } from '@citeladder/contracts';
-import { PERCEPTION_MIN_CLASSIFIED, PERCEPTION_MIN_THEME_JUDGING } from '@/lib/config/visibility';
+import { SENTIMENT_MIN_CLASSIFIED } from '@citeladder/contracts/visibility';
+import { PERCEPTION_MIN_THEME_JUDGING } from '@/lib/config/visibility';
 import { availabilityLabel, percentText } from '@/lib/format';
+import { launchedAt, runDates } from '@/lib/visibility/run-dates';
 import type {
   PerceptionCoverage,
   PerceptionResponse,
@@ -14,7 +16,7 @@ export function formatNet(value: number | null): string | null {
 
 export function sentimentReading(
   sentiment: NetSentiment | null | undefined,
-  minimum = PERCEPTION_MIN_CLASSIFIED,
+  minimum = SENTIMENT_MIN_CLASSIFIED,
 ):
   | { kind: 'not_measured' }
   | { kind: 'no_mentions' }
@@ -63,7 +65,7 @@ function gated(text: string | null, basis: number, minimum: number): GatedReadin
 export function shareReading(
   share: number | null | undefined,
   basis: number,
-  minimum = PERCEPTION_MIN_CLASSIFIED,
+  minimum = SENTIMENT_MIN_CLASSIFIED,
 ): GatedReading {
   return gated(share == null ? null : percentText(share), basis, minimum);
 }
@@ -71,7 +73,7 @@ export function shareReading(
 function netReading(
   net: number | null | undefined,
   basis: number,
-  minimum = PERCEPTION_MIN_CLASSIFIED,
+  minimum = SENTIMENT_MIN_CLASSIFIED,
 ): GatedReading {
   return gated(formatNet(net ?? null), basis, minimum);
 }
@@ -79,7 +81,7 @@ function netReading(
 export function describesTooFew(data: Pick<PerceptionResponse, 'state' | 'reason' | 'coverage'>) {
   if (data.state === 'pending') return false;
   if (data.state === 'unavailable') return data.reason === 'not_assessable';
-  return data.coverage.classified < PERCEPTION_MIN_CLASSIFIED;
+  return data.coverage.classified < SENTIMENT_MIN_CLASSIFIED;
 }
 
 export function stateCopy(
@@ -131,7 +133,7 @@ export type SampleShare =
 export function sampleShare({
   count,
   basis,
-  minimum = PERCEPTION_MIN_CLASSIFIED,
+  minimum = SENTIMENT_MIN_CLASSIFIED,
 }: Readonly<{ count: number; basis: number; minimum?: number }>): SampleShare {
   if (basis <= 0) return { kind: 'empty' };
   const share = count / basis;
@@ -139,7 +141,7 @@ export function sampleShare({
   return {
     kind: 'value',
     share,
-    text: small ? `${count} / ${basis}` : percentText(share),
+    text: small ? `${count} of ${basis}` : percentText(share),
     count,
     basis,
     small,
@@ -238,20 +240,22 @@ export function filterDrivers<T extends Readonly<{ domain: string }>>(
 
 export function sentimentTrend(
   trend: PerceptionResponse['trend'],
-  formatDate: (iso: string) => Readonly<{ label: string; axisLabel?: string }>,
-  minimum = PERCEPTION_MIN_CLASSIFIED,
+  timeZone: string,
+  minimum = SENTIMENT_MIN_CLASSIFIED,
 ) {
+  const dates = runDates(trend, timeZone);
   return trend.map((point, index) => ({
-    ...formatDate(point.completed_at),
+    label: dates[index]?.dateLabel ?? '',
+    axisLabel: dates[index]?.label,
     value: meetsMinimum(point.score.classified, minimum) ? point.score.net_sentiment : null,
-    timestamp: Date.parse(point.completed_at),
+    timestamp: Date.parse(launchedAt(point)),
     breakBefore: index > 0 && !point.comparable,
   }));
 }
 
 export function breakdownRow(
   row: PerceptionResponse['topics'][number],
-  minimum = PERCEPTION_MIN_CLASSIFIED,
+  minimum = SENTIMENT_MIN_CLASSIFIED,
 ) {
   const { score, coverage } = row;
   const share = (count: number) => sampleShare({ count, basis: score.classified, minimum });

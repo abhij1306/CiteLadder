@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { getBootstrapReadTimeoutMs } from '@/lib/config/operational';
 import { apiClient, type ApiRequestOptions } from './client';
+import { expecting, scoped } from './request';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
 import { projectSchema, projectSummarySchema } from '@citeladder/contracts/project';
@@ -10,59 +11,53 @@ import type {
   ProjectCreateRequest,
   ProjectUpdateRequest,
 } from '@citeladder/contracts/project-requests';
-import { strictValidate } from '@citeladder/contracts/validation';
 import { projectMarketSchema, type ProjectMarketCreate } from '@citeladder/contracts/markets';
-import type { Project, ProjectSummary } from '@citeladder/contracts';
 import { afterMutation } from './mutation-callbacks';
 
 const projectSummaryListSchema = z.array(projectSummarySchema);
 const projectMarketListSchema = z.array(projectMarketSchema);
 
 export const projectsApi = {
-  listProjects: async (options?: ApiRequestOptions) => {
-    const res = await apiClient.get<ProjectSummary[]>('/projects', options);
-    return strictValidate(projectSummaryListSchema, res, 'projects.listProjects');
-  },
-  getProject: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<Project>(`/projects/${projectId}`, options);
-    return strictValidate(projectSchema, res, 'projects.getProject');
-  },
+  listProjects: async (options?: ApiRequestOptions) =>
+    expecting(projectSummaryListSchema, 'projects.listProjects').get('/projects', options),
+  getProject: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(projectSchema, 'projects.getProject').get(`/projects/${projectId}`, options),
   downloadOverviewReport: (projectId: string, options?: ApiRequestOptions) =>
     apiClient.getBlob(`/projects/${projectId}/overview/report.pdf`, options),
-  createProject: async (input: ProjectCreateRequest, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<Project>('/projects', input, options);
-    return strictValidate(projectSchema, res, 'projects.createProject');
-  },
+  createProject: async (input: ProjectCreateRequest, options?: ApiRequestOptions) =>
+    expecting(projectSchema, 'projects.createProject').post('/projects', input, options),
   updateProject: async (
     projectId: string,
     input: ProjectUpdateRequest,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.patch<Project>(`/projects/${projectId}`, input, options);
-    return strictValidate(projectSchema, res, 'projects.updateProject');
-  },
+  ) =>
+    expecting(projectSchema, 'projects.updateProject').patch(
+      `/projects/${projectId}`,
+      input,
+      options,
+    ),
   deleteProject: (projectId: string, options?: ApiRequestOptions) =>
     apiClient.delete<void>(`/projects/${projectId}`, options),
-  listMarkets: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get(`/projects/${projectId}/markets`, options);
-    return strictValidate(projectMarketListSchema, res, 'projects.listMarkets');
-  },
-  addMarket: async (projectId: string, input: ProjectMarketCreate, options?: ApiRequestOptions) => {
-    const res = await apiClient.post(`/projects/${projectId}/markets`, input, options);
-    return strictValidate(projectMarketListSchema, res, 'projects.addMarket');
-  },
+  listMarkets: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(projectMarketListSchema, 'projects.listMarkets').get(
+      `/projects/${projectId}/markets`,
+      options,
+    ),
+  addMarket: async (projectId: string, input: ProjectMarketCreate, options?: ApiRequestOptions) =>
+    expecting(projectMarketListSchema, 'projects.addMarket').post(
+      `/projects/${projectId}/markets`,
+      input,
+      options,
+    ),
   deleteMarket: (projectId: string, marketId: string, options?: ApiRequestOptions) =>
     apiClient.delete<void>(`/projects/${projectId}/markets/${marketId}`, options),
-  refreshProjectLogos: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<Project>(`/projects/${projectId}/logos/refresh`, {}, options);
-    return strictValidate(projectSchema, res, 'projects.refreshProjectLogos');
-  },
+  refreshProjectLogos: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(projectSchema, 'projects.refreshProjectLogos').post(
+      `/projects/${projectId}/logos/refresh`,
+      {},
+      options,
+    ),
 };
-
-const scoped = (scope: ProjectScope, signal?: AbortSignal) => ({
-  signal,
-  workspaceId: scope.workspaceId,
-});
 
 export const projectQueries = {
   markets: (scope: ProjectScope) =>

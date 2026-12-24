@@ -32,11 +32,14 @@ import { listTopics } from '../prompts/topics.ts';
 import {
   changeKind,
   countOf,
+  given,
   MEMBER_WRITE,
+  nowAfter,
   PERMANENT,
   plural,
   ROW_COUNT,
   rowsOf,
+  words,
   type PreviewContext,
 } from './kind.ts';
 import { promptSetName, promptsUnder } from './prompt-kinds.ts';
@@ -82,6 +85,57 @@ function cohortLabel(request: GenerationInput) {
   return request.distribution ? 'mixed' : request.cohort;
 }
 
+const percent = (share: number) => `${Number((share * 100).toFixed(4))}%`;
+
+async function seedTexts({ db, workspaceId, projectId }: PreviewContext, ids: readonly string[]) {
+  if (!ids.length) return [];
+  const [performance, research] = await Promise.all([
+    db
+      .selectFrom('query_evidence_rows')
+      .select(['id', 'normalized_query as query'])
+      .where('workspace_id', '=', workspaceId)
+      .where('project_id', '=', projectId)
+      .where('id', 'in', ids)
+      .execute(),
+    db
+      .selectFrom('search_intelligence_rows')
+      .select(['id', 'keyword as query'])
+      .where('workspace_id', '=', workspaceId)
+      .where('project_id', '=', projectId)
+      .where('id', 'in', ids)
+      .execute(),
+  ]);
+  const found = new Map([...performance, ...research].map((row) => [row.id, row.query]));
+  return ids.map((id) => found.get(id) ?? 'A search query that is no longer available');
+}
+
+async function steeringRows(context: PreviewContext, request: GenerationInput) {
+  const { distribution } = request;
+  const mix = distribution?.intent_mix;
+  return [
+    ...given('Instructions', request.run_context),
+    ...(distribution
+      ? [
+          {
+            label: 'Mix',
+            value: `${percent(distribution.branded_share)} branded, ${percent(distribution.comparison_share)} comparison`,
+          },
+          ...given('Personas', distribution.personas),
+        ]
+      : []),
+    ...(mix
+      ? [
+          {
+            label: 'Intent weights',
+            value: `informational ${mix.informational}, commercial ${mix.commercial}, transactional ${mix.transactional}`,
+          },
+        ]
+      : []),
+    ...given('Based on', request.seed_source && words(request.seed_source)),
+    ...rowsOf('Search query', await seedTexts(context, request.seed_query_ids)),
+  ];
+}
+
 export const promptSetKinds = {
   create_prompt_set: changeKind({
     permission: MEMBER_WRITE,
@@ -116,12 +170,16 @@ export const promptSetKinds = {
       return { summary: `The prompt set is now "${set.name}".` };
     },
     async preview(context, payload) {
+      const set = await projectSet(context, payload.prompt_set_id);
       return {
         title: 'Update a prompt set',
         rows: [
-          { label: 'Now', value: await promptSetName(context, payload.prompt_set_id) },
-          ...rowsOf('Name', payload.name ? [payload.name] : []),
-          ...rowsOf('Description', payload.description ? [payload.description] : []),
+          { label: 'Prompt set', value: set.name },
+          ...(['name', 'description'] as const).flatMap((field) =>
+            payload[field] == null
+              ? []
+              : nowAfter(field, { now: set[field], after: payload[field] }),
+          ),
         ],
         spend: null,
         opens: null,
@@ -216,6 +274,7 @@ export const promptSetKinds = {
       return {
         title: `Review ${plural(ids.length, 'suggested prompt')}`,
         rows: [
+          { label: 'Prompt set', value: await promptSetName(context, payload.prompt_set_id) },
           ...rowsOf('Track', texts(payload.accept_ids)),
           ...rowsOf('Reject', texts(payload.reject_ids)),
         ],
@@ -227,7 +286,7 @@ export const promptSetKinds = {
   generate_prompts: changeKind({
     permission: PROMPTS_RUN,
     purpose:
-      'have CiteLadder suggest new prompts for a prompt set; mode brand suggests prompts that ask about the brand directly. Spends AI credits when confirmed, and the suggestions wait for review',
+      'have CiteLadder suggest new prompts for a prompt set; mode brand suggests prompts that ask about the brand directly. Spends AI credits when confirmed, except for a project that tracks no prompts yet, and the suggestions wait for review',
     payload: z.strictObject({ prompt_set_id: z.uuid(), request: generationInput }),
     async live(trx, _config, actor, change, payload) {
       await scopedPromptSet(trx, actor.workspaceId, payload.prompt_set_id, change.projectId);
@@ -277,6 +336,7 @@ export const promptSetKinds = {
           ...(named.length
             ? rowsOf('Topic', named)
             : [{ label: 'Topics', value: `All ${plural(topics.length, 'topic')}` }]),
+          ...(await steeringRows(context, request)),
         ],
         spend: `Up to ${plural(draftCallLimit(request) + policy.prompts.generation.map_calls, 'model call')} on your own model key`,
         opens: { label: 'Open Prompts', path: '/prompts' },

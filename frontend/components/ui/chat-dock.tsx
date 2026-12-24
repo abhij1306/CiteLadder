@@ -135,7 +135,12 @@ export function ComposerFrame({
           {field}
           <div className="min-h-control-md flex flex-wrap items-center gap-2">
             <div className="flex min-w-0 items-center gap-1">{tools}</div>
-            <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+            <div
+              className={cn(
+                'ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1',
+                settings && 'phone:basis-full',
+              )}
+            >
               {settings}
               {submit}
             </div>

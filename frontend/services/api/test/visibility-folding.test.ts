@@ -9,6 +9,7 @@ function source(metrics: Record<string, unknown>, completed: number): TrendSourc
   return {
     snapshotId: crypto.randomUUID(),
     auditId: crypto.randomUUID(),
+    createdAt: '2026-03-02T08:45:00.000000',
     completedAt: '2026-03-02T09:00:00.000000',
     logicalEngine: null,
     transportModel: 'model-a',
@@ -72,6 +73,7 @@ describe('foldBucket', () => {
     const unrecorded = source({ brand_mention_rate: 0 }, 4);
 
     const point = foldBucket('2026-03-02T00:00:00.000000', [recorded, unrecorded]);
+    expect(point.created_at).toBeNull();
 
     expect(point.visibility_rate).toBe(0.5);
     expect(point.owned_citation_rate).toBe(0.5);

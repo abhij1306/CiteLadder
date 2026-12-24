@@ -5,7 +5,7 @@ import { Inline } from '@/components/ui/layout';
 import { ClampText } from '@/components/ui/clamp-text';
 import { TableCell, TableRow, YouTag } from '@/components/ui/table';
 import { BrandMark } from '@/components/ui/brand-mark';
-import { CellMeter } from '@/components/ui/meter';
+import { MeterFigure } from '@/components/ui/meter';
 import { Absence } from '@/components/ui/absence';
 import type { RankingRow } from '@citeladder/contracts';
 import { Users } from '@/lib/icons';
@@ -35,6 +35,9 @@ export function RankingRowsTable({
 }>) {
   const navigate = useNavigate();
   const ordered = orderByVisibility(rows);
+  const rates = ordered.flatMap((row) =>
+    row.mention_rate == null ? [] : [percentText(row.mention_rate)],
+  );
   const anyPosition = ordered.some((row) => row.avg_position != null);
   const anySentiment = ordered.some((row) => row.sentiment != null);
   return (
@@ -83,7 +86,7 @@ export function RankingRowsTable({
               </Inline>
             </TableCell>
             <TableCell numeric>
-              <VisibilityValue row={row} />
+              <VisibilityValue row={row} rates={rates} />
             </TableCell>
             <TableCell numeric>{formatRate(row.share_of_voice)}</TableCell>
             {anyPosition ? (
@@ -107,20 +110,17 @@ export function RankingRowsTable({
   );
 }
 
-function VisibilityValue({ row }: Readonly<{ row: RankingRow }>) {
+function VisibilityValue({ row, rates }: Readonly<{ row: RankingRow; rates: readonly string[] }>) {
   if (row.mention_rate == null) return <Absence />;
-  const value = percentText(row.mention_rate);
   return (
-    <Inline as="span" justify="end">
-      <CellMeter
-        label={`${row.name} visibility`}
-        value={row.mention_rate}
-        max={1}
-        valueText={value}
-        tone="accent"
-      />
-      <ClampText box="figure">{value}</ClampText>
-    </Inline>
+    <MeterFigure
+      label={`${row.name} visibility`}
+      value={row.mention_rate}
+      max={1}
+      figure={percentText(row.mention_rate)}
+      figures={rates}
+      tone="accent"
+    />
   );
 }
 

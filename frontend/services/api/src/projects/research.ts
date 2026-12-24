@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { isOwnDatabaseFault } from '../db/errors.ts';
+import { writtenNames } from '../analysis/aliases.ts';
 import { domainMatches } from '../analysis/domains.ts';
 import { policy } from '../config.ts';
 import { createModelGateway, gatewaySettings, type ModelGateway } from '../models/gateway.ts';
@@ -174,6 +176,7 @@ async function generateIdentity({
   } catch (error) {
     signal.throwIfAborted();
     logModelFailure('identity', error, started);
+    if (isOwnDatabaseFault(error)) throw error;
     // A gateway refusal answers the same on every attempt; a model failure may not.
     throw new ResearchFailure(cfg.error_brand_identity_unavailable, !(error instanceof ApiError));
   } finally {
@@ -495,6 +498,10 @@ export async function researchBrand(
       profile,
       competitors,
       offerings: firstParty.offerings,
+      brand_names: writtenNames(
+        input.brand_name,
+        firstParty.pages.flatMap((page) => page.names),
+      ),
       model_calls: modelCalls,
       themes: researchThemes(
         identity ? { themes: themesOutcome.value } : null,

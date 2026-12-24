@@ -37,6 +37,7 @@ function dashboard(scoreSummary: SiteScoreSummary | null): SiteHealthDashboard {
     snapshot_id: null,
     quota: { used: 4, limit: 50 },
     root_errors: [],
+    last_result: null,
   };
 }
 

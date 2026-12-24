@@ -8,12 +8,14 @@ import { promptTextHash } from '../prompts/normalization.ts';
 import { scoringConfig } from './scoring.ts';
 import { promptTrend, type Aggregate, type AggregateExecution } from './aggregate.ts';
 import { frozenComparisonKey } from './comparison.ts';
+import { enginesOf, unresolvedEngines } from './unresolved-sources.ts';
 import { storedFirstNamed } from './win-rate.ts';
 import { persistObservedCompetitors } from './observed-competitors.ts';
 import { persistFanoutTerms } from './fanout-terms.ts';
 import { persistSegmentMetrics, runAggregate, type ScopedTask } from './run-metrics.ts';
 import { compareText } from '../text-order.ts';
 import { persistSourceAggregates } from '../visibility/source-aggregates.ts';
+import { runConfigurations } from '../visibility/run-configurations.ts';
 
 type DeriveAnswer = (
   db: Database,
@@ -128,11 +130,13 @@ export async function deriveRunMetrics(
   });
   const config = scoringConfig(audit.configuration),
     engines = [...new Set(tasks.map((t) => t.logical_engine))].sort(compareText);
+  const unresolved = enginesOf(await unresolvedEngines(trx, { workspaceId }, [auditId]), auditId);
   const { metrics, visibility, organic, comparison, diagnostic } = runAggregate({
     rows,
     tasks,
     config,
     engines,
+    unresolved,
   });
   const versions = policy.audits.analysis;
   const ownedCitationIds = citations.filter((c) => c.is_owned).map((c) => c.id);
@@ -167,6 +171,7 @@ export async function deriveRunMetrics(
     analyses,
     config,
     engines,
+    unresolved,
     at,
   });
   await persistPromptMetrics(
@@ -203,7 +208,6 @@ async function persistPromptMetrics(
         .selectFrom('prompt_metric_snapshots as p')
         .innerJoin('audits as a', 'a.id', 'p.audit_id')
         .selectAll('p')
-        .select('a.configuration as configuration')
         .where('p.workspace_id', '=', audit.workspace_id)
         .where('a.workspace_id', '=', audit.workspace_id)
         .where('p.project_id', '=', audit.project_id)
@@ -228,6 +232,11 @@ async function persistPromptMetrics(
         .limit(rules.prompt_decline_history_candidate_limit * prepared.length)
         .execute()
     : [];
+  const settings = await runConfigurations(db, {
+    workspaceId: audit.workspace_id,
+    projectId: audit.project_id,
+    auditIds: histories.map((row) => row.audit_id),
+  });
   const metrics = prepared.map(({ row, prompt }) => {
     const identity = promptTextHash(prompt.text);
     const previous = histories
@@ -236,7 +245,7 @@ async function persistPromptMetrics(
           p.prompt_identity === identity &&
           p.cohort === prompt.cohort &&
           context !== null &&
-          frozenComparisonKey(p.configuration, null, false) === context &&
+          frozenComparisonKey(settings.get(p.audit_id), null, false) === context &&
           Object.keys(row.per_engine_scores).filter((e) =>
             Object.hasOwn(numberRecord(p.per_engine_scores), e),
           ).length >= rules.prompt_decline_min_engines,

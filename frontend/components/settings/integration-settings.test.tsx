@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import {
@@ -30,6 +30,7 @@ const CONN_GSC = '33333333-3333-4333-8333-333333333333';
 const CONN_GA4 = '44444444-4444-4444-8444-444444444444';
 const CONN_BING = '66666666-6666-4666-8666-666666666666';
 const SYNC = '77777777-7777-4777-8777-777777777777';
+const LATER_SYNC = '12121212-1212-4212-8212-121212121212';
 const MAPPING_ID = '99999999-9999-4999-8999-999999999999';
 
 const activeProject = makeProject({
@@ -283,6 +284,7 @@ describe('IntegrationSettings — crawl-log sources', () => {
     stall_reason: null,
     stalled_at: null,
     token_prefix: 'clw_abcdefgh',
+    token_holder_left: false,
     connection: 'connected',
     last_accepted_batch: '2026-07-22T00:00:00Z',
     last_processed_at: '2026-07-22T00:05:00Z',
@@ -307,7 +309,12 @@ describe('IntegrationSettings — crawl-log sources', () => {
             catalog_version: '2',
           },
           items: [
-            crawlSource({}),
+            crawlSource({ token_holder_left: true }),
+            crawlSource({
+              id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+              host: 'shop.example.com',
+              token_holder_left: undefined,
+            }),
             crawlSource({
               id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
               host: 'old.example.com',
@@ -323,8 +330,13 @@ describe('IntegrationSettings — crawl-log sources', () => {
 
     const connected = await screen.findByRole('region', { name: 'Connected' });
     const rows = within(connected).getAllByTestId(/^crawl-source-row-/);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toHaveTextContent('www.example.comCloudflare LogpushConnected');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent(
+      'www.example.comCloudflare LogpushRotate token: the person who created it lost accessConnected',
+    );
+    expect(rows[1]).toHaveTextContent(
+      'shop.example.comCloudflare LogpushUnknown whether the person who created the token still has accessConnected',
+    );
     expect(within(connected).queryByText('old.example.com')).toBeNull();
     expect(screen.getByTestId('available-row-crawl-logs')).toHaveTextContent('Crawl logs');
     expect(screen.getByRole('button', { name: 'Connect crawl logs' })).toBeEnabled();
@@ -374,6 +386,77 @@ describe('IntegrationSettings — BigCommerce', () => {
     expect(row).toHaveTextContent('Acme Storeabc123ConnectedNever');
     expect(row).not.toHaveTextContent('secret-token');
     expect(screen.getByRole('heading', { name: 'Connected (2)' })).toBeInTheDocument();
+  });
+
+  it('clears a refused test once the store is reconnected', async () => {
+    const ue = userEvent.setup();
+    const store = connection({
+      id: CONN_BING,
+      grant_id: GRANT_MS,
+      provider: 'bigcommerce',
+      label: 'Acme Store',
+      account_ref: 'abc123',
+      granted_scopes: [],
+    });
+    mswServer.use(
+      http.get('/api/v1/integrations', () => HttpResponse.json([store])),
+      http.post(`/api/v1/integrations/${CONN_BING}/test`, () => {
+        return HttpResponse.json({
+          connection_id: CONN_BING,
+          status: 'failed',
+          error_code: 'grant_auth_failed',
+          detail: 'BigCommerce refused the API token',
+          tested_at: '2026-12-01T00:00:00Z',
+        });
+      }),
+      http.post('/api/v1/integrations/bigcommerce', () =>
+        HttpResponse.json(store, { status: 201 }),
+      ),
+    );
+    renderSettings();
+    await ue.click(await screen.findByRole('button', { name: 'Acme Store actions' }));
+    await ue.click(screen.getByRole('menuitem', { name: 'Test' }));
+    await ue.click(await screen.findByRole('button', { name: 'Reconnect Acme Store' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reconnect Acme Store' });
+    await ue.type(within(dialog).getByLabelText('Access token'), 'new-token');
+    await ue.click(within(dialog).getByRole('button', { name: 'Reconnect' }));
+    const row = await screen.findByTestId('connection-row-bigcommerce');
+    await waitFor(() => expect(row).toHaveTextContent('Acme Storeabc123Connected'));
+    expect(row).not.toHaveTextContent('BigCommerce refused the API token');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Acme Store actions' })).toHaveFocus(),
+    );
+  });
+
+  it('keeps the keyboard in the row when a store that lost its access is reconnected', async () => {
+    const ue = userEvent.setup();
+    const store = (grant_status: string) =>
+      connection({
+        id: CONN_BING,
+        grant_id: GRANT_MS,
+        provider: 'bigcommerce',
+        label: 'Acme Store',
+        account_ref: 'abc123',
+        granted_scopes: [],
+        grant_status,
+      });
+    let listed = store('needs_reauth');
+    mswServer.use(
+      http.get('/api/v1/integrations', () => HttpResponse.json([listed])),
+      http.post('/api/v1/integrations/bigcommerce', () => {
+        listed = store('connected');
+        return HttpResponse.json(listed, { status: 201 });
+      }),
+    );
+    renderSettings();
+    await ue.click(await screen.findByRole('button', { name: 'Reconnect Acme Store' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reconnect Acme Store' });
+    await ue.type(within(dialog).getByLabelText('Access token'), 'new-token');
+    await ue.click(within(dialog).getByRole('button', { name: 'Reconnect' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Acme Store actions' })).toHaveFocus(),
+    );
+    expect(screen.queryByRole('button', { name: 'Reconnect Acme Store' })).toBeNull();
   });
 
   it('tells a Member to ask an admin instead of offering the token form', async () => {
@@ -475,6 +558,123 @@ describe('IntegrationSettings — disconnect and remove', () => {
   });
 });
 
+function mockMerchantCenter(mapping: () => Record<string, unknown>) {
+  const id = CONN_GA4;
+  mockList([connection({ id, provider: 'merchant_center', account_ref: '424242' })]);
+  mswServer.use(
+    http.get(`/api/v1/integrations/${id}/mappings`, () =>
+      HttpResponse.json([
+        {
+          id: MAPPING_ID,
+          workspace_id: WS,
+          connection_id: id,
+          provider: 'merchant_center',
+          property_ref: '424242',
+          project_id: activeProject.id,
+          status: 'active',
+          created_at: '2026-07-20T00:00:00Z',
+          updated_at: '2026-07-20T00:00:00Z',
+          ...mapping(),
+        },
+      ]),
+    ),
+  );
+  return id;
+}
+
+describe('IntegrationSettings — partial catalog', () => {
+  it.each([
+    [
+      { partial_catalog: { products_read: 9500 } },
+      'Partial: 9,500 products read, catalog limit reached',
+    ],
+    [
+      { catalog_full: { products_not_added: 1200 } },
+      'Partial: 1,200 products not added, the catalog is full',
+    ],
+    [
+      { partial_catalog: { products_read: 9500 }, catalog_full: { products_not_added: 1 } },
+      'Partial: 9,500 products read, catalog limit reached; 1 product not added, the catalog is full',
+    ],
+    [{ partial_catalog: null, catalog_full: null }, null],
+  ])('says what of the Merchant Center catalog is missing: %j', async (mapping, note) => {
+    mockMerchantCenter(() => mapping);
+    renderSettings();
+    const row = within(await screen.findByTestId('connection-row-merchant_center'));
+    expect(await row.findByText('424242')).toBeInTheDocument();
+    expect(row.queryByText(/^Partial/)?.textContent ?? null).toBe(note);
+  });
+});
+
+describe('IntegrationSettings — a sync this page did not start', () => {
+  function serveRun(first: string) {
+    const run = { status: first, error_detail: '' };
+    const reads = { mappings: 0 };
+    const id = mockMerchantCenter(() => {
+      reads.mappings += 1;
+      return { latest_sync: { id: SYNC, status: run.status } };
+    });
+    mswServer.use(
+      http.get(`/api/v1/integrations/${id}/syncs/${SYNC}`, () =>
+        HttpResponse.json(syncRun({ ...run, connection_id: id, row_count: 12 })),
+      ),
+    );
+    const { queryClient } = renderSettings();
+    const move = async (status: string, error_detail = '') => {
+      Object.assign(run, { status, error_detail });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.integrations.sync(WS, id, SYNC) });
+    };
+    return { move, reads };
+  }
+  const merchantRow = async () =>
+    within(await screen.findByTestId('connection-row-merchant_center'));
+
+  it.each([
+    ['succeeded', '', /12 rows imported/],
+    ['failed', 'The account could not be read', /The account could not be read/],
+  ])('follows it from queued until it %s, then refreshes', async (end, detail, text) => {
+    const { move, reads } = serveRun('queued');
+    const row = await merchantRow();
+    expect(await row.findByText('Queued')).toBeInTheDocument();
+    await move('running');
+    expect(await row.findByText('Running')).toBeInTheDocument();
+    expect(reads.mappings).toBe(1);
+    await move(end, detail);
+    expect(await row.findByText(text)).toBeInTheDocument();
+    await waitFor(() => expect(reads.mappings).toBe(2));
+    expect(row.getByText(text)).toBeInTheDocument();
+  });
+
+  it('drops the sync it followed once a later one has ended', async () => {
+    const run = { id: SYNC, status: 'running' };
+    const id = mockMerchantCenter(() => ({ latest_sync: { ...run } }));
+    mswServer.use(
+      http.get(`/api/v1/integrations/${id}/syncs/:run`, () =>
+        HttpResponse.json(syncRun({ ...run, connection_id: id, row_count: 12 })),
+      ),
+    );
+    const { queryClient } = renderSettings();
+    const row = await merchantRow();
+    expect(await row.findByText('Running')).toBeInTheDocument();
+    run.status = 'succeeded';
+    await queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all });
+    expect(await row.findByText(/12 rows imported/)).toBeInTheDocument();
+    run.id = LATER_SYNC;
+    await queryClient.invalidateQueries({ queryKey: queryKeys.integrations.mappings(WS, id) });
+    expect(await row.findByText('Connected')).toBeInTheDocument();
+  });
+
+  it('shows the failure of the last sync, but not its success, when the page opens later', async () => {
+    serveRun('failed');
+    expect(await (await merchantRow()).findByText('Failed')).toBeInTheDocument();
+    cleanup();
+    serveRun('succeeded');
+    const row = await merchantRow();
+    expect(await row.findByText('424242')).toBeInTheDocument();
+    expect(row.getByText('Connected')).toBeInTheDocument();
+  });
+});
+
 describe('IntegrationSettings — sync polling', () => {
   beforeEach(() => {
     search = '';
@@ -546,7 +746,7 @@ describe('IntegrationSettings — sync polling', () => {
     await queryClient.invalidateQueries({
       queryKey: queryKeys.integrations.sync(WS, CONN_GSC, SYNC),
     });
-    expect(await within(row).findByText('Succeeded')).toBeInTheDocument();
+    expect(await within(row).findByText('Completed')).toBeInTheDocument();
     expect(within(row).getByText('2,148 rows imported · window Jul 16–Jul 22')).toBeInTheDocument();
     await waitFor(() => expect(listCalls).toBeGreaterThan(1));
     expect(await syncDisabled()).toBe(false);

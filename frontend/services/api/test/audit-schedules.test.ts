@@ -13,6 +13,7 @@ import {
   readSchedule,
   updateSchedule,
 } from '../src/audits/schedules.ts';
+import { policy } from '../src/config.ts';
 import { promptSet } from './prompt-fixtures.ts';
 import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
 import { VisibilityFixtures } from './visibility-fixtures.ts';
@@ -65,6 +66,23 @@ describe('audit schedule management', () => {
     await expect(readSchedule(db, a.scope, pinned.id)).rejects.toMatchObject({ status: 404 });
   });
 
+  it('holds the workspace schedule limit when creates race, leaving other workspaces room', async () => {
+    const [a, b] = [await seed(), await seed()];
+    const configured = policy.audit_schedules.max_per_workspace;
+    policy.audit_schedules.max_per_workspace = 2;
+    try {
+      const results = await Promise.allSettled(
+        Array.from({ length: 5 }, () => createSchedule(db, a.scope, input(a.setId))),
+      );
+      expect(
+        results.flatMap((result) => (result.status === 'rejected' ? [result.reason.status] : [])),
+      ).toEqual([409, 409, 409]);
+      expect(await listSchedules(db, a.scope)).toHaveLength(2);
+      expect(await createSchedule(db, b.scope, input(b.setId))).toMatchObject({ enabled: true });
+    } finally {
+      policy.audit_schedules.max_per_workspace = configured;
+    }
+  });
   it('prevents cross-workspace and cross-project reads, patches, deletes, and prompt-set binding', async () => {
     const a = await seed();
     const b = await seed();

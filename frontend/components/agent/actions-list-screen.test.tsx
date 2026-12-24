@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vite-plus/
 import { actionItem, actionsPage } from '@/test/fixtures/actions';
 import { makeProject } from '@/test/fixtures/project';
 import { mswServer } from '@/test/msw-server';
-import { renderWithProviders } from '@/test/render';
+import { renderWithProviders, selectionAs, type TestRole } from '@/test/render';
 import { ToastProvider } from '@/components/ui/toast';
 
 import { ActionsScreen } from './actions-list-screen';
@@ -124,7 +124,7 @@ beforeAll(() => mswServer.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => mswServer.resetHandlers());
 afterAll(() => mswServer.close());
 
-function renderActions(path = '/actions') {
+function renderActions(path = '/actions', role: TestRole = 'owner') {
   window.history.replaceState(null, '', path);
   return renderWithProviders(
     <ToastProvider>
@@ -133,7 +133,7 @@ function renderActions(path = '/actions') {
         <Route path="/actions/:actionId" element={<p>Action detail</p>} />
       </Routes>
     </ToastProvider>,
-    { initialEntries: [path], projectSelection: selection },
+    { initialEntries: [path], projectSelection: { ...selection, ...selectionAs(role) } },
   );
 }
 
@@ -191,6 +191,17 @@ describe('Actions', () => {
     ]);
   });
 
+  it('lets a viewer read and open Actions but not create, select or accept them', async () => {
+    serve();
+    renderActions('/actions', 'viewer');
+
+    const table = await screen.findByRole('table', { name: '12 actions' });
+    expect(rowTitles('12 actions')).toHaveLength(10);
+    expect(within(table).getAllByRole('columnheader')[0]).toHaveTextContent('Action');
+    expect(screen.queryAllByRole('checkbox')).toEqual([]);
+    expect(screen.queryByRole('button', { name: /^(Accept|Create action)/u })).toBeNull();
+  });
+
   it('draws one empty state with Create action under the filters for a project that never had an action', async () => {
     serve();
     mswServer.use(
@@ -228,7 +239,9 @@ describe('Actions', () => {
     await screen.findByRole('table', { name: '12 actions' });
     await user.click(screen.getByRole('button', { name: 'Accept 14 actions' }));
     await screen.findByText('2 actions moved to In progress');
-    await user.click(screen.getByRole('button', { name: 'Accept remaining' }));
+    const remaining = screen.getByRole('button', { name: 'Accept remaining' });
+    await waitFor(() => expect(getComputedStyle(remaining).pointerEvents).not.toBe('none'));
+    await user.click(remaining);
     const last = (await screen.findByText('1 action moved to In progress')).closest('li');
     if (!last) throw new Error('The second toast has no item');
     expect(within(last).queryByRole('button', { name: 'Accept remaining' })).toBeNull();

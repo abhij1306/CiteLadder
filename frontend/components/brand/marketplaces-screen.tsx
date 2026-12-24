@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useQuery } from '@tanstack/react-query';
 
 import { ReportPage } from '@/components/templates/report-page';
@@ -38,7 +39,11 @@ function RankTable({ data }: Readonly<{ data: CommerceMarketplaces }>) {
     <DataTable
       paging={{ noun: 'queries' }}
       title="Rank by query"
-      description="Best rank of your products in AI answers · — means not named"
+      description={
+        data.merchants.length
+          ? 'Best rank of your products in AI answers · — means not named'
+          : 'No tracked retailer named'
+      }
       columns={[
         { key: 'query', label: 'Query', kind: 'identity' },
         { key: 'topic', label: 'Topic', kind: 'text', width: 'name' },
@@ -84,7 +89,7 @@ function ShelfShare({ overview }: Readonly<{ overview: CommerceShoppingOverview 
     .sort((a, b) => b.share - a.share);
   return (
     <TitledSection
-      title="Shelf share by brand"
+      title="Share of shelf by brand"
       description={`Product slots in AI answers, last ${overview.window_days} days`}
     >
       {brands.length ? (
@@ -95,7 +100,7 @@ function ShelfShare({ overview }: Readonly<{ overview: CommerceShoppingOverview 
               name={brand.brand}
               figure={formatPercent(brand.share)}
               value={brand.share * 100}
-              label={`${brand.brand} shelf share`}
+              label={`${brand.brand} share of shelf`}
               tone={brand.owned ? 'accent' : 'neutral'}
               wide
             />
@@ -129,12 +134,16 @@ function Figures({
         {
           key: 'top',
           label: `In top ${data.top_rank}`,
-          value: `${formatCount(data.prompts_in_top)} of ${formatCount(data.prompt_total)}`,
+          value: data.merchants.length ? (
+            `${formatCount(data.prompts_in_top)} of ${formatCount(data.prompt_total)}`
+          ) : (
+            <Absence state="none" label="No retailer named" />
+          ),
           sub: 'On at least one merchant',
         },
         {
           key: 'share',
-          label: 'Shelf share',
+          label: 'Share of shelf',
           value: share === null ? <Absence state="unavailable" /> : formatPercent(share),
           sub: 'Product slots held, all merchants',
         },
@@ -144,7 +153,7 @@ function Figures({
           value: data.merchants.length ? (
             `${formatCount(unlisted)} of ${formatCount(data.merchants.length)}`
           ) : (
-            <Absence state="none" />
+            <Absence state="none" label="No retailer named" />
           ),
           sub: 'Merchants with none of your products named',
         },
@@ -164,22 +173,29 @@ export function MarketplacesScreen() {
   const body = () => {
     const data = marketplaces.data;
     const shelf = overview.data;
-    if (data?.window_days === days && shelf?.window_days === days) {
+    const failed = marketplaces.isError ? marketplaces : overview;
+    const stale = <StaleNotice read={failed} subject="marketplaces" />;
+    const readable = !isUnread(marketplaces) && !isUnread(overview);
+    if (readable && data?.window_days === days && shelf?.window_days === days) {
       if (data.executions === 0)
         return (
-          <StateBlock
-            kind="empty"
-            icon={ShoppingBag}
-            heading={`No shopping answers in the last ${data.window_days} days`}
-            action={
-              <Button asChild>
-                <ProjectLink href="/products">Open Products</ProjectLink>
-              </Button>
-            }
-          />
+          <>
+            {stale}
+            <StateBlock
+              kind="empty"
+              icon={ShoppingBag}
+              heading={`No shopping answers in the last ${data.window_days} days`}
+              action={
+                <Button asChild>
+                  <ProjectLink href="/products">Open Products</ProjectLink>
+                </Button>
+              }
+            />
+          </>
         );
       return (
         <>
+          {stale}
           <Figures data={data} overview={shelf} />
           <RankTable data={data} />
           <ShelfShare overview={shelf} />
@@ -197,7 +213,7 @@ export function MarketplacesScreen() {
     return (
       <StateBlock
         kind="error"
-        {...readErrorProps(marketplaces.isError ? marketplaces : overview)}
+        {...readErrorProps(failed)}
         title="Couldn't load marketplaces"
         fallback="Marketplaces could not be loaded."
       />

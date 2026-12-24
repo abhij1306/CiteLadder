@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import * as card from '@citeladder/contracts/mcp-app';
 import { policy } from '../src/config.ts';
 import { afterAll, beforeEach, expect, it } from 'vitest';
 import { authorizedWorkspaceIds } from '../src/mcp/data.ts';
@@ -168,8 +169,11 @@ it('pins the Visibility review to canonical measures and source-to-answer eviden
       counts: canonical.counts,
     },
   });
+  expect(card.mcpVisibilityOverviewSchema.parse(rendered.evidence).owned_citation_rate).toBe(0);
   await fixtures.audit(tenant, { completedAt: new Date('2026-10-02T00:00:00Z') });
   const sources = await read('render_visibility', { audit_id: auditId, view: 'sources' });
+  const [cited] = card.mcpVisibilitySourcesSchema.parse(sources.evidence).items;
+  expect(cited?.key).toBe('publisher.example');
   expect(sources).toMatchObject({
     selection: { audit_id: auditId },
     evidence: {

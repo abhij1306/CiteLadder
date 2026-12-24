@@ -16,7 +16,7 @@ import { Stack } from '@/components/ui/layout';
 import type { ScrollRegionProps } from '@/components/ui/scroll-edges';
 import { Tag } from '@/components/ui/tag';
 import { isTextCut, Tooltip } from '@/components/ui/tooltip';
-import { TEXT_TONE_CLASS, textRoleClass, type StatusTextTone } from '@/components/ui/text-role';
+import { textRoleClass } from '@/components/ui/text-role';
 import { Text } from '@/components/ui/typography';
 import { useDisplayTimeZone } from '@/lib/display-timezone';
 import {
@@ -207,7 +207,7 @@ export function TableHead({
         desktopOnly && desktopOnlyClasses,
         className,
         stackOnPhone &&
-          'phone:whitespace-normal phone:[&>span]:flex-col phone:[&>span]:gap-1 phone:[&_.truncate]:whitespace-normal text-center',
+          'phone:py-1.5 phone:whitespace-normal phone:[&>span]:flex-col phone:[&>span]:gap-1 phone:[&_.truncate]:whitespace-normal text-center',
       )}
     >
       {children}
@@ -247,8 +247,6 @@ export function TableCell({
   desktopOnly,
   meta,
   nested,
-  tone,
-  tight = false,
   wrap,
   alignTop = false,
   ground = 'table',
@@ -259,9 +257,7 @@ export function TableCell({
     CellOptions & {
       children?: ReactNode | Absent;
       nested?: boolean | 2;
-      tone?: StatusTextTone;
       ground?: 'table' | 'well' | 'draft';
-      tight?: boolean;
       wrap?: 'nowrap' | 'normal';
       alignTop?: boolean;
       branch?: 'mid' | 'last';
@@ -275,8 +271,6 @@ export function TableCell({
         cellClasses({ numeric, desktopOnly, meta }),
         nested === true && 'ps-[calc(var(--spacing-cell-x)_+_var(--spacing-indent))] cell-indent',
         nested === 2 && 'ps-[calc(var(--spacing-cell-x)_+_var(--spacing-indent-2))] cell-indent-2',
-        tone && TEXT_TONE_CLASS[tone],
-        tight && 'py-1',
         wrap === 'nowrap' && 'whitespace-nowrap',
         wrap === 'normal' && 'whitespace-normal',
         alignTop && 'align-top',
@@ -395,18 +389,11 @@ export function TableSelectCell({
   );
 }
 
-export function TableRowHeader({
-  children,
-  className,
-}: Readonly<{ children: ReactNode; className?: string }>) {
+export function TableRowHeader({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <th
       scope="row"
-      className={cn(
-        textRoleClass('value'),
-        'px-cell-x py-cell-y text-left align-middle',
-        className,
-      )}
+      className={cn(textRoleClass('value'), 'px-cell-x py-cell-y text-left align-middle')}
     >
       {isPlainText(children) ? <ClampText rowTitle>{children}</ClampText> : children}
     </th>

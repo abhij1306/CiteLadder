@@ -67,7 +67,7 @@ export function toRunOptions(
     id: audit.id,
     status: audit.status,
     completedAt: audit.completed_at,
-    label: formatDisplayTimestamp(audit.completed_at ?? audit.created_at, timeZone),
+    label: formatDisplayTimestamp(audit.created_at, timeZone),
   }));
 }
 

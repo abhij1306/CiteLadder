@@ -5,6 +5,7 @@ import { siteHealth } from '../config/site-health.ts';
 import { rules } from '../analysis/opportunities/detectors.ts';
 import type { DetectorHit } from '../analysis/opportunities/evidence.ts';
 import { targetKey, type TargetRef } from '../analysis/opportunities/targets.ts';
+import { hiddenSource } from '../analysis/unresolved-sources.ts';
 import type { Database } from '../db/database.ts';
 import { WorkspaceScope } from '../db/workspace-scope.ts';
 import { record } from '../db/json.ts';
@@ -352,6 +353,7 @@ async function alternativeHits(
       .where('commerce_prompt_targets.target_kind', '=', 'category')
       .where('commerce_prompt_targets.target_id', '=', snapshot.target_id)
       .where('citations.classification', '=', 'third_party')
+      .where(({ not }) => not(hiddenSource('citations')))
       .orderBy('citations.analysis_id')
       .orderBy('citations.ordinal')
       .execute();

@@ -27,7 +27,7 @@ import { z } from 'zod';
 
 import { decideBuyerPrompt, decideCandidate } from '../commerce/decisions.ts';
 import { discoveryInput, enqueueDiscoveries } from '../commerce/discovery.ts';
-import { executeCompetitorDiscoveries } from '../commerce/interactive.ts';
+import { catalogTurn, executeCompetitorDiscoveries, importStore } from '../commerce/interactive.ts';
 import {
   buyerGenerateInput,
   buyerManualInput,
@@ -40,13 +40,9 @@ import {
   productLifecycleInput,
   setProductLifecycle,
 } from '../commerce/edits.ts';
+import { CATALOG_FILE_TOO_LARGE } from '../commerce/catalog-full.ts';
 import { stageImport } from '../commerce/import.ts';
-import {
-  catalogStoreSync,
-  applyCatalogImport,
-  stageBigCommerce,
-} from '../commerce/bigcommerce-sync.ts';
-import { fetchShopifyStore } from '../commerce/shopify-store.ts';
+import { catalogStoreSync, applyCatalogImport } from '../commerce/bigcommerce-sync.ts';
 import { marketplaces } from '../commerce/marketplaces.ts';
 import { shoppingOverview } from '../commerce/overview.ts';
 import { productDetail } from '../commerce/product-detail.ts';
@@ -61,6 +57,7 @@ import {
 import { policy } from '../config.ts';
 import { ApiError } from '../errors.ts';
 import { readBody } from '../http/body.ts';
+import { startHeaders, startOnce } from '../public-api/idempotency.ts';
 import {
   defineGetRoute,
   definePatchRoute,
@@ -83,7 +80,7 @@ const importBody = catalogImportRequestSchema.refine(
   (body) =>
     !('content' in body) ||
     Buffer.byteLength(body.content, 'utf8') <= policy.commerce.import_max_bytes,
-  { message: 'The file exceeds the byte limit', path: ['content'] },
+  { message: CATALOG_FILE_TOO_LARGE, path: ['content'] },
 );
 const applyBody = catalogImportApplyRequestSchema.refine(
   (body) => body.excluded_categories.length <= policy.commerce.import_max_rows,
@@ -110,7 +107,12 @@ export const commerceRoutes = [
     async handle({ c, db, config }, { path }) {
       const scope = projectScopeOf(c, path.project_id);
       const { task_ids } = await readBody(c, executeDiscoveriesBody);
-      return executeCompetitorDiscoveries(db, config, scope, task_ids);
+      return executeCompetitorDiscoveries(
+        db,
+        config,
+        { ...scope, userId: c.get('user').id },
+        task_ids,
+      );
     },
   }),
   definePostRoute({
@@ -119,14 +121,15 @@ export const commerceRoutes = [
     capability: 'run',
     status: 202,
     params: { path: projectPath, query: {} },
+    headers: startHeaders,
     body: discoveryInput,
     response: competitorDiscoverySchema,
     async handle({ c, db }, { path }) {
-      return enqueueDiscoveries(
-        db,
-        projectScopeOf(c, path.project_id),
-        await readBody(c, discoveryInput),
-      );
+      const scope = projectScopeOf(c, path.project_id);
+      const input = await readBody(c, discoveryInput);
+      const once = startOnce(db, c);
+      const ids = await once(async (trx) => (await enqueueDiscoveries(trx, scope, input)).task_ids);
+      return { task_ids: [...ids] };
     },
   }),
   definePostRoute({
@@ -195,20 +198,14 @@ export const commerceRoutes = [
     async handle({ c, db }, { path }) {
       const scope = projectScopeOf(c, path.project_id);
       const body = await readBody(c, importBody);
-      if (body.source === 'bigcommerce')
-        return stageBigCommerce(db, scope, { connectionId: body.connection_id });
-      if (body.source !== 'shopify')
-        return stageImport(db, scope, {
-          format: body.source,
-          content: body.content,
-          label: body.filename,
-        });
-      const store = await fetchShopifyStore(db, scope, body.store);
-      return stageImport(db, scope, {
-        format: 'shopify',
-        content: store.content,
-        label: store.host,
-      });
+      if (body.source === 'bigcommerce' || body.source === 'shopify')
+        return importStore(
+          db,
+          { ...scope, userId: c.get('user').id },
+          { request: body, closed: c.req.raw.signal },
+        );
+      const source = { format: body.source, content: body.content, label: body.filename };
+      return catalogTurn(scope, () => stageImport(db, scope, source));
     },
   }),
   definePostRoute({
@@ -221,10 +218,8 @@ export const commerceRoutes = [
     async handle({ c, db }, { path }) {
       const scope = projectScopeOf(c, path.project_id);
       const { excluded_categories } = await readBody(c, applyBody);
-      return applyCatalogImport(db, scope, {
-        importId: path.import_id,
-        excluded: excluded_categories,
-      });
+      const request = { importId: path.import_id, excluded: excluded_categories };
+      return catalogTurn(scope, () => applyCatalogImport(db, scope, request));
     },
   }),
   defineGetRoute({

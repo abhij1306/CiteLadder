@@ -1,6 +1,7 @@
 import { mutationOptions, queryOptions, type QueryClient } from '@tanstack/react-query';
 
-import { apiClient, type ApiRequestOptions } from './client';
+import { type ApiRequestOptions } from './client';
+import { expecting, scoped } from './request';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
 import { refreshSeedQueries } from './topics';
@@ -20,8 +21,7 @@ import type {
   BusinessMapUpdateRequest,
 } from '@citeladder/contracts/project-requests';
 import type { FactCheckPromptsRequest } from '@citeladder/contracts/prompt-requests';
-import { strictValidate } from '@citeladder/contracts/validation';
-import type { BrandProfile, BusinessMap, CommandCenter } from '@citeladder/contracts';
+import type { BrandProfile } from '@citeladder/contracts';
 import { afterMutation, afterSettled } from './mutation-callbacks';
 
 type BrandFactUpdate = Readonly<{
@@ -31,94 +31,91 @@ type BrandFactUpdate = Readonly<{
 }>;
 
 export const projectKnowledgeApi = {
-  getCommandCenter: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<CommandCenter>(
+  getCommandCenter: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(commandCenterSchema, 'projects.getCommandCenter').get(
       `/projects/${projectId}/command-center`,
       options,
-    );
-    return strictValidate(commandCenterSchema, res, 'projects.getCommandCenter');
-  },
-  getBrandProfile: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<BrandProfile>(`/projects/${projectId}/brand-profile`, options);
-    return strictValidate(brandProfileSchema, res, 'projects.getBrandProfile');
-  },
+    ),
+  getBrandProfile: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(brandProfileSchema, 'projects.getBrandProfile').get(
+      `/projects/${projectId}/brand-profile`,
+      options,
+    ),
   updateBrandProfile: async (
     projectId: string,
     input: BrandProfileUpdateRequest,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.put<BrandProfile>(
+  ) =>
+    expecting(brandProfileSchema, 'projects.updateBrandProfile').put(
       `/projects/${projectId}/brand-profile`,
       input,
       options,
-    );
-    return strictValidate(brandProfileSchema, res, 'projects.updateBrandProfile');
-  },
-  getBrandFacts: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get(`/projects/${projectId}/brand-facts`, options);
-    return strictValidate(brandFactListSchema, res, 'projects.getBrandFacts');
-  },
+    ),
+  getBrandFacts: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(brandFactListSchema, 'projects.getBrandFacts').get(
+      `/projects/${projectId}/brand-facts`,
+      options,
+    ),
   createBrandFact: async (
     projectId: string,
     input: BrandFactCreateRequest,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.post(`/projects/${projectId}/brand-facts`, input, options);
-    return strictValidate(brandFactSchema, res, 'projects.createBrandFact');
-  },
+  ) =>
+    expecting(brandFactSchema, 'projects.createBrandFact').post(
+      `/projects/${projectId}/brand-facts`,
+      input,
+      options,
+    ),
   updateBrandFact: async (
     { projectId, factId, input }: BrandFactUpdate,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.patch(
+  ) =>
+    expecting(brandFactSchema, 'projects.updateBrandFact').patch(
       `/projects/${projectId}/brand-facts/${factId}`,
       input,
       options,
-    );
-    return strictValidate(brandFactSchema, res, 'projects.updateBrandFact');
-  },
-  getFactCheckPrompts: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get(`/projects/${projectId}/fact-check/prompts`, options);
-    return strictValidate(factCheckPromptListSchema, res, 'projects.getFactCheckPrompts');
-  },
+    ),
+  getFactCheckPrompts: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(factCheckPromptListSchema, 'projects.getFactCheckPrompts').get(
+      `/projects/${projectId}/fact-check/prompts`,
+      options,
+    ),
   setFactCheckPrompts: async (
     projectId: string,
     input: FactCheckPromptsRequest,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.put(`/projects/${projectId}/fact-check/prompts`, input, options);
-    return strictValidate(factCheckPromptListSchema, res, 'projects.setFactCheckPrompts');
-  },
+  ) =>
+    expecting(factCheckPromptListSchema, 'projects.setFactCheckPrompts').put(
+      `/projects/${projectId}/fact-check/prompts`,
+      input,
+      options,
+    ),
   importBrandFacts: async (
     projectId: string,
     input: BrandFactImportRequest,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.post(`/projects/${projectId}/brand-facts/import`, input, options);
-    return strictValidate(brandFactImportResultSchema, res, 'projects.importBrandFacts');
-  },
-  getBusinessMap: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<BusinessMap>(`/projects/${projectId}/business-map`, options);
-    return strictValidate(businessMapSchema, res, 'projects.getBusinessMap');
-  },
+  ) =>
+    expecting(brandFactImportResultSchema, 'projects.importBrandFacts').post(
+      `/projects/${projectId}/brand-facts/import`,
+      input,
+      options,
+    ),
+  getBusinessMap: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(businessMapSchema, 'projects.getBusinessMap').get(
+      `/projects/${projectId}/business-map`,
+      options,
+    ),
   updateBusinessMap: async (
     projectId: string,
     input: BusinessMapUpdateRequest,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.put<BusinessMap>(
+  ) =>
+    expecting(businessMapSchema, 'projects.updateBusinessMap').put(
       `/projects/${projectId}/business-map`,
       input,
       options,
-    );
-    return strictValidate(businessMapSchema, res, 'projects.updateBusinessMap');
-  },
+    ),
 };
-
-const scoped = (scope: ProjectScope, signal?: AbortSignal) => ({
-  signal,
-  workspaceId: scope.workspaceId,
-});
 
 export const projectKnowledgeQueries = {
   commandCenter: (scope: ProjectScope) =>

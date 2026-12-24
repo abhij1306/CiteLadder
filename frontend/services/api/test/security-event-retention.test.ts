@@ -33,18 +33,14 @@ afterAll(async () => {
   await db.destroy();
 });
 
-it('deletes events older than the retention period in batches and keeps newer ones', async () => {
+it('deletes events older than the retention period, however many batches they fill, and keeps newer ones', async () => {
   await record(days(45));
   await record(days(40));
   await record(days(31));
   const recent = await record(days(29));
   const today = await record(now);
 
-  expect(await pruneSecurityEvents(db, now, { retentionDays: 30, batch: 2 })).toBe(2);
-  let pruned: number;
-  do {
-    pruned = await pruneSecurityEvents(db, now, { retentionDays: 30, batch: 2 });
-  } while (pruned > 0);
+  await pruneSecurityEvents(db, now, { retentionDays: 30, batch: 2 });
   expect(await remaining()).toEqual([recent, today].sort());
 });
 

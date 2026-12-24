@@ -42,15 +42,15 @@ export async function runExecution() {
   try {
     const options = { signal: stop.signal, deadline };
     const exclusive = exclusiveDrain(config, options);
-    const begin = async () => {
-      const built = await runnerOwners(db, config, { signal: lanesStop, leaseDb });
+    const begin = () => {
+      const built = runnerOwners(db, config, { signal: lanesStop, leaseDb });
       held.owners = built;
       return built;
     };
     let tasks = 0;
     let failure: unknown = null;
     try {
-      tasks = await tickAndDrain(await begin(), options, exclusive);
+      tasks = await tickAndDrain(begin(), options, exclusive);
     } catch (error) {
       failure = error;
       if (error instanceof LaneFailures) tasks = error.tasks;

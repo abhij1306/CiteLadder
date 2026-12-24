@@ -8,6 +8,7 @@ import { requireProject, taskProject, type Executor } from '../queue/executor.ts
 import {
   NOT_SYNCED,
   dailyBreakdown,
+  dailyVisits,
   days,
   importState,
   importedWindows,
@@ -15,6 +16,7 @@ import {
   metric,
   metricRows,
   rate,
+  visitTrend,
   windowBreakdown,
   type Breakdown,
   type MetricRow,
@@ -43,11 +45,9 @@ async function loadPreset(db: Database, scope: PresetScope) {
   const breakdownDatasets = Object.values(config.breakdown_window_datasets).map(windowDataset);
   const crossedDatasets = Object.values(config.channel_window_datasets).map(windowDataset);
   const windows = [...breakdownDatasets, ...crossedDatasets];
-  const [siteRows, siteWindow, channels, sources, imported, windowRows, state] = await Promise.all([
+  const [siteRows, siteWindow, imported, windowRows, state] = await Promise.all([
     metricRows(db, scope, config.site_daily_dataset),
     metricRows(db, atEnd, windowDataset(config.site_window_dataset)),
-    metricRows(db, scope, config.channel_dataset),
-    metricRows(db, scope, config.source_dataset),
     importedWindows(db, scope, windows),
     loadRows(db, atEnd, windows),
     importState(db, scope, [
@@ -64,22 +64,26 @@ async function loadPreset(db: Database, scope: PresetScope) {
     const dataset = windowDataset(name);
     return imported.has(dataset) ? { template: name, rows: windowRows.get(dataset) ?? [] } : null;
   };
-  return { scope, site, siteWindow, channels, sources, state, axis, measured, windowed };
+  const options = channelOptions(windowed(config.breakdown_window_datasets.channel));
+  const channels = await dailyVisits(db, scope, { dataset: config.channel_dataset, keys: options });
+  const sources = await dailyVisits(db, scope, { dataset: config.source_dataset, keys: [] });
+  return { scope, site, siteWindow, channels, sources, state, axis, measured, windowed, options };
 }
 
-function header(loaded: Loaded, channel: string | null, options: readonly string[]) {
+function header(loaded: Loaded, channel: string | null) {
   return {
     window_start: loaded.scope.start,
     window_end: loaded.scope.end,
     synced_at: loaded.state.syncedAt?.toISOString() ?? null,
     capped: loaded.state.capped,
     channel,
-    channel_options: [...options],
+    channel_options: [...loaded.options],
   };
 }
 
-function channelOptions(loaded: Loaded): string[] {
-  const window = loaded.windowed(config.breakdown_window_datasets.channel);
+function channelOptions(
+  window: Readonly<{ template: string; rows: readonly MetricRow[] }> | null,
+): string[] {
   if (window === null) return [];
   return windowBreakdown(window.rows, window)
     .rows.map((row) => row.key)
@@ -87,23 +91,23 @@ function channelOptions(loaded: Loaded): string[] {
     .slice(0, config.filter_channels_max);
 }
 
-function siteReport(loaded: Loaded, options: readonly string[]): StoredReport {
-  const { site, siteWindow, axis, measured } = loaded;
+function siteReport(loaded: Loaded): StoredReport {
+  const { site, siteWindow, axis } = loaded;
   const siteByDay = new Map(site.map((row) => [row.day, row.metrics]));
   const sum = (name: string) =>
     site.length ? site.reduce((total, row) => total + metric(row.metrics, name), 0) : null;
   const visits = sum('sessions');
   const engaged = sum('engagedSessions');
   const duration = sum('userEngagementDuration');
-  const channel = dailyBreakdown(loaded.channels, measured, axis);
-  const source = dailyBreakdown(loaded.sources, measured, axis);
+  const channel = dailyBreakdown(loaded.channels, loaded);
+  const source = dailyBreakdown(loaded.sources, loaded);
   const breakdown = (kind: BreakdownKind, fallback: Breakdown = NOT_SYNCED): Breakdown => {
     const window = loaded.windowed(config.breakdown_window_datasets[kind]);
     return window === null ? fallback : windowBreakdown(window.rows, window);
   };
   const [visitorsRow] = merged(siteWindow, () => '');
   return {
-    ...header(loaded, null, options),
+    ...header(loaded, null),
     totals: {
       visitors: visitorsRow ? metric(visitorsRow.metrics, 'totalUsers') : null,
       visits,
@@ -142,18 +146,7 @@ function siteReport(loaded: Loaded, options: readonly string[]): StoredReport {
   };
 }
 
-function channelVisits(loaded: Loaded, channel: string): (number | null)[] {
-  const byDay = new Map<string, number>();
-  for (const row of loaded.channels.filter((candidate: MetricRow) => candidate.key === channel))
-    byDay.set(row.day, (byDay.get(row.day) ?? 0) + metric(row.metrics, 'sessions'));
-  return loaded.axis.map((day) => byDay.get(day) ?? (loaded.measured.has(day) ? 0 : null));
-}
-
-function channelReport(
-  loaded: Loaded,
-  filter: Readonly<{ channel: string; options: readonly string[] }>,
-): StoredReport {
-  const { channel } = filter;
+function channelReport(loaded: Loaded, channel: string): StoredReport {
   const prefix = `${channel}${separator}`;
   const channelWindow = loaded.windowed(config.breakdown_window_datasets.channel);
   const own = channelWindow
@@ -167,9 +160,9 @@ function channelReport(
     const window = loaded.windowed(config.channel_window_datasets[kind]);
     return window === null ? NOT_SYNCED : windowBreakdown(window.rows, { ...window, prefix });
   };
-  const visits = channelVisits(loaded, channel);
+  const visits = visitTrend(loaded.channels, channel, loaded);
   return {
-    ...header(loaded, channel, filter.options),
+    ...header(loaded, channel),
     totals: {
       visitors: totals?.visitors ?? null,
       visits: totals?.visits ?? null,
@@ -259,12 +252,11 @@ export const refreshWebAnalyticsSnapshot: Executor = async (task, { db }) => {
       presetDays,
     };
     const loaded = await loadPreset(db, scope); // NOSONAR
-    const options = channelOptions(loaded);
     const reports = [
-      { channel: '', report: siteReport(loaded, options) },
-      ...options.map((channel) => ({
+      { channel: '', report: siteReport(loaded) },
+      ...loaded.options.map((channel) => ({
         channel,
-        report: channelReport(loaded, { channel, options }),
+        report: channelReport(loaded, channel),
       })),
     ];
     await saveReports(db, { scope, reports, taskId: task.id }); // NOSONAR

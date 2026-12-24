@@ -6,30 +6,22 @@ import {
   apiKeySchema,
   type ApiKeyCreate,
 } from '@citeladder/contracts/api-keys';
-import { strictValidate } from '@citeladder/contracts/validation';
 
 import { apiClient } from './client';
+import { expecting } from './request';
 import { queryKeys } from './query-keys';
-import { afterMutation } from './mutation-callbacks';
+import { afterMutation, afterMutationError } from './mutation-callbacks';
 
 export const apiKeysApi = {
   list: async (workspaceId: string, signal?: AbortSignal) =>
-    strictValidate(
-      apiKeyListSchema,
-      await apiClient.get<unknown>('/api-keys', { workspaceId, signal }),
-      'api-keys.list',
-    ),
+    expecting(apiKeyListSchema, 'api-keys.list').get('/api-keys', { workspaceId, signal }),
   create: async (workspaceId: string, input: ApiKeyCreate) =>
-    strictValidate(
-      apiKeyCreatedSchema,
-      await apiClient.post<unknown>('/api-keys', input, { workspaceId }),
-      'api-keys.create',
-    ),
+    expecting(apiKeyCreatedSchema, 'api-keys.create').post('/api-keys', input, { workspaceId }),
   revoke: async (workspaceId: string, keyId: string) =>
-    strictValidate(
-      apiKeySchema,
-      await apiClient.post<unknown>(`/api-keys/${keyId}/revoke`, {}, { workspaceId }),
-      'api-keys.revoke',
+    expecting(apiKeySchema, 'api-keys.revoke').post(
+      `/api-keys/${keyId}/revoke`,
+      {},
+      { workspaceId },
     ),
   remove: (workspaceId: string, keyId: string) =>
     apiClient.delete<void>(`/api-keys/${keyId}`, { workspaceId }),
@@ -52,6 +44,7 @@ export const apiKeyMutations = {
     mutationOptions({
       mutationFn: (input: ApiKeyCreate) => apiKeysApi.create(workspaceId, input),
       onSuccess: afterMutation(({ client }) => refreshApiKeys(client)),
+      onError: afterMutationError(({ client }) => void refreshApiKeys(client)),
     }),
   revoke: (workspaceId: string) =>
     mutationOptions({

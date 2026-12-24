@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { afterAll, afterEach, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import type { Actor } from '../src/auth/actor.ts';
 import { changeKinds } from '../src/changes/kinds.ts';
 import { kindCases, type KindScope, type TabledKind } from './change-kind-cases.ts';
@@ -182,12 +183,12 @@ const METERED: [TabledKind, string, Spend | null][] = [
   ],
   [
     'start_brand_discovery',
-    "One of the day's brand discoveries; its research spends AI credits as it runs",
+    "One of the day's brand discoveries; no AI credits",
     { holds: {}, budgets: { 'brand_discovery.create': 1 } },
   ],
   [
     'rerun_brand_discovery',
-    "One of the day's brand discoveries; its research spends AI credits as it runs",
+    "One of the day's brand discoveries; no AI credits",
     { holds: {}, budgets: { 'brand_discovery.create': 1 } },
   ],
   [
@@ -324,4 +325,120 @@ it('start_crawl says it crawls the whole site, how many pages, and the full craw
     },
     { label: 'Full crawls', value: '1 of 10 this period, counting this one' },
   ]);
+});
+
+it('schedule shows when it runs, what it asks and what each run spends', async () => {
+  const { scope, payload } = await table.schedule.arrange();
+  const { schedule } = z.object({ schedule: z.record(z.string(), z.json()) }).parse(payload);
+  const context = { db, config, workspaceId: scope.workspaceId, projectId: scope.projectId };
+  const stage = (change: Record<string, unknown>) =>
+    changeKinds.schedule.stage(
+      context,
+      owner(scope),
+      { id: randomUUID(), projectId: scope.projectId },
+      { schedule: { ...schedule, ...change } },
+    );
+  const { preview } = await stage({
+    cadence: 'every_n_minutes',
+    interval_minutes: 180,
+    repetitions: 2,
+  });
+  expect(preview).toEqual({
+    title: 'Create an audit schedule',
+    rows: [
+      { label: 'Type', value: 'Brand prompts' },
+      { label: 'Prompt set', value: 'Set' },
+      { label: 'Runs', value: 'Every 3 hours' },
+      { label: 'Timezone', value: 'UTC' },
+      { label: 'Next run', value: 'Right away' },
+      { label: 'State', value: 'On' },
+      { label: 'Engines', value: 'chatgpt' },
+      { label: 'Markets', value: expect.any(String) },
+      { label: 'Repetitions', value: '2' },
+    ],
+    spend: 'Up to 2 prompt runs each run, in at most 6 provider attempts, with today’s prompts',
+    opens: null,
+  });
+  expect((await stage({ enabled: false })).preview.spend).toBe('Nothing while it is paused');
+});
+
+it('update_audit_schedule shows each term before and after, and the spend of the schedule it leaves', async () => {
+  const { scope, payload } = await table.update_audit_schedule.arrange();
+  const context = { db, config, workspaceId: scope.workspaceId, projectId: scope.projectId };
+  const { preview } = await changeKinds.update_audit_schedule.stage(
+    context,
+    owner(scope),
+    { id: randomUUID(), projectId: scope.projectId },
+    {
+      schedule_id: payload.schedule_id,
+      changes: { cadence: 'every_n_minutes', interval_minutes: 1440, repetitions: 5 },
+    },
+  );
+  const labels = ['Runs, now', 'Runs, after', 'Repetitions, now', 'Repetitions, after', 'Engines'];
+  expect(preview.rows.filter((row) => labels.includes(row.label))).toEqual([
+    { label: 'Runs, now', value: 'daily' },
+    { label: 'Runs, after', value: 'Every day' },
+    { label: 'Engines', value: 'chatgpt' },
+    { label: 'Repetitions, now', value: 'Default, 3' },
+    { label: 'Repetitions, after', value: '5' },
+  ]);
+  expect(preview.spend).toBe(
+    'Up to 5 prompt runs each run, in at most 15 provider attempts, with today’s prompts',
+  );
+});
+
+it('update_audit_schedule shows a benchmark mode it clears', async () => {
+  const { scope, payload } = await table.update_audit_schedule.arrange();
+  await db
+    .updateTable('audit_schedules')
+    .set({ benchmark_mode: 'forced_grounded' })
+    .where('id', '=', z.string().parse(payload.schedule_id))
+    .execute();
+  const { preview } = await changeKinds.update_audit_schedule.stage(
+    { db, config, workspaceId: scope.workspaceId, projectId: scope.projectId },
+    owner(scope),
+    { id: randomUUID(), projectId: scope.projectId },
+    { schedule_id: payload.schedule_id, changes: { benchmark_mode: null } },
+  );
+  expect(preview.rows.filter((row) => row.label.startsWith('Benchmark mode'))).toEqual([
+    { label: 'Benchmark mode, now', value: 'forced grounded' },
+    { label: 'Benchmark mode, after', value: 'empty' },
+  ]);
+});
+
+it('create_keyword_review shows its market and depth, and which defaults it would replace', async () => {
+  const { scope, payload } = await table.create_keyword_review.arrange();
+  const context = { db, config, workspaceId: scope.workspaceId, projectId: scope.projectId };
+  const review = async (more: Record<string, unknown>) =>
+    (
+      await changeKinds.create_keyword_review.stage(
+        context,
+        owner(scope),
+        { id: randomUUID(), projectId: scope.projectId },
+        {
+          ...payload,
+          ...more,
+          datasets: [{ kind: 'keyword_suggestions', seed: 'trail shoes', depth: 40 }],
+        },
+      )
+    ).preview.rows;
+  const saved = await review({ save_as_defaults: true });
+  expect(saved).toEqual(
+    expect.arrayContaining([
+      {
+        label: 'Dataset',
+        value: 'keyword suggestions, for “trail shoes”, up to 40 rows, by volume',
+      },
+      { label: 'Market', value: 'United States · en' },
+      {
+        label: 'Saved as defaults',
+        value: 'Yes: these become the project’s research defaults',
+      },
+      {
+        label: 'Default list depths, after',
+        value: expect.stringContaining('keyword suggestions 40'),
+      },
+    ]),
+  );
+  expect((await review({})).filter((row) => row.label.startsWith('Default '))).toEqual([]);
 });

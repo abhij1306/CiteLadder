@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtemp, writeFile, mkdir, copyFile, rm } from 'node:fs/promises';
 import { expect, it, vi } from 'vitest';
-import { operatorMain } from '../src/cli/operator.ts';
+import { operatorMain, terminalJson } from '../src/cli/operator.ts';
 
 const execute = promisify(execFile);
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -35,6 +35,13 @@ it('reports actionable reviewed failures while withholding arbitrary error messa
     process.exitCode = originalExitCode;
     stderr.mockRestore();
   }
+});
+
+it('prints customer text without terminal control or invisible characters', () => {
+  expect(terminalJson('Acme\n2 Other\u001b[2K\u009b2K\u202e')).toBe(
+    String.raw`"Acme\n2 Other\u001b[2K\u009b2K\u202e"`,
+  );
+  expect(terminalJson({ name: 'Zoë’s Café 東京' }, 2)).toBe('{\n  "name": "Zoë’s Café 東京"\n}');
 });
 
 it('native local configuration preserves dotenv precedence and disable admission', async () => {

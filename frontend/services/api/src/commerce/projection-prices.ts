@@ -1,3 +1,4 @@
+import { getPublicSuffix } from 'tldts';
 import { policy } from '../config.ts';
 import { onlyOf } from '../lists.ts';
 import type { CatalogFacts } from '../site-health/analysis/catalog-facts.ts';
@@ -62,7 +63,8 @@ function validGroups(groups: string[]): boolean {
 }
 
 const positivePrice = (value: unknown) => {
-  const price = finitePrice(value);
+  const price =
+    finitePrice(value) ?? (typeof value === 'string' ? localizedPrice(value.trim()) : null);
   return price !== null && price > 0 ? price : null;
 };
 
@@ -148,7 +150,7 @@ const NO_VISIBLE: VisiblePrice = { price: null, price_max: null, list_price: nul
 
 const separatorSource = visible.range_separators.map(escaped).join('|');
 const unmarkedBound = new RegExp(
-  `^\\s*(?:${separatorSource})\\s*([${AMOUNT_CHARACTERS}]*\\d[${AMOUNT_CHARACTERS}]*)`,
+  String.raw`^\s*(?:${separatorSource})\s*([${AMOUNT_CHARACTERS}]*\d[${AMOUNT_CHARACTERS}]*)`,
   'iu',
 );
 
@@ -203,17 +205,17 @@ function localeRegion(locale: string) {
   return /^[a-z]{2}[_-]([a-z]{2})$/iu.exec(first)?.[1]?.toUpperCase() ?? '';
 }
 
-function pageRegion(facts: CatalogFacts, url: string): string {
-  const self = canonicalUrl(url);
-  const declared = facts.hreflang_alternates.find((entry) => canonicalUrl(entry.url, url) === self);
-  return (
-    [pathLocale(url), facts.accessibility.document_language, declared?.hreflang ?? '']
-      .map((locale) => localeRegion(locale.replaceAll('-', '_')))
-      .find(Boolean) ?? ''
-  );
-}
+const isDollar = (code: string) =>
+  new Intl.NumberFormat('en', {
+    style: 'currency',
+    currency: code,
+    currencyDisplay: 'narrowSymbol',
+  })
+    .formatToParts(0)
+    .some((part) => part.type === 'currency' && part.value === '$');
 
 type Stated = { value: string; path: string };
+const SHOWN = 'commerce.visible_price';
 
 const CURRENCY_SOURCES = [
   'structured_data.product.price_currency',
@@ -234,10 +236,72 @@ function statedCurrency(facts: CatalogFacts): Stated | null {
   return null;
 }
 
-function shownCurrency(facts: CatalogFacts, url: string, marker: string): string {
-  const named = markerCurrency(marker);
-  if (named || marker !== '$') return named;
-  return dollarCurrencies[pageRegion(facts, url)] ?? '';
+const PRODUCT_CURRENCY = 'embedded_state.product.price_currency';
+const NO_CURRENCY: Stated = { value: '', path: '' };
+
+const regionOf = (locale: string) => localeRegion(locale.replaceAll('-', '_'));
+
+function regionCurrency(facts: CatalogFacts, url: string): Stated {
+  const self = canonicalUrl(url);
+  const alternate = facts.hreflang_alternates.find(
+    (entry) => canonicalUrl(entry.url, url) === self,
+  );
+  const byPath = regionOf(pathLocale(url));
+  if (byPath) return { value: dollarCurrencies[byPath] ?? '', path: SHOWN };
+  const declared = [facts.accessibility.document_language, alternate?.hreflang ?? '']
+    .map(regionOf)
+    .filter(Boolean)
+    .map((name) => dollarCurrencies[name] ?? '');
+  const country = (getPublicSuffix(url) ?? '').split('.').at(-1) ?? '';
+  const byDomain = dollarCurrencies[country.toUpperCase()] ?? '';
+  const value = onlyOf([...new Set([...declared, ...(byDomain ? [byDomain] : [])])]) ?? '';
+  return { value, path: declared.length ? SHOWN : 'delivery.final_url' };
+}
+
+function ownCurrency(codes: readonly string[], url: string): Stated {
+  const code = onlyOf(codes) ?? '';
+  const byPath = dollarCurrencies[regionOf(pathLocale(url))] ?? code;
+  return code && isDollar(code) && byPath === code
+    ? { value: code, path: PRODUCT_CURRENCY }
+    : NO_CURRENCY;
+}
+
+function siteCurrency(codes: readonly string[], region: Stated): Stated {
+  const code = onlyOf(codes) ?? '';
+  const declared = region.path === SHOWN;
+  if (!code) return codes.filter(isDollar).length > 1 && !declared ? NO_CURRENCY : region;
+  if (!isDollar(code)) return region;
+  if (region.value) return region.value === code ? region : NO_CURRENCY;
+  return declared ? NO_CURRENCY : { value: code, path: 'embedded_state.currencies' };
+}
+
+function dollarCurrency(facts: CatalogFacts, url: string): Stated {
+  const { currencies, product } = facts.embedded_state;
+  return product.price_currency.length
+    ? ownCurrency(product.price_currency, url)
+    : siteCurrency(currencies, regionCurrency(facts, url));
+}
+
+function shownCurrency(
+  facts: CatalogFacts,
+  url: string,
+  shown: { marker: string; price: number | null },
+): Stated {
+  if (shown.marker === '$') return dollarCurrency(facts, url);
+  if (shown.marker) return { value: markerCurrency(shown.marker), path: SHOWN };
+  const code = onlyOf(facts.embedded_state.product.price_currency) ?? '';
+  return code && statesPrice(facts, shown.price)
+    ? { value: code, path: PRODUCT_CURRENCY }
+    : NO_CURRENCY;
+}
+
+const statesPrice = (facts: CatalogFacts, price: number | null) =>
+  price !== null && positivePrice(onlyOf(facts.embedded_state.product.price)) === price;
+
+function stateList(facts: CatalogFacts, price: number | null) {
+  return statesPrice(facts, price)
+    ? positivePrice(onlyOf(facts.embedded_state.product.list_price))
+    : null;
 }
 
 type MetaPrice = { price: number; list_price: number | null; path: string };
@@ -296,15 +360,17 @@ function span(low: number | null, high: number | null, list: number | null) {
 
 export function productPrice(facts: CatalogFacts, url: string) {
   const shown = visiblePrice(facts);
-  const selling = statedPrice(facts) ?? { ...shown, path: 'commerce.visible_price' };
-  const list = declaredList(facts) ?? selling.list_price ?? shown.list_price;
+  const selling = statedPrice(facts) ?? { ...shown, path: SHOWN };
+  const pageList = declaredList(facts) ?? selling.list_price ?? shown.list_price;
+  const list = pageList ?? stateList(facts, selling.price);
   const prices = span(selling.price, selling.price_max, list);
-  const currency = statedCurrency(facts) ?? {
-    value: shownCurrency(facts, url, shown.marker),
-    path: 'commerce.visible_price',
-  };
+  const currency =
+    statedCurrency(facts) ??
+    shownCurrency(facts, url, { marker: shown.marker, price: selling.price });
   const paths: Record<string, string> = {};
   if (prices.price !== null) paths.price = selling.path;
+  if (pageList === null && prices.list_price !== null)
+    paths.list_price = 'embedded_state.product.list_price';
   if (currency.value) paths.currency = currency.path;
   return { ...prices, currency: currency.value, paths };
 }

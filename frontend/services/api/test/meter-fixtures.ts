@@ -18,6 +18,7 @@ export function recordingMeter(workspaceId = 'test-workspace') {
       completeStructured: scoped(feature, gateway.completeStructured),
       structured: scoped(feature, gateway.structured) as ModelGateway['structured'],
     }),
+    pause: async () => null,
     jev: (client: JevClient, feature) => ({ ...client, decide: scoped(feature, client.decide) }),
     call: <T>(
       feature: Parameters<Meter['call']>[0],

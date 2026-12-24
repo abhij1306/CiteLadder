@@ -112,22 +112,27 @@ export function PagesTable({
   workspaceId,
   projectId,
   filters,
+  ready = true,
   sort,
   onSort,
   onClearFilters,
   actions,
+  emptyAction,
 }: TrafficTableScope &
   Readonly<{
+    ready?: boolean;
     sort: TrafficPagesSort;
     onSort: (sort: TrafficPagesSort) => void;
     onClearFilters: (() => void) | null;
     actions?: ReactNode;
+    emptyAction?: ReactNode;
   }>) {
   const [urlHash, setUrlHash] = useState<string | null>(null);
   const { page, table } = useCursorTableQuery({
     workspaceId,
     scopeId: projectId,
     scope: { ...filters, sort },
+    enabled: ready,
     query: (request) =>
       aiTrafficQueries.pages({ workspaceId, projectId }, { ...filters, sort, ...request }),
     noun: 'pages',
@@ -136,7 +141,12 @@ export function PagesTable({
     empty: () =>
       onClearFilters
         ? { kind: 'filtered', onClear: onClearFilters }
-        : { kind: 'empty', icon: SearchX, heading: 'No pages were observed' },
+        : {
+            kind: 'empty',
+            icon: SearchX,
+            heading: 'No pages were observed',
+            action: emptyAction,
+          },
   });
   const rows = page?.items ?? [];
   const currency = page?.currency_code ?? null;

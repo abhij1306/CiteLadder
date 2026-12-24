@@ -9,7 +9,8 @@ import { ChipInput, type ChipItem } from './chip-input';
 import { FilePicker } from './file-picker';
 import { RadioGroup } from './radio-group';
 import { SearchField } from './search-field';
-import { TabPanel, TabRow, Tabs, TabsRoot } from './tabs';
+import { SegmentedAction } from './segmented-action';
+import { SegmentedControl, TabPanel, TabRow, Tabs, TabsRoot } from './tabs';
 
 describe('authenticated interaction primitives', () => {
   it('swallows clicks, keys and form submits while pending and keeps keyboard focus', async () => {
@@ -114,6 +115,27 @@ describe('authenticated interaction primitives', () => {
     expect(list.scrollLeft).toBe(0);
   });
 
+  it('scrolls a segmented strip to its trailing segment when that one is selected', () => {
+    const strip = (value: 'week' | '') => (
+      <SegmentedControl
+        ariaLabel="Period"
+        value={value}
+        onChange={() => {}}
+        options={[{ value: 'week', label: 'Last 7 days' }]}
+        trailing={<SegmentedAction label="Custom" labels={[]} selected={value === ''} />}
+      />
+    );
+    const { rerender } = render(strip('week'));
+    const list = screen.getByRole('radiogroup', { name: 'Period' }).parentElement!;
+    const custom = screen.getByRole('button', { name: 'Custom' });
+    Object.defineProperty(list, 'clientWidth', { value: 100 });
+    Object.defineProperty(list, 'scrollLeft', { value: 0, writable: true });
+    Object.defineProperty(custom, 'offsetLeft', { value: 300 });
+    Object.defineProperty(custom, 'offsetWidth', { value: 60 });
+    rerender(strip(''));
+    expect(list.scrollLeft).toBe(280);
+  });
+
   it('glides the line-tab underline to the selected tab and hides it when the tab has no width', async () => {
     const user = userEvent.setup();
     function Harness() {
@@ -204,21 +226,15 @@ describe('authenticated interaction primitives', () => {
     expect(screen.getByRole('radio', { name: /Two/ })).toBeChecked();
   });
 
-  it('clears a SearchField on Escape and focuses it from its shortcut', async () => {
+  it('clears a SearchField on Escape', async () => {
     const user = userEvent.setup();
     function Harness() {
       const [value, setValue] = useState('');
-      return (
-        <SearchField value={value} onValueChange={setValue} aria-label="Search" shortcut="/" />
-      );
+      return <SearchField value={value} onValueChange={setValue} aria-label="Search" />;
     }
     render(<Harness />);
     const field = screen.getByRole('searchbox', { name: 'Search' });
-    expect(field).not.toHaveFocus();
-
-    await user.keyboard('{Control>}/{/Control}');
-    expect(field).toHaveFocus();
-    await user.keyboard('crawl');
+    await user.type(field, 'crawl');
     expect(field).toHaveValue('crawl');
     await user.keyboard('{Escape}');
     expect(field).toHaveValue('');

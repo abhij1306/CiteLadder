@@ -1,3 +1,4 @@
+import { freezeRevision } from './commerce-support.ts';
 import { randomUUID } from 'node:crypto';
 import type {
   CatalogImport,
@@ -9,7 +10,9 @@ import type {
 } from '@citeladder/contracts/commerce-suite';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { matchingCatalog } from '../src/commerce/catalog-revisions.ts';
 import { createApp } from '../src/app.ts';
+import { policy } from '../src/config.ts';
 import { productRow } from '../src/opportunities/product-metric-rules.ts';
 import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
 import { VisibilityFixtures, type Tenant } from './visibility-fixtures.ts';
@@ -89,6 +92,17 @@ async function categoryNames(id: string) {
 }
 
 describe('product edits', () => {
+  it('refuses a new category of an edit in a project that holds as many as it can', async () => {
+    const id = await importedProduct();
+    const most = policy.commerce.categories_max;
+    policy.commerce.categories_max = 1;
+    try {
+      expect((await edit(id, { categories: ['Tools', 'Garden'] })).status).toBe(422);
+      expect((await edit(id, { categories: ['Tools'] })).status).toBe(200);
+    } finally {
+      policy.commerce.categories_max = most;
+    }
+  });
   it('wins over CSV until a later import changes the field, appending edit observations', async () => {
     const id = await importedProduct();
     const edited = await edit(id, {
@@ -131,13 +145,16 @@ describe('product edits', () => {
       .execute();
     expect(observations.map((row) => row.source_kind)).toEqual(['csv', 'edit', 'csv', 'csv']);
     expect(observations[1]!.edit_version).toBe('commerce-product-edit-1');
-    const revisions = await db
-      .selectFrom('commerce_catalog_revisions')
-      .select('source_kind')
-      .where('project_id', '=', t.projectId)
-      .orderBy('revision_number')
-      .execute();
-    expect(revisions.map((row) => row.source_kind)).toEqual(['import', 'edit', 'import', 'import']);
+    const revisions = () =>
+      db
+        .selectFrom('commerce_catalog_revisions')
+        .select('revision_number')
+        .where('project_id', '=', t.projectId)
+        .execute();
+    expect(await revisions()).toEqual([]);
+    await freezeRevision(db, { workspaceId: t.workspaceId, projectId: t.projectId });
+    await freezeRevision(db, { workspaceId: t.workspaceId, projectId: t.projectId });
+    expect(await revisions()).toEqual([{ revision_number: 1 }]);
   });
 
   it('asks for an Opportunity refresh after an import and after an edit that keeps the matching identity', async () => {
@@ -195,7 +212,15 @@ describe('product edits', () => {
     expect((await stored(a!.id)).sku).toBeNull();
     expect((await edit(a!.id, { sku: 'B1' })).status).toBe(409);
     expect((await edit(a!.id, { canonical_url: b!.canonical_url })).status).toBe(409);
-    for (const body of [{}, { name: '' }, { currency: 'dollars' }, { price: -1 }])
+    const image = (url: string) => ({ image_url: url });
+    for (const body of [
+      {},
+      { name: '' },
+      { currency: 'dollars' },
+      { price: -1 },
+      image('data:image/png;base64,AAAA'),
+      image(`https://cdn.example/${'a'.repeat(2048)}`),
+    ])
       expect((await edit(a!.id, body)).status).toBe(422);
     expect(await stored(a!.id)).toMatchObject({
       name: 'A',
@@ -232,16 +257,18 @@ describe('archive and restore', () => {
     expect(page.body.product.catalog?.lifecycle_state).toBe('archived');
 
     const matched = async () => {
+      await freezeRevision(db, { workspaceId: t.workspaceId, projectId: t.projectId });
       const revision = await db
         .selectFrom('commerce_catalog_revisions')
-        .select(['source_kind', 'identity_snapshot'])
+        .select('id')
         .where('project_id', '=', t.projectId)
         .orderBy('revision_number', 'desc')
         .executeTakeFirstOrThrow();
-      const identity = revision.identity_snapshot as { products: { name: string }[] };
-      return [revision.source_kind, identity.products.map((row) => row.name).sort()];
+      const scope = { workspaceId: t.workspaceId, projectId: t.projectId };
+      const catalog = await matchingCatalog(db, scope, revision.id);
+      return catalog?.products.map((row) => row.name).sort();
     };
-    expect(await matched()).toEqual(['edit', ['Birch']]);
+    expect(await matched()).toEqual(['Birch']);
     const discover = await call('/competitors/discover', {
       method: 'POST',
       body: { targets: [{ kind: 'product', id: ash }] },
@@ -261,7 +288,7 @@ describe('archive and restore', () => {
     expect((await lifecycle(ash!, 'active')).status).toBe(200);
     expect(await listed('catalog')).toEqual(['Ash', 'Birch']);
     expect(await listed('archived')).toEqual([]);
-    expect(await matched()).toEqual(['edit', ['Ash', 'Birch']]);
+    expect(await matched()).toEqual(['Ash', 'Birch']);
     expect(await actionRow()).toBe('Ash');
     const id = ash!;
     const kinds = await db

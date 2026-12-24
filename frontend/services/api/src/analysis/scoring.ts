@@ -1,5 +1,11 @@
 import { compareText, scalarText } from '../text-order.ts';
-import { domainMatches, isGroundingRedirect, normalizeDomain } from './domains.ts';
+import {
+  domainIn,
+  isGoogleRedirect,
+  isGroundingRedirect,
+  normalizeDomain,
+  redirectDomain,
+} from './domains.ts';
 import { entityOffset, namesAlias, type EntityPolicy } from './aliases.ts';
 import { entityKey, frozenEntityPolicies } from './entity-matching.ts';
 import { brandPosition } from './position.ts';
@@ -72,10 +78,6 @@ export function scoringConfig(configuration: unknown): ScoringConfig {
   };
 }
 
-export function domainIn(domain: string, targets: readonly unknown[]): boolean {
-  return targets.some((target) => domainMatches(domain, target));
-}
-
 function urlDomain(value: unknown): string {
   const raw = typeof value === 'string' ? value.trim() : '';
   if (!raw) return '';
@@ -87,9 +89,10 @@ function urlDomain(value: unknown): string {
 }
 
 export function citationDomain(citation: JsonObject): string {
-  const resolved = urlDomain(citation.resolved_url);
+  const resolved = isGoogleRedirect(citation.resolved_url) ? '' : urlDomain(citation.resolved_url);
   if (resolved) return resolved;
   const annotationUrl = citation.redirect_url || citation.url;
+  if (isGoogleRedirect(annotationUrl)) return redirectDomain(citation.domain);
   const direct = urlDomain(annotationUrl);
   if (direct && !isGroundingRedirect(annotationUrl)) return direct;
   return normalizeDomain(citation.domain || citation.title);

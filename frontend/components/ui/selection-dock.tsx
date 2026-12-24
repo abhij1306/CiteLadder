@@ -38,8 +38,21 @@ export function PageDock({ label, children }: Readonly<{ label: string; children
   );
 }
 
+function keepBarHeight(layer: HTMLDivElement | null) {
+  const bar = layer?.firstElementChild;
+  if (!layer || !bar) return;
+  layer.style.setProperty('--dock-reserve', `${bar.getBoundingClientRect().height}px`);
+}
+
 function DockLayer({ children }: Readonly<{ children: ReactNode }>) {
-  return <div className="z-raised pointer-events-none sticky bottom-5 h-0">{children}</div>;
+  return (
+    <div
+      ref={(layer) => keepBarHeight(layer)}
+      className="z-raised phone:h-auto phone:min-h-(--dock-reserve) pointer-events-none sticky bottom-5 h-0"
+    >
+      {children}
+    </div>
+  );
 }
 
 function DockBar({
@@ -62,7 +75,8 @@ function DockBar({
 const DOCK_FACE = 'bg-panel text-ink rounded-card shadow-dock';
 
 const BAR_PLACE = {
-  overlay: 'max-w-viewport-fit pointer-events-auto absolute bottom-0 left-1/2 -translate-x-1/2',
+  overlay:
+    'phone:relative phone:left-0 phone:w-full phone:translate-x-0 phone:flex-wrap phone:justify-center max-w-viewport-fit pointer-events-auto absolute bottom-0 left-1/2 -translate-x-1/2',
   sticky: 'mt-workspace mx-auto max-w-full z-sticky bottom-gutter sticky',
 } as const;
 

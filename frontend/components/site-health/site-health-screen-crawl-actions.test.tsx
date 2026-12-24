@@ -21,6 +21,7 @@ describe('SiteHealthScreen — the one crawl action', () => {
 
     renderScreen();
 
+    await screen.findByRole('button', { name: 'Run new crawl' });
     expect(
       await screen.findByText('All 10 full crawls for this period are used. More from 2026-12-20.'),
     ).toBeInTheDocument();

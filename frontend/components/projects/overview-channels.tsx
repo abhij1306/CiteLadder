@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { CrawlLogConnections } from '@/components/ai-traffic/crawl-log-connections';
 import {
   SourceOAuthNotice,
   useSourceOAuthReturn,
 } from '@/components/integrations/data-source-setup';
-import { SourceAction } from '@/components/integrations/source-action';
+import { SourceAction, SourceStateLabel } from '@/components/integrations/source-action';
 import { useAutoOpenOnce, type ClaimAutoOpen } from '@/components/integrations/source-buttons';
 import { GRANT_FAMILY } from '@/components/settings/grant-model';
 import { LaunchAuditButton } from '@/components/runs/launch-audit-button';
@@ -56,7 +56,9 @@ function StampText({ stamp }: Readonly<{ stamp: ChannelStamp }>) {
     case 'day':
       return `${stamp.verb} ${formatShortDate(stamp.day)}`;
     case 'window':
-      return `Last ${stamp.days} days`;
+      return stamp.measured === undefined || stamp.measured === stamp.days
+        ? `Last ${stamp.days} days`
+        : `${stamp.measured} of last ${stamp.days} days`;
     default:
       return stamp satisfies never;
   }
@@ -73,7 +75,11 @@ type CellActs = Readonly<{
   autoOpenFor: (provider: IntegrationProvider) => ClaimAutoOpen | undefined;
 }>;
 
-function ActionControl({ action, acts }: Readonly<{ action: ChannelAction; acts: CellActs }>) {
+function ActionControl({
+  action,
+  absence,
+  acts,
+}: Readonly<{ action: ChannelAction; absence: ReactNode; acts: CellActs }>) {
   const canWrite = useWorkspaceCapability('write');
   const canManage = useWorkspaceCapability('manage_credentials');
   if (action.kind === 'launch') return <LaunchAuditButton />;
@@ -84,8 +90,10 @@ function ActionControl({ action, acts }: Readonly<{ action: ChannelAction; acts:
   if (action.kind === 'crawl-logs')
     return canManage ? (
       <ConnectButton name="crawl logs" onConnect={acts.onConnectCrawlLogs} />
-    ) : null;
-  if (!canWrite) return null;
+    ) : (
+      absence
+    );
+  if (!canWrite) return absence;
   const verb = VERB[action.verb];
   return (
     <Button asChild variant="secondary">
@@ -117,10 +125,11 @@ function ValueCell({ state }: Readonly<{ state: ChannelState }>) {
     case 'working':
       return <Absence state="not_run" label={state.label} />;
     case 'missing':
-      return state.action ? (
-        <Text variant="description">{availabilityLabel(state.absence)}</Text>
+      if (!state.action) return <Absence state={state.absence} />;
+      return state.action.kind === 'source' ? (
+        <SourceStateLabel provider={state.action.provider} />
       ) : (
-        <Absence state={state.absence} />
+        <Text variant="description">{availabilityLabel(state.absence)}</Text>
       );
     default:
       return state satisfies never;
@@ -139,7 +148,11 @@ function StateCell({ state, acts }: Readonly<{ state: ChannelState; acts: CellAc
       return <StatusMark tone="info">{state.label}</StatusMark>;
     case 'missing':
       return state.action ? (
-        <ActionControl action={state.action} acts={acts} />
+        <ActionControl
+          action={state.action}
+          absence={<Absence state={state.absence} />}
+          acts={acts}
+        />
       ) : (
         <Absence state={state.absence} />
       );

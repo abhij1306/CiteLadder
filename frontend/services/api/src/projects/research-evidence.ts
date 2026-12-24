@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto';
 
+import { retryAfterSeconds } from '@citeladder/contracts/retry-after';
 import { z } from 'zod';
 
 import { policy } from '../config.ts';
-import { extractPage, offeringLinks, type PageEvidence } from './html-evidence.ts';
+import { providerRetries } from '../config/provider-retries.ts';
+import { pageEvidenceAsync } from '../site-health/analysis/off-thread.ts';
+import { offeringLinks, type PageEvidence } from './html-evidence.ts';
 import { publicUrl, type WebsiteFetcher } from '../safe-fetch.ts';
 import { discoverySettings } from './discovery-inputs.ts';
 import type { ResolvedSite } from './site-resolution.ts';
@@ -11,6 +14,8 @@ import type { Meter } from '../models/metering.ts';
 import type { MeteredFeature } from '../models/pricing.ts';
 import { assertMetered } from '../models/meter-scope.ts';
 import { getLogger } from '../logging.ts';
+import { boundedJson, reportUnreadable } from '../providers/response.ts';
+import { neverSent, withRetries } from '../providers/retry.ts';
 
 const logger = getLogger('app.projects.research');
 export type ResearchPage = { url: string; title: string; text: string };
@@ -73,7 +78,7 @@ export async function collectFirstParty(site: ResolvedSite, fetcher: WebsiteFetc
         signal,
       });
       return result.status >= 200 && result.status < 300 && result.url.startsWith('https:')
-        ? extractPage(result.body, result.url)
+        ? pageEvidenceAsync(result.body, result.url)
         : null;
     }),
   );
@@ -118,6 +123,23 @@ const fetchResponse = z.object({
 });
 export type FetchedPage = { url: string; title: string; text: string; published_at: string };
 
+class ResearchRefusal extends Error {
+  readonly code: string;
+  readonly retryAfterSeconds: number | undefined;
+  readonly notRun: boolean;
+  constructor(response: Response, body: unknown) {
+    super('external_research_failed');
+    this.code = `http_${response.status}`;
+    this.retryAfterSeconds = retryAfterSeconds(response.headers.get('retry-after'));
+    this.notRun = response.status === 429 || refusalBody.safeParse(body).success;
+  }
+}
+const refusalBody = z.object({ retryable: z.literal(true) });
+const researchRetry = (error: unknown) => {
+  if (error instanceof ResearchRefusal) return error.notRun ? error : null;
+  return neverSent(error) ? {} : null;
+};
+
 export function createResearchClient(
   settings: ResearchSettings,
   budget: ResearchBudget,
@@ -145,26 +167,28 @@ export function createResearchClient(
     const response = await meter.meter.call(
       meter.feature,
       { provider: 'keenable', model: 'keenable' },
-      async () => {
-        assertMetered('keenable');
-        const value = await transport(new URL(path, base), {
-          method: 'POST',
-          headers: {
-            'X-API-Key': settings.keenable_api_key,
-            accept: 'application/json',
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify(body),
-          redirect: 'error',
-          signal: AbortSignal.timeout(settings.keenable_request_timeout_seconds * 1000),
-        });
-        if (!value.ok) throw new Error('external_research_failed');
-        return {
-          value: accept(z.record(z.string(), z.unknown()).parse(await value.json())),
-          usage: null,
-        };
-      },
+      () => withRetries(send, { policy: providerRetries.research, advise: researchRetry }),
     );
+    async function send() {
+      assertMetered('keenable');
+      const value = await transport(new URL(path, base), {
+        method: 'POST',
+        headers: {
+          'X-API-Key': settings.keenable_api_key,
+          accept: 'application/json',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+        redirect: 'error',
+        signal: AbortSignal.timeout(settings.keenable_request_timeout_seconds * 1000),
+      });
+      const received = boundedJson(value, policy.discovery.constants.keenable_response_max_bytes);
+      if (!value.ok) throw new ResearchRefusal(value, await received.catch(() => null));
+      return {
+        value: accept(z.record(z.string(), z.unknown()).parse(await received)),
+        usage: null,
+      };
+    }
     return response;
   }
   return {
@@ -204,10 +228,13 @@ export function createResearchClient(
         .array(z.unknown())
         .parse(body.results ?? body.data)
         .slice(0, maximum);
-      return results.flatMap((raw) => {
+      const read = results.flatMap((raw) => {
         const parsed = searchResult.safeParse(raw);
-        if (!parsed.success) return [];
-        const item = parsed.data;
+        return parsed.success ? [{ raw, item: parsed.data }] : [];
+      });
+      reportUnreadable('keenable', { received: results.length, read: read.length });
+      if (results.length && !read.length) throw new Error('external_research_failed');
+      return read.flatMap(({ raw, item }) => {
         try {
           publicUrl(item.url);
         } catch {

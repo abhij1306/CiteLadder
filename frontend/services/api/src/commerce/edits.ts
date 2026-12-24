@@ -6,7 +6,7 @@ import type { Selectable, Updateable } from 'kysely';
 import { z } from 'zod';
 
 import { policy } from '../config.ts';
-import { inTransaction, type Database } from '../db/database.ts';
+import type { Database } from '../db/database.ts';
 import { jsonObject } from '../db/json.ts';
 import { ApiError } from '../errors.ts';
 import type { CommerceProducts } from '../generated/db-schema.ts';
@@ -14,12 +14,13 @@ import { canonicalUrl } from '../site-health/url-identity.ts';
 import {
   addMembership,
   appendObservation,
-  categoryByName,
+  categoriesByName,
   importedSource,
   lockCatalog,
   productCategories,
+  writeCatalog,
 } from './catalog-store.ts';
-import { recordCatalogRevision } from './catalog-revisions.ts';
+import { catalogChanged } from './catalog-revisions.ts';
 import { categoryKey, isCategoryName } from './projection-facts.ts';
 import { commerceMissing, type CommerceScope } from './reads.ts';
 
@@ -164,8 +165,7 @@ async function replaceCategories(
   observationId: string,
 ) {
   const byKey = new Map(names.map((name) => [categoryKey(name), name]));
-  const ids: string[] = [];
-  for (const name of byKey.values()) ids.push((await categoryByName(db, scope, name)).id); // NOSONAR
+  const ids = [...(await categoriesByName(db, scope, byKey)).values()];
   let removal = db
     .deleteFrom('commerce_product_categories')
     .where('workspace_id', '=', scope.workspaceId)
@@ -199,7 +199,7 @@ function currentValue(product: Selectable<CommerceProducts>, field: ScalarField)
 }
 
 export function editProduct(db: Database, scope: CommerceScope, id: string, edit: ProductEdit) {
-  return inTransaction(db, async (trx) => {
+  return writeCatalog(db, scope, async (trx) => {
     const product = await lockedProduct(trx, scope, id);
     const values = columnValues(edit);
     await refuseIdentityConflict(trx, scope, product.id, values);
@@ -234,7 +234,7 @@ export function editProduct(db: Database, scope: CommerceScope, id: string, edit
       .where('workspace_id', '=', scope.workspaceId)
       .where('project_id', '=', scope.projectId)
       .execute();
-    await recordCatalogRevision(trx, scope, { kind: 'edit', id: observationId });
+    await catalogChanged(trx, scope, { kind: 'edit', id: observationId });
     return catalogProduct(trx, scope, product);
   });
 }
@@ -245,7 +245,7 @@ export function setProductLifecycle(
   id: string,
   state: CommerceLifecycleState,
 ) {
-  return inTransaction(db, async (trx) => {
+  return writeCatalog(db, scope, async (trx) => {
     const product = await lockedProduct(trx, scope, id);
     if (product.lifecycle_state === state) return catalogProduct(trx, scope, product);
     const observationId = await appendObservation(trx, scope, product.id, {
@@ -266,7 +266,7 @@ export function setProductLifecycle(
       .where('workspace_id', '=', scope.workspaceId)
       .where('project_id', '=', scope.projectId)
       .execute();
-    await recordCatalogRevision(trx, scope, { kind: 'edit', id: observationId });
+    await catalogChanged(trx, scope, { kind: 'edit', id: observationId });
     return catalogProduct(trx, scope, product);
   });
 }

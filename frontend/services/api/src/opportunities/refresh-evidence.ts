@@ -5,6 +5,7 @@ import type {
   DetectorHit,
   VisibilityEvidence,
 } from '../analysis/opportunities/evidence.ts';
+import { citedDomain } from '../analysis/unresolved-sources.ts';
 import type { Database } from '../db/database.ts';
 import { WorkspaceScope } from '../db/workspace-scope.ts';
 import { record } from '../db/json.ts';
@@ -118,7 +119,14 @@ async function answerCredits(db: Database, scope: WorkspaceScope, analysisIds: s
   if (!analysisIds.length) return { credits, citations };
   const cited = await scope
     .selectFrom(db, 'citations')
-    .select(['analysis_id', 'domain', 'url', 'title', 'is_owned', 'matched_competitor'])
+    .select([
+      'analysis_id',
+      citedDomain('citations').as('domain'),
+      'url',
+      'title',
+      'is_owned',
+      'matched_competitor',
+    ])
     .where('analysis_id', 'in', analysisIds)
     .orderBy('analysis_id')
     .orderBy('ordinal')

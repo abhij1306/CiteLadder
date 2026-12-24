@@ -45,7 +45,7 @@ export function PropertyDiscoveryState({
     return (
       <StateBlock
         kind="loading"
-        label={`Loading your ${source.noun}s…`}
+        label={`Loading your ${source.nouns}…`}
         shape={{ kind: 'list', rows: 2 }}
       />
     );
@@ -54,7 +54,7 @@ export function PropertyDiscoveryState({
       <Notice
         kind="mutation"
         error={discovery.error}
-        act={`load your ${source.noun}s`}
+        act={`load your ${source.nouns}`}
         recovery={
           <Button variant="secondary" onClick={onRetry}>
             Try again

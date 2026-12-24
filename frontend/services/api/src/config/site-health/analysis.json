@@ -10,6 +10,8 @@
         "accessibility_identifier_chars": 128,
         "reference_snippet_chars": 1024,
         "url_chars": 2048,
+        "canonical_declarations": 16,
+        "analysis_work_units": 100000000,
         "anchor_text_chars": 512,
         "author_chars": 256,
         "date_chars": 64,
@@ -32,6 +34,7 @@
         "evidence_urls": 10,
         "jsonld_depth": 12,
         "name_chars": 256,
+        "facts_max_chars": 2000000,
         "same_as_entries": 8,
         "same_as_chars": 256,
         "paragraphs_kept": 200
@@ -77,6 +80,38 @@
         "text/javascript",
         "text/jscript"
       ],
+      "embedded_state": {
+        "max_chars": 3000000,
+        "max_nodes": 200000,
+        "max_values": 10,
+        "amount_keys": ["value", "amount"],
+        "site_currency_keys": [
+          "activeCurrency",
+          "currentCurrency",
+          "selectedCurrency",
+          "defaultCurrency",
+          "storeCurrency",
+          "shopCurrency",
+          "currencies"
+        ],
+        "currency_keys": ["currencyIso", "currencyCode", "currency", "isocode", "isoCode", "code"],
+        "product_keys": {
+          "name": ["name", "title"],
+          "url": ["url", "slug", "handle"],
+          "price": ["price"],
+          "price_currency": ["priceCurrency", "currencyIso", "currencyCode", "currency"],
+          "list_price": [
+            "listPrice",
+            "originalPrice",
+            "originalPriceData",
+            "compareAtPrice",
+            "wasPrice"
+          ],
+          "sku": ["sku"],
+          "gtin": ["gtin", "gtin13", "gtin12", "gtin14", "gtin8", "ean", "upc", "barcode"],
+          "brand": ["brand"]
+        }
+      },
       "server_rendered_min_words": 20,
       "answer_first_min_words": 10,
       "answer_first_max_hops": 8,
@@ -161,6 +196,7 @@
         "buy now"
       ],
       "cart_form_action_tokens": ["/cart", "basket", "cart/add"],
+      "cart_page_names": ["bag", "basket", "cart"],
       "sort_control_tokens": ["order-by", "sort", "sortby"],
       "filter_control_tokens": ["facet", "filter", "filters", "refine"],
       "sku_attribute_tokens": ["data-product-id", "data-sku", "productid", "sku"],
@@ -245,6 +281,7 @@
         "url"
       ],
       "product_max_values": 12,
+      "product_max_offers": 50000,
       "product_max_value_chars": 256,
       "product_nested_value_keys": ["name", "ratingValue"],
       "product_subtypes": ["IndividualProduct", "ProductGroup", "ProductModel"],
@@ -410,6 +447,7 @@
         "aeo.content_date_present",
         "aeo.content_recency"
       ],
+      "consistency_check_ids": ["aeo.schema_matches_content", "aeo.heading_hierarchy"],
       "purpose_confirmed_check_ids": [
         "aeo.product_answer_facts",
         "aeo.product_evidence_facts",
@@ -698,6 +736,7 @@
         "min_page_share": 0.5
       },
       "duplicate_content": {
+        "listing_page_kinds": ["category", "editorial_index"],
         "min_words": 50,
         "shingle_words": 3,
         "max_hamming_distance": 3
@@ -713,6 +752,7 @@
       "error_codes": {
         "robots_denied": "robots_denied",
         "robots_unavailable": "robots_unavailable",
+        "robots_rules_limit": "robots_rules_limit",
         "dns_resolution_failed": "dns_resolution_failed",
         "ssrf_blocked": "ssrf_blocked",
         "redirect_limit": "redirect_limit",

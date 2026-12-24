@@ -17,7 +17,7 @@ import { LazyIsland } from '@/components/ui/lazy-island';
 import { Text } from '@/components/ui/typography';
 import { activityRows } from '@/lib/agent/activity';
 import { citedActions } from '@/lib/agent/evidence';
-import { useAgentLinkHosts } from '@/lib/agent/link-hosts';
+import { useAgentTrustedLinks } from '@/lib/agent/trusted-links';
 import { documentAnchor } from '@/lib/agent/documents';
 import type { AgentChatDetail, AgentMessage, AgentOutput } from '@/lib/api/agent';
 import { ContentMarkdown } from '@/lib/markdown/markdown';
@@ -149,7 +149,7 @@ function MessageBubble({
   actions: AgentChatDetail['actions'];
   after?: ReactNode;
 }>) {
-  const knownHosts = useAgentLinkHosts(message.web_sources);
+  const trustedLinks = useAgentTrustedLinks(message.web_sources);
   if (message.role === 'user')
     return (
       <UserTurn
@@ -208,7 +208,7 @@ function MessageBubble({
                 key="text"
                 markdown={part.markdown}
                 density="compact"
-                knownHosts={knownHosts}
+                trustedLinks={trustedLinks}
                 chips={chips}
               />
             );

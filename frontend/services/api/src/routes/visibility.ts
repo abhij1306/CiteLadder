@@ -13,10 +13,7 @@ import {
   visibilitySchema,
 } from '@citeladder/contracts/visibility';
 import { visibilityFanoutSummarySchema } from '@citeladder/contracts/visibility-evidence';
-import {
-  perceptionQuotePageSchema,
-  perceptionResponseSchema,
-} from '@citeladder/contracts/visibility-perception';
+import { perceptionResponseSchema } from '@citeladder/contracts/visibility-perception';
 import { visibilityMatrixSchema } from '@citeladder/contracts/visibility-matrix';
 import {
   visibilityPersonasSchema,
@@ -39,7 +36,7 @@ import { getAds } from '../visibility/ads.ts';
 import { getRankedVisibility } from '../visibility/ranking-sentiment.ts';
 import { getVisibilityFanout } from '../visibility/fanout.ts';
 import { getMarketVisibility } from '../visibility/markets.ts';
-import { getPerception, getPerceptionQuotes } from '../visibility/perception.ts';
+import { getPerception } from '../visibility/perception.ts';
 import { getPromptHistory } from '../visibility/prompt-history.ts';
 import { getLatestPromptMetrics } from '../visibility/prompt-latest.ts';
 import { getPromptMetrics } from '../visibility/prompts.ts';
@@ -166,39 +163,6 @@ export const visibilityRoutes = [
       const workspace = c.get('workspace');
       return selectionErrors(() =>
         getPerception(db, runSelection(workspace.workspaceId, path.project_id, query)),
-      );
-    },
-  }),
-  defineGetRoute({
-    ...family,
-    path: '/api/v1/projects/{project_id}/visibility/perception/quotes',
-    params: {
-      path: PROJECT_PATH,
-      query: {
-        ...PERCEPTION_SELECTION,
-        entity: { scalar: { kind: 'str', maxLength: 255 } },
-        theme: {
-          scalar: { kind: 'str', maxLength: policy.perception.project_themes.name_max_chars },
-        },
-        polarity: { scalar: { kind: 'literal', values: ['positive', 'negative'] } },
-        cursor: CURSOR,
-        limit: {
-          scalar: { kind: 'int', ge: 1, le: policy.perception.quotes_max_limit },
-          default: policy.perception.quotes_default_limit,
-        },
-      },
-    },
-    response: perceptionQuotePageSchema,
-    async handle({ c, db }, { path, query }) {
-      const workspace = c.get('workspace');
-      return selectionErrors(() =>
-        getPerceptionQuotes(db, runSelection(workspace.workspaceId, path.project_id, query), {
-          entity: query.entity,
-          theme: query.theme,
-          polarity: query.polarity,
-          cursor: query.cursor,
-          limit: query.limit,
-        }),
       );
     },
   }),

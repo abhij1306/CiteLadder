@@ -23,9 +23,11 @@ export const projectReads = {
   CODE_OVERVIEW_LAYOUT_CONFLICT: 'overview_layout_conflict',
   overview_opportunity_rows: 8,
   overview_report_list_rows: 10,
+  overview_report_render: { off_thread_min_bytes: 8_000, memory_mb: 256, timeout_ms: 60_000 },
   deletion: {
     batch_rows: 2000,
     projects_per_tick: 2,
+    tick_ms: 4000,
     batched_tables: [
       'referral_classifications',
       'referral_events',

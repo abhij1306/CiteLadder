@@ -13,6 +13,8 @@ import { SourcePrompts } from '@/components/visibility/source-prompts';
 import type { SourceFilters } from '@/components/visibility/source-rows';
 import { BrandsCard, EnginesCard } from '@/components/visibility/source-url-cards';
 import { SourceUrlPageCard } from '@/components/visibility/source-url-page';
+import { siteLogo } from '@/lib/brand/site-logo';
+import { useActiveProject } from '@/lib/project/project-scope';
 import { count, hostOf, pathOf, ratio, sinceLabel } from '@/lib/visibility/sources';
 import {
   useSourceSeries,
@@ -69,11 +71,13 @@ export function SourceUrlDetail({
 
 function PageIdentity({ title, url }: Readonly<{ title: string; url: string }>) {
   const host = hostOf(url);
+  const project = useActiveProject();
   return (
     <SectionHeader>
       <Inline gap="compact" align="start">
         <BrandMark
           name={host ?? url}
+          logoUrl={siteLogo(project, host)}
           websiteUrl={host ? `https://${host}` : null}
           placement="header"
           entity="site"

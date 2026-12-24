@@ -1,5 +1,5 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 
 import { textRoleClass } from '@/components/ui/text-role';
 import { cn } from '@/lib/utils';
@@ -61,14 +61,14 @@ function AnswerBar({
   actions,
 }: Readonly<{ title: ReactNode; toolbar?: ReactNode; actions?: ReactNode }>) {
   return (
-    <header className="border-rule px-modal flex min-w-0 flex-wrap items-center gap-2 border-b py-3">
+    <header className="border-rule px-modal phone:items-start flex min-w-0 items-center gap-2 border-b py-3">
       <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
-      <div className="phone:basis-full flex min-w-0 flex-1 flex-wrap items-center gap-2">
-        {toolbar}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+        <div className="phone:basis-full flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          {toolbar}
+        </div>
+        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
-      {actions ? (
-        <div className="phone:ms-auto flex flex-wrap items-center gap-2">{actions}</div>
-      ) : null}
       <OverlayClose label="Close dialog" box="fixed" shape="icon" />
     </header>
   );
@@ -93,6 +93,7 @@ export function Dialog({
   actions,
   tone = 'default',
   width = 'narrow',
+  returnFocusRef,
 }: Readonly<{
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -104,8 +105,9 @@ export function Dialog({
   actions?: ReactNode;
   tone?: 'default' | 'danger';
   width?: keyof typeof DIALOG_WIDTH;
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }>) {
-  const returnFocus = useReturnFocus(open);
+  const returnFocus = useReturnFocus(open, returnFocusRef);
   const danger = tone === 'danger';
   const answer = !danger && width === 'answer';
 

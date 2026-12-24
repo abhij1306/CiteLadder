@@ -16,6 +16,7 @@ import {
   selectedPartitions,
   type SelectedPartition,
 } from '../integrations/partitions.ts';
+import { redactedPath } from '../page-identity.ts';
 
 const config = policy.analytics.web_analytics;
 const separator = policy.integrations.dimension_separator;
@@ -44,6 +45,12 @@ const dimensionCount = new Map(
   ]),
 );
 
+const pageDatasets: ReadonlySet<string> = new Set(
+  Object.values(policy.integrations.datasets)
+    .filter((dataset) => dataset.dimensions.at(-1) === 'pagePath')
+    .map((dataset) => dataset.dataset),
+);
+
 export const NOT_SYNCED = { kind: 'not_synced' } as const;
 
 export function metric(metrics: unknown, name: string): number {
@@ -66,7 +73,7 @@ export async function metricRows(
   scope: Scope,
   dataset: string,
 ): Promise<MetricRow[]> {
-  const size = policy.traffic.TRAFFIC_METRIC_ROW_BATCH_SIZE;
+  const size = policy.traffic.TRAFFIC_PARTITION_READ_ROWS;
   const fetch = (
     partition: SelectedPartition,
     after: { id: string; dimension_key: string } | null,
@@ -95,50 +102,86 @@ export async function metricRows(
   return rows;
 }
 
-type Totals = { visits: number; engaged: number; byDay: Map<string, number> };
+export type DailyVisits = Readonly<{
+  rows: readonly { key: string; visits: number; engaged: number }[];
+  total: number;
+  byDay: ReadonlyMap<string, ReadonlyMap<string, number>>;
+}>;
 
-function groupByKey(rows: readonly MetricRow[]): Map<string, Totals> {
-  const groups = new Map<string, Totals>();
-  for (const row of rows) {
-    const group = groups.get(row.key) ?? { visits: 0, engaged: 0, byDay: new Map() };
-    const visits = metric(row.metrics, 'sessions');
-    group.visits += visits;
-    group.engaged += metric(row.metrics, 'engagedSessions');
-    group.byDay.set(row.day, (group.byDay.get(row.day) ?? 0) + visits);
-    groups.set(row.key, group);
+export async function dailyVisits(
+  db: Database,
+  scope: Scope,
+  input: Readonly<{ dataset: string; keys: readonly string[] }>,
+): Promise<DailyVisits> {
+  const amount = (name: string) =>
+    sql<number>`sum(case when jsonb_typeof(row.metrics->${name}::text) = 'number'
+      then (row.metrics->>${name}::text)::double precision else 0 end)`;
+  const key = sql<string>`split_part(row.dimension_key, ${sql.lit(separator)}, 1)`;
+  const imported = db
+    .selectFrom('integration_metric_rows as row')
+    .select([key.as('key'), amount('sessions').as('visits')])
+    .where('row.workspace_id', '=', scope.workspaceId)
+    .where('row.project_id', '=', scope.projectId)
+    .where('row.dataset', '=', input.dataset)
+    .where('row.date', '>=', sql<Date>`${scope.start}::date`)
+    .where('row.date', '<=', sql<Date>`${scope.end}::date`)
+    .where(selectedPartition(scope, 'row'));
+  const totals = await imported
+    .select([
+      amount('engagedSessions').as('engaged'),
+      sql<number>`(count(*) over ())::integer`.as('total'),
+    ])
+    .groupBy(key)
+    .orderBy('visits', 'desc')
+    .orderBy(sql`${key} collate "C"`)
+    .limit(config.breakdown_rows)
+    .execute();
+  const trended = [
+    ...new Set([...totals.slice(0, config.trend_series).map((row) => row.key), ...input.keys]),
+  ];
+  const daily = await imported
+    .select(sql<string>`to_char(row.date, 'YYYY-MM-DD')`.as('day'))
+    .where(sql<boolean>`${key} = any(${trended}::text[])`)
+    .groupBy([key, 'row.date'])
+    .execute();
+  const byDay = new Map<string, Map<string, number>>();
+  for (const row of daily) {
+    const visits = byDay.get(row.key) ?? new Map<string, number>();
+    byDay.set(row.key, visits.set(row.day, row.visits));
   }
-  return groups;
+  return { rows: totals, total: totals[0]?.total ?? 0, byDay };
 }
 
-function ranked(groups: Map<string, Totals>): [string, Totals][] {
-  return [...groups].sort(
-    ([a, left], [b, right]) => right.visits - left.visits || (a < b ? -1 : 1),
-  );
+export function visitTrend(
+  visits: DailyVisits,
+  key: string,
+  days: Readonly<{ measured: ReadonlySet<string>; axis: readonly string[] }>,
+): (number | null)[] {
+  const byDay = visits.byDay.get(key);
+  return days.axis.map((day) => byDay?.get(day) ?? (days.measured.has(day) ? 0 : null));
 }
 
 export function dailyBreakdown(
-  rows: readonly MetricRow[],
-  measuredDays: ReadonlySet<string>,
-  axis: readonly string[],
+  visits: DailyVisits,
+  days: Readonly<{ measured: ReadonlySet<string>; axis: readonly string[] }>,
 ) {
-  const sorted = ranked(groupByKey(rows));
   const breakdown = {
     kind: 'ready' as const,
-    rows: sorted.slice(0, config.breakdown_rows).map(([key, group]): Row => ({
-      key,
-      label: key || '(not set)',
+    rows: visits.rows.map((row): Row => ({
+      key: row.key,
+      label: row.key || '(not set)',
       visitors: null,
-      visits: group.visits,
+      visits: row.visits,
       views: null,
-      engagement_rate: rate(group.engaged, group.visits),
+      engagement_rate: rate(row.engaged, row.visits),
     })),
-    total_rows: sorted.length,
+    total_rows: visits.total,
     capped: false,
   };
-  const trend = sorted.slice(0, config.trend_series).map(([key, group]) => ({
+  const trend = visits.rows.slice(0, config.trend_series).map(({ key }) => ({
     key,
     label: key || '(not set)',
-    visits: axis.map((day) => group.byDay.get(day) ?? (measuredDays.has(day) ? 0 : null)),
+    visits: visitTrend(visits, key, days),
   }));
   return { breakdown, trend };
 }
@@ -168,11 +211,13 @@ export function windowBreakdown(
   options: Readonly<{ template: string; prefix?: string }>,
 ) {
   const prefix = options.prefix ?? '';
+  const shown = (dimensions: string) =>
+    pageDatasets.has(options.template) ? redactedPath(dimensions) : dimensions;
   const composite = (dimensionCount.get(options.template) ?? 1) - (prefix ? 1 : 0) > 1;
   const sorted = merged(
     rows
       .filter((row) => row.dimensions.startsWith(prefix))
-      .map((row) => ({ ...row, dimensions: row.dimensions.slice(prefix.length) })),
+      .map((row) => ({ ...row, dimensions: shown(row.dimensions.slice(prefix.length)) })),
     (row) => row.dimensions,
   ).sort(
     (left, right) =>

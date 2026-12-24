@@ -16,6 +16,7 @@ import type { ProjectScope } from '../projects/brand-profile.ts';
 import { createJevClient, type JevClient } from '../models/jev.ts';
 import {
   generationContext,
+  generationFeature,
   offeringMaps,
   OFFERING_NEEDED,
   TOPIC_NEEDED,
@@ -419,10 +420,12 @@ export async function generatePrompts(
     if (prior) return prior;
   }
   await generationPreconditions(db, workspaceId, setId, input);
+  const { project_id: projectId } = await scopedPromptSet(db, workspaceId, setId);
+  const feature = await generationFeature(db, { workspaceId, projectId });
   const meter = (dependencies.meter ?? meterFor)(db, workspaceId);
   let metered: ModelGateway | undefined;
   const gatewayFor = () => {
-    metered ??= meter.gateway(dependencies.gateway(), 'prompt_generation');
+    metered ??= meter.gateway(dependencies.gateway(), feature);
     return metered;
   };
   const deadline = (dependencies.deadline ?? draftDeadline)();

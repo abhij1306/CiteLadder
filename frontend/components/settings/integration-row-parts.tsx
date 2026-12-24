@@ -4,12 +4,12 @@ import { Button } from '@/components/ui/button';
 import { ClampText } from '@/components/ui/clamp-text';
 import type { DataTableColumn } from '@/components/ui/data-table';
 import { GlyphMark } from '@/components/ui/engine-mark';
-import { Icon } from '@/components/ui/icon';
-import { Inline } from '@/components/ui/layout';
+import { Icon, MarkSlot } from '@/components/ui/icon';
+import { Inline, Stack } from '@/components/ui/layout';
 import { TableCell, TableTime } from '@/components/ui/table';
 import type { StatusTextTone } from '@/components/ui/text-role';
 import type { IntegrationConnection } from '@/lib/api/integrations';
-import { PROVIDER_META, type GrantFamily } from '@/components/settings/grant-model';
+import type { GrantFamily } from '@/components/settings/grant-model';
 import { AlertTriangle, Plug, Unplug, type IconGlyph } from '@/lib/icons';
 
 const LOOK = {
@@ -21,7 +21,7 @@ const LOOK = {
 
 export const FAMILY_ICON: Record<GrantFamily, ReactNode> = {
   google: <GlyphMark glyph="google" />,
-  microsoft: <Icon icon={PROVIDER_META.bing.Icon} tone="ink-2" />,
+  microsoft: <GlyphMark glyph="bing" />,
 };
 
 type GrantStatus = IntegrationConnection['grant_status'];
@@ -68,14 +68,18 @@ export function NameCell({
   icon,
   name,
   detail,
-}: Readonly<{ icon: ReactNode; name: ReactNode; detail?: string }>) {
+  note,
+}: Readonly<{ icon: ReactNode; name: ReactNode; detail?: string; note?: ReactNode }>) {
   return (
     <TableCell>
-      <Inline>
-        {icon}
-        <ClampText lines={1}>{name}</ClampText>
-        {detail ? <ClampText text="caption">{detail}</ClampText> : null}
-      </Inline>
+      <Stack as="span" gap="tight" box="shrink">
+        <Inline>
+          <MarkSlot>{icon}</MarkSlot>
+          <ClampText lines={1}>{name}</ClampText>
+          {detail ? <ClampText text="caption">{detail}</ClampText> : null}
+        </Inline>
+        {note}
+      </Stack>
     </TableCell>
   );
 }
@@ -100,12 +104,13 @@ export function SyncedCell({ value }: Readonly<{ value: string | null }>) {
 
 export function ConnectButton({
   name,
+  act = 'Connect',
   onConnect,
-}: Readonly<{ name: string; onConnect: () => void }>) {
+}: Readonly<{ name: string; act?: 'Connect' | 'Reconnect'; onConnect: () => void }>) {
   return (
-    <Button variant="secondary" onClick={onConnect} aria-label={`Connect ${name}`}>
+    <Button variant="secondary" onClick={onConnect} aria-label={`${act} ${name}`}>
       <Icon icon={Plug} />
-      Connect
+      {act}
     </Button>
   );
 }

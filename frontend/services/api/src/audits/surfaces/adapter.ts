@@ -23,7 +23,7 @@ export type PhaseDeps = {
   derivation: (context: ExecutionContext, result: ExecutionResult) => Promise<DeriveExecution>;
 };
 
-export type DispatchState = { started: boolean; rateError?: ProviderError };
+export type DispatchState = { handed: boolean; started: boolean; rateError?: ProviderError };
 
 export type TaskFailure =
   | { kind: 'context_unavailable'; error: ProviderError }

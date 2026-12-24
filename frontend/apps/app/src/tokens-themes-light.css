@@ -1,5 +1,5 @@
 @theme {
-  --color-theme-default: var(--ramp-orange-63_4-h38);
+  --color-theme-default: var(--ramp-bd-primary-40);
   --color-theme-oled: oklch(64.42% 0.1916 41.7);
   --color-theme-catppuccin: oklch(55.47% 0.2503 297);
   --color-theme-dracula: oklch(50.91% 0.1878 287.1);
@@ -302,6 +302,6 @@
   --color-negative: oklch(45.3% 0.191 16);
   --color-warning: oklch(43.8% 0.108 73.3);
   --color-info: oklch(44.7% 0.184 263);
-  --color-data-rival-2: oklch(52.7% 0.1214 251.5);
-  --color-data-rival-4: oklch(51.8% 0.0889 188.8);
+  --color-data-rival-2: oklch(51.8% 0.0889 188.8);
+  --color-data-rival-4: oklch(52.7% 0.1214 251.5);
 }

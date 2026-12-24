@@ -56,11 +56,13 @@ export async function brandFiling(
   const rivals = competitors.map((row) => ({ name: row.name, aliases: strings(row.aliases) }));
   const matching = projectEntityMatching(profile?.business_context, [{ name, aliases }, ...rivals]);
   const names = [name, ...aliases].filter(Boolean);
+  const rivalNames = rivals.map((rival) => ({
+    names: [rival.name, ...rival.aliases],
+    rule: matching[entityKey(rival.name)],
+  }));
   return (text) => {
     if (!names.length || !namesEntity(text, names, matching[entityKey(name)])) return 'core';
-    const compares = rivals.some((rival) =>
-      namesEntity(text, [rival.name, ...rival.aliases], matching[entityKey(rival.name)]),
-    );
+    const compares = rivalNames.some((rival) => namesEntity(text, rival.names, rival.rule));
     return compares ? 'comparison' : 'brand_diagnostic';
   };
 }

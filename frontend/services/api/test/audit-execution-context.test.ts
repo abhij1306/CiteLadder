@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { createAudits } from '../src/audits/creation.ts';
 import { auditRuntime } from '../src/audits/config.ts';
@@ -14,6 +15,7 @@ import {
   updateConnection,
 } from '../src/providers/connections.ts';
 import { createConnectionInput, updateConnectionInput } from '../src/providers/inputs.ts';
+import { acquireCapacity, releaseCapacity } from '../src/providers/capacity.ts';
 import { probeConnection } from '../src/providers/probes.ts';
 import { record } from '../src/db/json.ts';
 import { testDatabase } from './support.ts';
@@ -357,5 +359,34 @@ describe('frozen audit execution identity', () => {
       .where('id', '=', t.task.id)
       .executeTakeFirstOrThrow();
     expect(task.provider_submission_ref).toBe('');
+  });
+  it('keeps a rate limit on one own key away from every other own key of the provider', async () => {
+    const body = {
+      status: 'completed',
+      output: [{ content: [{ type: 'output_text', text: 'ok' }] }],
+    };
+    const own = () =>
+      connectedContext({
+        transport: 'xai',
+        engine: 'grok',
+        apiKey: `key-${randomUUID()}`,
+        probeBody: body,
+      });
+    const [limited, other] = [(await own())!.capacity, (await own())!.capacity];
+    expect((await acquireCapacity(db, limited, runtime)).acquired).toBe(true);
+    await releaseCapacity(db, limited, runtime, { rateLimited: true, retryAfterSeconds: 60 });
+
+    expect(await acquireCapacity(db, limited, runtime)).toMatchObject({
+      acquired: false,
+      code: 'capacity_rate_limited',
+    });
+    expect((await acquireCapacity(db, other, runtime)).acquired).toBe(true);
+    await db
+      .deleteFrom('provider_capacity_buckets')
+      .where('account_pool_identity', 'in', [
+        limited.accountPoolIdentity!,
+        other.accountPoolIdentity!,
+      ])
+      .execute();
   });
 });

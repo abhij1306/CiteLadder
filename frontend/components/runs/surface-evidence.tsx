@@ -1,4 +1,3 @@
-import { Tag } from '@/components/ui/tag';
 import { Text } from '@/components/ui/typography';
 import { BrandMark } from '@/components/ui/brand-mark';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
@@ -7,7 +6,7 @@ import { Icon } from '@/components/ui/icon';
 import { Inline, Stack } from '@/components/ui/layout';
 import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { ClampText } from '@/components/ui/clamp-text';
-import { TableCell, TableRow, TableRowHeader } from '@/components/ui/table';
+import { TableCell, TableRow, TableRowHeader, YouTag } from '@/components/ui/table';
 import { TextLink } from '@/components/ui/text-link';
 import { MetaFooter } from '@/components/ui/meta-footer';
 import type { SearchSurfaceEvidence, SurfaceEntity } from '@citeladder/contracts';
@@ -44,7 +43,7 @@ function EntityRow({ entity }: Readonly<{ entity: SurfaceEntity }>) {
         <Inline as="span">
           <BrandMark name={entity.name} logoUrl={entity.logo_url} websiteUrl={entity.website_url} />
           <ClampText>{entity.name}</ClampText>
-          {entity.kind === 'brand' ? <Tag>Your brand</Tag> : null}
+          {entity.kind === 'brand' ? <YouTag /> : null}
         </Inline>
       </TableRowHeader>
       <SignalCell present={entity.mentioned} label="Named in the answer" />

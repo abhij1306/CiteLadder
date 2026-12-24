@@ -79,13 +79,11 @@ export function useScrollFrame({
 export type ScrollFrameState = ReturnType<typeof useScrollFrame>;
 
 export function ScrollFrame({
-  label,
   children,
 }: Readonly<{
-  label?: string;
   children: (ref: RefObject<HTMLDivElement | null>, region: ScrollRegionProps) => ReactNode;
 }>) {
-  const state = useScrollFrame({ label });
+  const state = useScrollFrame({});
   const edge = (side: 'start' | 'end') =>
     state.edges[side] ? (
       <ScrollStep side={side} onStep={() => state.step(side === 'end' ? 1 : -1)} />

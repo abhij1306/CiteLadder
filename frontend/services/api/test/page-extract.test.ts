@@ -54,6 +54,30 @@ function extractor(
 }
 
 describe('extractPages', () => {
+  it('reads batch results again after a gateway fault without submitting the batch twice', async () => {
+    let reads = 0;
+    const transport = recorded({
+      [`GET https://sdk.nimbleway.com/v2/batches/${submitted.batch_id}`]: () =>
+        ++reads === 1 ? new Response('', { status: 502 }) : Response.json(details),
+    });
+    const outcomes = await extractor(transport).extractPages(urls, { maxBytes: 100_000 });
+    expect(outcomes.get(urls[0]!)?.kind).toBe('page');
+    expect(reads).toBe(2);
+    expect(transport.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+  });
+
+  it('keeps waiting for a paid batch when one progress reading is unreadable', async () => {
+    let polls = 0;
+    const transport = recorded({
+      [`GET https://sdk.nimbleway.com/v2/batches/${submitted.batch_id}/progress`]: () =>
+        ++polls === 1 ? new Response('<html>') : Response.json(progress),
+    });
+    const outcomes = await extractor(transport).extractPages(urls, { maxBytes: 100_000 });
+    expect(outcomes.get(urls[0]!)?.kind).toBe('page');
+    expect(polls).toBe(2);
+    expect(transport.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+  });
+
   it('submits one documented batch and keeps pages, provider blocks and unfinished tasks distinct', async () => {
     const transport = recorded();
     const { extractPages, features } = extractor(transport);
@@ -123,6 +147,26 @@ describe('extractPages', () => {
       ]),
     ).toEqual(urls.map(() => ['failed', null, 'provider_unavailable']));
     expect(refused).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops reading a page result that outgrows its budget', async () => {
+    let pulled = 0;
+    const endless = () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            pulled++;
+            controller.enqueue(new Uint8Array(1_048_576).fill(32));
+            if (pulled > 200) controller.close();
+          },
+        }),
+      );
+    const transport = recorded({
+      [`GET https://sdk.nimbleway.com/v2/tasks/${result.task_id}/results`]: endless,
+    });
+    const outcomes = await extractor(transport).extractPages(urls, { maxBytes: 100_000 });
+    expect(outcomes.get(urls[0]!)).toMatchObject({ kind: 'failed', reason: 'response_too_large' });
+    expect(pulled).toBeLessThan(20);
   });
 
   it('never sends a blocked domain, a non-web URL or any URL without a key', async () => {

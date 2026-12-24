@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { sql, type Insertable } from 'kysely';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { SiteCrawls } from '../src/generated/db-schema.ts';
+import { policy } from '../src/config.ts';
 import { record } from '../src/db/json.ts';
 import { analyzePage } from '../src/site-health/analysis/analyze-page.ts';
 import { extractPageFacts } from '../src/site-health/analysis/facts.ts';
@@ -10,6 +11,8 @@ import { prepareFinalization } from '../src/site-health/lifecycle-finalize.ts';
 import { appendFinalRevisions } from '../src/site-health/terminal-analysis.ts';
 import { issues } from '../src/site-health/reads/issues.ts';
 import { loadCrawl } from '../src/site-health/reads/crawl.ts';
+import { persistPageFacts } from '../src/site-health/issue-catalog.ts';
+import { pages } from '../src/site-health/reads/pages.ts';
 import { addArchitectureIssues, persistCrawlSnapshot } from '../src/site-health/snapshot.ts';
 import {
   publishCancelledCrawls,
@@ -20,6 +23,7 @@ import {
 import { crawlCadences } from '../src/site-health/refresh-cadence.ts';
 import { siteWorkerSettings } from '../src/site-health/runtime.ts';
 import { SiteHealthWorker } from '../src/workers/site-health-worker.ts';
+import { scansWithNestedLoopsOnly } from './statement-log.ts';
 import { testDatabase } from './support.ts';
 import { FinalizeFixtures, type SiteSeed } from './site-health-finalize-fixtures.ts';
 
@@ -108,7 +112,7 @@ describe('terminal analysis publication', () => {
       .set({ fill_order: 1 })
       .where('site_url_id', '=', page.id)
       .execute();
-    const attemptId = await fetchAttempt(seed, page.taskId, {
+    const attemptId = await fixtures.attempt(seed, page.taskId, {
       outcome: 'success',
       error_code: '',
       status_code: 200,
@@ -521,6 +525,86 @@ describe('terminal analysis publication', () => {
     expect(await currentDuplicates()).toEqual([second.id]);
   });
 
+  it('lists a finished crawl from its kept page facts, and from the evidence once they are stale', async () => {
+    const seed = await fixtures.crawl('running');
+    const text = Array.from({ length: 80 }, (_, i) => `topic${i % 13} detail${i}`).join(' ');
+    const copy = {
+      has_html: true,
+      delivery: { status_code: 200 },
+      robots: { noindex: false },
+      primary_content_text: text,
+      links: { anchors: [] },
+    };
+    await fixtures.page(seed, '/', { has_html: true, links: { anchors: [] } }, { observed: true });
+    const first = await fixtures.page(seed, '/a', copy, { observed: true });
+    const second = await fixtures.page(seed, '/b', copy, { observed: true });
+    await finalize(seed);
+    const list = async (from = db) =>
+      (await pages(from, seed.workspaceId, seed.crawlId, {}, 'url', { limit: 50, cursor: null }))
+        .items;
+    const catalog = () =>
+      db.updateTable('site_issue_catalogs').where('crawl_id', '=', seed.crawlId);
+    const kept = await list();
+    expect(kept.map((page) => page.normalized_url)).toEqual([
+      'https://example.test/',
+      'https://example.test/a',
+      'https://example.test/b',
+    ]);
+    expect(kept.find((page) => page.site_url_id === first.id)?.issue_count).toBeGreaterThan(0);
+    const factScans = await scansWithNestedLoopsOnly(db, list, 'stored_facts');
+    expect(Math.max(...factScans)).toBe(1);
+    await catalog().set({ page_facts_at: null }).execute();
+    expect(await list()).toEqual(kept);
+    const crawl = await loadCrawl(db, seed.workspaceId, seed.crawlId);
+    await db
+      .insertInto('site_page_link_metrics')
+      .values({
+        id: randomUUID(),
+        workspace_id: seed.workspaceId,
+        project_id: seed.projectId,
+        crawl_id: seed.crawlId,
+        site_url_id: second.id,
+        inbound_count: 3,
+        outbound_count: 1,
+        main_content_inbound_count: 2,
+        main_content_outbound_count: 1,
+        nofollow_inbound_count: 0,
+        source_page_count: 3,
+        authority_share: 0,
+        authority_rank: 1,
+        anchor_diagnostics: JSON.stringify([]),
+        top_inbound: JSON.stringify([]),
+        top_outbound: JSON.stringify([]),
+        extractor_version: crawl.extractor_version,
+        formula_version: policy.site_health.link_metrics.formula_version,
+        created_at: new Date(),
+      })
+      .execute();
+    const live = await list();
+    await persistPageFacts(db, crawl);
+    expect(await list()).toEqual(live);
+    expect(live.map((page) => page.inbound_count)).toEqual([null, null, 3]);
+
+    await catalog()
+      .set({ page_issue_counts: [71, 72, 73] })
+      .execute();
+    expect((await list()).map((page) => page.issue_count).toSorted()).toEqual([71, 72, 73]);
+    await catalog()
+      .set({ updated_at: new Date(Date.now() + 1000) })
+      .execute();
+    expect(await list()).toEqual(live);
+
+    await db
+      .deleteFrom('site_url_observations')
+      .where('crawl_id', '=', seed.crawlId)
+      .where('site_url_id', '=', second.id)
+      .execute();
+    const listed = live.filter((page) => page.site_url_id !== second.id);
+    expect(await list()).toEqual(listed);
+    await persistPageFacts(db, crawl);
+    expect(await list()).toEqual(listed);
+  });
+
   it('does not publish another workspace through a mismatched crawl scope', async () => {
     const seed = await fixtures.crawl('running');
     const foreign = await fixtures.crawl('running');
@@ -600,35 +684,8 @@ async function failedTask(
     .where('id', '=', page.taskId)
     .execute();
   if (status_code === undefined) return page;
-  await fetchAttempt(seed, page.taskId, { outcome: 'error', error_code, status_code });
+  await fixtures.attempt(seed, page.taskId, { outcome: 'error', error_code, status_code });
   return page;
-}
-async function fetchAttempt(
-  seed: SiteSeed,
-  taskId: string,
-  result: { outcome: string; error_code: string; status_code: number },
-) {
-  const id = randomUUID();
-  await db
-    .insertInto('site_fetch_attempts')
-    .values({
-      id,
-      workspace_id: seed.workspaceId,
-      crawl_id: seed.crawlId,
-      task_id: taskId,
-      attempt_number: 1,
-      request_ordinal: 0,
-      method: 'GET',
-      ...result,
-      target_host: 'example.test',
-      acquisition_policy_version: 'fixture',
-      acquisition_transport: 'recorded',
-      acquisition_trigger: 'fixture',
-      impersonation_profile: '',
-      created_at: new Date(),
-    })
-    .execute();
-  return id;
 }
 
 describe('crawl lifecycle', () => {

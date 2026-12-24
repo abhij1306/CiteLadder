@@ -1,7 +1,7 @@
 import { getDomain } from 'tldts';
 
 import { policy } from '../config.ts';
-import { stripLeading, stripTrailing } from '../text-order.ts';
+import { scalarText, stripLeading, stripTrailing } from '../text-order.ts';
 
 export function normalizeDomain(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) return '';
@@ -34,6 +34,32 @@ export function domainMatches(candidate: unknown, target: unknown): boolean {
   return Boolean(left && right && (left === right || left.endsWith(`.${right}`)));
 }
 
+type HostSet = { hosts: ReadonlySet<string>; longest: number };
+const hostSets = new WeakMap<readonly unknown[], HostSet>();
+function hostSet(targets: readonly unknown[]): HostSet {
+  let found = hostSets.get(targets);
+  if (!found) {
+    const hosts = new Set(targets.map(normalizeDomain).filter(Boolean));
+    let longest = 0;
+    for (const host of hosts) longest = Math.max(longest, host.length);
+    found = { hosts, longest };
+    hostSets.set(targets, found);
+  }
+  return found;
+}
+
+export function domainIn(candidate: unknown, targets: readonly unknown[]): boolean {
+  const host = normalizeDomain(candidate);
+  if (!host) return false;
+  const { hosts, longest } = hostSet(targets);
+  let at = 0;
+  do {
+    if (host.length - at <= longest && hosts.has(host.slice(at))) return true;
+    at = host.indexOf('.', at) + 1;
+  } while (at > 0);
+  return false;
+}
+
 const searchResultPages = policy.source_pages.search_result_pages.map(([host, path, query]) => ({
   host: new RegExp(host, 'u'),
   path: new RegExp(path, 'u'),
@@ -55,10 +81,29 @@ export function isSearchResultsPage(value: unknown): boolean {
   }
 }
 
+const googleRedirect = new RegExp(policy.source_pages.google_redirect, 'iu');
+const googleHost = new RegExp(policy.source_pages.google_host, 'iu');
+
+export const isGoogleRedirect = (value: unknown) =>
+  typeof value === 'string' && googleRedirect.test(value.trim());
+
+export const isGoogleHost = (value: unknown) => googleHost.test(normalizeDomain(value));
+
+export function redirectDomain(named: unknown): string {
+  const site = normalizeDomain(named);
+  return getDomain(site) && !isGoogleHost(site) ? site : '';
+}
+
+export const linkDomain = (link: { url: unknown; domain: unknown }) =>
+  isGoogleRedirect(link.url)
+    ? redirectDomain(link.domain)
+    : scalarText(link.domain) || normalizeDomain(link.url);
+
 export function isGroundingRedirect(value: unknown): boolean {
   if (typeof value !== 'string') return false;
   const raw = value.trim();
   if (!raw) return false;
+  if (isGoogleRedirect(raw)) return true;
   try {
     const url = new URL(raw.includes('://') ? raw : `https://${raw}`);
     const host = stripTrailing(url.hostname, '.');

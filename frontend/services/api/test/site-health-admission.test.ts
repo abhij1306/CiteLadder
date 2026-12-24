@@ -165,7 +165,7 @@ it('keeps a public-suffix sibling outside the root site', () => {
 });
 
 describe('sitemaps', () => {
-  const limits = { maxDecodedBytes: 4096, maxUrls: 3, maxIndexDepth: 1 };
+  const limits = { maxDecodedBytes: 4096, maxUrls: 3, maxIndexDepth: 1, maxUrlChars: 2048 };
   const urlset = (...locs: string[]) =>
     Buffer.from(
       `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${locs
@@ -173,8 +173,20 @@ describe('sitemaps', () => {
         .join('')}</urlset>`,
     );
   const read = (body: Buffer) => parseSitemap(body, 'text/xml', limits);
-  const collector = (options: { maxSiteUrls?: number; follows?: (ref: string) => boolean } = {}) =>
-    new SitemapCollector({ limits, maxSiteUrls: 100, follows: () => true, ...options });
+  const collector = (options: Partial<ConstructorParameters<typeof SitemapCollector>[0]> = {}) =>
+    new SitemapCollector({
+      limits,
+      maxSiteUrls: 100,
+      maxRetainedBytes: 1_000_000,
+      maxUrlSources: 20,
+      seeds: [],
+      maxReferences: 100,
+      follows: () => true,
+      ...options,
+    });
+  const listedUrls = (walk: SitemapCollector) => [...walk.pages.keys()];
+  const datesOf = (walk: SitemapCollector) => [...walk.pages.values()].map((page) => page.lastmod);
+
   it('reads page URLs and index references, and decodes gzip under the cap', () => {
     expect(parseSitemap(urlset('https://example.test/a?x=1&amp;y=2'), 'text/xml', limits)).toEqual({
       urls: ['https://example.test/a?x=1&y=2'],
@@ -199,10 +211,10 @@ describe('sitemaps', () => {
       .replaceAll('> /', '> https://example.test/');
     const capped = collector();
     capped.add('https://example.test/sitemap.xml', read(Buffer.from(four)), 0);
-    expect([capped.urls.length, capped.truncated]).toEqual([3, true]);
+    expect([capped.pages.size, capped.truncated]).toEqual([3, true]);
     const whole = collector();
     whole.add('https://example.test/sitemap.xml', read(urlset('https://example.test/1')), 0);
-    expect([whole.urls.length, whole.truncated]).toEqual([1, false]);
+    expect([whole.pages.size, whole.truncated]).toEqual([1, false]);
     const looped = collector();
     const index = (loc: string) =>
       Buffer.from(`<sitemapindex><sitemap><loc>${loc}</loc></sitemap></sitemapindex>`);
@@ -213,6 +225,24 @@ describe('sitemaps', () => {
     expect(looped.truncated).toBe(true);
   });
 
+  it('drops an address no crawl could admit and stops keeping addresses at a total size', () => {
+    const long = `https://example.test/${'x'.repeat(limits.maxUrlChars)}`;
+    expect(read(urlset(long, 'https://example.test/a'))).toMatchObject({
+      urls: ['https://example.test/a'],
+      truncated: false,
+    });
+    const walk = collector({ maxRetainedBytes: 40 });
+    walk.add('https://example.test/s.xml', read(urlset('https://example.test/a')), 0);
+    expect([walk.full, walk.truncated]).toEqual([false, false]);
+    walk.add(
+      'https://example.test/t.xml',
+      read(urlset('https://example.test/b', 'https://example.test/c')),
+      0,
+    );
+    expect(listedUrls(walk)).toEqual(['https://example.test/a', 'https://example.test/b']);
+    expect([walk.full, walk.truncated]).toEqual([true, true]);
+  });
+
   it('keeps each page URL’s first declared lastmod through the collector', () => {
     const dated = Buffer.from(
       `<urlset><url><loc>https://example.test/a</loc><lastmod> 2026-09-01 </lastmod></url>
@@ -221,12 +251,121 @@ describe('sitemaps', () => {
     );
     const walk = collector();
     walk.add('https://example.test/sitemap.xml', read(dated), 0);
-    expect(walk.urls).toEqual([
-      'https://example.test/a',
-      'https://example.test/b',
-      'https://example.test/a',
+    expect(listedUrls(walk)).toEqual(['https://example.test/a', 'https://example.test/b']);
+    expect(datesOf(walk)).toEqual(['2026-09-01', null]);
+  });
+
+  it('counts a repeated page URL once and keeps a bounded number of the sitemaps naming it', async () => {
+    const walk = collector({ maxSiteUrls: 2, maxUrlSources: 2 });
+    const page = 'https://example.test/a';
+    for (const name of ['one', 'two', 'three'])
+      walk.add(`https://example.test/${name}.xml`, read(urlset(page, page, page)), 1);
+    expect([listedUrls(walk), walk.full, walk.truncated]).toEqual([[page], false, false]);
+    expect(walk.pages.get(page)?.sources).toEqual([
+      'https://example.test/one.xml',
+      'https://example.test/two.xml',
     ]);
-    expect(walk.lastmod).toEqual(new Map([['https://example.test/a', '2026-09-01']]));
+    expect((await admittedUrls(walk, { domain: 'example.test' })).discovered).toBe(1);
+  });
+
+  it('follows no more references than the walk has places for, and says the list was cut', () => {
+    const judged: string[] = [];
+    const walk = collector({
+      limits: { ...limits, maxUrls: 100 },
+      maxReferences: 5,
+      follows: (ref) => {
+        judged.push(ref);
+        return ref.includes('/in');
+      },
+    });
+    const index = (name: string, refs: string[]) =>
+      walk.add(
+        `https://example.test/${name}.xml`,
+        { urls: [], lastmod: new Map(), refs, truncated: false },
+        0,
+      );
+    const inside = ['1', '2', '3'].map((id) => `https://example.test/in${id}.xml`);
+    expect(index('a', inside.slice(0, 2))).toEqual(inside.slice(0, 2));
+    expect(walk.truncated).toBe(false);
+    expect(index('b', [...inside, 'https://example.test/in4.xml'])).toHaveLength(4);
+    expect(walk.truncated).toBe(false);
+    judged.length = 0;
+    const outside = Array.from({ length: 80 }, (_, id) => `https://example.test/out${id}.xml`);
+    expect(index('c', outside)).toEqual([]);
+    expect([judged.length, walk.truncated]).toEqual([10, true]);
+    expect(index('d', [...inside, 'https://example.test/in5.xml'])).toHaveLength(4);
+    expect(index('e', ['https://example.test/in6.xml'])).toEqual([]);
+  });
+
+  it('judges a bounded number of references over the whole walk, not per sitemap', () => {
+    const judged: string[] = [];
+    const walk = collector({
+      maxReferences: 2,
+      follows: (ref) => {
+        judged.push(ref);
+        return ref.endsWith('/in.xml');
+      },
+    });
+    const refs = (name: string) =>
+      Array.from({ length: 15 }, (_, id) => `https://other.test/${name}${id}.xml`);
+    const add = (name: string, named: string[]) =>
+      walk.add(
+        `https://example.test/${name}.xml`,
+        { urls: [], lastmod: new Map(), refs: named, truncated: false },
+        0,
+      );
+    expect(add('a', ['https://example.test/in.xml', ...refs('a')])).toHaveLength(1);
+    for (const name of ['b', 'c', 'd']) add(name, refs(name));
+    expect(judged).toHaveLength(20);
+  });
+
+  it('keeps one list of sitemaps for all the pages one sitemap lists, and charges an address for its stored form', () => {
+    const walk = collector({ limits: { ...limits, maxUrls: 100 } });
+    const pages = Array.from({ length: 50 }, (_, id) => `https://example.test/${id}`);
+    walk.add('https://example.test/one.xml', read(urlset(...pages.slice(0, 3))), 1);
+    walk.add('https://example.test/two.xml', read(urlset(...pages.slice(1, 3))), 1);
+    const sources = [...walk.pages.values()].map((page) => page.sources);
+    expect(sources.map((list) => list.length)).toEqual([1, 2, 2]);
+    expect(sources[1]).toBe(sources[2]);
+    const kept = (loc: string) => {
+      const small = collector({ maxRetainedBytes: 130 });
+      small.add('https://example.test/s.xml', read(urlset(`${loc}1`, `${loc}2`, `${loc}3`)), 0);
+      return small.pages.size;
+    };
+    expect([kept(`https://example.test/${'e'.repeat(20)}`), kept('https://example.test/')]).toEqual(
+      [3, 3],
+    );
+    expect(kept(`https://example.test/${'\u00e9'.repeat(20)}`)).toBe(1);
+  });
+
+  it('takes the date of a page from a later sitemap when the first one gave none', () => {
+    const url = 'https://example.test/a';
+    const walk = collector({ maxSiteUrls: 1 });
+    const add = (name: string, urls: string[], dates: [string, string][]) =>
+      walk.add(name, { urls, lastmod: new Map(dates), refs: [], truncated: false }, 1);
+    add('https://example.test/one.xml', [url], []);
+    const past = 'https://example.test/past-the-limit';
+    add(
+      'https://example.test/two.xml',
+      [url, past],
+      [
+        [url, '2026-01-02'],
+        [past, '2026-01-02'],
+      ],
+    );
+    add('https://example.test/three.xml', [url], [[url, '2026-03-04']]);
+    expect(datesOf(walk)).toEqual(['2026-01-02']);
+  });
+
+  it('counts a starting sitemap that another one names only once', () => {
+    const url = (name: string) => `https://example.test/${name}.xml`;
+    const walk = collector({ seeds: [url('index'), url('news')], maxReferences: 3 });
+    const document = { urls: [], lastmod: new Map(), truncated: false };
+    const refs = [url('news'), url('pages')];
+    expect(walk.add(url('index'), { ...document, refs }, 0)).toEqual(refs);
+    expect(walk.truncated).toBe(false);
+    expect(walk.add(url('news'), { ...document, refs: [url('more')] }, 0)).toEqual([]);
+    expect(walk.truncated).toBe(true);
   });
 
   it('refuses entity declarations, malformed XML and decompression bombs', () => {
@@ -267,7 +406,7 @@ describe('sitemaps', () => {
     walk.add('https://example.test/u1.xml', read(urlset('a', 'b')), 1);
     expect(walk.truncated).toBe(false);
     walk.add('https://example.test/u2.xml', read(urlset('c', 'd')), 1);
-    expect([walk.urls, walk.truncated]).toEqual([['a', 'b', 'c'], true]);
+    expect([listedUrls(walk), walk.truncated]).toEqual([['a', 'b', 'c'], true]);
     const again = Buffer.from(
       '<sitemapindex><sitemap><loc>https://EXAMPLE.test/root.xml#top</loc></sitemap></sitemapindex>',
     );
@@ -283,11 +422,15 @@ describe('sitemaps', () => {
     expect(offsite.truncated).toBe(true);
   });
 
-  it('takes a listed page’s kind from the child sitemap named for it, else from its path', () => {
+  it('takes a listed page’s kind from the child sitemap named for it, else from its path', async () => {
     const site = 'https://example.test';
     const walk = new SitemapCollector({
-      limits: { maxDecodedBytes: 4096, maxUrls: 10, maxIndexDepth: 1 },
+      limits: { maxDecodedBytes: 4096, maxUrls: 10, maxIndexDepth: 1, maxUrlChars: 2048 },
       maxSiteUrls: 100,
+      maxRetainedBytes: 1_000_000,
+      maxUrlSources: 20,
+      seeds: [],
+      maxReferences: 100,
       follows: () => true,
     });
     const child = (name: string, ...paths: string[]) =>
@@ -308,7 +451,7 @@ describe('sitemaps', () => {
     child('product_updates-sitemap.xml', '/kids-tshirts');
     child('sitemap-3.xml', '/about-us', '/toy-story-shoes', '/shop/dresses');
     const kinds = Object.fromEntries(
-      admittedUrls(walk, { domain: 'example.test' }).listed.map(({ item }) => [
+      (await admittedUrls(walk, { domain: 'example.test' })).listed.map(({ item }) => [
         new URL(item.url).pathname,
         item.valueKind,
       ]),
@@ -327,11 +470,15 @@ describe('sitemaps', () => {
     });
   });
 
-  it('takes the highest tier among the named children that list a page, whatever the fetch order', () => {
-    const kindOf = (lists: [string, ...string[]][], maxSiteUrls = 100) => {
+  it('takes the highest tier among the named children that list a page, whatever the fetch order', async () => {
+    const kindOf = async (lists: [string, ...string[]][], maxSiteUrls = 100) => {
       const walk = new SitemapCollector({
-        limits: { maxDecodedBytes: 4096, maxUrls: 10, maxIndexDepth: 1 },
+        limits: { maxDecodedBytes: 4096, maxUrls: 10, maxIndexDepth: 1, maxUrlChars: 2048 },
         maxSiteUrls,
+        maxRetainedBytes: 1_000_000,
+        maxUrlSources: 20,
+        seeds: [],
+        maxReferences: 100,
         follows: () => true,
       });
       for (const [name, ...paths] of lists)
@@ -340,7 +487,7 @@ describe('sitemaps', () => {
           read(urlset(...paths.map((path) => `https://example.test${path}`))),
           1,
         );
-      return admittedUrls(walk, { domain: 'example.test' }).listed.map(({ item }) => [
+      return (await admittedUrls(walk, { domain: 'example.test' })).listed.map(({ item }) => [
         new URL(item.url).pathname,
         item.valueKind,
       ]);
@@ -350,9 +497,9 @@ describe('sitemaps', () => {
       ['store-sitemap.xml', '/a?utm_source=feed'],
       ['page-sitemap.xml', '/a'],
     ];
-    expect(kindOf(named)).toEqual([['/a', 'local']]);
-    expect(kindOf(named.toReversed())).toEqual([['/a', 'local']]);
-    const atCeiling = kindOf(
+    expect(await kindOf(named)).toEqual([['/a', 'local']]);
+    expect(await kindOf(named.toReversed())).toEqual([['/a', 'local']]);
+    const atCeiling = await kindOf(
       [
         ['category-sitemap.xml', '/a', '/b'],
         ['product-sitemap.xml', '/a', '/c'],

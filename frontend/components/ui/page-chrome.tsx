@@ -44,11 +44,13 @@ export function PageWidthFrame({
 export function PageHeadingRow({
   width,
   strips,
+  shown = false,
   ref,
   children,
 }: Readonly<{
   width: PageWidth;
   strips: boolean;
+  shown?: boolean;
   ref?: Ref<HTMLDivElement>;
   children: ReactNode;
 }>) {
@@ -57,7 +59,8 @@ export function PageHeadingRow({
       ref={ref}
       data-page-heading=""
       className={cn(
-        'rail:pt-page-block phone:has-[>div>h1]:pt-page-block flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2',
+        'rail:pt-page-block phone:has-[>div>h1]:pt-page-block flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2',
+        shown && 'pt-page-block',
         strips && 'pb-rhythm',
         pageColumn(width),
       )}
@@ -72,11 +75,23 @@ export function PageTitle({ children }: Readonly<{ children: ReactNode }>) {
     <h1
       className={cn(
         textRoleClass('page-title'),
-        'min-h-control-md phone:wrap-anywhere flex min-w-0 items-center break-words',
+        'min-h-control-md phone:wrap-anywhere flex min-w-0 grow basis-60 items-center break-words',
       )}
     >
       {children}
     </h1>
+  );
+}
+
+export function PageLead({
+  width,
+  strips,
+  children,
+}: Readonly<{ width: PageWidth; strips: boolean; children: ReactNode }>) {
+  return (
+    <div data-page-lead="" className={cn('min-w-0', strips && 'pb-rhythm', pageColumn(width))}>
+      {children}
+    </div>
   );
 }
 
@@ -95,7 +110,7 @@ export function PageTabBand({
           data-page-tab-end=""
           className={cn(
             textRoleClass('caption'),
-            'ms-auto flex min-w-0 items-center gap-3 self-stretch overflow-hidden whitespace-nowrap empty:hidden',
+            'phone:flex-1 phone:flex-wrap phone:content-start phone:justify-end phone:gap-y-0 phone:before:h-full ms-auto flex min-w-0 items-center gap-3 self-stretch overflow-hidden whitespace-nowrap empty:hidden',
           )}
         />
       </div>

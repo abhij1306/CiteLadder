@@ -41,6 +41,23 @@ describe('ClampText', () => {
     expect(path?.children).toHaveLength(2);
     expect(path?.textContent).toBe('/portland-coffee-roasters-wholesale-guide-for-cafes');
   });
+
+  it.each([
+    {
+      text: 'news.example.test/guides/coffee/best-espresso-beans',
+      parts: ['news.example.test', '/guides/coffee', '/best-espresso-beans'],
+    },
+    {
+      text: 'example.test/@author/espresso',
+      parts: ['example.test', '/@author', '/espresso'],
+    },
+    { text: 'example.test/guides', parts: ['example.test', '/guides'] },
+  ])('keeps the host of $text apart from its path on a phone', ({ text, parts }) => {
+    viewport(true);
+    const { container } = render(<ClampText>{text}</ClampText>);
+    const shown = container.querySelector('[data-cut-middle]');
+    expect([...(shown?.children ?? [])].map((part) => part.textContent)).toEqual(parts);
+  });
 });
 
 function layout(room: number) {

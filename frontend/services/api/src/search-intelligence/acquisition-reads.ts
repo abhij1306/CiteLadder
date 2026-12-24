@@ -1,13 +1,57 @@
-import { sql } from 'kysely';
+import { sql, type Selectable } from 'kysely';
 import type { Database } from '../db/database.ts';
+import type { SearchIntelligenceCalls, SearchIntelligenceRuns } from '../generated/db-schema.ts';
 import type { AcquisitionState } from './acquisition-state.ts';
 
 type Scope = Pick<AcquisitionState, 'task' | 'projectId' | 'runId'>;
 
+const RUN_STATE = [
+  'id',
+  'workspace_id',
+  'project_id',
+  'actor_user_id',
+  'connection_id',
+  'connection_revision',
+  'account_identity',
+  'credential_source',
+  'pricing_version',
+  'status',
+  'error_code',
+  'confirmed_at',
+  'estimated_cost_usd',
+  'provider_reported_cost_usd',
+  'completed_calls',
+  'received_rows',
+  'uncertain_calls',
+] as const satisfies readonly (keyof SearchIntelligenceRuns)[];
+const CALL_STATE = [
+  'id',
+  'workspace_id',
+  'project_id',
+  'run_id',
+  'dataset_id',
+  'request_key',
+  'sequence',
+  'status',
+  'endpoint',
+  'sanitized_request',
+  'response_sha256',
+  'provider_reported_cost_usd',
+  'error_code',
+  'dispatched_at',
+] as const satisfies readonly (keyof SearchIntelligenceCalls)[];
+export const answered = sql<boolean>`sanitized_response is not null`;
+export const callState = [...CALL_STATE, answered.as('answered')] as const;
+
+export type RunState = Pick<Selectable<SearchIntelligenceRuns>, (typeof RUN_STATE)[number]>;
+export type CallState = Pick<Selectable<SearchIntelligenceCalls>, (typeof CALL_STATE)[number]> & {
+  answered: boolean;
+};
+
 export function runQuery(db: Database, scope: Scope) {
   return db
     .selectFrom('search_intelligence_runs')
-    .selectAll()
+    .select(RUN_STATE)
     .where('workspace_id', '=', scope.task.workspace_id)
     .where('project_id', '=', scope.projectId)
     .where('id', '=', scope.runId);
@@ -15,7 +59,7 @@ export function runQuery(db: Database, scope: Scope) {
 export function callsQuery(db: Database, scope: Scope) {
   return db
     .selectFrom('search_intelligence_calls')
-    .selectAll()
+    .select(callState)
     .where('workspace_id', '=', scope.task.workspace_id)
     .where('project_id', '=', scope.projectId)
     .where('run_id', '=', scope.runId);

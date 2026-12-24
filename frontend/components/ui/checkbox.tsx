@@ -18,9 +18,6 @@ type CheckboxProps = AccessibleCheckbox & {
   disabled?: boolean;
   box?: keyof typeof BOX;
   nested?: boolean;
-  id?: string;
-  name?: string;
-  required?: boolean;
   'aria-describedby'?: string;
 };
 
@@ -66,26 +63,17 @@ function Box({
   checked,
   onCheckedChange,
   disabled,
-  id,
-  name,
-  required,
   ariaLabel,
   ariaDescribedBy,
 }: Readonly<{
   checked: boolean | 'indeterminate';
   onCheckedChange: (checked: boolean | 'indeterminate') => void;
   disabled?: boolean;
-  id?: string;
-  name?: string;
-  required?: boolean;
   ariaLabel?: string;
   ariaDescribedBy?: string;
 }>) {
   return (
     <CheckboxPrimitive.Root
-      id={id}
-      name={name}
-      required={required}
       checked={checked}
       onCheckedChange={onCheckedChange}
       disabled={disabled}
@@ -112,9 +100,6 @@ export function Checkbox({
   disabled,
   box,
   nested = false,
-  id,
-  name,
-  required,
   'aria-label': ariaLabel,
   'aria-describedby': ariaDescribedBy,
 }: Readonly<CheckboxProps>) {
@@ -128,9 +113,6 @@ export function Checkbox({
       checked={checked}
       onCheckedChange={onCheckedChange}
       disabled={disabled}
-      id={id}
-      name={name}
-      required={required}
       ariaLabel={ariaLabel}
       ariaDescribedBy={ariaDescribedBy}
     />

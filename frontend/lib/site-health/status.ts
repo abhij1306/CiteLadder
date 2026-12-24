@@ -16,6 +16,7 @@
 import type {
   CrawlDiscoveryStatus,
   CrawlOverallStatus,
+  CrawlUrlList,
   PageAnalysisStatus,
   SiteCrawl,
 } from '@citeladder/contracts';
@@ -44,7 +45,7 @@ const INTERNAL_LINK_REASON_LABELS: Record<string, string> = {
 export const INTERNAL_LINK_STATES = {
   queued: { label: 'Queued', badge: 'queued', active: true },
   running: { label: 'Running', badge: 'running', active: true },
-  completed: { label: 'Complete', badge: 'completed', active: false },
+  completed: { label: 'Completed', badge: 'completed', active: false },
   partial: { label: 'Partial', badge: 'partial', active: false },
   unavailable: { label: 'Unavailable', badge: 'draft', active: false },
   cancelled: { label: 'Cancelled', badge: 'cancelled', active: false },
@@ -78,7 +79,7 @@ export const CRAWL_STATES = {
   queued: { label: 'Queued', badge: 'queued', active: true },
   running: { label: 'Running', badge: 'running', active: true },
   completed: { label: 'Completed', badge: 'completed', active: false },
-  partially_completed: { label: 'Partially Completed', badge: 'partial', active: false },
+  partially_completed: { label: 'Partial', badge: 'partial', active: false },
   failed: { label: 'Failed', badge: 'failed', active: false },
   cancelled: { label: 'Cancelled', badge: 'cancelled', active: false },
 } as const satisfies JobStates<CrawlOverallStatus, RunStatusValue>;
@@ -133,6 +134,23 @@ export function discoveryProgressLabel(
     return `${n} ${pluralize(n, 'page')} discovered so far`;
   }
   return `${n} ${pluralize(n, 'page')} discovered`;
+}
+
+export function discoveredPageCount(
+  crawl: Pick<SiteCrawl, 'visible_url_count' | 'url_list'>,
+): number | null {
+  const list = crawl.url_list;
+  return !list || list.kind === 'kept' ? crawl.visible_url_count : list.found;
+}
+
+export function urlListMessage(list: CrawlUrlList | undefined): string | null {
+  if (!list || list.kind === 'kept') return null;
+  if (list.kind === 'removed')
+    return 'The full list of discovered pages is kept for the latest crawl only. This crawl still lists its audited and tracked pages, and pages that no later crawl listed.';
+  const kept = `${formatCount(list.kept)} are kept in this list.`;
+  return list.found === null
+    ? `Of the pages found, ${kept}`
+    : `${formatCount(list.found)} pages found; ${kept}`;
 }
 
 /**

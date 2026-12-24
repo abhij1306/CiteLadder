@@ -1,11 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { sql, type Selectable, type Insertable } from 'kysely';
-import type {
-  CrawlLogSources,
-  CrawlLogBatches,
-  CrawlLogUploads,
-  CrawlLogCoverageDaily,
-} from '../generated/db-schema.ts';
+import type { CrawlLogSources, CrawlLogCoverageDaily } from '../generated/db-schema.ts';
 import type { Database } from '../db/database.ts';
 import { crawlLogs } from '../config/crawl-logs.ts';
 import { record, strings } from '../db/json.ts';
@@ -14,7 +9,8 @@ import type { Executor } from '../queue/executor.ts';
 import { insightsRefresh } from '../config/ai-traffic.ts';
 import { enqueueCoalesced } from '../queue/enqueue.ts';
 import { enqueueCrawlLogAlertEvaluation } from '../alerts/triggers.ts';
-import { gapMinutes, pullCoverage } from './pull-coverage.ts';
+import { pullCoverage } from './pull-coverage.ts';
+import { coverageFacts, type CoverageDay } from './coverage-facts.ts';
 import { isLiveKind } from './sources.ts';
 
 export async function refreshCrawlLogs(
@@ -76,55 +72,13 @@ export async function refreshCrawlLogs(
       .where('workspace_id', '=', scope.workspaceId)
       .where('project_id', '=', scope.projectId)
       .execute();
-    let batchQuery = trx
-      .selectFrom('crawl_log_batches')
-      .select([
-        'source_id',
-        'received_at',
-        'first_line_at',
-        'last_line_at',
-        'heartbeat',
-        'drained',
-        'catalog_version',
-      ])
-      .where('workspace_id', '=', scope.workspaceId)
-      .where('project_id', '=', scope.projectId)
-      .where('status', '=', 'accepted')
-      .where(sql<boolean>`(lines_matched>0 or lines_duplicate>0 or lines_unmatched>0 or heartbeat)`)
-      .where('received_at', '>=', sql<Date>`${floor}::timestamp at time zone ${tz}`);
-    if (span.length) {
-      const from = sql<Date>`${span[0]}::date::timestamp at time zone ${tz}`,
-        to = sql<Date>`(${span.at(-1)}::date + 1)::timestamp at time zone ${tz}`;
-      batchQuery = batchQuery.where(
-        sql<boolean>`((received_at >= ${from} and received_at < ${to})
-          or (drained and received_at >= ${to} and received_at < ${to} + interval '1 day')
-          or (first_line_at < ${to} and last_line_at >= ${from}))`,
-      );
-    }
-    const batches = await batchQuery.execute();
-    const uploads = await trx
-      .selectFrom('crawl_log_uploads')
-      .selectAll()
-      .where('workspace_id', '=', scope.workspaceId)
-      .where('project_id', '=', scope.projectId)
-      .where('updated_at', '>=', sql<Date>`${floor}::timestamp at time zone ${tz}`)
-      .execute();
-    const days = await sql<ReportingDay>`select to_char(d,'YYYY-MM-DD') as day,
-      d::timestamp at time zone ${tz} as start,(d+interval '1 day')::timestamp at time zone ${tz} as end
-      from generate_series(${floor},(${now}::timestamptz at time zone ${tz})::date,interval '1 day') d`.execute(
-      trx,
-    );
-    const coverage = sources.flatMap((source) =>
-      coverageRows(
-        source,
-        batches.filter((b) => b.source_id === source.id),
-        uploads.filter((u) => u.source_id === source.id),
-        days.rows.filter((day) => !reportingDates || reportingDates.includes(day.day)),
-        now,
-        tz,
-        scope,
-      ),
-    );
+    const facts = await coverageFacts(trx, scope, {
+      timeZone: tz,
+      floor,
+      now,
+      reportingDates: reportingDates ? span : null,
+    });
+    const coverage = coverageRows(sources, facts, { now, tz, scope });
     for (let i = 0; i < coverage.length; i += crawlLogs.insert_rows_per_statement)
       await trx
         .insertInto('crawl_log_coverage_daily')
@@ -158,19 +112,7 @@ export const crawlLogRollupRefresh: Executor = async (task, { db, checkCancelled
     dates,
   );
 };
-type ReportingDay = { day: string; start: Date; end: Date };
 type Source = Selectable<CrawlLogSources>;
-type Batch = Pick<
-  Selectable<CrawlLogBatches>,
-  | 'source_id'
-  | 'received_at'
-  | 'first_line_at'
-  | 'last_line_at'
-  | 'heartbeat'
-  | 'drained'
-  | 'catalog_version'
->;
-type Upload = Selectable<CrawlLogUploads>;
 function deliveryGapBound(source: Pick<Source, 'buffer_interval_seconds'>) {
   const buffered =
     source.buffer_interval_seconds === null
@@ -178,56 +120,34 @@ function deliveryGapBound(source: Pick<Source, 'buffer_interval_seconds'>) {
       : Math.ceil(source.buffer_interval_seconds / 60) + crawlLogs.buffered_delivery_grace_minutes;
   return Math.max(crawlLogs.max_delivery_gap_minutes, buffered);
 }
-function completeWebhook(source: Source, day: ReportingDay, now: Date, count: number, gap: number) {
+function completeWebhook(source: Source, day: CoverageDay, now: Date) {
   return (
     source.kind === 'webhook' &&
-    count > 0 &&
+    day.receipts > 0 &&
     source.setup !== 'cloudflare_worker' &&
     record(source.sampling).kind === 'none' &&
     source.created_at <= day.start &&
     (!source.revoked_at || source.revoked_at >= day.end) &&
     day.end <= now &&
-    gap <= deliveryGapBound(source)
+    day.gap <= deliveryGapBound(source)
   );
 }
 function coverageRows(
-  source: Source,
-  batches: Batch[],
-  uploads: Upload[],
-  days: ReportingDay[],
-  now: Date,
-  tz: string,
-  scope: CrawlScope,
+  sources: readonly Source[],
+  days: readonly CoverageDay[],
+  { now, tz, scope }: { now: Date; tz: string; scope: CrawlScope },
 ): Insertable<CrawlLogCoverageDaily>[] {
-  const declarations = uploads.flatMap((u) =>
-    Array.isArray(u.scanned_dates)
-      ? u.scanned_dates.map((d) => ({
-          date: record(d).date,
-          complete: record(d).complete,
-          status: u.status,
-        }))
-      : [],
-  );
+  const byId = new Map(sources.map((source) => [source.id, source]));
   return days.flatMap((day) => {
-    const receipts = batches.filter((b) => b.received_at >= day.start && b.received_at < day.end);
-    const evidence = batches.some(
-      (b) =>
-        b.first_line_at &&
-        b.last_line_at &&
-        b.first_line_at < day.end &&
-        b.last_line_at >= day.start,
-    );
-    const scans = declarations.filter((d) => d.date === day.day);
-    if (source.kind === 'upload' && !evidence && !scans.length && !receipts.length) return [];
+    const source = byId.get(day.source_id);
+    if (!source) return [];
+    if (source.kind === 'upload' && !day.evidence && !day.scanned && !day.receipts) return [];
     if (
       isLiveKind(source.kind) &&
       (source.created_at >= day.end || (source.revoked_at && source.revoked_at <= day.start))
     )
       return [];
-    const { decision, gap } =
-      source.kind === 'pull'
-        ? pullCoverage(source, batches, day)
-        : liveCoverage(source, day, now, receipts, evidence, scans);
+    const pull = source.kind === 'pull';
     return [
       {
         id: randomUUID(),
@@ -236,47 +156,21 @@ function coverageRows(
         source_id: source.id,
         reporting_date: day.day,
         reporting_timezone: tz,
-        ...decision,
-        batch_count: receipts.length,
-        heartbeat_count: receipts.filter((b) => b.heartbeat).length,
-        max_gap_minutes: gap,
+        ...(pull ? pullCoverage(source, day) : coverageDecision(source, day, now)),
+        batch_count: day.receipts,
+        heartbeat_count: day.heartbeats,
+        max_gap_minutes: pull ? day.drain_gap : day.gap,
       },
     ];
   });
 }
-function liveCoverage(
-  source: Source,
-  day: ReportingDay,
-  now: Date,
-  receipts: Batch[],
-  evidence: boolean,
-  scans: { status: string; complete: unknown }[],
-) {
-  const gap = gapMinutes(
-    receipts.map((b) => b.received_at),
-    day,
-  );
-  return {
-    decision: coverageDecision(source, day, now, receipts.length, gap, evidence, scans),
-    gap,
-  };
-}
-function coverageDecision(
-  source: Source,
-  day: ReportingDay,
-  now: Date,
-  count: number,
-  gap: number,
-  evidence: boolean,
-  scans: { status: string; complete: unknown }[],
-) {
-  if (source.setup === 'cloudflare_worker' && (count || evidence || scans.length))
+function coverageDecision(source: Source, day: CoverageDay, now: Date) {
+  const observed = day.receipts > 0 || day.evidence || day.scanned;
+  if (source.setup === 'cloudflare_worker' && observed)
     return { coverage: 'partial', reason: 'best_effort_worker' };
-  if (completeWebhook(source, day, now, count, gap))
+  if (completeWebhook(source, day, now))
     return { coverage: 'complete', reason: 'unsampled_gap_free_declared_scope' };
-  if (scans.some((d) => d.status === 'completed' && d.complete === true))
-    return { coverage: 'declared_complete', reason: 'client_reported' };
-  if (count || evidence || scans.length)
-    return { coverage: 'partial', reason: 'delivery_gaps_or_partial_scan' };
+  if (day.scan_complete) return { coverage: 'declared_complete', reason: 'client_reported' };
+  if (observed) return { coverage: 'partial', reason: 'delivery_gaps_or_partial_scan' };
   return { coverage: 'unknown', reason: 'no_data' };
 }

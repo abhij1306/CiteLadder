@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { Insertable } from 'kysely';
+import { sql, type Insertable } from 'kysely';
 import { z } from 'zod';
 
 import { policy } from '../config.ts';
 import { inTransaction, type Database } from '../db/database.ts';
 import type { MerchantCenterProductStatuses } from '../generated/db-schema.ts';
-import { applyImport, stageImport } from '../commerce/import.ts';
+import { merchantCatalogLabel } from '../commerce/catalog-full.ts';
+import { applyImport, readImport, stageStoreSync } from '../commerce/import.ts';
 import type { IntegrationClient } from './client.ts';
 import { IntegrationError } from './client.ts';
 import { integrationPolicy, type integrationSettings } from './config.ts';
@@ -44,6 +45,7 @@ const STATUS_INSERT_BATCH = 500;
 const cursorSchema = z.object({ page_token: z.string(), next_page_token: z.string() });
 
 const productLimit = () => policy.commerce.import_max_rows;
+const limits = policy.commerce.catalog_sources.merchant_center;
 
 function runArtifacts(sync: MerchantSync) {
   return sync.db
@@ -67,16 +69,19 @@ async function fetchPage(sync: MerchantSync, pageToken: string) {
 
 async function persistPage(
   sync: MerchantSync,
-  page: { pageToken: string; nextPageToken: string; payload: Record<string, unknown> },
-  fetched: number,
+  page: Readonly<{ pageToken: string; nextPageToken: string; encoded: string }>,
+  {
+    count,
+    catalogBytes,
+    capped,
+  }: Readonly<{ count: number; catalogBytes: number; capped: boolean }>,
 ) {
-  const encoded = JSON.stringify(page.payload);
+  const { encoded } = page;
   if (Buffer.byteLength(encoded, 'utf8') > sync.settings.max_inline_payload_bytes)
     throw new IntegrationError(
       'payload_too_large',
       'Integration page exceeds the configured payload limit',
     );
-  const count = merchantPageSize(page.payload);
   await sync.db.transaction().execute(async (trx) => {
     await sync.fence(trx);
     await insertImportArtifact(trx, {
@@ -94,31 +99,63 @@ async function persistPage(
       fetched_at: new Date(),
       row_count: count,
       payload: encoded,
-      extract_metadata: JSON.stringify({
-        capped:
-          fetched + count > productLimit() ||
-          (page.nextPageToken !== '' && fetched + count >= productLimit()),
-      }),
+      extract_metadata: JSON.stringify({ capped, catalog_bytes: catalogBytes }),
       created_at: new Date(),
     });
   });
   sync.committed();
-  return count;
 }
 
+type Fetched = Readonly<{ products: number; catalogBytes: number; runBytes: number }>;
+
+const reachesLimit = (fetched: Fetched) =>
+  fetched.products >= productLimit() ||
+  fetched.catalogBytes >= limits.max_catalog_bytes ||
+  fetched.runBytes >= limits.max_run_bytes;
+
+const catalogSize = (payload: unknown) =>
+  merchantProducts(payload).products.reduce(
+    (sum, product) => sum + Buffer.byteLength(JSON.stringify(feedEntry(product)), 'utf8'),
+    0,
+  );
+
 async function fetchProducts(sync: MerchantSync) {
-  const pages = await runArtifacts(sync).select(['query_snapshot', 'row_count']).execute();
-  let fetched = pages.reduce((sum, page) => sum + page.row_count, 0);
+  const pages = await runArtifacts(sync)
+    .select([
+      'query_snapshot',
+      'row_count',
+      sql<number>`octet_length(payload::text)`.as('payload_bytes'),
+      sql<number>`coalesce((extract_metadata->>'catalog_bytes')::int, octet_length(payload::text))`.as(
+        'catalog_bytes',
+      ),
+    ])
+    .execute();
+  let fetched: Fetched = {
+    products: pages.reduce((sum, page) => sum + page.row_count, 0),
+    catalogBytes: pages.reduce((sum, page) => sum + page.catalog_bytes, 0),
+    runBytes: pages.reduce((sum, page) => sum + page.payload_bytes, 0),
+  };
   const last = pages.at(-1);
   let pageToken = last ? cursorSchema.parse(last.query_snapshot).next_page_token : '';
   if (last && !pageToken) return;
   for (let page = pages.length; page < sync.settings.sync_max_pages; page += 1) {
     sync.signal.throwIfAborted();
-    if (fetched >= productLimit()) return;
+    if (reachesLimit(fetched)) return;
     const response = await fetchPage(sync, pageToken);
     sync.signal.throwIfAborted();
-    fetched += await persistPage(sync, { ...response, pageToken }, fetched);
-    pageToken = response.nextPageToken;
+    const encoded = JSON.stringify(response.payload);
+    const { nextPageToken } = response;
+    const count = merchantPageSize(response.payload);
+    const catalogBytes = catalogSize(response.payload);
+    fetched = {
+      products: fetched.products + count,
+      catalogBytes: fetched.catalogBytes + catalogBytes,
+      runBytes: fetched.runBytes + Buffer.byteLength(encoded, 'utf8'),
+    };
+    const capped =
+      fetched.products > productLimit() || (nextPageToken !== '' && reachesLimit(fetched));
+    await persistPage(sync, { pageToken, nextPageToken, encoded }, { count, catalogBytes, capped });
+    pageToken = nextPageToken;
     if (!pageToken) return;
   }
   throw new IntegrationError(
@@ -127,50 +164,60 @@ async function fetchProducts(sync: MerchantSync) {
   );
 }
 
-async function eachProduct(
+type PageArtifact = { id: string; fetched_at: Date };
+
+async function eachPage(
   sync: MerchantSync,
-  visit: (product: MerchantProduct, artifact: { id: string; fetched_at: Date }) => void,
+  visit: (products: readonly MerchantProduct[], artifact: PageArtifact) => Promise<void> | void,
 ) {
   const artifacts = await runArtifacts(sync).select(['id', 'fetched_at']).execute();
-  let seen = 0;
+  let left = productLimit();
   for (const artifact of artifacts) {
+    if (left <= 0) return;
     const row = await sync.db // NOSONAR
       .selectFrom('integration_import_artifacts')
       .select('payload')
       .where('workspace_id', '=', sync.run.workspace_id)
       .where('id', '=', artifact.id)
       .executeTakeFirstOrThrow();
-    for (const product of merchantProducts(row.payload).products) {
-      if (seen >= productLimit()) return;
-      seen += 1;
-      visit(product, artifact);
-    }
+    const products = merchantProducts(row.payload).products.slice(0, left);
+    left -= products.length;
+    await visit(products, artifact); // NOSONAR
   }
 }
 
-async function importCatalog(sync: MerchantSync) {
-  const entries: ReturnType<typeof feedEntry>[] = [];
+async function catalogContent(sync: MerchantSync) {
+  const entries: string[] = [];
   const firstRow = new Map<string, number>();
   const rowOf = new Map<string, number>();
-  await eachProduct(sync, (product) => {
-    entries.push(feedEntry(product));
-    const group = feedGroupKey(product, entries.length);
-    if (!firstRow.has(group)) firstRow.set(group, entries.length);
-    rowOf.set(product.name, firstRow.get(group) ?? entries.length);
+  await eachPage(sync, (products) => {
+    for (const product of products) {
+      entries.push(JSON.stringify(feedEntry(product)));
+      const group = feedGroupKey(product, entries.length);
+      if (!firstRow.has(group)) firstRow.set(group, entries.length);
+      rowOf.set(product.name, firstRow.get(group) ?? entries.length);
+    }
   });
-  if (!entries.length) return new Map<string, string>();
+  return { content: entries.length ? `{"products":[${entries.join(',')}]}` : null, rowOf };
+}
+
+async function importCatalog(sync: MerchantSync) {
+  const { content, rowOf } = await catalogContent(sync);
+  if (content === null) return new Map<string, string>();
   const scope = { workspaceId: sync.run.workspace_id, projectId: sync.run.project_id };
-  const staged = await stageImport(sync.db, scope, {
+  const staged = await stageStoreSync(sync.db, scope, {
     format: 'merchant_center',
-    content: JSON.stringify({ products: entries }),
-    label: `Merchant Center ${sync.run.property_ref}`,
+    content,
+    label: merchantCatalogLabel(sync.run.property_ref),
   });
-  if (!staged.result)
+  if (!staged.result) {
+    const read = await readImport(sync.db, scope, staged.import_id);
     await inTransaction(sync.db, async (trx) => {
       await sync.fence(trx);
       sync.signal.throwIfAborted();
-      await applyImport(trx, scope, staged.import_id, []);
+      await applyImport(trx, scope, read, []);
     });
+  }
   const observed = await sync.db
     .selectFrom('commerce_product_observations')
     .select(['csv_row_number', 'product_id'])
@@ -187,33 +234,43 @@ async function importCatalog(sync: MerchantSync) {
   return products;
 }
 
+function statusRow(
+  run: MerchantRun,
+  product: MerchantProduct,
+  { artifact, productId }: { artifact: PageArtifact; productId: string | undefined },
+): Insertable<MerchantCenterProductStatuses> {
+  const { destinationStatuses, itemLevelIssues } = product.productStatus;
+  return {
+    id: randomUUID(),
+    workspace_id: run.workspace_id,
+    project_id: run.project_id,
+    sync_run_id: run.id,
+    source_artifact_id: artifact.id,
+    product_id: productId ?? null,
+    account_ref: run.property_ref,
+    merchant_product_name: product.name,
+    offer_id: product.offerId,
+    destinations: JSON.stringify(destinationStatuses),
+    issues: JSON.stringify(itemLevelIssues),
+    issue_count: itemLevelIssues.length,
+    importer_version: integrationPolicy.merchant_center_importer_version,
+    observed_at: artifact.fetched_at,
+    created_at: new Date(),
+  };
+}
+
 async function writeStatuses(sync: MerchantSync, products: ReadonlyMap<string, string>) {
-  const rows: Insertable<MerchantCenterProductStatuses>[] = [];
-  await eachProduct(sync, (product, artifact) => {
-    if (!storableName(product.name)) return;
-    const { destinationStatuses, itemLevelIssues } = product.productStatus;
-    rows.push({
-      id: randomUUID(),
-      workspace_id: sync.run.workspace_id,
-      project_id: sync.run.project_id,
-      sync_run_id: sync.run.id,
-      source_artifact_id: artifact.id,
-      product_id: products.get(product.name) ?? null,
-      account_ref: sync.run.property_ref,
-      merchant_product_name: product.name,
-      offer_id: product.offerId,
-      destinations: JSON.stringify(destinationStatuses),
-      issues: JSON.stringify(itemLevelIssues),
-      issue_count: itemLevelIssues.length,
-      importer_version: integrationPolicy.merchant_center_importer_version,
-      observed_at: artifact.fetched_at,
-      created_at: new Date(),
-    });
+  await eachPage(sync, async (page, artifact) => {
+    const rows = page
+      .filter((product) => storableName(product.name))
+      .map((product) =>
+        statusRow(sync.run, product, { artifact, productId: products.get(product.name) }),
+      );
+    for (let index = 0; index < rows.length; index += STATUS_INSERT_BATCH) {
+      sync.signal.throwIfAborted();
+      await insertStatuses(sync, rows.slice(index, index + STATUS_INSERT_BATCH)); // NOSONAR
+    }
   });
-  for (let index = 0; index < rows.length; index += STATUS_INSERT_BATCH) {
-    sync.signal.throwIfAborted();
-    await insertStatuses(sync, rows.slice(index, index + STATUS_INSERT_BATCH)); // NOSONAR
-  }
 }
 
 function insertStatuses(sync: MerchantSync, batch: Insertable<MerchantCenterProductStatuses>[]) {

@@ -26,12 +26,12 @@ import type {
 import {
   absent,
   formatCount,
-  formatCountry,
   formatMean,
   type Formatted,
   formatWindowDate,
   percentText,
 } from '@/lib/format';
+import { formatCountry } from '@/lib/format-country';
 
 export const QUICK_RANGE_OPTIONS: readonly {
   value: Extract<PerformanceRange, 'day' | 'week' | 'month'>;

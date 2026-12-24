@@ -12,6 +12,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 
 import { DAY_MS } from '../calendar-days.ts';
+import { deleteInBatches } from '../db/batches.ts';
 import type { Database } from '../db/database.ts';
 import { ApiError } from '../errors.ts';
 import { abuse, budgets, type BudgetName, type BudgetSubject } from '../config/abuse.ts';
@@ -86,8 +87,8 @@ export async function countUse(
   { subject: kind, operation, windowSeconds }: Budget,
   subject: string,
   { amount = 1, at = new Date() }: { amount?: number; at?: Date } = {},
-): Promise<void> {
-  await addToWindow(db, kind, subject, { operation, windowSeconds, amount }, at);
+): Promise<number> {
+  return (await addToWindow(db, kind, subject, { operation, windowSeconds, amount }, at)) ?? 0;
 }
 
 export async function budgetReached(
@@ -97,6 +98,15 @@ export async function budgetReached(
   at: Date = new Date(),
 ): Promise<boolean> {
   return (await budgetUse(db, spent, subject, at)).used >= spent.limit;
+}
+
+export async function refuseSpentBudget(
+  db: Database,
+  spent: Budget,
+  { subject, at }: { subject: string; at: Date },
+): Promise<void> {
+  const { used, resetsAt } = await budgetUse(db, spent, subject, at);
+  if (used >= spent.limit) throw throttled(spent.subject, spent.operation, resetsAt, at);
 }
 
 export async function budgetUse(
@@ -184,8 +194,9 @@ async function enforceSubjectRequest(
   { operation, limit, windowSeconds, amount }: Omit<Budget, 'subject'> & { amount: number },
   now: Date,
 ): Promise<BudgetState> {
-  if (![limit, windowSeconds, amount].every((value) => Number.isInteger(value) && value > 0)) {
-    throw new Error('Usage limit, window and amount must be positive integers');
+  const whole = [limit, windowSeconds, amount].every(Number.isInteger);
+  if (!whole || limit < 0 || windowSeconds <= 0 || amount <= 0) {
+    throw new Error('A usage limit cannot be negative, and window and amount must be positive');
   }
   const { expires } = windowOf(windowSeconds, now);
   if (amount > limit) throw throttled(subjectKind, operation, expires, now);
@@ -243,30 +254,19 @@ export async function pruneSecurityEvents(
   db: Database,
   now: Date,
   { retentionDays, batch }: { retentionDays: number; batch: number },
-  canAdmit: () => boolean = () => true,
+  canAdmit?: () => boolean,
 ): Promise<number> {
-  if (!canAdmit()) return 0;
   const cutoff = new Date(now.getTime() - retentionDays * DAY_MS);
-  return await db.transaction().execute(async (trx) => {
-    const rows = await trx
-      .selectFrom('security_events')
-      .select('id')
-      .where('occurred_at', '<', cutoff)
-      .orderBy('occurred_at')
-      .limit(batch)
-      .forUpdate()
-      .skipLocked()
-      .execute();
-    if (!rows.length) return 0;
-    const deleted = await trx
-      .deleteFrom('security_events')
-      .where(
-        'id',
-        'in',
-        rows.map((row) => row.id),
-      )
-      .executeTakeFirst();
-    return Number(deleted.numDeletedRows);
+  return deleteInBatches(db, {
+    size: batch,
+    canAdmit,
+    pick: (trx) =>
+      trx
+        .selectFrom('security_events')
+        .select('id')
+        .where('occurred_at', '<', cutoff)
+        .orderBy('occurred_at'),
+    remove: (trx, ids) => trx.deleteFrom('security_events').where('id', 'in', ids),
   });
 }
 
@@ -274,28 +274,17 @@ export async function pruneUsageWindows(
   db: Database,
   now: Date,
   batch: number,
-  canAdmit: () => boolean = () => true,
+  canAdmit?: () => boolean,
 ): Promise<number> {
-  if (!canAdmit()) return 0;
-  return await db.transaction().execute(async (trx) => {
-    const rows = await trx
-      .selectFrom('usage_windows')
-      .select('id')
-      .where('expires_at', '<=', now)
-      .orderBy('expires_at')
-      .limit(batch)
-      .forUpdate()
-      .skipLocked()
-      .execute();
-    if (!rows.length) return 0;
-    const deleted = await trx
-      .deleteFrom('usage_windows')
-      .where(
-        'id',
-        'in',
-        rows.map((row) => row.id),
-      )
-      .executeTakeFirst();
-    return Number(deleted.numDeletedRows);
+  return deleteInBatches(db, {
+    size: batch,
+    canAdmit,
+    pick: (trx) =>
+      trx
+        .selectFrom('usage_windows')
+        .select('id')
+        .where('expires_at', '<=', now)
+        .orderBy('expires_at'),
+    remove: (trx, ids) => trx.deleteFrom('usage_windows').where('id', 'in', ids),
   });
 }

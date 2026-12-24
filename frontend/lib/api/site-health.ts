@@ -13,7 +13,9 @@
  * backend redacts arrive `null`/absent and are validated as such.
  */
 import { API_BASE_URL } from '@/lib/config/operational';
-import { apiClient, type ApiRequestOptions } from './client';
+import { type ApiRequestOptions } from './client';
+import { expecting } from './request';
+import { noteNewestStart } from './start-request';
 import type { queryKeys } from './query-keys';
 import {
   aeoReadinessSchema,
@@ -45,32 +47,8 @@ import type {
   MetaSuggestionGenerateRequest,
   SiteCrawlCreateRequest,
 } from '@citeladder/contracts/site-health-requests';
-import { strictValidate } from '@citeladder/contracts/validation';
 import { definedQuery, withQuery } from './shared';
-import type {
-  AeoReadiness,
-  ChangeSummary,
-  ChangesPage,
-  CrawlBudgets,
-  CrawlSchedule,
-  InventoryPage,
-  IssueFixes,
-  IssueFixProgress,
-  IssueHistoryPage,
-  IssueRerunResponse,
-  IssueSection,
-  IssueSort,
-  PageDetail,
-  PagesPage,
-  RerunPageResponse,
-  SiteCrawl,
-  SiteArchitecture,
-  SiteCrawlListPage,
-  SiteHealthDashboard,
-  SiteHealthOverview,
-  SiteIssueDetail,
-  SiteIssuesPage,
-} from '@citeladder/contracts';
+import type { IssueSection, IssueSort } from '@citeladder/contracts';
 
 export type StartCrawlInput = SiteCrawlCreateRequest;
 
@@ -127,86 +105,67 @@ export type IssueHistoryParams = Pick<IssuesParams, 'cursor' | 'limit'>;
 export type RobotsPage = Pick<IssuesParams, 'cursor' | 'limit'>;
 
 export const siteHealthApi = {
-  getRobotsHistory: async (projectId: string, page: RobotsPage, options?: ApiRequestOptions) => {
-    const res = await apiClient.get(
+  getRobotsHistory: async (projectId: string, page: RobotsPage, options?: ApiRequestOptions) =>
+    expecting(robotsHistoryPageSchema, 'siteHealth.getRobotsHistory').get(
       withQuery(`/projects/${projectId}/site-health/robots-history`, definedQuery(page)),
       options,
-    );
-    return strictValidate(robotsHistoryPageSchema, res, 'siteHealth.getRobotsHistory');
-  },
-  createCrawl: async (input: StartCrawlInput, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<SiteCrawl>('/site-crawls', input, options);
-    return strictValidate(siteCrawlSchema, res, 'siteHealth.createCrawl');
-  },
+    ),
+  createCrawl: async (input: StartCrawlInput, options?: ApiRequestOptions) =>
+    expecting(siteCrawlSchema, 'siteHealth.createCrawl').start('/site-crawls', input, options),
   listCrawls: async (params: CrawlListParams, options?: ApiRequestOptions) => {
     const path = withQuery('/site-crawls', definedQuery(params));
-    const res = await apiClient.get<SiteCrawlListPage>(path, options);
-    return strictValidate(siteCrawlListPageSchema, res, 'siteHealth.listCrawls');
+    return expecting(siteCrawlListPageSchema, 'siteHealth.listCrawls').get(path, options);
   },
-  getCrawl: async (crawlId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<SiteCrawl>(`/site-crawls/${crawlId}`, options);
-    return strictValidate(siteCrawlSchema, res, 'siteHealth.getCrawl');
-  },
-  cancelCrawl: async (crawlId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<SiteCrawl>(
+  getCrawl: async (crawlId: string, options?: ApiRequestOptions) =>
+    expecting(siteCrawlSchema, 'siteHealth.getCrawl').get(`/site-crawls/${crawlId}`, options),
+  cancelCrawl: async (crawlId: string, options?: ApiRequestOptions) =>
+    expecting(siteCrawlSchema, 'siteHealth.cancelCrawl').post(
       `/site-crawls/${crawlId}/cancel`,
       undefined,
       options,
-    );
-    return strictValidate(siteCrawlSchema, res, 'siteHealth.cancelCrawl');
-  },
+    ),
   getInventory: async (crawlId: string, params?: InventoryParams, options?: ApiRequestOptions) => {
     const path = withQuery(`/site-crawls/${crawlId}/inventory`, definedQuery(params));
-    const res = await apiClient.get<InventoryPage>(path, options);
-    return strictValidate(inventoryPageSchema, res, 'siteHealth.getInventory');
+    return expecting(inventoryPageSchema, 'siteHealth.getInventory').get(path, options);
   },
-  getCrawlBudgets: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<CrawlBudgets>(`/projects/${projectId}/crawl-budgets`, options);
-    return strictValidate(crawlBudgetsSchema, res, 'siteHealth.getCrawlBudgets');
-  },
-  getCrawlSchedule: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<CrawlSchedule>(
+  getCrawlBudgets: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(crawlBudgetsSchema, 'siteHealth.getCrawlBudgets').get(
+      `/projects/${projectId}/crawl-budgets`,
+      options,
+    ),
+  getCrawlSchedule: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(crawlScheduleSchema, 'siteHealth.getCrawlSchedule').get(
       `/projects/${projectId}/crawl-schedule`,
       options,
-    );
-    return strictValidate(crawlScheduleSchema, res, 'siteHealth.getCrawlSchedule');
-  },
+    ),
   updateCrawlSchedule: async (
     projectId: string,
     input: CrawlScheduleUpdateRequest,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.put<CrawlSchedule>(
+  ) =>
+    expecting(crawlScheduleSchema, 'siteHealth.updateCrawlSchedule').put(
       `/projects/${projectId}/crawl-schedule`,
       input,
       options,
-    );
-    return strictValidate(crawlScheduleSchema, res, 'siteHealth.updateCrawlSchedule');
-  },
+    ),
   getPages: async (crawlId: string, params?: PagesParams, options?: ApiRequestOptions) => {
     const path = withQuery(`/site-crawls/${crawlId}/pages`, definedQuery(params));
-    const res = await apiClient.get<PagesPage>(path, options);
-    return strictValidate(pagesPageSchema, res, 'siteHealth.getPages');
+    return expecting(pagesPageSchema, 'siteHealth.getPages').get(path, options);
   },
-  getPage: async (crawlId: string, siteUrlId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<PageDetail>(
+  getPage: async (crawlId: string, siteUrlId: string, options?: ApiRequestOptions) =>
+    expecting(pageDetailSchema, 'siteHealth.getPage').get(
       `/site-crawls/${crawlId}/pages/${siteUrlId}`,
       options,
-    );
-    return strictValidate(pageDetailSchema, res, 'siteHealth.getPage');
-  },
-  rerunPage: async (crawlId: string, siteUrlId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<RerunPageResponse>(
+    ),
+  rerunPage: async (crawlId: string, siteUrlId: string, options?: ApiRequestOptions) =>
+    expecting(rerunPageResponseSchema, 'siteHealth.rerunPage').start(
       `/site-crawls/${crawlId}/pages/${siteUrlId}/rerun`,
       undefined,
       options,
-    );
-    return strictValidate(rerunPageResponseSchema, res, 'siteHealth.rerunPage');
-  },
+    ),
   getIssues: async (crawlId: string, params?: IssuesParams, options?: ApiRequestOptions) => {
     const path = withQuery(`/site-crawls/${crawlId}/issues`, definedQuery(params));
-    const res = await apiClient.get<SiteIssuesPage>(path, options);
-    return strictValidate(siteIssuesPageSchema, res, 'siteHealth.getIssues');
+    return expecting(siteIssuesPageSchema, 'siteHealth.getIssues').get(path, options);
   },
   getIssue: async (
     {
@@ -217,8 +176,7 @@ export const siteHealthApi = {
     options?: ApiRequestOptions,
   ) => {
     const path = withQuery(`/site-crawls/${crawlId}/issues/${groupId}`, definedQuery(params));
-    const res = await apiClient.get<SiteIssueDetail>(path, options);
-    return strictValidate(siteIssueDetailSchema, res, 'siteHealth.getIssue');
+    return expecting(siteIssueDetailSchema, 'siteHealth.getIssue').get(path, options);
   },
   getMetaSuggestions: async (
     crawlId: string,
@@ -229,45 +187,35 @@ export const siteHealthApi = {
       `/site-crawls/${crawlId}/issues/${query.groupId}/meta-suggestions`,
       definedQuery({ site_url_ids: query.siteUrlIds.join(',') }),
     );
-    const res = await apiClient.get(path, options);
-    return strictValidate(metaSuggestionsSchema, res, 'siteHealth.getMetaSuggestions');
+    return expecting(metaSuggestionsSchema, 'siteHealth.getMetaSuggestions').get(path, options);
   },
   requestMetaSuggestions: async (
     crawlId: string,
     { groupId, body }: Readonly<{ groupId: string; body: MetaSuggestionGenerateRequest }>,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.post(
+  ) =>
+    expecting(metaSuggestionRequestResponseSchema, 'siteHealth.requestMetaSuggestions').start(
       `/site-crawls/${crawlId}/issues/${groupId}/meta-suggestions`,
       body,
       options,
-    );
-    return strictValidate(
-      metaSuggestionRequestResponseSchema,
-      res,
-      'siteHealth.requestMetaSuggestions',
-    );
-  },
-  getIssueFixes: async (crawlId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<IssueFixes>(`/site-crawls/${crawlId}/issue-fixes`, options);
-    return strictValidate(issueFixesSchema, res, 'siteHealth.getIssueFixes');
-  },
-  markIssueFixed: async (crawlId: string, groupId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<IssueFixProgress>(
+    ),
+  getIssueFixes: async (crawlId: string, options?: ApiRequestOptions) =>
+    expecting(issueFixesSchema, 'siteHealth.getIssueFixes').get(
+      `/site-crawls/${crawlId}/issue-fixes`,
+      options,
+    ),
+  markIssueFixed: async (crawlId: string, groupId: string, options?: ApiRequestOptions) =>
+    expecting(issueFixProgressSchema, 'siteHealth.markIssueFixed').post(
       `/site-crawls/${crawlId}/issues/${groupId}/mark-fixed`,
       undefined,
       options,
-    );
-    return strictValidate(issueFixProgressSchema, res, 'siteHealth.markIssueFixed');
-  },
-  rerunIssue: async (crawlId: string, groupId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<IssueRerunResponse>(
+    ),
+  rerunIssue: async (crawlId: string, groupId: string, options?: ApiRequestOptions) =>
+    expecting(issueRerunResponseSchema, 'siteHealth.rerunIssue').start(
       `/site-crawls/${crawlId}/issues/${groupId}/rerun`,
       undefined,
       options,
-    );
-    return strictValidate(issueRerunResponseSchema, res, 'siteHealth.rerunIssue');
-  },
+    ),
   getIssueHistory: async (
     {
       crawlId,
@@ -280,48 +228,50 @@ export const siteHealthApi = {
       `/site-crawls/${crawlId}/pages/${siteUrlId}/issue-history`,
       definedQuery(params),
     );
-    const res = await apiClient.get<IssueHistoryPage>(path, options);
-    return strictValidate(issueHistoryPageSchema, res, 'siteHealth.getIssueHistory');
+    return expecting(issueHistoryPageSchema, 'siteHealth.getIssueHistory').get(path, options);
   },
   getDashboard: async (projectId: string, crawlId?: string, options?: ApiRequestOptions) => {
     const path = withQuery(
       `/projects/${projectId}/site-health`,
       definedQuery({ crawl_id: crawlId }),
     );
-    const res = await apiClient.get<SiteHealthDashboard>(path, options);
-    return strictValidate(siteHealthDashboardSchema, res, 'siteHealth.getDashboard');
+    const dashboard = await expecting(siteHealthDashboardSchema, 'siteHealth.getDashboard').get(
+      path,
+      options,
+    );
+    if (crawlId === undefined)
+      noteNewestStart(
+        { path: '/site-crawls', projectId, workspaceId: options?.workspaceId },
+        dashboard.crawl?.id ?? 'none',
+      );
+    return dashboard;
   },
   getAeoReadiness: async (projectId: string, crawlId?: string, options?: ApiRequestOptions) => {
     const path = withQuery(
       `/projects/${projectId}/site-health/aeo-readiness`,
       definedQuery({ crawl_id: crawlId }),
     );
-    const res = await apiClient.get<AeoReadiness>(path, options);
-    return strictValidate(aeoReadinessSchema, res, 'siteHealth.getAeoReadiness');
+    return expecting(aeoReadinessSchema, 'siteHealth.getAeoReadiness').get(path, options);
   },
   getOverview: async (projectId: string, crawlId?: string, options?: ApiRequestOptions) => {
     const path = withQuery(
       `/projects/${projectId}/site-health/overview`,
       definedQuery({ crawl_id: crawlId }),
     );
-    const res = await apiClient.get<SiteHealthOverview>(path, options);
-    return strictValidate(siteHealthOverviewSchema, res, 'siteHealth.getOverview');
+    return expecting(siteHealthOverviewSchema, 'siteHealth.getOverview').get(path, options);
   },
   getArchitecture: async (projectId: string, crawlId?: string, options?: ApiRequestOptions) => {
     const path = withQuery(
       `/projects/${projectId}/site-health/architecture`,
       definedQuery({ crawl_id: crawlId }),
     );
-    const res = await apiClient.get<SiteArchitecture>(path, options);
-    return strictValidate(architectureSchema, res, 'siteHealth.getArchitecture');
+    return expecting(architectureSchema, 'siteHealth.getArchitecture').get(path, options);
   },
-  getChangesSummary: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<ChangeSummary>(
+  getChangesSummary: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(changeSummarySchema, 'siteHealth.getChangesSummary').get(
       `/projects/${projectId}/site-health/changes/summary`,
       options,
-    );
-    return strictValidate(changeSummarySchema, res, 'siteHealth.getChangesSummary');
-  },
+    ),
   getChanges: async (
     {
       projectId,
@@ -342,8 +292,7 @@ export const siteHealthApi = {
       `/projects/${projectId}/site-health/changes`,
       definedQuery({ crawl_a_id: crawlAId, crawl_b_id: crawlBId, limit, cursor }),
     );
-    const res = await apiClient.get<ChangesPage>(path, options);
-    return strictValidate(changesPageSchema, res, 'siteHealth.getChanges');
+    return expecting(changesPageSchema, 'siteHealth.getChanges').get(path, options);
   },
   eventsUrl: (crawlId: string) => `${API_BASE_URL}/site-crawls/${crawlId}/events?stream=true`,
   exportUrl: ({

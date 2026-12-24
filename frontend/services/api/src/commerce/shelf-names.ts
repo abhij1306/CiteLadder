@@ -1,5 +1,17 @@
 import { countedMatches, normalizeText, type EntityPolicy } from '../analysis/aliases.ts';
 import { entityKey } from '../analysis/entity-matching.ts';
+import { canonicalPage } from '../page-identity.ts';
+import {
+  identifiers,
+  longEnough,
+  POSSESSIVE,
+  productForms,
+  qualifiers,
+  shelfIndex,
+  startsWith,
+  wordsOf,
+  type Words,
+} from './shelf-index.ts';
 import {
   NO_MATCH,
   shelfPolicy,
@@ -9,6 +21,7 @@ import {
 } from './shelf-parsing.ts';
 
 export type BrandRules = Readonly<Record<string, EntityPolicy>>;
+type Lead = { start: number; length: number; confidence: number };
 type Found = {
   start: number;
   length: number;
@@ -26,35 +39,18 @@ const owned = (
   product,
   match: { product, competitor: null, confidence: at.confidence, twins: [] },
 });
-type Words = readonly string[];
-
-const qualifiers = new Set<string>(shelfPolicy.name_qualifiers);
-const generic = new Set<string>(shelfPolicy.generic_name_words);
-
-const POSSESSIVE = 's';
-const wordsOf = (value: string) =>
-  normalizeText(value.replaceAll(/['’]s\b/giu, ''))
-    .split(' ')
-    .filter((word) => word && word !== POSSESSIVE);
-
-function startsWith(words: Words, at: number, form: Words) {
-  return form.every((word, offset) => {
-    const token = words[at + offset];
-    const last = offset === form.length - 1 && form.length >= 2;
-    return token === word || (last && token === `${word}s`);
-  });
-}
-
-const longEnough = (form: Words) => form.join(' ').length >= shelfPolicy.match_min_chars;
 function occurrences(words: Words, form: Words): number[] {
   if (!form.length) return [];
   return words.flatMap((_, at) => (startsWith(words, at, form) ? [at] : []));
 }
 
+type BrandMention = { at: number; length: number };
 type Haystack = {
+  text: string;
+  counted: boolean;
   words: Words;
   sentenceStarts: ReadonlySet<number>;
-  brandAt(brand: string): { at: number; length: number }[];
+  brandAt(brand: string): BrandMention[];
 };
 
 const SENTENCE_END = /(?<=[.!?])\s+/u;
@@ -78,7 +74,7 @@ function haystack(text: string, rules: BrandRules | null): Haystack {
     if (token !== POSSESSIVE) words.push(token);
     offset += Array.from(token).length + 1;
   }
-  const brandAt = (brand: string) => {
+  const mentions = (brand: string): BrandMention[] => {
     if (!rules) {
       const own = wordsOf(brand);
       return occurrences(words, own).map((at) => ({ at, length: own.length }));
@@ -88,29 +84,16 @@ function haystack(text: string, rules: BrandRules | null): Haystack {
       return at === undefined ? [] : [{ at, length: wordsOf(mention.text).length }];
     });
   };
-  return { words, sentenceStarts: sentenceStarts(text), brandAt };
+  const known = new Map<string, BrandMention[]>();
+  const brandAt = (brand: string) => {
+    const found = known.get(brand) ?? mentions(brand);
+    known.set(brand, found);
+    return found;
+  };
+  return { text, counted: rules !== null, words, sentenceStarts: sentenceStarts(text), brandAt };
 }
 
-function productForms(product: FrozenProduct) {
-  const name = wordsOf(product.name);
-  const brand = wordsOf(product.brand);
-  const branded = brand.length > 0 && brand.every((word, at) => name[at] === word);
-  const rest = branded ? name.slice(brand.length) : name;
-  const model = rest.filter((word) => !qualifiers.has(word));
-  let end = model.length;
-  for (let last = model.at(-1); last !== undefined && generic.has(last); last = model[end - 1])
-    end--;
-  const short = model.slice(0, end);
-  const forms = [
-    ...(rest.length ? [{ words: rest, confidence: 1 }] : []),
-    ...[model, short]
-      .filter((form) => form.length >= 2)
-      .map((form) => ({ words: form, confidence: shelfPolicy.model_name_match_confidence })),
-  ];
-  return { own: new Set(name), forms: forms.filter((form) => longEnough(form.words)) };
-}
-
-function brandLed(text: Haystack, product: FrozenProduct): Found[] {
+function leadsOf(text: Haystack, product: FrozenProduct): Lead[] {
   const { own, forms } = productForms(product);
   const { words, sentenceStarts: starts } = text;
   const oneSentence = (from: number, to: number) => {
@@ -121,30 +104,20 @@ function brandLed(text: Haystack, product: FrozenProduct): Found[] {
     word !== undefined && qualifiers.has(word) && !own.has(word);
   if (!wordsOf(product.brand).length)
     return forms.flatMap((form) =>
-      occurrences(words, form.words).map((start) =>
-        owned(product, {
-          start,
-          length: form.words.length,
-          confidence: form.confidence,
-          linked: false,
-        }),
-      ),
+      occurrences(words, form.words).map((start) => ({
+        start,
+        length: form.words.length,
+        confidence: form.confidence,
+      })),
     );
   return text.brandAt(product.brand).flatMap(({ at, length }) => {
     if (foreign(words[at - 1])) return [];
     let after = at + length;
-    const found: Found[] = [];
+    const found: Lead[] = [];
     for (;;) {
       for (const form of forms)
         if (startsWith(words, after, form.words) && oneSentence(at, after + form.words.length))
-          found.push(
-            owned(product, {
-              start: at,
-              length: form.words.length,
-              confidence: form.confidence,
-              linked: false,
-            }),
-          );
+          found.push({ start: at, length: form.words.length, confidence: form.confidence });
       const word = words[after];
       if (word === undefined || !qualifiers.has(word) || foreign(word)) return found;
       after++;
@@ -152,11 +125,15 @@ function brandLed(text: Haystack, product: FrozenProduct): Found[] {
   });
 }
 
-const identifiers = (product: FrozenProduct) => [
-  product.canonical_url,
-  ...product.page_urls,
-  ...[product.gtin, product.sku, product.mpn].filter((code) => code && /\d/u.test(code)),
-];
+function brandLed(text: Haystack) {
+  const known = new Map<string, Lead[]>();
+  return (product: FrozenProduct): Found[] => {
+    const key = JSON.stringify([product.brand, product.name]);
+    const leads = known.get(key) ?? leadsOf(text, product);
+    known.set(key, leads);
+    return leads.map((lead) => owned(product, { ...lead, linked: false }));
+  };
+}
 
 const beyondBrand = (name: string, brand: string) => {
   const own = new Set(wordsOf(brand));
@@ -182,10 +159,11 @@ export function matchRecommendation(
 ): ShelfMatch {
   const hay = haystack(text, rules);
   const found: Found[] = [];
-  for (const product of target.products) {
+  const led = brandLed(hay);
+  for (const product of shelfIndex(target.products).productsIn(hay)) {
     for (const start of linked(hay.words, identifiers(product)))
       found.push(owned(product, { start, length: Infinity, confidence: 1, linked: true }));
-    found.push(...brandLed(hay, product));
+    found.push(...led(product));
   }
   for (const competitor of target.approved_competitors) {
     const match: ShelfMatch = { product: null, competitor, confidence: 1 };
@@ -204,9 +182,8 @@ export function matchRecommendation(
     row.product && row.start === best.start && row.length === best.length ? [row.product] : [],
   );
   const products = [...new Map(tied.map((product) => [product.id, product])).values()];
-  const link = found.find(
-    (row) => row.linked && products.some((product) => product.id === row.product?.id),
-  );
+  const tiedIds = new Set(products.map((product) => product.id));
+  const link = found.find((row) => row.linked && row.product && tiedIds.has(row.product.id));
   if (link) return link.match;
   const [first, ...twins] = products;
   return first
@@ -214,16 +191,19 @@ export function matchRecommendation(
     : best.match;
 }
 
-export const creditedHolders = (matched: ShelfMatch): ShelfMatch[] =>
-  matched.product
-    ? [matched, ...matched.twins.map((product) => ({ ...matched, product, twins: [] }))]
-    : [matched];
+export function creditedHolders(matched: ShelfMatch): ShelfMatch[] {
+  if (!matched.product) return [matched];
+  const twins = matched.twins.slice(0, shelfPolicy.credited_products_max - 1);
+  return [matched, ...twins.map((product) => ({ ...matched, product, twins: [] }))];
+}
+
+export const spokenWords = (text: string): Words => haystack(text, null).words;
 
 export function namedBrand(text: string, target: ShelfCatalog, rules: BrandRules | null = null) {
   const hay = haystack(text, rules);
   let best = { at: Infinity, brand: '' };
   for (const brand of [
-    ...target.products.map((row) => row.brand),
+    ...shelfIndex(target.products).brandsIn(hay),
     ...target.approved_competitors.map((row) => row.brand_name),
   ]) {
     if (normalizeText(brand).length < shelfPolicy.match_min_chars) continue;
@@ -237,16 +217,26 @@ export function ownProduct(
   observed: { title: string; brand: string },
   own: { brands: readonly string[]; catalog: ShelfCatalog },
 ) {
-  const brands = own.brands.map((brand) => wordsOf(brand).join(' ')).filter(Boolean);
+  const brands = new Set(own.brands.map((brand) => wordsOf(brand).join(' ')).filter(Boolean));
   const brand = wordsOf(observed.brand).join(' ');
-  if (brand) return brands.includes(brand);
+  if (brand) return brands.has(brand);
   let title = wordsOf(observed.title);
   while (title[0] !== undefined && shelfPolicy.leading_articles.includes(title[0]))
     title = title.slice(1);
   if (!title.length) return false;
-  if (brands.includes(title.join(' '))) return true;
-  return own.catalog.products.some((product) => {
-    const line = productForms(product).forms.at(-1)?.words ?? [];
-    return startsWith(line, 0, title) && title.length <= line.length;
-  });
+  if (brands.has(title.join(' '))) return true;
+  return shelfIndex(own.catalog.products)
+    .linesFrom(title)
+    .some((line) => startsWith(line, 0, title) && title.length <= line.length);
+}
+
+export function matchPageUrl(url: string, target: ShelfCatalog): ShelfMatch {
+  const page = canonicalPage(url);
+  if (!page) return NO_MATCH;
+  const product = shelfIndex(target.products).onPage(page);
+  if (product) return { product, competitor: null, confidence: 1, twins: [] };
+  const competitor = target.approved_competitors.find(
+    (row) => canonicalPage(row.canonical_url) === page,
+  );
+  return competitor ? { product: null, competitor, confidence: 1 } : NO_MATCH;
 }

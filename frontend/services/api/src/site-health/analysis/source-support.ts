@@ -1,14 +1,9 @@
 import { getDomain } from 'tldts';
 
-import {
-  attribute,
-  elements,
-  parentElement,
-  textContent,
-  type HtmlElement,
-} from '../../web-evidence/html.ts';
+import { attribute, elements, parentElement, type HtmlElement } from '../../web-evidence/html.ts';
 import { stripLeading, stripTrailing } from '../../text-order.ts';
-import { analysisPolicy, limits, regionPolicy, squash } from './policy.ts';
+import { inherited, readText, squashedText } from './document-index.ts';
+import { analysisPolicy, limits, regionPolicy } from './policy.ts';
 import { pageOwned, type PageScope } from './regions.ts';
 import { widen } from '../../widen.ts';
 
@@ -45,8 +40,8 @@ function externalHost(url: URL, base: string) {
 
 function localRelationship(node: HtmlElement) {
   const parent = parentElement(node);
-  const parentText = parent ? squash(textContent(parent)).slice(0, limits.meta_chars) : '';
-  if (CITATION.test(`${squash(textContent(node))} ${parentText}`)) return 'citation_marker';
+  const parentText = parent ? squashedText(parent).slice(0, limits.meta_chars) : '';
+  if (CITATION.test(`${readText(node)} ${parentText}`)) return 'citation_marker';
   return ATTRIBUTION.test(parentText) ? 'nearby_attribution' : '';
 }
 
@@ -81,7 +76,7 @@ function recordAnchor(
   const item = {
     url: url.href.slice(0, limits.url_chars),
     domain: host.slice(0, limits.domain_chars),
-    source_name: (squash(textContent(node)) || host).slice(0, limits.name_chars),
+    source_name: (squashedText(node) || host).slice(0, limits.name_chars),
     relationship,
   };
   if (!facts.attached_sources.some((other) => JSON.stringify(other) === JSON.stringify(item)))
@@ -90,7 +85,7 @@ function recordAnchor(
 
 function nextSection(node: HtmlElement, current: { name: string; level: number }) {
   const level = Number(node.tagName[1]);
-  const heading = stripLeading(stripTrailing(squash(textContent(node).toLowerCase()), ':'), ':');
+  const heading = stripLeading(stripTrailing(readText(node).toLowerCase(), ':'), ':');
   const opening = SECTION_HEADINGS.find(
     (name) => heading === name || heading.startsWith(`${name} `),
   );
@@ -103,11 +98,7 @@ function nextSection(node: HtmlElement, current: { name: string; level: number }
   return current;
 }
 
-const inOrderedList = (node: HtmlElement) => {
-  for (let current = parentElement(node); current; current = parentElement(current))
-    if (current.tagName === 'ol') return true;
-  return false;
-};
+const inOrderedList = inherited((node) => node.tagName === 'ol');
 
 function ownedNode(node: HtmlElement, page: PageScope, inSection: boolean) {
   const isHeading = HEADINGS.has(node.tagName);

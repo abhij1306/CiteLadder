@@ -1,3 +1,4 @@
+import { rolesWith } from '../auth/workspace.ts';
 import type { z } from 'zod';
 import { crawlSourceListSchema } from '@citeladder/contracts/ai-traffic';
 import { sql } from 'kysely';
@@ -49,13 +50,19 @@ export async function sourceList(
   db: Database,
   scope: CrawlScope,
 ): Promise<z.input<typeof crawlSourceListSchema>> {
-  const [rows, batches, uploads] = await Promise.all([
+  const [rows, tokenHolders, batches, uploads] = await Promise.all([
     db
       .selectFrom('crawl_log_sources')
       .selectAll()
       .where('workspace_id', '=', scope.workspaceId)
       .where('project_id', '=', scope.projectId)
       .orderBy('created_at', 'desc')
+      .execute(),
+    db
+      .selectFrom('workspace_members')
+      .select('id')
+      .where('workspace_id', '=', scope.workspaceId)
+      .where('role', 'in', rolesWith('manage_credentials'))
       .execute(),
     db
       .selectFrom('crawl_log_batches')
@@ -82,6 +89,7 @@ export async function sourceList(
       .groupBy('source_id')
       .execute(),
   ]);
+  const holders = new Set(tokenHolders.map((member) => member.id));
   const batchBySource = new Map(batches.map((row) => [row.source_id, row]));
   const uploadBySource = new Map(uploads.map((row) => [row.source_id, row]));
   const items = rows.map((s) => {
@@ -104,6 +112,7 @@ export async function sourceList(
       stalled_at: s.status === 'revoked' ? null : iso(s.stalled_at),
       pull: pullView(s),
       token_prefix: s.token_prefix,
+      token_holder_left: s.kind === 'webhook' && !holders.has(s.created_by_member_id),
       connection: connection(s.status, batch?.last, upload?.completed ?? 0),
       last_accepted_batch: batch?.last?.toISOString() ?? null,
       last_processed_at: s.last_processed_at?.toISOString() ?? null,

@@ -12,6 +12,7 @@ import { Icon } from '@/components/ui/icon';
 import { JoinMark } from '@/components/ui/joined';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/menu';
 import { TableActionsCell, TableRow } from '@/components/ui/table';
+import { Text } from '@/components/ui/typography';
 import { CRAWL_LOG_SETUPS } from '@/lib/config/crawl-logs';
 import { stallReasonLabel, verificationFailureLabel, words } from '@/lib/ai-traffic/vocabulary';
 import { formatCount } from '@/lib/format';
@@ -30,15 +31,32 @@ export const setupLabel = (setup: string) =>
 
 export function StallDetail({ source }: Readonly<{ source: CrawlSource }>) {
   if (!source.stall_reason) return null;
-  const failure = source.pull?.verification_failure;
+  const { pull } = source;
   return (
     <>
       <JoinMark />
       <span>
         {stallReasonLabel(source.stall_reason)}
-        {failure ? ' ' + verificationFailureLabel(failure) : ''}
+        {pull?.verification_failure
+          ? ' ' + verificationFailureLabel(pull.verification_failure, pull)
+          : ''}
       </span>
     </>
+  );
+}
+
+export function TokenNote({ source }: Readonly<{ source: CrawlSource }>) {
+  if (source.token_holder_left === undefined && source.kind === 'webhook')
+    return (
+      <Text variant="caption" wrap="words">
+        Unknown whether the person who created the token still has access
+      </Text>
+    );
+  if (!source.token_holder_left) return null;
+  return (
+    <Text variant="caption" tone="warning" wrap="words">
+      Rotate token: the person who created it lost access
+    </Text>
   );
 }
 
@@ -49,10 +67,10 @@ export function diagnosticsText(source: CrawlSource): string {
     [source.unsupported_uploads, 'unsupported uploads'],
     [source.unsupported_batches, 'unsupported batches'],
   ] as const;
-  const found = counts.filter(([count]) => count > 0);
-  return found.length
-    ? found.map(([count, word]) => `${formatCount(count)} ${word}`).join(' · ')
-    : 'No problems';
+  const found = counts
+    .filter(([count]) => count > 0)
+    .map(([count, word]) => `${formatCount(count)} ${word}`);
+  return found.length ? found.join(' · ') : 'No problems';
 }
 
 export function SourceMenu({
@@ -109,6 +127,7 @@ export function CrawlSourceRows({
             icon={<Icon icon={ICONS.aiTraffic} tone="ink-2" />}
             name={source.host}
             detail={setupLabel(source.setup)}
+            note={<TokenNote source={source} />}
           />
           <StatusCell>
             <ConnectionState look={state.look}>{state.label}</ConnectionState>

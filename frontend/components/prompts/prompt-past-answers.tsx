@@ -67,6 +67,7 @@ export function PromptPastAnswers({
     placeholderData: keepPreviousData,
   });
   const page = read.data;
+  const asked = page?.items.map((answer) => answer.logical_engine) ?? [];
   const marketCode =
     markets.find((option) => option.id === (page?.market_id ?? null))?.country_code ?? null;
   return (
@@ -110,7 +111,7 @@ export function PromptPastAnswers({
               </TextLink>
             </TableCell>
             <TableCell>
-              <EngineName engine={answer.logical_engine} />
+              <EngineName engine={answer.logical_engine} among={asked} />
             </TableCell>
             <TableCell>{marketCode ?? <Absence state="unavailable" />}</TableCell>
             <TableCell>
@@ -123,7 +124,10 @@ export function PromptPastAnswers({
               {answer.cited ? (
                 <StatusMark tone="positive">Cited</StatusMark>
               ) : (
-                <Absence state="none" label="Not cited" />
+                <Absence
+                  state={answer.sources_unresolved ? 'unavailable' : 'none'}
+                  label={answer.sources_unresolved ? 'Links not resolved' : 'Not cited'}
+                />
               )}
             </TableCell>
             <TableCell>

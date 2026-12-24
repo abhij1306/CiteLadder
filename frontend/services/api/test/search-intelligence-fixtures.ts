@@ -1,31 +1,20 @@
 import { randomUUID } from 'node:crypto';
 
+import type { Insertable } from 'kysely';
 import { policy } from '../src/config.ts';
 import type { Database } from '../src/db/database.ts';
+import type { SearchIntelligenceRuns } from '../src/generated/db-schema.ts';
 
-export async function searchIntelligenceRun(
+type Tenant = { workspaceId: string; projectId: string; userId: string };
+
+export async function insertResearchRun(
   db: Database,
-  tenant: { workspaceId: string; projectId: string; userId: string },
+  tenant: Tenant,
+  connectionId: string,
+  values: Partial<Insertable<SearchIntelligenceRuns>> = {},
 ): Promise<string> {
-  const connectionId = randomUUID(),
-    runId = randomUUID(),
+  const runId = randomUUID(),
     at = new Date();
-  await db
-    .insertInto('provider_connections')
-    .values({
-      id: connectionId,
-      workspace_id: tenant.workspaceId,
-      label: 'DataForSEO',
-      transport_provider: 'dataforseo',
-      api_key_encrypted: 'ciphertext',
-      base_url: '',
-      credential_revision: randomUUID(),
-      active: true,
-      last_test_status: 'ok',
-      created_at: at,
-      updated_at: at,
-    })
-    .execute();
   await db
     .insertInto('search_intelligence_runs')
     .values({
@@ -56,7 +45,30 @@ export async function searchIntelligenceRun(
       confirmed_at: at,
       created_at: at,
       updated_at: at,
+      ...values,
     })
     .execute();
   return runId;
+}
+
+export async function searchIntelligenceRun(db: Database, tenant: Tenant): Promise<string> {
+  const connectionId = randomUUID(),
+    at = new Date();
+  await db
+    .insertInto('provider_connections')
+    .values({
+      id: connectionId,
+      workspace_id: tenant.workspaceId,
+      label: 'DataForSEO',
+      transport_provider: 'dataforseo',
+      api_key_encrypted: 'ciphertext',
+      base_url: '',
+      credential_revision: randomUUID(),
+      active: true,
+      last_test_status: 'ok',
+      created_at: at,
+      updated_at: at,
+    })
+    .execute();
+  return insertResearchRun(db, tenant, connectionId);
 }

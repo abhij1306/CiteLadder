@@ -45,20 +45,6 @@ function niceStep(normalised: number): number {
   return [1, 2, 2.5, 5].find((step) => normalised <= step) ?? 10;
 }
 
-export function chartPath(points: readonly (readonly [number, number] | null)[]): string {
-  let path = '';
-  let pen = false;
-  for (const point of points) {
-    if (!point) {
-      pen = false;
-      continue;
-    }
-    path += `${pen ? 'L' : 'M'}${point[0].toFixed(1)} ${point[1].toFixed(1)}`;
-    pen = true;
-  }
-  return path;
-}
-
 export function useChartWidth<T extends HTMLElement>(fallback = 640) {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState(fallback);

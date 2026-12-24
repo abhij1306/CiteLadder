@@ -8,7 +8,12 @@ import { crawlBudgets, type CrawlStartKind } from '../site-health/crawl-budgets.
 import { crawlRequest } from '../site-health/crawl-request.ts';
 import { startCrawl } from '../site-health/crawl-start.ts';
 import { admitLinkRun, cancelLinkRun } from '../site-health/internal-link-runs.ts';
-import { issueFixes, markIssueGroupFixed, rerunIssueGroup } from '../site-health/issue-fixes.ts';
+import {
+  issueFixes,
+  issueTitle,
+  markIssueGroupFixed,
+  rerunIssueGroup,
+} from '../site-health/issue-fixes.ts';
 import { loadCrawl } from '../site-health/reads/crawl.ts';
 import { updateSchedule } from '../site-health/schedules.ts';
 import { rerunPage, trackedPage } from '../site-health/selection.ts';
@@ -80,10 +85,19 @@ async function crawlPages(context: PreviewContext, crawlId: string) {
     : `Up to ${plural(limit, 'page')}: your ${plural(tracked, 'tracked page')}, then new ones until the set is full`;
 }
 
-async function issuePages(context: PreviewContext, crawlId: string, groupId: string) {
-  const fixes = await issueFixes(context.db, context.workspaceId, crawlId);
-  const group = fixes.items.find((item) => item.group_id === groupId);
-  return { label: 'Pages affected', value: String(group?.affected_url_count ?? 0) };
+async function issueRows(context: PreviewContext, issue: z.output<typeof crawlGroup>) {
+  const { db, workspaceId } = context;
+  const title = await issueTitle(db, workspaceId, issue);
+  const fixes = await issueFixes(db, workspaceId, issue.crawl_id);
+  const group = fixes.items.find((item) => item.group_id === issue.group_id);
+  return {
+    named: [
+      { label: 'Issue', value: title },
+      await crawlStarted(context, issue.crawl_id),
+      { label: 'Pages affected', value: String(group?.affected_url_count ?? 0) },
+    ],
+    rerun: group?.rerun_url_count ?? 0,
+  };
 }
 
 async function robotsRow(context: PreviewContext, chosen: 'respect' | 'ignore' | undefined) {
@@ -231,10 +245,7 @@ export const siteHealthKinds = {
     async preview(context, payload) {
       return {
         title: 'Mark an issue fixed',
-        rows: [
-          await crawlStarted(context, payload.crawl_id),
-          await issuePages(context, payload.crawl_id, payload.group_id),
-        ],
+        rows: (await issueRows(context, payload)).named,
         spend: null,
         opens: ISSUES,
       };
@@ -259,12 +270,10 @@ export const siteHealthKinds = {
       };
     },
     async preview(context, payload, rehearse) {
+      const issue = await issueRows(context, payload);
       return {
         title: 'Analyze an issue’s pages again',
-        rows: [
-          await crawlStarted(context, payload.crawl_id),
-          await issuePages(context, payload.crawl_id, payload.group_id),
-        ],
+        rows: [...issue.named, { label: 'Pages analyzed again', value: String(issue.rerun) }],
         spend: await fetchSpend(context, (await rehearse()).crawl.id),
         opens: ISSUES,
       };

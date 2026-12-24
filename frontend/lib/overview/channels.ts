@@ -8,6 +8,7 @@ import type {
   SiteHealthDashboard,
   Visibility,
 } from '@citeladder/contracts';
+import { isActiveCrawl } from '@citeladder/contracts/site-health';
 import type { PerformanceDashboard } from '@/lib/api/performance';
 
 import { formatScore, percentText, pluralCount } from '@/lib/format';
@@ -30,7 +31,7 @@ export type ChannelVerb = 'add' | 'run' | 'import';
 export type ChannelStamp =
   | Readonly<{ kind: 'at'; verb: string; at: string }>
   | Readonly<{ kind: 'day'; verb: string; day: string }>
-  | Readonly<{ kind: 'window'; days: number }>;
+  | Readonly<{ kind: 'window'; days: number; measured?: number }>;
 
 export type ChannelState =
   | Readonly<{ kind: 'loading' }>
@@ -54,13 +55,12 @@ export type ChannelRow = Readonly<{
   state: ChannelState;
 }>;
 
+export type AiTrafficOverview = z.infer<typeof aiTrafficOverviewSchema>;
+
 export type AnalyticsRead = Readonly<{
   connected: boolean;
-  visits: number | null;
-  day: string | null;
+  volume: AiTrafficOverview['referrals']['referral_volume'];
 }>;
-
-export type AiTrafficOverview = z.infer<typeof aiTrafficOverviewSchema>;
 
 export type ChannelInputs = Readonly<{
   data: CommandCenter;
@@ -158,10 +158,14 @@ function sourcesState({ data }: ChannelInputs): ChannelState {
 }
 
 function websiteState({ site }: ChannelInputs): ChannelState {
-  return fromRead(site, ({ crawl, phase, score_summary: scores }) => {
-    if (phase === 'discovering' || phase === 'analyzing')
+  return fromRead(site, (dashboard) => {
+    const { completed_at: at, score_summary: scores } = dashboard.last_result ?? {
+      completed_at: dashboard.crawl?.completed_at,
+      score_summary: dashboard.score_summary,
+    };
+    if (!dashboard.last_result && dashboard.crawl && isActiveCrawl(dashboard.crawl.status))
       return { kind: 'working', label: 'Crawling' };
-    if (!crawl?.completed_at) return missing('not_run', link('run', 'Run crawl', '/site'));
+    if (!at) return missing('not_run', link('run', 'Run crawl', '/site'));
     if (!scores) return missing('unavailable');
     const fundamentals = formatScore(scores.web_fundamentals_score);
     const readiness = formatScore(scores.aeo_readiness_score);
@@ -171,7 +175,7 @@ function websiteState({ site }: ChannelInputs): ChannelState {
         .map((score) => (typeof score === 'string' ? score : '—'))
         .join(' · '),
       leader: null,
-      stamp: { kind: 'at', verb: 'Crawled', at: crawl.completed_at },
+      stamp: { kind: 'at', verb: 'Crawled', at },
     };
   });
 }
@@ -217,14 +221,17 @@ function searchState({ search }: ChannelInputs): ChannelState {
 }
 
 function referralState({ analytics }: ChannelInputs): ChannelState {
-  return fromRead(analytics, ({ connected, visits, day }) => {
+  return fromRead(analytics, ({ connected, volume }) => {
     if (!connected) return missing('not_connected', { kind: 'source', provider: 'ga4' });
-    if (!day) return missing('not_measured');
+    if (!volume.length) return missing('not_measured');
+    const measured = volume.flatMap(({ value }) => (value === null ? [] : [value]));
+    if (!measured.length) return missing('unavailable');
+    const visits = measured.reduce((sum, value) => sum + value, 0);
     return {
       kind: 'live',
-      value: visits === null ? '—' : pluralCount(visits, 'session'),
+      value: pluralCount(visits, 'session'),
       leader: null,
-      stamp: { kind: 'day', verb: 'Imported', day },
+      stamp: { kind: 'window', days: volume.length, measured: measured.length },
     };
   });
 }
@@ -266,7 +273,7 @@ const CHANNELS = [
     group: 'ai',
     channel: 'Pages AI cites',
     href: '/visibility?tab=domains',
-    measure: 'Share of citations',
+    measure: 'Owned citation rate',
     state: sourcesState,
   },
   {
@@ -282,7 +289,7 @@ const CHANNELS = [
     group: 'web',
     channel: 'Website',
     href: '/site',
-    measure: 'Fundamentals · AI readiness',
+    measure: 'Fundamentals · AEO readiness',
     state: websiteState,
   },
   {

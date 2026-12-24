@@ -10,6 +10,8 @@ import { mutationOptions, queryOptions, skipToken, type QueryClient } from '@tan
 import { API_BASE_URL } from '@/lib/config/operational';
 import { TABLE_DEFAULT_PAGE_SIZE } from '@/lib/config/tables';
 import { apiClient, type ApiRequestOptions } from './client';
+import { expecting, scoped } from './request';
+import { noteNewestStart } from './start-request';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
 import {
@@ -18,7 +20,6 @@ import {
   auditScheduleSchema,
   auditSchema,
   type AuditListSort,
-  type AuditPage,
   type AuditScope,
   executionEvidenceSchema,
   executionSchema,
@@ -30,22 +31,11 @@ import type {
   AuditScheduleCreateRequest,
   AuditScheduleUpdateRequest,
 } from '@citeladder/contracts/audit-requests';
-import { strictValidate } from '@citeladder/contracts/validation';
 import { definedQuery, withQuery } from './shared';
 import { startInteractiveWork } from './interactive-work';
-import type {
-  Audit,
-  AuditSchedule,
-  AuditStatus,
-  Execution,
-  ExecutionEvidence,
-  PromptAnswerSearch,
-} from '@citeladder/contracts';
-import {
-  promptAnswerPageSchema,
-  type PromptAnswerPage,
-} from '@citeladder/contracts/visibility-prompt-answers';
-import { afterMutation } from './mutation-callbacks';
+import type { AuditStatus, PromptAnswerSearch } from '@citeladder/contracts';
+import { promptAnswerPageSchema } from '@citeladder/contracts/visibility-prompt-answers';
+import { afterMutation, afterMutationError } from './mutation-callbacks';
 
 export type RunsPageParams = Readonly<{
   audit_scope?: AuditScope;
@@ -82,59 +72,71 @@ const auditListSchema = z.array(auditSchema);
 const executionListSchema = z.array(executionSchema);
 const auditScheduleListSchema = z.array(auditScheduleSchema);
 
+const startsWithNewestRun = ({ page_size: _size, ...params }: RunsPageParams) =>
+  params.sort === 'created' &&
+  params.descending === true &&
+  params.page === 1 &&
+  !params.status?.length &&
+  Object.keys(params).every((name) => ['sort', 'descending', 'page', 'status'].includes(name));
+
 export const runsApi = {
-  estimateAudit: async (input: AuditEstimateRequest, options?: ApiRequestOptions) => {
-    const res = await apiClient.post('/audits/estimate', input, options);
-    return strictValidate(auditEstimateSchema, res, 'runs.estimateAudit');
-  },
+  estimateAudit: async (input: AuditEstimateRequest, options?: ApiRequestOptions) =>
+    expecting(auditEstimateSchema, 'runs.estimateAudit').post('/audits/estimate', input, options),
   launchAudit: async (input: AuditLaunchRequest, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<Audit[]>('/audits', input, options);
-    const audits = strictValidate(auditListSchema, res, 'runs.launchAudit');
+    const audits = await expecting(auditListSchema, 'runs.launchAudit').start(
+      '/audits',
+      input,
+      options,
+    );
     for (const audit of audits) startInteractiveWork(`/audits/${audit.id}/run`, options);
     return audits;
   },
   listAudits: async (scope: ProjectScope, params: RunsPageParams, options?: ApiRequestOptions) => {
     const path = withQuery('/audits', definedQuery({ project_id: scope.projectId, ...params }));
-    const res = await apiClient.get<AuditPage>(path, options);
-    return strictValidate(auditPageSchema, res, 'runs.listAudits');
+    const list = await expecting(auditPageSchema, 'runs.listAudits').get(path, options);
+    if (startsWithNewestRun(params))
+      noteNewestStart(
+        { path: '/audits', projectId: scope.projectId, workspaceId: scope.workspaceId },
+        list.items[0]?.id ?? 'none',
+      );
+    return list;
   },
-  getAudit: async (auditId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<Audit>(`/audits/${auditId}`, options);
-    return strictValidate(auditSchema, res, 'runs.getAudit');
-  },
-  cancelAudit: async (auditId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<Audit>(`/audits/${auditId}/cancel`, undefined, options);
-    return strictValidate(auditSchema, res, 'runs.cancelAudit');
-  },
+  getAudit: async (auditId: string, options?: ApiRequestOptions) =>
+    expecting(auditSchema, 'runs.getAudit').get(`/audits/${auditId}`, options),
+  cancelAudit: async (auditId: string, options?: ApiRequestOptions) =>
+    expecting(auditSchema, 'runs.cancelAudit').post(
+      `/audits/${auditId}/cancel`,
+      undefined,
+      options,
+    ),
   rerunFailures: async (
     auditId: string,
     input: AuditRepairRequest = {},
     options?: ApiRequestOptions,
   ) => {
-    const res = await apiClient.post<Audit>(`/audits/${auditId}/rerun-failures`, input, options);
-    const audit = strictValidate(auditSchema, res, 'runs.rerunFailures');
+    const audit = await expecting(auditSchema, 'runs.rerunFailures').post(
+      `/audits/${auditId}/rerun-failures`,
+      input,
+      options,
+    );
     startInteractiveWork(`/audits/${audit.id}/run`, options);
     return audit;
   },
-  listSchedules: async (projectId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<AuditSchedule[]>(
+  listSchedules: async (projectId: string, options?: ApiRequestOptions) =>
+    expecting(auditScheduleListSchema, 'runs.listSchedules').get(
       `/projects/${projectId}/audit-schedules`,
       options,
-    );
-    return strictValidate(auditScheduleListSchema, res, 'runs.listSchedules');
-  },
+    ),
   createSchedule: async (
     projectId: string,
     input: AuditScheduleCreateRequest,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.post<AuditSchedule>(
+  ) =>
+    expecting(auditScheduleSchema, 'runs.createSchedule').post(
       `/projects/${projectId}/audit-schedules`,
       input,
       options,
-    );
-    return strictValidate(auditScheduleSchema, res, 'runs.createSchedule');
-  },
+    ),
   updateSchedule: async (
     {
       projectId,
@@ -142,24 +144,24 @@ export const runsApi = {
       input,
     }: { projectId: string; scheduleId: string; input: AuditScheduleUpdateRequest },
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.patch<AuditSchedule>(
+  ) =>
+    expecting(auditScheduleSchema, 'runs.updateSchedule').patch(
       `/projects/${projectId}/audit-schedules/${scheduleId}`,
       input,
       options,
-    );
-    return strictValidate(auditScheduleSchema, res, 'runs.updateSchedule');
-  },
+    ),
   deleteSchedule: (projectId: string, scheduleId: string, options?: ApiRequestOptions) =>
     apiClient.delete<void>(`/projects/${projectId}/audit-schedules/${scheduleId}`, options),
-  listExecutions: async (auditId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<Execution[]>(`/audits/${auditId}/executions`, options);
-    return strictValidate(executionListSchema, res, 'runs.listExecutions');
-  },
-  getExecution: async (executionId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<ExecutionEvidence>(`/executions/${executionId}`, options);
-    return strictValidate(executionEvidenceSchema, res, 'runs.getExecution');
-  },
+  listExecutions: async (auditId: string, options?: ApiRequestOptions) =>
+    expecting(executionListSchema, 'runs.listExecutions').get(
+      `/audits/${auditId}/executions`,
+      options,
+    ),
+  getExecution: async (executionId: string, options?: ApiRequestOptions) =>
+    expecting(executionEvidenceSchema, 'runs.getExecution').get(
+      `/executions/${executionId}`,
+      options,
+    ),
   listPromptExecutions: async (
     {
       scope,
@@ -172,15 +174,12 @@ export const runsApi = {
       `/projects/${scope.projectId}/prompts/${promptId}/executions`,
       definedQuery(params),
     );
-    const res = await apiClient.get<PromptAnswerPage>(path, options);
-    return strictValidate(promptAnswerPageSchema, res, 'runs.listPromptExecutions');
+    return expecting(promptAnswerPageSchema, 'runs.listPromptExecutions').get(path, options);
   },
   downloadExport: (auditId: string, format: 'csv' | 'md', options: ApiRequestOptions) =>
     apiClient.getBlob(`/audits/${auditId}/export.${format}`, options),
   eventsUrl: (auditId: string) => `${API_BASE_URL}/audits/${auditId}/events?stream=true`,
 };
-
-const scoped = (scope: ProjectScope) => ({ workspaceId: scope.workspaceId });
 
 export const runsQueries = {
   /**
@@ -243,6 +242,10 @@ export const refreshAuditDetail = (client: QueryClient, auditId: string) =>
 export const refreshAuditExecutions = (client: QueryClient, auditId: string) =>
   client.invalidateQueries({ queryKey: queryKeys.runs.auditExecutions(auditId) });
 
+const refreshRunsAfterFailure = afterMutationError(
+  ({ client }) => void client.invalidateQueries({ queryKey: queryKeys.runs.all }),
+);
+
 export const runsMutations = {
   launch: (workspaceId: string | null) =>
     mutationOptions({
@@ -255,6 +258,7 @@ export const runsMutations = {
           client.setQueryData(queryKeys.runs.detail(workspaceId, audit.id), audit);
         await client.invalidateQueries({ queryKey: queryKeys.runs.all });
       }),
+      onError: refreshRunsAfterFailure,
     }),
   cancel: (workspaceId: string | null, auditId: string) =>
     mutationOptions({
@@ -273,6 +277,7 @@ export const runsMutations = {
       onSuccess: afterMutation(({ client }) =>
         client.invalidateQueries({ queryKey: queryKeys.runs.all }),
       ),
+      onError: refreshRunsAfterFailure,
     }),
   createSchedule: (scope: ProjectScope) =>
     mutationOptions({
@@ -281,6 +286,7 @@ export const runsMutations = {
       onSuccess: afterMutation(({ client }) =>
         client.invalidateQueries({ queryKey: queryKeys.runs.schedules(scope) }),
       ),
+      onError: refreshRunsAfterFailure,
     }),
   updateSchedule: (scope: ProjectScope, scheduleId: string) =>
     mutationOptions({

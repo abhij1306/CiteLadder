@@ -133,7 +133,12 @@ const noReview: ComponentProps<typeof PromptBuilder>['review'] = {
 
 function renderBuilder(
   step: BuilderStep,
-  { generate = vi.fn(async () => result), review = noReview, query = '' } = {},
+  {
+    generate = vi.fn(async () => result),
+    review = noReview,
+    query = '',
+    firstPrompts = false,
+  } = {},
 ) {
   window.history.replaceState(null, '', `/prompts/build?step=${step}${query}`);
   const project = makeProject({ id: projectId, workspace_id: workspaceId });
@@ -143,6 +148,7 @@ function renderBuilder(
       workspaceId={workspaceId}
       topics={[topic]}
       hasCompetitors={false}
+      firstPrompts={firstPrompts}
       generate={generate}
       isGenerating={false}
       review={review}
@@ -297,6 +303,14 @@ describe('PromptBuilder', () => {
     const row = more.closest('tr')?.textContent ?? '';
     expect([row.includes('Empty'), row.includes('0 of 10')]).toEqual([true, true]);
     expect(screen.queryByText(/No pending suggestions remain/)).toBeNull();
+  });
+
+  it('names no spend on brand prompts while the project tracks none', async () => {
+    serve({});
+    renderBuilder('distribution', { query: '&generate=brand', firstPrompts: true });
+
+    expect(await screen.findByRole('radio', { name: 'Brand prompts' })).toBeChecked();
+    expect(screen.queryByText(/AI credits/)).toBeNull();
   });
 
   it('offers to connect Search Console where the lone None source sat', async () => {

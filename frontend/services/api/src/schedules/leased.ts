@@ -1,10 +1,14 @@
 import { sql, type RawBuilder, type Selectable, type Updateable } from 'kysely';
 
+import { databaseInterruption } from '../config/execution.ts';
 import type { Database } from '../db/database.ts';
+import { isTransientDatabaseError } from '../db/errors.ts';
+import { firstOfOutage, jittered, widenedRetrySeconds } from '../db/interruptions.ts';
 import { ApiError } from '../errors.ts';
 import type { CrawlSchedules } from '../generated/db-schema.ts';
-import type { Logger } from '../logging.ts';
+import { failureFacts, type Logger } from '../logging.ts';
 import { projectLive } from '../projects/live.ts';
+import { advanceTurns } from '../queue/task-queue.ts';
 
 type ClaimTable = 'audit_schedules' | LeasedTable;
 export type LeasedTable = 'crawl_schedules';
@@ -46,9 +50,8 @@ export function claimDueLeased(
   options: { owner: string; at: Date; limit: number; leaseSeconds: number },
 ) {
   return db.transaction().execute(async (trx) => {
-    const due = await trx
+    const claimable = trx
       .selectFrom(source.table)
-      .select(['id', 'workspace_id', 'project_id', 'next_run_at'])
       .where('enabled', '=', true)
       .where('next_run_at', '<=', options.at)
       .where(projectLive(`${source.table}.project_id`))
@@ -57,19 +60,40 @@ export function claimDueLeased(
           eb('lease_expires_at', 'is', null),
           eb('lease_expires_at', '<=', sql<Date>`clock_timestamp()`),
         ]),
-      )
+      );
+    const ranked = claimable
+      .select([
+        'id as schedule_id',
+        sql<number>`row_number() over (partition by workspace_id order by next_run_at, id)`.as(
+          'workspace_position',
+        ),
+      ])
+      .as('ranked');
+    const lastTurn = sql<Date | null>`(
+      select turn.last_claimed_at from queue_workspace_turns turn
+      where turn.queue_name = ${source.table}
+        and turn.workspace_id = ${sql.ref(`${source.table}.workspace_id`)}
+    )`;
+    const due = await claimable
+      .innerJoin(ranked, 'ranked.schedule_id', 'id')
+      .select(['id', 'workspace_id', 'project_id', 'next_run_at'])
+      .orderBy('ranked.workspace_position')
+      .orderBy(sql`${lastTurn} asc nulls first`)
       .orderBy('next_run_at')
       .orderBy('id')
       .limit(options.limit)
-      .forUpdate()
+      .forUpdate(source.table)
       .skipLocked()
       .execute();
-    if (due.length)
-      await source.write(trx, targetOf(due), {
+    if (due.length) {
+      const target = targetOf(due);
+      await source.write(trx, target, {
         lease_owner: options.owner,
         lease_expires_at: sql<Date>`clock_timestamp() + ${options.leaseSeconds} * interval '1 second'`,
         updated_at: options.at,
       });
+      await advanceTurns(trx, source.table, target.workspaceIds, options.at);
+    }
     return due.map((row) => ({
       id: row.id,
       workspaceId: row.workspace_id,
@@ -89,6 +113,60 @@ export type LeasedPolicy = {
   event: string;
   log: Logger;
 };
+
+const SCHEDULE_INTERRUPTED = 'database_interrupted';
+
+export type FailureStreak = {
+  failure_count: number;
+  last_error: string;
+  last_failure_at: Date | null;
+};
+
+export function interruptedStreak(
+  streak: FailureStreak,
+  { at, retrySeconds }: { at: Date; retrySeconds: number },
+) {
+  const max = databaseInterruption.scheduleRetryMaxSeconds;
+  const min = Math.min(retrySeconds, max);
+  const since = streak.last_error === SCHEDULE_INTERRUPTED ? (streak.last_failure_at ?? at) : at;
+  return {
+    values: { last_error: SCHEDULE_INTERRUPTED, last_failure_at: since },
+    retrySeconds: jittered(widenedRetrySeconds({ since, at }, { min, max }) * 1000) / 1000,
+  };
+}
+
+export const interruptionOver = (streak: FailureStreak): Partial<FailureStreak> =>
+  streak.last_error === SCHEDULE_INTERRUPTED ? { last_error: '', last_failure_at: null } : {};
+
+type LeasedState = FailureStreak & { id: string };
+
+function deferInterrupted(
+  schedule: LeasedState,
+  { at, error, policy }: { at: Date; error: unknown; policy: LeasedPolicy },
+): PlanValues {
+  const { values, retrySeconds } = interruptedStreak(schedule, {
+    at,
+    retrySeconds: policy.failureRetrySeconds,
+  });
+  const event = `scheduled_${policy.event}_deferred`;
+  policy.log[firstOfOutage(event) ? 'error' : 'info'](event, {
+    schedule_id: schedule.id,
+    ...failureFacts(error),
+  });
+  return { ...values, next_run_at: new Date(at.getTime() + retrySeconds * 1000) };
+}
+
+function skippedPlan(
+  schedule: LeasedState,
+  { at, code, next, policy }: { at: Date; code: string; next: Date; policy: LeasedPolicy },
+): PlanValues {
+  const soon = new Date(at.getTime() + policy.activeRetrySeconds * 1000);
+  return {
+    next_run_at: code === policy.activeCode ? soon : next,
+    last_outcome: code,
+    ...interruptionOver(schedule),
+  };
+}
 
 type Started = Readonly<Record<string, string>>;
 
@@ -143,13 +221,13 @@ export function planLeasedClaim(
     } catch (error) {
       await sql`rollback to savepoint leased_schedule_planning`.execute(trx);
       await sql`release savepoint leased_schedule_planning`.execute(trx);
+      if (isTransientDatabaseError(error)) {
+        await update({ ...release, ...deferInterrupted(schedule, { at, error, policy }) });
+        return false;
+      }
       const code = error instanceof ApiError ? error.code : null;
       if (code && policy.skipped.has(code)) {
-        const retry =
-          code === policy.activeCode
-            ? new Date(at.getTime() + policy.activeRetrySeconds * 1000)
-            : next;
-        await update({ ...release, next_run_at: retry, last_outcome: code });
+        await update({ ...release, ...skippedPlan(schedule, { at, code, next, policy }) });
         policy.log.info(`scheduled_${policy.event}_skipped`, {
           schedule_id: schedule.id,
           reason: code,

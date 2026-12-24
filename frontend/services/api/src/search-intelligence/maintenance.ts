@@ -1,5 +1,4 @@
 import type { Database } from '../db/database.ts';
-import { jsonObjects } from '../db/json.ts';
 import { AcquisitionState } from './acquisition-state.ts';
 import { si } from './requests.ts';
 import { failureFacts, getLogger } from '../logging.ts';
@@ -15,7 +14,7 @@ export async function reconcileResearch(db: Database, at = new Date(), canAdmit 
         .onRef('t.project_id', '=', 'r.project_id'),
     )
     .selectAll('t')
-    .select(['r.id as run_id', 'r.call_plan'])
+    .select('r.id as run_id')
     .where('r.status', 'in', ['queued', 'running'])
     .where('t.status', 'in', ['failed', 'cancelled'])
     .orderBy('r.updated_at')
@@ -25,9 +24,11 @@ export async function reconcileResearch(db: Database, at = new Date(), canAdmit 
     if (!canAdmit()) break;
     try {
       const state = new AcquisitionState(db, candidate, candidate.run_id),
-        plans = jsonObjects(candidate.call_plan, 'Research recovery plan');
+        plans = await state.plan();
       const receipts = await state
         .calls()
+        .clearSelect()
+        .select(['id', 'sequence'])
         .where('status', '=', 'dispatched')
         .where('sanitized_response', 'is not', null)
         .orderBy('sequence')
@@ -41,12 +42,15 @@ export async function reconcileResearch(db: Database, at = new Date(), canAdmit 
         const run = await state.run(trx).forUpdate().skipLocked().executeTakeFirst();
         if (!run || !['queued', 'running'].includes(run.status) || !(await state.terminalTask(trx)))
           return;
-        const calls = await state.calls(trx).forUpdate().execute();
+        const unanswered = await state
+          .calls(trx)
+          .where('status', '=', 'dispatched')
+          .where('sanitized_response', 'is', null)
+          .forUpdate()
+          .execute();
         let uncertain = 0;
-        for (const call of calls.filter(
-          (item) => item.status === 'dispatched' && item.sanitized_response === null,
-        )) {
-          const dispatch = await trx
+        for (const call of unanswered) {
+          const dispatch = await trx // NOSONAR
             .selectFrom('search_intelligence_dispatch_attempts')
             .selectAll()
             .where('workspace_id', '=', run.workspace_id)

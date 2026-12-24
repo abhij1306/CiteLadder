@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 
 import { useUrlParam } from '@/lib/navigation/url-params';
 import { httpErrorStatus } from '@/lib/api/client';
+import { isUnread } from '@/components/ui/retained-read';
 import { setReportingWorkspace } from '@/lib/client-errors';
 import { projectQueries, retryProjectShell } from '@/lib/api/projects';
 import { workspaceQueries } from '@/lib/api/workspaces';
@@ -123,7 +124,7 @@ export function ProjectProvider({ children }: Readonly<{ children: ReactNode }>)
   );
 
   const projectsQuery = useWorkspaceProjects(activeWorkspaceId, !contradictoryRequest);
-  const listSettled = projectsQuery.isSuccess;
+  const listSettled = projectsQuery.data !== undefined;
   const projects = useMemo<ProjectSummary[]>(() => {
     const listed = projectsQuery.data ?? [];
     if (!resolvedProject || contradictoryRequest) return listed;
@@ -148,18 +149,19 @@ export function ProjectProvider({ children }: Readonly<{ children: ReactNode }>)
     resolvedProject,
     explicit: requestedProjectId !== null,
     listSettled,
-    listFailed: projectsQuery.isError,
+    listFailed: isUnread(projectsQuery),
     allowed: !contradictoryRequest,
   });
 
   const requestedProjectMissing = isMissing(detailQuery.error);
   const failures = {
-    detailFailed: detailQuery.isError && !requestedProjectMissing,
-    membershipFailed: workspacesQuery.isError,
+    detailFailed: isUnread(detailQuery) && !requestedProjectMissing,
+    membershipFailed: isUnread(workspacesQuery),
     listFailedWithNothingUsable: failedWithNothingUsable,
   };
+  const openProject = failures.membershipFailed ? null : activeProject;
   const failed = resolveFailed(failures);
-  const errorScope = failed ? resolveFailureScope(failures) : null;
+  const errorScope = resolveFailureScope(failures);
 
   const status = resolveStatus({
     contradictoryRequest,
@@ -210,7 +212,7 @@ export function ProjectProvider({ children }: Readonly<{ children: ReactNode }>)
       setActiveWorkspaceId: selectWorkspace,
       projects,
       projectsSettled: listSettled,
-      activeProject,
+      activeProject: openProject,
       activeProjectId,
       setActiveProjectId,
       status,
@@ -225,7 +227,7 @@ export function ProjectProvider({ children }: Readonly<{ children: ReactNode }>)
       selectWorkspace,
       projects,
       listSettled,
-      activeProject,
+      openProject,
       activeProjectId,
       setActiveProjectId,
       status,

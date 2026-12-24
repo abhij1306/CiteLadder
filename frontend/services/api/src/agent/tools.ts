@@ -16,7 +16,7 @@ type ToolResult = {
   omissions: Json[];
 };
 export type ToolOutcome = {
-  status: 'completed' | 'unavailable' | 'failed' | 'refused';
+  status: 'completed' | 'unavailable' | 'failed' | 'refused' | 'unknown';
   text: string;
   refs: ToolResult['artifactRefs'];
   received: ToolResult['artifactRefs'];

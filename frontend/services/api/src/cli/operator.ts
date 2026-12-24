@@ -7,6 +7,13 @@ export function required(value: string | undefined, name: string): string {
   return value;
 }
 
+export function terminalJson(value: unknown, indent?: number): string {
+  return JSON.stringify(value, null, indent).replaceAll(
+    /[^\P{C}\n]/gu,
+    (character) => String.raw`\u${(character.codePointAt(0) ?? 0).toString(16).padStart(4, '0')}`,
+  );
+}
+
 // Exact reviewed slugs only; never print arbitrary Error.message, Zod issues or DB diagnostics.
 const safeFailures = new Set(['explicit_database_required', 'local_development_required']);
 

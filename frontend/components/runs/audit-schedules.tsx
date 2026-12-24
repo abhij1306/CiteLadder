@@ -2,8 +2,10 @@ import { useQuery } from '@tanstack/react-query';
 
 import { ScheduleForm } from '@/components/runs/schedule-form';
 import { ScheduleRow } from '@/components/runs/schedule-row';
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { SectionBleed, TitledSection } from '@/components/ui/section';
+import { ShapeSkeleton } from '@/components/ui/skeleton-block';
 import { StateBlock } from '@/components/ui/state-block';
 import { runsQueries } from '@/lib/api/runs';
 import { useProjectScope } from '@/lib/project/active-project-scope';
@@ -38,7 +40,8 @@ function WorkspaceSchedules({
   return (
     <>
       <TitledSection title="Scheduled audits">
-        {schedulesQuery.isError ? (
+        <StaleNotice read={schedulesQuery} subject="the scheduled runs" />
+        {isUnread(schedulesQuery) ? (
           <Notice
             kind="read"
             {...readErrorProps(schedulesQuery)}
@@ -47,11 +50,7 @@ function WorkspaceSchedules({
           />
         ) : null}
         {schedulesQuery.isPending ? (
-          <StateBlock
-            kind="loading"
-            label="Loading scheduled audits…"
-            shape={{ kind: 'list', rows: 1 }}
-          />
+          <ShapeSkeleton label="Loading scheduled audits…" shape={{ kind: 'line' }} />
         ) : null}
         {schedulesQuery.data?.length ? (
           <SectionBleed as="ul" rows>
@@ -71,7 +70,9 @@ function WorkspaceSchedules({
           <StateBlock kind="empty" inline message="No scheduled audits yet." />
         ) : null}
       </TitledSection>
-      {canWrite ? <ScheduleForm scope={scope} promptSets={promptSets} markets={markets} /> : null}
+      {canWrite && !schedulesQuery.isPending ? (
+        <ScheduleForm scope={scope} promptSets={promptSets} markets={markets} />
+      ) : null}
     </>
   );
 }

@@ -3,8 +3,16 @@ import { policy } from '../config.ts';
 import { normalizeDomain as domain } from '../analysis/domains.ts';
 import { onlyOf } from '../lists.ts';
 import type { ProviderSettings } from '../providers/config.ts';
-import { costMicrousd, dataforseoClient, envelopeStatusError } from '../providers/dataforseo.ts';
+import {
+  costMicrousd,
+  dataforseoClient,
+  ChargedFailure,
+  envelopeStatusError,
+  reportedCharge,
+} from '../providers/dataforseo.ts';
 import { ProviderError } from '../providers/errors.ts';
+import { emptyUsage } from '../search-surfaces/payload.ts';
+import { UnusableAnswer } from './unusable-answer.ts';
 import type { Answer, AnswerRequest, Citation, RetrievedSource, SearchEvent } from './contracts.ts';
 
 const responses = policy.dataforseo.llm_responses;
@@ -33,7 +41,7 @@ const envelopeSchema = z.object({
       z.object({
         id: z.string().nullish(),
         status_code: z.number().int(),
-        cost: z.unknown(),
+        cost: z.unknown().optional(),
         result: z.array(resultSchema).nullish(),
       }),
     )
@@ -199,6 +207,21 @@ function parsePerplexity(payload: unknown, request: AnswerRequest, latencyMs: nu
   };
 }
 
+function chargedFailure(error: unknown, chargeMicrousd: number | null, latencyMs: number) {
+  if (!(error instanceof ProviderError) || chargeMicrousd === null) return error;
+  return new UnusableAnswer(
+    {
+      normalized_usage: { ...emptyUsage, provider_cost_microusd: chargeMicrousd },
+      latency_ms: latencyMs,
+    },
+    {
+      code: error.code,
+      retryable: error.retryable && chargeMicrousd === 0,
+      retryAfterSeconds: error.retryAfterSeconds,
+    },
+  );
+}
+
 export async function executePerplexity(
   request: AnswerRequest,
   credential: { secret: string; base_url: string },
@@ -216,9 +239,16 @@ export async function executePerplexity(
     },
   );
   const started = performance.now();
-  const payload = await client.call(responsePath(request.logical_engine), [task]);
-  return {
-    payload,
-    answer: parsePerplexity(payload, request, Math.round(performance.now() - started)),
-  };
+  const elapsed = () => Math.round(performance.now() - started);
+  const payload = await client
+    .call(responsePath(request.logical_engine), [task])
+    .catch((error: unknown) => {
+      const charge = error instanceof ChargedFailure ? error.chargeMicrousd : null;
+      throw chargedFailure(error, charge, elapsed());
+    });
+  try {
+    return { payload, answer: parsePerplexity(payload, request, elapsed()) };
+  } catch (error) {
+    throw chargedFailure(error, reportedCharge(payload), elapsed());
+  }
 }

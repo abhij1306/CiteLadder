@@ -11,6 +11,7 @@ import { isActiveCrawl } from '@citeladder/contracts/site-health';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { asyncCommit, type SiteTask } from '../queue/task-queue.ts';
+import { HostBusyError } from '../web-evidence/acquisition.ts';
 import { factSettings } from './analysis/facts.ts';
 import { analyzePageAsync, extractFactsAsync } from './analysis/off-thread.ts';
 import type { Facts } from './analysis/read-facts.ts';
@@ -118,6 +119,7 @@ async function acquire(ctx: SiteTaskContext, crawl: Crawl, task: SiteTask): Prom
     signal: ctx.signal,
     admit: crawlAdmit(crawl),
     robots: crawlRobotsHandling(crawl.configuration),
+    hostWait: ctx.settings.hostWait,
   });
   const base = { facts: null, page: null, robotsExcluded: false };
   if (!fetched.ok)
@@ -237,32 +239,36 @@ async function persist(
   });
 }
 
+async function defer(ctx: SiteTaskContext, claimed: SiteTask, delaySeconds: number) {
+  await asyncCommit(ctx.db, async (trx) => {
+    const held = await lockSiteTask(trx, ctx, claimed);
+    if (held) await settleTask(trx, ctx, held.task, { kind: 'deferred', delaySeconds });
+  });
+  return null;
+}
+
 async function prepare(
   ctx: SiteTaskContext,
   claimed: SiteTask,
-): Promise<{ scope: TaskScope; outcome: Outcome } | 'deferred' | null> {
+): Promise<{ scope: TaskScope; outcome: Outcome } | null> {
   const scope = await prepareTask(ctx, claimed);
   if (!scope) return null;
   const { crawl, task } = scope;
   const waited = Math.max(0, (Date.now() - new Date(task.created_at).getTime()) / 1000);
   if ((await setupPending(ctx.db, crawl, task)) && waited < ctx.settings.dependencyMaxWait) {
-    const deferred = await asyncCommit(ctx.db, async (trx) => {
-      const held = await lockSiteTask(trx, ctx, claimed);
-      if (!held) return false;
-      await settleTask(trx, ctx, held.task, {
-        kind: 'deferred',
-        delaySeconds: dependencyDelay(ctx.settings, waited),
-      });
-      return true;
-    });
-    return deferred ? 'deferred' : null;
+    return defer(ctx, claimed, dependencyDelay(ctx.settings, waited));
   }
-  return { scope, outcome: await acquire(ctx, crawl, task) };
+  try {
+    return { scope, outcome: await acquire(ctx, crawl, task) };
+  } catch (error) {
+    if (error instanceof HostBusyError) return defer(ctx, claimed, error.retryAfterSeconds);
+    throw error;
+  }
 }
 
 export async function runAnalyze(ctx: SiteTaskContext, claimed: SiteTask) {
   const prepared = await prepare(ctx, claimed);
-  if (!prepared || prepared === 'deferred') return;
+  if (!prepared) return;
   await persist(ctx, claimed, prepared.scope, prepared.outcome);
   if (prepared.outcome.errorCode === codes.bot_blocked) await stopBotBlockedCrawl(ctx.db, claimed);
 }

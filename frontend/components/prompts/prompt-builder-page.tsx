@@ -35,7 +35,8 @@ export function PromptBuilderPage() {
 function BuilderForProject() {
   const { workspaceId, projectId, project } = useProjectScope();
   const scope = { workspaceId, projectId };
-  const { promptSet, limits, isLoading, error, ensurePromptSet, retry, retrying } = usePromptSet();
+  const { promptSet, prompts, limits, isLoading, error, ensurePromptSet, retry, retrying } =
+    usePromptSet();
   const topicsQuery = useQuery(topicsQueries.list(scope));
   const topics: Topic[] = useMemo(() => topicsQuery.data ?? [], [topicsQuery.data]);
   const navigate = useNavigate();
@@ -84,6 +85,7 @@ function BuilderForProject() {
       projectId={projectId}
       workspaceId={workspaceId}
       topics={topics}
+      firstPrompts={prompts.length === 0}
       hasCompetitors={project.competitors.length > 0}
       generate={generatePrompts}
       isGenerating={isGenerating}

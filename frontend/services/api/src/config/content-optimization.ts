@@ -32,9 +32,15 @@ export const contentOptimization = {
   page_fetch: {
     extractor_version: 'page-document-1',
     outcomes: ['fetched', 'blocked_robots', 'http_error', 'unsupported', 'failed'],
-    blocked_robots_codes: ['robots_denied', 'robots_unavailable', 'access_blocked'],
+    blocked_robots_codes: [
+      'robots_denied',
+      'robots_unavailable',
+      'robots_rules_limit',
+      'access_blocked',
+    ],
     unsupported_codes: ['unsupported_content_type', 'response_too_large'],
     timeout_seconds: 20,
+    deadline_seconds: 90,
     max_wire_bytes: 5_000_000,
     max_decoded_bytes: 10_000_000,
     snapshot_body_max_bytes: 2_000_000,
@@ -57,6 +63,8 @@ export const contentOptimization = {
     title_max_chars: agentRuntime.output_title_max_chars,
     body_max_chars: agentRuntime.output_body_max_chars,
     json_ld_max_chars: 20_000,
+    region_text_max_chars: 4 * agentRuntime.output_body_max_chars,
+    resolved_urls_max_chars: 4_000_000,
   },
   suggestions: {
     quote_context_chars: 32,
@@ -69,6 +77,8 @@ export const contentOptimization = {
     turn_list_max: 80,
     turn_list_quote_chars: 120,
     diff_max_cells: 4_000_000,
+    chain_diff_max_cells: 8_000_000,
+    chain_revisions_max: 200,
     site_health_field_rules: {
       'technical.title_present': 'title',
       'technical.meta_description_present': 'meta_description',

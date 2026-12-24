@@ -21,7 +21,7 @@ import { Text } from '@/components/ui/typography';
 import type { ExecutionEvidence, ExecutionStatus } from '@citeladder/contracts';
 import { Globe, ICONS } from '@/lib/icons';
 import { runsQueries } from '@/lib/api/runs';
-import { formatCountry } from '@/lib/format';
+import { formatCountry } from '@/lib/format-country';
 import { answerHighlights } from '@/lib/runs/answer-highlights';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { promptHistoryHref } from '@/lib/prompts/history';

@@ -6,6 +6,8 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import { noteOutsideCall } from '../queue/task-calls.ts';
+
 export type MeterScope = { workspaceId: string; feature: string };
 const scope = new AsyncLocalStorage<MeterScope>();
 
@@ -22,5 +24,6 @@ export function assertMetered(provider: string): MeterScope {
 }
 
 export function runMetered<T>(meter: MeterScope, call: () => Promise<T>): Promise<T> {
+  noteOutsideCall();
   return scope.run(meter, call);
 }

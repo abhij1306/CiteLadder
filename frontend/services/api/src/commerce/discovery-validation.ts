@@ -1,11 +1,12 @@
 import type { CommerceTarget } from '@citeladder/contracts/commerce-suite';
-import { domainMatches, normalizeDomain } from '../analysis/domains.ts';
+import { domainIn, normalizeDomain } from '../analysis/domains.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { record } from '../db/json.ts';
 import type { FetchedPage } from '../safe-fetch.ts';
 import { canonicalUrl } from '../site-health/url-identity.ts';
-import { extractPageFacts } from '../site-health/analysis/facts.ts';
+import { factSettings } from '../site-health/analysis/facts.ts';
+import { extractFactsAsync } from '../site-health/analysis/off-thread.ts';
 import { classify } from '../site-health/analysis/page-kinds.ts';
 import type { SearchResult } from './discovery-provider.ts';
 
@@ -30,14 +31,12 @@ export async function ownedHosts(db: Database, scope: { workspaceId: string; pro
     .map(normalizeDomain)
     .filter(Boolean);
 }
-const belongs = (host: string, domains: readonly string[]) =>
-  domains.some((domain) => domainMatches(host, domain));
-export const isOwnedHost = (value: string, owned: readonly string[]) => belongs(value, owned);
+export const isOwnedHost = (value: string, owned: readonly string[]) => domainIn(value, owned);
 export function exclusion(url: string, title: string, owned: readonly string[]) {
   const host = normalizeDomain(url),
     text = `${url} ${title}`.toLowerCase();
-  if (belongs(host, owned)) return 'excluded_owned_domain';
-  if (belongs(host, p.excluded_hosts)) return 'excluded_marketplace';
+  if (domainIn(host, owned)) return 'excluded_owned_domain';
+  if (domainIn(host, p.excluded_hosts)) return 'excluded_marketplace';
   if (
     p.excluded_paths.some((token) => text.includes(token)) ||
     editorial.some((pattern) => pattern.test(text))
@@ -97,7 +96,7 @@ export function prepareResults(results: SearchResult[], owned: readonly string[]
     return { ...item, canonical: url, validation_outcome: outcome };
   });
 }
-export function verifyPage(
+export async function verifyPage(
   page: FetchedPage,
   kind: CommerceTarget['kind'],
   owned: readonly string[],
@@ -109,12 +108,16 @@ export function verifyPage(
     exclusion(page.url, '', owned)
   )
     return false;
-  const facts = extractPageFacts(page.body, {
-    finalUrl: page.url,
-    contentType: page.contentType,
-    charset: page.charset,
-    statusCode: page.status,
-  });
+  const facts = await extractFactsAsync(
+    page.body,
+    {
+      finalUrl: page.url,
+      contentType: page.contentType,
+      charset: page.charset,
+      statusCode: page.status,
+    },
+    factSettings(),
+  );
   const assessment = classify(page.url, facts);
   if (!p.page_kinds[kind].includes(assessment.page_kind)) return false;
   if (kind === 'category') return true;

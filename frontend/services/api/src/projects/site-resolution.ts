@@ -1,5 +1,6 @@
 import { policy } from '../config.ts';
-import { extractPage, type PageEvidence } from './html-evidence.ts';
+import { isInterpretationLimit, pageEvidenceAsync } from '../site-health/analysis/off-thread.ts';
+import type { PageEvidence } from './html-evidence.ts';
 import { FetchError, fetchWebsite, websiteIdentity, type WebsiteFetcher } from '../safe-fetch.ts';
 
 export type ResolvedSite = {
@@ -8,15 +9,22 @@ export type ResolvedSite = {
   page: PageEvidence | null;
   warning: string;
 };
-function resolvedPage(result: Awaited<ReturnType<WebsiteFetcher>>, domain: string): ResolvedSite {
+async function resolvedPage(
+  result: Awaited<ReturnType<WebsiteFetcher>>,
+  domain: string,
+): Promise<ResolvedSite> {
   const final = websiteIdentity(result.url);
   if (final.domain !== domain) throw new FetchError('out_of_scope');
   const page =
     result.status >= 200 && result.status < 300 && final.url.startsWith('https:')
-      ? extractPage(result.body, final.url)
+      ? await pageEvidenceAsync(result.body, final.url).catch(unreadablePage)
       : null;
   const readable = page && (page.text || page.description) ? page : null;
   return { ...final, page: readable, warning: readable ? '' : 'research_degraded' };
+}
+function unreadablePage(error: unknown) {
+  if (isInterpretationLimit(error)) return null;
+  throw error;
 }
 function retainedError(error: unknown) {
   if (
@@ -50,7 +58,7 @@ export async function resolveSite(
         signal,
       });
       if (result.status === 404) continue;
-      return resolvedPage(result, identity.domain);
+      return await resolvedPage(result, identity.domain);
     } catch (error) {
       errors.push(retainedError(error));
     }

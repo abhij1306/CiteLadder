@@ -184,7 +184,7 @@ describe('PromptTable pagination', () => {
       'Visibility',
       'Change',
       expect.stringMatching(/^Mentions/),
-      expect.stringMatching(/^Citations/),
+      expect.stringMatching(/^Own pages/),
       expect.stringMatching(/^Sources/),
       expect.stringMatching(/^Position/),
       expect.stringMatching(/^Share of voice/),

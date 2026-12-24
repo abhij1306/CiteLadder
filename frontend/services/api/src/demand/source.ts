@@ -6,10 +6,13 @@ import { policy } from '../config.ts';
 import { addDays } from '../calendar-days.ts';
 import { numberOrNull } from '../traffic/accumulators.ts';
 import { record, strings } from '../db/json.ts';
+import { readFactsOnce } from '../site-health/facts-sql.ts';
+import { chunksOf } from '../lists.ts';
 import { classifyProjectQueries } from './classification.ts';
 import { unique, type QueryInput, type SearchInput } from './projection.ts';
 import { canonicalHash } from '../canonical-json.ts';
-import { latestQuerySnapshot, queryEvidenceRevision, type DemandScope } from './query-evidence.ts';
+import { partitionEpoch } from '../integrations/partitions.ts';
+import type { DemandScope } from './query-evidence.ts';
 import { compareText, scalarText } from '../text-order.ts';
 
 export async function trafficSource(db: Database, scope: DemandScope) {
@@ -67,6 +70,63 @@ export async function trafficSource(db: Database, scope: DemandScope) {
   return { snapshot, inputs, material };
 }
 
+const PAGE_BATCH = 100;
+
+async function pageContent(db: Database, scope: DemandScope, ids: readonly string[]) {
+  const pages = new Map<
+    string,
+    { analysis_id: string; artifact_id: string; title: string; h1: string[]; primary: string }
+  >();
+  for (const batch of chunksOf(ids, PAGE_BATCH)) {
+    const rows = await db // NOSONAR
+      .selectFrom(
+        db
+          .selectFrom('site_page_analyses as a')
+          .innerJoin('site_fetch_artifacts as f', 'f.id', 'a.artifact_id')
+          .select([
+            'a.site_url_id',
+            'a.id as analysis_id',
+            'f.id as artifact_id',
+            'f.normalized_facts',
+          ])
+          .where('a.workspace_id', '=', scope.workspaceId)
+          .where('a.project_id', '=', scope.projectId)
+          .where('f.workspace_id', '=', scope.workspaceId)
+          .where('a.site_url_id', 'in', batch)
+          .where('a.status', '=', 'completed')
+          .where('a.created_at', '>=', new Date(`${scope.windowStart}T00:00:00Z`))
+          .where('a.created_at', '<', new Date(`${addDays(scope.windowEnd, 1)}T00:00:00Z`))
+          .distinctOn('a.site_url_id')
+          .orderBy('a.site_url_id')
+          .orderBy('a.created_at', 'desc')
+          .orderBy('a.id', 'desc')
+          .as('page'),
+      )
+      .select([
+        'page.site_url_id',
+        'page.analysis_id',
+        'page.artifact_id',
+        readFactsOnce(
+          'page.normalized_facts',
+          (facts) => sql<unknown>`jsonb_build_object('title', ${facts}->'title',
+            'h1', ${facts}->'headings'->'h1_texts', 'primary', ${facts}->'primary_content_text')`,
+        ).as('content'),
+      ])
+      .execute();
+    for (const row of rows) {
+      const content = record(row.content);
+      pages.set(row.site_url_id, {
+        analysis_id: row.analysis_id,
+        artifact_id: row.artifact_id,
+        title: scalarText(content.title ?? ''),
+        h1: strings(content.h1),
+        primary: scalarText(content.primary ?? ''),
+      });
+    }
+  }
+  return pages;
+}
+
 export async function queryDetectorInputs(
   db: Database,
   scope: DemandScope,
@@ -81,31 +141,11 @@ export async function queryDetectorInputs(
     .orderBy('date')
     .orderBy('id')
     .execute();
-  const ids = unique(rows.flatMap((r) => (r.site_url_id ? [r.site_url_id] : [])));
-  const facts = ids.length
-    ? await db
-        .selectFrom('site_page_analyses as a')
-        .innerJoin('site_fetch_artifacts as f', 'f.id', 'a.artifact_id')
-        .select([
-          'a.site_url_id',
-          'a.id as analysis_id',
-          'f.id as artifact_id',
-          'f.normalized_facts',
-        ])
-        .where('a.workspace_id', '=', scope.workspaceId)
-        .where('a.project_id', '=', scope.projectId)
-        .where('f.workspace_id', '=', scope.workspaceId)
-        .where('a.site_url_id', 'in', ids)
-        .where('a.status', '=', 'completed')
-        .where('a.created_at', '>=', new Date(`${scope.windowStart}T00:00:00Z`))
-        .where('a.created_at', '<', new Date(`${addDays(scope.windowEnd, 1)}T00:00:00Z`))
-        .distinctOn('a.site_url_id')
-        .orderBy('a.site_url_id')
-        .orderBy('a.created_at', 'desc')
-        .orderBy('a.id', 'desc')
-        .execute()
-    : [];
-  const byPage = new Map(facts.map((fact) => [fact.site_url_id, fact]));
+  const byPage = await pageContent(
+    db,
+    scope,
+    unique(rows.flatMap((r) => (r.site_url_id ? [r.site_url_id] : []))),
+  );
   const classifications = await classifyProjectQueries(
     db,
     scope.workspaceId,
@@ -116,11 +156,7 @@ export async function queryDetectorInputs(
     const classification = classifications.get(row.normalized_query);
     if (!classification) return [];
     const fact = row.site_url_id ? byPage.get(row.site_url_id) : undefined;
-    const f = record(fact?.normalized_facts),
-      headings = record(f.headings);
-    const title = scalarText(f.title ?? ''),
-      h1 = strings(headings.h1_texts),
-      primary = scalarText(f.primary_content_text ?? '');
+    const { title, h1, primary } = fact ?? { title: '', h1: [], primary: '' };
     return [
       {
         observed_date: row.day,
@@ -197,12 +233,36 @@ export async function sourceMaterial(
 }
 
 export async function demandSourceRevision(db: Database, scope: DemandScope) {
-  const traffic = await trafficSource(db, scope);
-  const queryRevision = await queryEvidenceRevision(db, scope);
-  const snapshot = await latestQuerySnapshot(db, scope);
-  const inputs = snapshot ? await queryDetectorInputs(db, scope, snapshot.id) : [];
+  const owned = sql<boolean>`workspace_id = ${scope.workspaceId}::uuid and project_id = ${scope.projectId}::uuid`;
+  const window = sql<boolean>`window_start = ${scope.windowStart}::date and window_end = ${scope.windowEnd}::date`;
+  const inputs = await sql<Record<string, string | null>>`select
+    (select id::text || ':' || created_at::text from traffic_snapshots
+      where ${owned} and ${window} and granularity = 'day'
+      order by created_at desc, id desc limit 1) as traffic,
+    (select count(*)::text || ':' || max(created_at)::text from site_page_analyses
+      where ${owned} and status = 'completed'
+        and created_at >= ${scope.windowStart}::date::timestamp at time zone 'UTC'
+        and created_at < (${scope.windowEnd}::date + 1)::timestamp at time zone 'UTC') as pages,
+    (select brand_name from projects
+      where workspace_id = ${scope.workspaceId}::uuid and id = ${scope.projectId}::uuid) as project,
+    (select md5(string_agg(b.name || ':' || coalesce(a.alias, ''), ',' order by a.alias))
+      from brands b left join brand_aliases a on a.brand_id = b.id
+      where b.workspace_id = ${scope.workspaceId}::uuid and b.project_id = ${scope.projectId}::uuid) as brand,
+    (select md5(string_agg(domain, ',' order by domain)) from owned_domains where ${owned}) as domains,
+    (select max(ordinal)::text from branded_query_overrides where ${owned}) as overrides`.execute(
+    db,
+  );
   return canonicalHash(
-    await sourceMaterial(db, scope, traffic, inputs, queryRevision),
+    {
+      window: [scope.windowStart, scope.windowEnd],
+      partitions: await partitionEpoch(db, scope),
+      inputs: inputs.rows[0],
+      analyzer_version: policy.demand.DEMAND_ANALYZER_VERSION,
+      formula_version: policy.demand.DEMAND_FORMULA_VERSION,
+      evidence_version: policy.demand.QUERY_EVIDENCE_ANALYZER_VERSION,
+      classifier_version: policy.demand.BRANDED_QUERY_CLASSIFIER_VERSION,
+      resolver_version: policy.demand.PAGE_EQUIVALENCE_RESOLVER_VERSION,
+    },
     false,
   ).slice(0, 24);
 }

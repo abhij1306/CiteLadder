@@ -15,6 +15,12 @@ export const promptAnswerSchema = z.object({
   brand_mentioned: z.boolean(),
   position: z.number().int().nullable(),
   cited: z.boolean(),
+  sources_unresolved: z
+    .boolean()
+    .optional()
+    .describe(
+      'True when `cited` is false but Google hid the site behind some of the answer’s links, so whether it cited you is not known.',
+    ),
   search: promptAnswerSearchSchema,
   answer_formats: answerFormatsSchema,
 });

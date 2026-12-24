@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 
-import { parse, type DefaultTreeAdapterTypes } from 'parse5';
+import type { DefaultTreeAdapterTypes } from 'parse5';
 
 import { policy } from '../config.ts';
 import { publicUrl } from '../safe-fetch.ts';
+import { attribute, isElement, parseDocument } from '../web-evidence/html.ts';
 
 type Node = DefaultTreeAdapterTypes.Node;
 type Element = DefaultTreeAdapterTypes.Element;
@@ -14,25 +15,37 @@ export type PageEvidence = {
   title: string;
   description: string;
   text: string;
+  names: string[];
   links: { url: string; label: string }[];
   icons: string[];
 };
 const cfg = policy.brand_evidence;
 const excluded = new Set(['script', 'style', 'noscript', 'template', 'svg', 'canvas']);
-function isElement(node: Node): node is Element {
-  return 'tagName' in node;
-}
-function attr(node: Element, name: string) {
-  return node.attrs.find((item) => item.name === name)?.value ?? '';
-}
-function textOf(node: Node): string {
-  if (isElement(node) && excluded.has(node.tagName)) return '';
-  if ('value' in node && node.nodeName === '#text') return node.value;
-  return 'childNodes' in node ? node.childNodes.map(textOf).join(' ') : '';
+function* readableNodes(root: Node): Generator<Node> {
+  const pending: Node[] = [root];
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    yield node;
+    if (isElement(node) && excluded.has(node.tagName)) continue;
+    if (!('childNodes' in node)) continue;
+    for (const child of node.childNodes.toReversed()) pending.push(child);
+  }
 }
 const compact = (value: string) => value.replaceAll(/\s+/gu, ' ').trim();
+function textOf(root: Node, maxChars: number) {
+  const fragments: string[] = [];
+  let chars = 0;
+  for (const node of readableNodes(root)) {
+    if (!('value' in node) || node.nodeName !== '#text') continue;
+    const value = compact(node.value);
+    if (!value) continue;
+    fragments.push(value);
+    chars += value.length + 1;
+    if (chars > maxChars) break;
+  }
+  return fragments.join(' ').slice(0, maxChars);
+}
 function collectLink(node: Element, result: PageEvidence) {
-  const href = attr(node, 'href');
+  const href = attribute(node, 'href');
   if (!href) return;
   try {
     const target = publicUrl(href, result.url);
@@ -41,10 +54,12 @@ function collectLink(node: Element, result: PageEvidence) {
       target.origin === new URL(result.url).origin &&
       result.links.length < cfg.max_navigation_links
     )
-      result.links.push({ url: target.href, label: compact(textOf(node)) });
+      result.links.push({ url: target.href, label: textOf(node, cfg.max_field_chars) });
     if (
       node.tagName === 'link' &&
-      attr(node, 'rel')
+      result.icons.length < cfg.max_icons &&
+      !result.icons.includes(target.href) &&
+      attribute(node, 'rel')
         .toLowerCase()
         .split(/\s+/u)
         .some((rel) => rel === 'icon' || rel.endsWith('-icon'))
@@ -52,15 +67,39 @@ function collectLink(node: Element, result: PageEvidence) {
       result.icons.push(target.href);
   } catch {}
 }
+const SCHEMA_NAME = /"(?:name|brand)"\s*:\s*("(?:[^"\\]|\\.){1,255}")/gu;
+function schemaNames(node: Element): string[] {
+  if (node.tagName !== 'script' || attribute(node, 'type').toLowerCase() !== 'application/ld+json')
+    return [];
+  const [content] = node.childNodes;
+  if (!content || !('value' in content)) return [];
+  return [...content.value.matchAll(SCHEMA_NAME)].flatMap(([, literal = '']) => {
+    try {
+      return [String(JSON.parse(literal))];
+    } catch {
+      return [];
+    }
+  });
+}
+function collectNames(node: Element, result: PageEvidence) {
+  const found =
+    node.tagName === 'meta' && attribute(node, 'property').toLowerCase() === 'og:site_name'
+      ? [attribute(node, 'content').slice(0, cfg.max_field_chars)]
+      : schemaNames(node);
+  for (const name of found.map(compact))
+    if (name && result.names.length < cfg.max_names && !result.names.includes(name))
+      result.names.push(name);
+}
 function collectElement(node: Element, result: PageEvidence) {
-  if (node.tagName === 'title') result.title = compact(textOf(node));
-  if (node.tagName === 'meta' && attr(node, 'name').toLowerCase() === 'description')
-    result.description = attr(node, 'content');
-  if (node.tagName === 'body') result.text = compact(textOf(node)).slice(0, cfg.max_page_chars);
+  collectNames(node, result);
+  if (node.tagName === 'title') result.title = textOf(node, cfg.max_field_chars);
+  if (node.tagName === 'meta' && attribute(node, 'name').toLowerCase() === 'description')
+    result.description = attribute(node, 'content').slice(0, cfg.max_field_chars);
+  if (node.tagName === 'body') result.text = textOf(node, cfg.max_page_chars);
   if (node.tagName === 'a' || node.tagName === 'link') collectLink(node, result);
 }
 export function extractPage(body: Buffer, url: string): PageEvidence {
-  const root = parse(body.toString('utf8'));
+  const root = parseDocument(body.toString('utf8'));
   const result: PageEvidence = {
     source_id: createHash('sha256').update(url).update('\0').update(body).digest('hex'),
     processing_version: cfg.version,
@@ -68,17 +107,11 @@ export function extractPage(body: Buffer, url: string): PageEvidence {
     title: '',
     description: '',
     text: '',
+    names: [],
     links: [],
     icons: [],
   };
-  function visit(node: Node) {
-    if (isElement(node)) {
-      if (excluded.has(node.tagName)) return;
-      collectElement(node, result);
-    }
-    if ('childNodes' in node) node.childNodes.forEach(visit);
-  }
-  visit(root);
+  for (const node of readableNodes(root)) if (isElement(node)) collectElement(node, result);
   return result;
 }
 function tokens(value: string) {

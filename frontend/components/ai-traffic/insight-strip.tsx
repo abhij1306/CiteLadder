@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useQuery } from '@tanstack/react-query';
 import { aiTrafficQueries } from '@/lib/api/ai-traffic';
 import { projectDestination } from '@/lib/navigation/project-destination';
@@ -25,13 +26,15 @@ export function InsightStrip({
     ...aiTrafficQueries.insights({ workspaceId, projectId }, range),
     enabled: !!projectId && !!workspaceId,
   });
-  const data = query.isError ? undefined : query.data;
+  const unread = isUnread(query);
+  const data = unread ? undefined : query.data;
   return (
     <Section aria-labelledby="observed-patterns">
       <SectionHeader>
         <SectionTitle id="observed-patterns">Observed patterns</SectionTitle>
       </SectionHeader>
-      {query.isError ? (
+      <StaleNotice read={query} subject="the observed patterns" />
+      {unread ? (
         <StateBlock
           kind="error"
           {...readErrorProps(query)}

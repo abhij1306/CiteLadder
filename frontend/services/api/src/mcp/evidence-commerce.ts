@@ -1,4 +1,10 @@
-import { buyerPrompts, candidates, catalog, discoveries } from '../commerce/reads.ts';
+import {
+  buyerPrompts,
+  candidates,
+  catalog,
+  catalogSummary,
+  discoveries,
+} from '../commerce/reads.ts';
 import { pageOf, unavailable } from './data.ts';
 import { withoutQuery, withoutQueryDeep } from './evidence-site.ts';
 import type { Evidence, ProjectRead } from './types.ts';
@@ -7,7 +13,7 @@ type Page = { cursor?: string | null; limit?: number | null };
 export type CommerceView = 'catalog' | 'competitor_candidates' | 'buyer_prompts' | 'discoveries';
 
 const NO_CATALOG = 'no_product_catalog';
-const hasCatalog = ({ product_total, projection }: Awaited<ReturnType<typeof catalog>>) =>
+const hasCatalog = ({ product_total, projection }: Awaited<ReturnType<typeof catalogSummary>>) =>
   projection.applicability === 'applicable' || product_total > 0;
 
 async function setupRows({ db, scope }: ProjectRead, view: Exclude<CommerceView, 'catalog'>) {
@@ -55,7 +61,7 @@ export async function commerceSetup(
     };
   }
   const rows = await setupRows(read, args.view);
-  if (!rows.length && !hasCatalog(await catalog(read.db, read.scope)))
+  if (!rows.length && !hasCatalog(await catalogSummary(read.db, read.scope)))
     return unavailable(NO_CATALOG);
   const page = pageOf<{ id: string }>(rows, args, scope);
   return { state: 'available', view: args.view, items: page.items, pagination: page.pagination };

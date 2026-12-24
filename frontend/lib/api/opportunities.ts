@@ -9,11 +9,10 @@
  * `AbortSignal` via `ApiRequestOptions`.
  */
 
-import { apiClient, type ApiRequestOptions } from './client';
+import { type ApiRequestOptions } from './client';
+import { expecting } from './request';
 import { opportunitiesPageSchema } from '@citeladder/contracts/opportunities';
-import { strictValidate } from '@citeladder/contracts/validation';
 import { definedQuery, withQuery } from './shared';
-import type { OpportunitiesPage } from '@citeladder/contracts';
 
 export type OpportunitiesParams = {
   cursor?: string;
@@ -28,7 +27,6 @@ export type OpportunitiesParams = {
 export const opportunitiesApi = {
   list: async (projectId: string, params?: OpportunitiesParams, options?: ApiRequestOptions) => {
     const path = withQuery(`/projects/${projectId}/opportunities`, definedQuery(params));
-    const res = await apiClient.get<OpportunitiesPage>(path, options);
-    return strictValidate(opportunitiesPageSchema, res, 'opportunities.list');
+    return expecting(opportunitiesPageSchema, 'opportunities.list').get(path, options);
   },
 };

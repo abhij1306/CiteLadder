@@ -4,42 +4,81 @@ import {
   catalogImportStageSchema,
   type CatalogImport,
 } from '@citeladder/contracts/commerce-suite';
-import type { Selectable, Updateable } from 'kysely';
+import { sql, type Selectable } from 'kysely';
 
+import { budget, spendBudget } from '../abuse/usage.ts';
 import { policy } from '../config.ts';
-import { inTransaction, type Database } from '../db/database.ts';
-import { jsonObject, jsonObjects } from '../db/json.ts';
-import type { CommerceCsvImports, CommerceProducts } from '../generated/db-schema.ts';
+import type { Database } from '../db/database.ts';
+import { jsonObjects } from '../db/json.ts';
+import type { CommerceCsvImports } from '../generated/db-schema.ts';
+import { ApiError } from '../errors.ts';
+import { HeldText } from '../held-text.ts';
+import { IntegrationError } from '../integrations/client.ts';
 import {
-  addMembership,
-  appendObservation,
-  categoryByName,
+  blankProduct,
   editedField,
   lockCatalog,
-  newProduct,
-  setCategoryParent,
+  productObservation,
+  writeCatalog,
 } from './catalog-store.ts';
+import {
+  importedProduct,
+  MatchedProducts,
+  ProductIndex,
+  type Match,
+  type ChangeObserver,
+  type Product,
+} from './import-products.ts';
+import { ImportWrites } from './import-writes.ts';
+import {
+  activeProductLimit,
+  CATALOG_FULL,
+  CATEGORIES_FULL,
+  refusedForSpace,
+} from './catalog-full.ts';
 import { commerceMissing, type CommerceScope } from './reads.ts';
-import { recordCatalogRevision } from './catalog-revisions.ts';
+import { catalogChanged } from './catalog-revisions.ts';
+import { shelfPolicy } from './shelf-parsing.ts';
 import {
   catalogValuesSchema,
   type CatalogItem,
   type CatalogValues,
   type CatalogVariant,
 } from './catalog-rows.ts';
+import { HeldCatalog } from './held-catalog.ts';
+import { catalogItemsAsync, catalogOutlineAsync } from './catalog-read.ts';
 import {
-  catalogItems,
+  categoriesWithoutRoom,
   keptCategories,
-  proposedTree,
   treeProposal,
   type CatalogFormat,
+  type CatalogOutline,
 } from './catalog-sources.ts';
-import { categorySet, comparable, editHolds, importedBaseline } from './edits.ts';
+import { categorySet, comparable, editHolds } from './edits.ts';
 import { categoryKey } from './projection-facts.ts';
 import { widen } from '../widen.ts';
 
 type Outcome = CatalogImport['row_outcomes'][number];
-type ImportRow = Selectable<CommerceCsvImports>;
+type ImportRow = Omit<Selectable<CommerceCsvImports>, 'raw_payload'>;
+const IMPORT_COLUMNS = [
+  'id',
+  'workspace_id',
+  'project_id',
+  'content_hash',
+  'source_format',
+  'source_ref',
+  'filename',
+  'content_type',
+  'row_outcomes',
+  'excluded_categories',
+  'created_count',
+  'updated_count',
+  'unchanged_count',
+  'rejected_count',
+  'importer_version',
+  'created_at',
+  'applied_at',
+] as const satisfies readonly (keyof ImportRow)[];
 type ParsedItem = Extract<CatalogItem, { kind: 'item' }>;
 
 function editAware(
@@ -64,25 +103,6 @@ function editAware(
   return { applied, added: [...categories], replaces };
 }
 
-async function writeCategories(
-  db: Database,
-  scope: CommerceScope,
-  index: ProductIndex,
-  write: { productId: string; observationId: string; added: string[]; replaces: boolean },
-) {
-  const ids: string[] = [];
-  for (const name of write.added) ids.push(await index.category(db, scope, name)); // NOSONAR
-  for (const id of ids) await addMembership(db, scope, write.productId, id, write.observationId); // NOSONAR
-  if (!write.replaces) return;
-  await db
-    .deleteFrom('commerce_product_categories')
-    .where('workspace_id', '=', scope.workspaceId)
-    .where('project_id', '=', scope.projectId)
-    .where('product_id', '=', write.productId)
-    .where('category_id', 'not in', ids)
-    .execute();
-}
-
 const outcome = (rowNumber: number, status: Outcome['status'], productId: string): Outcome => ({
   row_number: rowNumber,
   status,
@@ -97,126 +117,6 @@ const rejected = (rowNumber: number, errorCode: string, detail: string): Outcome
   error_code: errorCode,
   detail,
 });
-
-type Product = Omit<Selectable<CommerceProducts>, 'field_sources'> & {
-  field_sources: Record<string, unknown>;
-};
-const indexed = (row: Selectable<CommerceProducts>): Product => ({
-  ...row,
-  field_sources: jsonObject(row.field_sources, 'commerce_products.field_sources'),
-});
-type Identity = {
-  canonical_url?: string | null;
-  sku?: string | null;
-  gtin?: string | null;
-  name?: string | null;
-  brand?: string | null;
-};
-const identityKeys = (row: Identity) =>
-  [
-    row.canonical_url ? `url:${row.canonical_url}` : '',
-    row.sku ? `sku:${row.sku}` : '',
-    row.gtin ? `gtin:${row.gtin}` : '',
-  ].filter(Boolean);
-const nameKey = (row: Identity) =>
-  row.name ? `name:${categoryKey(row.brand ?? '')}|${categoryKey(row.name)}` : '';
-
-function importedKeys(row: Product) {
-  const imported = (field: keyof Identity) => {
-    const value = importedBaseline(row.field_sources, field);
-    return typeof value === 'string' ? value : null;
-  };
-  return identityKeys({
-    canonical_url: imported('canonical_url'),
-    sku: imported('sku'),
-    gtin: imported('gtin'),
-  });
-}
-
-class ProductIndex {
-  private readonly rows = new Map<string, Product>();
-  private readonly keys = new Map<string, Set<string>>();
-  private readonly replaced = new Map<string, Set<string>>();
-  private readonly categories = new Map<string, string>();
-  private readonly memberships = new Map<string, Set<string>>();
-
-  static async load(db: Database, scope: CommerceScope) {
-    const index = new ProductIndex();
-    const [rows, memberships] = await Promise.all([
-      db
-        .selectFrom('commerce_products')
-        .selectAll()
-        .where('workspace_id', '=', scope.workspaceId)
-        .where('project_id', '=', scope.projectId)
-        .execute(),
-      db
-        .selectFrom('commerce_product_categories as m')
-        .innerJoin('commerce_categories as c', (join) =>
-          join
-            .onRef('c.id', '=', 'm.category_id')
-            .onRef('c.workspace_id', '=', 'm.workspace_id')
-            .onRef('c.project_id', '=', 'm.project_id'),
-        )
-        .select(['m.product_id', 'c.normalized_name'])
-        .where('m.workspace_id', '=', scope.workspaceId)
-        .where('m.project_id', '=', scope.projectId)
-        .execute(),
-    ]);
-    for (const row of rows) index.put(indexed(row));
-    for (const row of memberships)
-      index.memberships.set(
-        row.product_id,
-        (index.memberships.get(row.product_id) ?? new Set()).add(row.normalized_name),
-      );
-    return index;
-  }
-
-  joins(productId: string, names: readonly string[]) {
-    const keys = this.memberships.get(productId) ?? new Set<string>();
-    const fresh = names.map(categoryKey).filter((key) => !keys.has(key));
-    for (const key of fresh) keys.add(key);
-    this.memberships.set(productId, keys);
-    return fresh.length > 0;
-  }
-
-  private static add(map: Map<string, Set<string>>, keys: string[], id: string) {
-    for (const key of keys) map.set(key, (map.get(key) ?? new Set()).add(id));
-  }
-
-  matches(values: Identity): Product[] {
-    const ids = (map: Map<string, Set<string>>, keys: string[]) =>
-      new Set(keys.flatMap((key) => [...(map.get(key) ?? [])]));
-    const keys = identityKeys(values);
-    let found = keys.length ? ids(this.keys, keys) : ids(this.keys, [nameKey(values)]);
-    if (!found.size) found = ids(this.replaced, keys);
-    return [...found].flatMap((id) => this.rows.get(id) ?? []);
-  }
-
-  put(row: Product) {
-    const prior = this.rows.get(row.id);
-    if (prior) {
-      for (const key of [...identityKeys(prior), nameKey(prior)])
-        this.keys.get(key)?.delete(row.id);
-      for (const key of importedKeys(prior)) this.replaced.get(key)?.delete(row.id);
-    }
-    this.rows.set(row.id, row);
-    ProductIndex.add(this.keys, [...identityKeys(row), nameKey(row)].filter(Boolean), row.id);
-    ProductIndex.add(this.replaced, importedKeys(row), row.id);
-  }
-
-  async category(db: Database, scope: CommerceScope, name: string) {
-    const key = categoryKey(name);
-    const known = this.categories.get(key);
-    if (known) return known;
-    const { id } = await categoryByName(db, scope, name);
-    this.categories.set(key, id);
-    return id;
-  }
-
-  written(): ReadonlyMap<string, string> {
-    return this.categories;
-  }
-}
 
 const numeric = (value: string | number | null | undefined) =>
   value === null || value === undefined ? null : Number(value);
@@ -234,45 +134,103 @@ function changes(product: Product, applied: CatalogValues) {
 const aliasOf = (product: Product, url: string | undefined) =>
   product.canonical_url && url && product.canonical_url !== url ? url : undefined;
 
-function rowColumns(product: Product, applied: CatalogValues, variants: CatalogVariant[]) {
+function rowColumns(
+  product: Product,
+  applied: CatalogValues,
+  { variants, held }: { variants: CatalogVariant[]; held: boolean },
+) {
   const priceMax = applied.price === undefined ? undefined : (applied.price_max ?? null);
-  const listed = variants.length ? JSON.stringify(variants) : undefined;
   const changed =
-    changes(product, applied) ||
-    (priceMax === null && product.price_max !== null) ||
-    (listed !== undefined && listed !== JSON.stringify(product.variants));
-  const columns: Updateable<CommerceProducts> = {
-    ...applied,
-    ...(priceMax === undefined ? {} : { price_max: priceMax }),
-    ...(listed ? { variants: listed } : {}),
-  };
+    changes(product, applied) || (priceMax === null && product.price_max !== null) || !held;
   const after = (sources: Record<string, unknown>): Product => ({
     ...product,
     ...applied,
     price: applied.price === undefined ? product.price : String(applied.price),
     price_max: priceMax === undefined ? product.price_max : stored(priceMax),
-    variants: listed ? variants : product.variants,
+    ...(variants.length ? { variants } : {}),
     field_sources: sources,
   });
-  return { columns, listed: listed !== undefined, changed, after };
+  return { changed, after };
 }
 
-async function importItem(
-  db: Database,
-  scope: CommerceScope,
-  run: { index: ProductIndex; importId: string; format: CatalogFormat; excluded: Set<string> },
-  item: ParsedItem,
-): Promise<Outcome> {
-  const { index } = run;
-  const values = { ...item.values };
-  const matches = index.matches(values);
-  if (matches.length > 1)
+type ImportRun = {
+  scope: CommerceScope;
+  index: ProductIndex;
+  products: MatchedProducts;
+  writes: ImportWrites;
+  importId: string;
+  format: CatalogFormat;
+  excluded: ReadonlySet<string>;
+  withoutRoom: ReadonlySet<string>;
+  cleared: ReadonlySet<string>;
+  created: Set<string>;
+  observer: ChangeObserver | undefined;
+};
+
+function refusedRow({ index }: ImportRun, rowNumber: number, match: Match): Outcome | null {
+  if (match.kind === 'several')
     return rejected(
-      item.row_number,
+      rowNumber,
       'identity_conflict',
       'Its URL, SKU, GTIN or name belong to different products',
     );
-  const product = matches[0] ?? indexed(await newProduct(db, scope, values.canonical_url ?? ''));
+  if (match.kind === 'one' || index.active < policy.commerce.import_catalog_products_max)
+    return null;
+  return rejected(
+    rowNumber,
+    CATALOG_FULL,
+    `The catalog already holds ${activeProductLimit()}, so no new product was added`,
+  );
+}
+
+function rowObservation(
+  run: ImportRun,
+  item: ParsedItem,
+  { productId, alias }: { productId: string; alias: string | undefined },
+) {
+  return productObservation(run.scope, productId, {
+    source_kind: 'csv',
+    csv_import_id: run.importId,
+    csv_row_number: item.row_number,
+    observed_fields: JSON.stringify({
+      ...item.values,
+      ...(item.variants.length ? { variants: item.variants } : {}),
+      categories: item.paths.map((path) => path.join(' > ')),
+      ...(alias ? { alias_url: alias } : {}),
+    }),
+    importer_version: policy.commerce.importer_version,
+  });
+}
+
+async function observeChange(run: ImportRun, product: Product, change: { variants: boolean }) {
+  if (run.created.has(product.id) || !run.observer?.wants(product.id, change)) return;
+  run.observer.changing(await run.products.before(product, change));
+}
+
+function missedCategories(
+  item: ParsedItem,
+  { withoutRoom, cleared }: Pick<ImportRun, 'withoutRoom' | 'cleared'>,
+) {
+  const wanted = withoutRoom.size ? keptCategories(item.paths, cleared) : [];
+  const missed = wanted.filter((name) => withoutRoom.has(categoryKey(name)));
+  return missed.length
+    ? {
+        error_code: CATEGORIES_FULL,
+        detail: `The project cannot hold all categories of this catalog, so this product was imported without ${missed.length} of its categories`,
+      }
+    : {};
+}
+
+async function importItem(run: ImportRun, item: ParsedItem): Promise<Outcome> {
+  const { scope, index, products, writes } = run;
+  const values = { ...item.values };
+  const match = index.match(values);
+  const refusal = refusedRow(run, item.row_number, match);
+  if (refusal) return refusal;
+  const product =
+    match.kind === 'one'
+      ? await products.get(match.productId)
+      : importedProduct(blankProduct(scope, values.canonical_url ?? ''));
   const alias = aliasOf(product, values.canonical_url);
   if (alias) delete values.canonical_url;
   const sources = { ...product.field_sources };
@@ -285,52 +243,73 @@ async function importItem(
   };
   const categories = keptCategories(item.paths, run.excluded);
   const { applied, added, replaces } = editAware(sources, values, categories, provenance);
-  const row = rowColumns(product, applied, item.variants);
-  const joined = index.joins(product.id, added);
+  const { variants } = item;
+  const held = await products.holdsVariants(product, variants);
+  const row = rowColumns(product, applied, { variants, held });
+  const joined = products.joins(product.id, added);
   for (const field of Object.keys(applied)) sources[field] = provenance;
-  if (row.listed) sources.variants = provenance;
-  await db
-    .updateTable('commerce_products')
-    .set({ ...row.columns, field_sources: JSON.stringify(sources), updated_at: new Date() })
-    .where('id', '=', product.id)
-    .where('workspace_id', '=', scope.workspaceId)
-    .where('project_id', '=', scope.projectId)
-    .execute();
-  const observationId = await appendObservation(db, scope, product.id, {
-    source_kind: 'csv',
-    csv_import_id: run.importId,
-    csv_row_number: item.row_number,
-    observed_fields: JSON.stringify({
-      ...item.values,
-      ...(item.variants.length ? { variants: item.variants } : {}),
-      categories: item.paths.map((path) => path.join(' > ')),
-      ...(alias ? { alias_url: alias } : {}),
-    }),
-    importer_version: policy.commerce.importer_version,
-  });
-  index.put(row.after(sources));
-  await writeCategories(db, scope, index, {
-    productId: product.id,
-    observationId,
-    added,
-    replaces,
-  });
-  if (!matches.length) return outcome(item.row_number, 'created', product.id);
-  return outcome(item.row_number, row.changed || joined ? 'updated' : 'unchanged', product.id);
+  if (variants.length) sources.variants = provenance;
+  const observation = rowObservation(run, item, { productId: product.id, alias });
+  const after = row.after(sources);
+  const isNew = match.kind === 'none';
+  const changed = row.changed || joined;
+  if (isNew) run.created.add(product.id);
+  else if (changed) await observeChange(run, product, { variants: !held });
+  writes.product(after, isNew);
+  writes.observe(observation);
+  writes.categorize({ productId: product.id, observationId: observation.id, added, replaces });
+  index.put(after);
+  products.put(after);
+  const status = changed ? 'updated' : 'unchanged';
+  return {
+    ...outcome(item.row_number, isNew ? 'created' : status, product.id),
+    ...missedCategories(item, run),
+  };
 }
 
-async function writeParents(
-  db: Database,
-  scope: CommerceScope,
-  items: readonly CatalogItem[],
-  written: ReadonlyMap<string, string>,
-) {
-  for (const node of proposedTree(items).values()) {
-    const childId = written.get(node.key);
-    const parentId = node.parent_key ? written.get(node.parent_key) : undefined;
-    if (childId && parentId)
-      await setCategoryParent(db, scope, { childId, parentId, replace: true }); // NOSONAR
+async function loadMatched({ index, products }: ImportRun, batch: readonly CatalogItem[]) {
+  const matched = new Set<string>();
+  const listed = new Map<string, CatalogVariant[]>();
+  for (const item of batch) {
+    if (item.kind !== 'item') continue;
+    const match = index.match(item.values);
+    if (match.kind !== 'one') continue;
+    matched.add(match.productId);
+    if (item.variants.length && !listed.has(match.productId))
+      listed.set(match.productId, item.variants);
   }
+  await products.load(matched);
+  await products.compareVariants(listed);
+}
+
+async function importItems(run: ImportRun, catalog: HeldCatalog): Promise<Outcome[]> {
+  const outcomes: Outcome[] = [];
+  for (const batch of catalog.batches()) {
+    await loadMatched(run, batch); // NOSONAR
+    for (const item of batch)
+      outcomes.push(
+        item.kind === 'rejected'
+          ? rejected(item.row_number, 'invalid_row', item.detail)
+          : await importItem(run, item), // NOSONAR
+      );
+    await run.writes.flush(); // NOSONAR
+    run.products.release();
+  }
+  await run.writes.parents(catalog.outlines);
+  return outcomes;
+}
+
+async function explainSharedNames(db: Database, scope: CommerceScope, outcomes: Outcome[]) {
+  const most = shelfPolicy.credited_products_max;
+  const { rows } = await sql<{ ids: string[] }>`
+    SELECT array_agg(id::text) AS ids FROM commerce_products
+    WHERE workspace_id = ${scope.workspaceId} AND project_id = ${scope.projectId}
+      AND lifecycle_state = 'active' AND name <> ''
+    GROUP BY lower(brand), lower(name) HAVING count(*) > ${most}`.execute(db);
+  const shared = new Set(rows.flatMap((row) => row.ids));
+  for (const row of outcomes)
+    if (row.product_id && shared.has(row.product_id) && !row.detail)
+      row.detail = `More than ${most} products share this brand and name, so an answer that names it is credited to only ${most} of them. Give them different names.`;
 }
 
 export function resultOf(row: ImportRow): CatalogImport {
@@ -347,20 +326,32 @@ export function resultOf(row: ImportRow): CatalogImport {
   });
 }
 
-async function stageOf(db: Database, scope: CommerceScope, row: ImportRow, items: CatalogItem[]) {
-  const existing = await db
+async function categoryKeys(db: Database, scope: CommerceScope): Promise<ReadonlySet<string>> {
+  const rows = await db
     .selectFrom('commerce_categories')
     .select('normalized_name')
     .where('workspace_id', '=', scope.workspaceId)
     .where('project_id', '=', scope.projectId)
     .execute();
+  return new Set(rows.map((row) => row.normalized_name));
+}
+
+async function stageOf(
+  db: Database,
+  scope: CommerceScope,
+  row: ImportRow,
+  items: CatalogOutline[],
+) {
+  const existing = await categoryKeys(db, scope);
+  const leftOut = categoriesWithoutRoom(items, existing);
   return catalogImportStageSchema.parse({
     import_id: row.id,
     source_format: row.source_format,
     source_label: STORE_FORMATS.has(row.source_format) ? row.source_ref : row.filename,
     products: items.filter((item) => item.kind === 'item').length,
     rejected: items.filter((item) => item.kind === 'rejected').length,
-    categories: treeProposal(items, new Set(existing.map((category) => category.normalized_name))),
+    categories: treeProposal(items, existing).filter((node) => !leftOut.has(node.key)),
+    ...(leftOut.size ? { categories_left_out: leftOut.size } : {}),
     result: row.applied_at ? resultOf(row) : null,
   });
 }
@@ -379,23 +370,106 @@ const STORE_FORMATS: ReadonlySet<string> = new Set(['shopify', 'bigcommerce']);
 
 type CatalogSource = {
   format: CatalogFormat;
-  content: string;
+  content: string | HeldText;
   label: string;
+  synced?: boolean;
+  partial?: boolean;
+  items?: CatalogOutline[];
 };
 
-export async function stageImport(db: Database, scope: CommerceScope, source: CatalogSource) {
-  const items = catalogItems(source.format, source.content);
-  const hash = createHash('sha256').update(`${source.format}\n${source.content}`).digest('hex');
-  const row = await inTransaction(db, async (trx) => {
-    await lockCatalog(trx, scope);
-    const prior = await trx
-      .selectFrom('commerce_csv_imports')
-      .selectAll()
-      .where('workspace_id', '=', scope.workspaceId)
-      .where('project_id', '=', scope.projectId)
+const tooManyCategories = (format: CatalogFormat) => {
+  const most = policy.commerce.import_membership_max.toLocaleString('en-US');
+  return new ApiError(
+    422,
+    STORE_FORMATS.has(format)
+      ? `The store puts its products in more than ${most} categories in total, more than one import can hold`
+      : `The file puts its products in more than ${most} categories in total; split it into smaller files`,
+    { code: 'payload_too_large' },
+  );
+};
+
+export function stageStoreSync(db: Database, scope: CommerceScope, source: CatalogSource) {
+  return stageImport(db, scope, { ...source, synced: true }).catch(refuseStoreSync);
+}
+
+export function refuseStoreSync(error: unknown): never {
+  if (!(error instanceof ApiError)) throw error;
+  if (error.code === 'payload_too_large')
+    throw new IntegrationError(
+      'payload_too_large',
+      'The store has more product categories than CiteLadder can hold',
+    );
+  if (error.status === 429)
+    throw new IntegrationError('workspace_usage_limit_exceeded', error.message);
+  throw error;
+}
+
+async function spendImportSize(trx: Database, scope: CommerceScope, content: string) {
+  try {
+    await spendBudget(trx, budget('catalog_import_kilobytes', process.env), scope.workspaceId, {
+      amount: Math.ceil(Buffer.byteLength(content) / 1000),
+    });
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 429) throw error;
+    throw new ApiError(
+      429,
+      'The daily limit for catalog imports is reached. Try again after midnight UTC.',
+      { code: error.code, headers: error.headers },
+    );
+  }
+}
+
+async function heldImport(
+  trx: Database,
+  scope: CommerceScope,
+  { contentHash, synced }: Readonly<{ contentHash: string; synced: boolean }>,
+) {
+  const imports = trx
+    .selectFrom('commerce_csv_imports')
+    .where('workspace_id', '=', scope.workspaceId)
+    .where('project_id', '=', scope.projectId);
+  let hash = contentHash;
+  for (;;) {
+    const held = await imports // NOSONAR
+      .select([...IMPORT_COLUMNS, refusedForSpace.as('refused_for_space')])
       .where('content_hash', '=', hash)
       .executeTakeFirst();
-    if (prior) return prior;
+    if (!held?.applied_at) return { hash, held };
+    const replaced =
+      synced &&
+      (await imports // NOSONAR
+        .select('id')
+        .where('source_format', '=', held.source_format)
+        .where('filename', '=', held.filename)
+        .where('applied_at', '>', held.applied_at)
+        .limit(1)
+        .executeTakeFirst());
+    if (!held.refused_for_space && !replaced) return { hash, held };
+    hash = createHash('sha256').update(`${hash}\n${held.id}`).digest('hex');
+  }
+}
+
+export async function stageImport(db: Database, scope: CommerceScope, source: CatalogSource) {
+  const items = source.items ?? (await catalogOutlineAsync(source));
+  const memberships = items.reduce(
+    (total, item) =>
+      total + (item.kind === 'item' ? new Set(item.paths.flat().map(categoryKey)).size : 0),
+    0,
+  );
+  if (memberships > policy.commerce.import_membership_max) throw tooManyCategories(source.format);
+  const content = source.content instanceof HeldText ? await source.content.read() : source.content;
+  const contentHash = createHash('sha256')
+    .update(`${source.format}\n`)
+    .update(content)
+    .digest('hex');
+  const row = await writeCatalog(db, scope, async (trx) => {
+    await lockCatalog(trx, scope);
+    const { hash, held } = await heldImport(trx, scope, {
+      contentHash,
+      synced: source.synced ?? false,
+    });
+    if (held) return held;
+    await spendImportSize(trx, scope, content);
     return trx
       .insertInto('commerce_csv_imports')
       .values({
@@ -406,8 +480,8 @@ export async function stageImport(db: Database, scope: CommerceScope, source: Ca
         source_format: source.format,
         source_ref: STORE_FORMATS.has(source.format) ? source.label : '',
         filename: source.label.slice(0, 255),
-        content_type: contentType(source.format, source.content),
-        raw_payload: source.content,
+        content_type: contentType(source.format, content),
+        raw_payload: content,
         row_outcomes: '[]',
         excluded_categories: '[]',
         created_count: 0,
@@ -418,45 +492,87 @@ export async function stageImport(db: Database, scope: CommerceScope, source: Ca
         created_at: new Date(),
         applied_at: null,
       })
-      .returningAll()
+      .returning(IMPORT_COLUMNS)
       .executeTakeFirstOrThrow();
   });
-  return stageOf(db, scope, row, items);
+  const stage = await stageOf(db, scope, row, items);
+  return source.partial ? { ...stage, partial_catalog: { products_read: items.length } } : stage;
 }
 
-export function applyImport(
+const importRow = (db: Database, scope: CommerceScope, importId: string) =>
+  db
+    .selectFrom('commerce_csv_imports')
+    .select(IMPORT_COLUMNS)
+    .where('workspace_id', '=', scope.workspaceId)
+    .where('project_id', '=', scope.projectId)
+    .where('id', '=', importId);
+
+async function* stagedPieces(db: Database, scope: CommerceScope, id: string) {
+  const size = 2 * policy.commerce.catalog_read.alone_min_chars;
+  for (let from = 1; ; from += size) {
+    const row = await importRow(db, scope, id) // NOSONAR
+      .select(sql<string>`substr(raw_payload, ${from}::int, ${size}::int)`.as('piece'))
+      .executeTakeFirst();
+    if (!row?.piece) return;
+    yield row.piece;
+    if (row.piece.length < size) return;
+  }
+}
+
+async function stagedItems(
   db: Database,
   scope: CommerceScope,
-  importId: string,
-  excluded: readonly string[],
+  { id, format }: Readonly<{ id: string; format: CatalogFormat }>,
 ) {
-  return inTransaction(db, async (trx) => {
+  const content = STORE_FORMATS.has(format)
+    ? stagedPieces(db, scope, id)
+    : (await importRow(db, scope, id).select('raw_payload').executeTakeFirst())?.raw_payload;
+  return catalogItemsAsync({ format, content: content ?? '' });
+}
+
+export async function readImport(db: Database, scope: CommerceScope, importId: string) {
+  const staged = await importRow(db, scope, importId).executeTakeFirst();
+  if (!staged) commerceMissing('Import not found');
+  const format = catalogImportStageSchema.shape.source_format.parse(staged.source_format);
+  const catalog = staged.applied_at
+    ? new HeldCatalog()
+    : await stagedItems(db, scope, { id: staged.id, format });
+  return { importId: staged.id, format, catalog };
+}
+
+export async function applyImport(
+  db: Database,
+  scope: CommerceScope,
+  { importId, format, catalog }: Awaited<ReturnType<typeof readImport>>,
+  excluded: readonly string[],
+  observer?: ChangeObserver,
+) {
+  return writeCatalog(db, scope, async (trx) => {
     await lockCatalog(trx, scope);
-    const row = await trx
-      .selectFrom('commerce_csv_imports')
-      .selectAll()
-      .where('workspace_id', '=', scope.workspaceId)
-      .where('project_id', '=', scope.projectId)
-      .where('id', '=', importId)
-      .forUpdate()
-      .executeTakeFirst();
+    const row = await importRow(trx, scope, importId).forUpdate().executeTakeFirst();
     if (!row) commerceMissing('Import not found');
     if (row.applied_at) return resultOf(row);
-    const format = catalogImportStageSchema.shape.source_format.parse(row.source_format);
-    const items = catalogItems(format, row.raw_payload);
-    const index = await ProductIndex.load(trx, scope);
-    const run = { index, importId: row.id, format, excluded: new Set(excluded.map(categoryKey)) };
-    const outcomes: Outcome[] = [];
-    for (const item of items)
-      outcomes.push(
-        item.kind === 'rejected'
-          ? rejected(item.row_number, 'invalid_row', item.detail)
-          : await importItem(trx, scope, run, item), // NOSONAR
-      );
-    await writeParents(trx, scope, items, index.written());
+    const cleared = new Set(excluded.map(categoryKey));
+    const full = categoriesWithoutRoom(catalog.outlines, await categoryKeys(trx, scope));
+    const run = {
+      scope,
+      index: await ProductIndex.load(trx, scope, catalog.searched),
+      products: new MatchedProducts(trx, scope),
+      writes: new ImportWrites(trx, scope),
+      importId: row.id,
+      format,
+      excluded: new Set([...cleared, ...full]),
+      withoutRoom: new Set([...full].filter((key) => !cleared.has(key))),
+      cleared,
+      created: new Set<string>(),
+      observer,
+    };
+    const outcomes = await importItems(run, catalog);
+    await explainSharedNames(trx, scope, outcomes);
     outcomes.sort(
       (a, b) =>
         Number(b.status === 'rejected') - Number(a.status === 'rejected') ||
+        Number(b.detail !== '') - Number(a.detail !== '') ||
         a.row_number - b.row_number,
     );
     const counts = { created: 0, updated: 0, unchanged: 0, rejected: 0 };
@@ -465,7 +581,7 @@ export function applyImport(
       .updateTable('commerce_csv_imports')
       .set({
         row_outcomes: JSON.stringify(outcomes),
-        excluded_categories: JSON.stringify([...run.excluded]),
+        excluded_categories: JSON.stringify([...cleared]),
         created_count: counts.created,
         updated_count: counts.updated,
         unchanged_count: counts.unchanged,
@@ -475,9 +591,9 @@ export function applyImport(
       .where('id', '=', row.id)
       .where('workspace_id', '=', scope.workspaceId)
       .where('project_id', '=', scope.projectId)
-      .returningAll()
+      .returning(IMPORT_COLUMNS)
       .executeTakeFirstOrThrow();
-    await recordCatalogRevision(trx, scope, { kind: 'import', id: row.id });
+    await catalogChanged(trx, scope, { kind: 'import', id: row.id });
     return resultOf(applied);
   });
 }

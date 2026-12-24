@@ -7,7 +7,7 @@ import { Inline } from '@/components/ui/layout';
 import { Pressable } from '@/components/ui/pressable';
 import { TextLink } from '@/components/ui/text-link';
 import { ClampText } from '@/components/ui/clamp-text';
-import { TableCell, TableRow } from '@/components/ui/table';
+import { TableCell, TableCellLines, TableRow } from '@/components/ui/table';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Absence } from '@/components/ui/absence';
 import {
@@ -52,6 +52,15 @@ export function OpenSource({
     <Pressable onClick={onOpen} onPointerEnter={onIntent} onFocus={onIntent} box="block">
       {children}
     </Pressable>
+  );
+}
+
+function UnresolvedLinks() {
+  return (
+    <TableCellLines
+      primary="Unresolved links"
+      secondary="The engine did not say which site these lead to"
+    />
   );
 }
 
@@ -114,6 +123,7 @@ function domainColumns({ sort, onSort, retrieval, engineLabel }: ColumnArgs): Da
     {
       key: 'pages',
       label: 'Pages cited',
+      sublabel: 'per answer',
       width: 'figure',
       kind: 'number',
       desktopOnly: true,
@@ -180,12 +190,16 @@ export function DomainTable({
       {rows.map((row) => (
         <TableRow key={row.key}>
           <TableCell>
-            <OpenSource
-              onOpen={() => onOpenDomain?.(row.key)}
-              onIntent={onIntent ? () => onIntent(row.key) : undefined}
-            >
-              <SourceName name={row.key || 'Domain unavailable'} host={row.key} />
-            </OpenSource>
+            {row.key ? (
+              <OpenSource
+                onOpen={() => onOpenDomain?.(row.key)}
+                onIntent={onIntent ? () => onIntent(row.key) : undefined}
+              >
+                <SourceName name={row.key} host={row.key} />
+              </OpenSource>
+            ) : (
+              <UnresolvedLinks />
+            )}
           </TableCell>
           <TableCell>
             <TypeChip token={itemType(row)} dimension="domain" />
@@ -335,16 +349,20 @@ export function UrlTable({
       {rows.map((row) => (
         <TableRow key={row.key}>
           <TableCell>
-            <OpenSource
-              onOpen={() => onOpenUrl(row.key)}
-              onIntent={onIntent ? () => onIntent(row.key) : undefined}
-            >
-              <SourceName
-                name={row.title?.trim() || pathOf(row.key)}
-                host={hostOf(row.key)}
-                secondary={row.title?.trim() ? pathOf(row.key) : null}
-              />
-            </OpenSource>
+            {row.key ? (
+              <OpenSource
+                onOpen={() => onOpenUrl(row.key)}
+                onIntent={onIntent ? () => onIntent(row.key) : undefined}
+              >
+                <SourceName
+                  name={row.title?.trim() || pathOf(row.key)}
+                  host={hostOf(row.key)}
+                  secondary={row.title?.trim() ? pathOf(row.key) : null}
+                />
+              </OpenSource>
+            ) : (
+              <UnresolvedLinks />
+            )}
           </TableCell>
           <TableCell>
             <TypeChip token={row.page_format} dimension="url" method={row.page_format_method} />

@@ -1,4 +1,5 @@
 import { policy } from '../config.ts';
+import { onlyOf } from '../lists.ts';
 import type { CatalogFacts } from '../site-health/analysis/catalog-facts.ts';
 
 const stated = policy.commerce.projection.stated;
@@ -41,13 +42,19 @@ export function productImage(facts: CatalogFacts, page: { fetched: string; url: 
 
 function validGtin(value: string) {
   if (!/^\d+$/u.test(value) || !GTIN_LENGTHS.has(value.length)) return false;
-  const body = [...value.slice(0, -1)].reverse();
+  const body = Array.from(value.slice(0, -1)).reverse();
   const sum = body.reduce((total, digit, index) => total + Number(digit) * (index % 2 ? 1 : 3), 0);
   return (10 - (sum % 10)) % 10 === Number(value.at(-1));
 }
 
-export const productGtin = (facts: CatalogFacts) =>
-  facts.structured_data.product.gtin.map((value) => value.trim()).find(validGtin) ?? '';
+export function productGtin(facts: CatalogFacts) {
+  const structured = facts.structured_data.product.gtin.map((value) => value.trim());
+  const state = [onlyOf(facts.embedded_state.product.gtin) ?? ''];
+  const declared = structured.find(validGtin);
+  return declared
+    ? { value: declared, path: 'structured_data.product.gtin' }
+    : { value: state.find(validGtin) ?? '', path: 'embedded_state.product.gtin' };
+}
 
 type Vocabulary = { members: readonly string[]; phrases: Readonly<Record<string, string>> };
 
@@ -68,13 +75,17 @@ function vocabularyName(value: string, vocabulary: Vocabulary) {
   );
 }
 
-export function metaFallback(
+export function statedField(
   facts: CatalogFacts,
-  field: { structured: string; path: string; meta: string },
+  field: { structured: string; meta: string; name: 'brand' | 'sku' },
 ) {
-  if (field.structured) return { value: field.structured, path: field.path };
-  const meta = (facts.product_meta[field.meta] ?? '').trim();
-  return { value: meta, path: meta ? `product_meta.${field.meta}` : '' };
+  const state = onlyOf(facts.embedded_state.product[field.name]) ?? '';
+  const sources = [
+    { value: field.structured, path: `structured_data.product.${field.name}` },
+    { value: (facts.product_meta[field.meta] ?? '').trim(), path: `product_meta.${field.meta}` },
+    { value: state, path: `embedded_state.product.${field.name}` },
+  ];
+  return sources.find((source) => source.value) ?? { value: '', path: '' };
 }
 
 function availability(facts: CatalogFacts) {

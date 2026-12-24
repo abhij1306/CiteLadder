@@ -14,6 +14,7 @@ import {
   ownedCitationValues,
 } from '@/lib/prompts/history';
 import { wholePercentAxis } from '@/lib/visibility/dashboard';
+import { runDates } from '@/lib/visibility/run-dates';
 import type { PromptHistory } from '@citeladder/contracts';
 
 import { NO_ANSWERS, NOT_MEASURED } from './prompt-figures';
@@ -45,7 +46,8 @@ export function PromptTrend({ history }: Readonly<{ history: PromptHistory }>) {
 }
 
 function RunData({ points }: Readonly<{ points: PromptHistory['points'] }>) {
-  const timeZone = useDisplayTimeZone();
+  const dates = runDates(points, useDisplayTimeZone());
+  const rows = points.map((point, index) => ({ point, date: dates[index]?.dateLabel }));
   return (
     <Disclosure title={`Show run data (${formatCount(points.length)})`}>
       <DataTable
@@ -53,11 +55,11 @@ function RunData({ points }: Readonly<{ points: PromptHistory['points'] }>) {
         label="Runs that measured this prompt"
         columns={RUN_DATA_COLUMNS}
       >
-        {[...points].reverse().map((point) => (
+        {rows.reverse().map(({ point, date }) => (
           <TableRow key={point.audit_id}>
             <TableCell>
               <TableCellLines
-                primary={formatDisplayDate(point.completed_at, timeZone)}
+                primary={date}
                 secondary={point.comparable_with_previous === false ? 'New conditions' : undefined}
               />
             </TableCell>

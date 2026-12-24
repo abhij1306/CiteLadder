@@ -17,7 +17,13 @@ import {
   SERIES_WEIGHT,
 } from '@/components/ui/chart-geometry';
 import type { Formatted } from '@/lib/format';
-import { AXIS_PROPS, ChartText, LINE_CURSOR, LineTooltipCard } from '@/components/ui/chart-tooltip';
+import {
+  AXIS_PROPS,
+  ChartText,
+  HORIZONTAL_GRID,
+  LINE_CURSOR,
+  LineTooltipCard,
+} from '@/components/ui/chart-tooltip';
 
 export type LineChartSeries = Readonly<{
   key: string;
@@ -117,7 +123,7 @@ export function LineChart({
         }}
       >
         {anchor && captioned ? (
-          <CartesianGrid vertical={false} stroke={RULE_STROKE.grid} yAxisId={anchor.key} />
+          <CartesianGrid {...HORIZONTAL_GRID} stroke={RULE_STROKE.grid} yAxisId={anchor.key} />
         ) : null}
         <XAxis
           {...AXIS_PROPS}

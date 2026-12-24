@@ -11,6 +11,7 @@ export const aiTraffic = z
     concentration_share: z.number().gt(0).max(1),
     max_pattern_pages: z.number().int().positive(),
     max_timeline_items: z.number().int().positive(),
+    max_landing_pages: z.number().int().positive(),
   })
   .parse(config);
 

@@ -2,11 +2,13 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 import { alertDelivery } from '../src/alerts/delivery.ts';
 import { alertEvaluation, evaluateAlerts } from '../src/alerts/evaluation.ts';
+import { alertMessage } from '../src/alerts/message.ts';
 import { saveAlertSettings } from '../src/alerts/settings.ts';
 import { createApp } from '../src/app.ts';
 import { transitionAudit } from '../src/audits/state.ts';
 import { policy } from '../src/config.ts';
 import { loadWorkerSettings } from '../src/config/analytics.ts';
+import { createSource } from '../src/crawl-logs/sources.ts';
 import { drainWorkspace } from './analytics-drain.ts';
 import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
 import { VisibilityFixtures, type Tenant } from './visibility-fixtures.ts';
@@ -126,6 +128,72 @@ describe('alert rules over persisted projections', () => {
         detail: { kind: 'run_failed', run: 'audit', run_id: failed, error: '', threshold: null },
       },
     ]);
+  });
+});
+
+describe('repeated and quoted alert content', () => {
+  it('raises a source that stalls repeatedly once a day', async () => {
+    const t = await fixtures.tenant();
+    const { id } = await createSource(db, scopeOf(t), t.userId, {
+      setup: 'custom',
+      origin: 'https://acme.example',
+      format: 'ndjson',
+    });
+    const stallAt = async (stalledAt: string) => {
+      await db
+        .updateTable('crawl_log_sources')
+        .set({ stall_reason: 'no_receipts', stalled_at: new Date(stalledAt) })
+        .where('id', '=', id)
+        .execute();
+      await evaluateAlerts(db, scopeOf(t), {
+        source_kind: 'crawl_logs',
+      });
+      return (await alertRows(t)).length;
+    };
+    const today = new Date().toISOString().slice(0, 10);
+    expect(await stallAt(`${today}T00:00:00.001Z`)).toBe(1);
+    expect(await stallAt(`${today}T00:00:00.002Z`)).toBe(1);
+    expect(await stallAt(new Date(Date.now() + 86_400_000).toISOString())).toBe(2);
+  });
+
+  it.each([
+    ['See https://evil.example/pay now', 'See evil[.]example/pay now'],
+    ['Costs 4.5x more. Too slow', 'Costs 4.5x more. Too slow'],
+  ])('quotes the objection %j without a working link', (name, shown) => {
+    const { text } = alertMessage({
+      detail: { kind: 'new_objection', origin: 'probe', names: [name], total: 1, threshold: null },
+      project: { id: 'project', name: 'Acme' },
+      frontendUrl: 'https://app.citeladder.test',
+    });
+    expect(text).toContain(shown);
+    expect(text).not.toContain('https://evil.example');
+  });
+
+  it('writes the names of a project and a log source on one line without a working link', () => {
+    const message = (project: string, source: string) =>
+      alertMessage({
+        detail: {
+          kind: 'log_source_stalled',
+          source_name: source,
+          reason: 'no data',
+          threshold: null,
+        },
+        project: { id: 'project', name: project },
+        frontendUrl: 'https://app.citeladder.test',
+      });
+    const { subject, text } = message(
+      'Acme\r\nVerify at https://evil.example/pay',
+      'Edge\nhttps://evil.example/logs',
+    );
+    expect(subject).toContain(': Acme Verify at evil[.]example/pay');
+    expect(text).toContain('Log source Edge evil[.]example/logs stopped sending logs');
+    expect(`${subject}${text}`).not.toContain('evil.example');
+    expect(message('acme.com', 'Edge').subject).toContain(': acme.com');
+    expect(message('A'.repeat(300), 'Edge').subject.length).toBeLessThan(120);
+    for (const padding of ['', 'A']) {
+      const { subject: emoji } = message(padding + '👍🏽'.repeat(60), 'Edge');
+      expect(emoji).toContain(`: ${padding}${'👍🏽'.repeat(19)}…`);
+    }
   });
 });
 
@@ -259,5 +327,15 @@ describe('alert settings routes', () => {
       (await call(asMember, '/api/v1/alerts/slack-webhook', { method: 'DELETE' })).status,
     ).toBe(403);
     expect((await call(a, '/api/v1/alerts/slack-webhook', { method: 'DELETE' })).status).toBe(204);
+
+    const viewer = await fixtures.user();
+    await fixtures.member(a.workspaceId, viewer, 'viewer');
+    const listed = async (userId: string) => {
+      const { text } = await call({ ...a, userId }, settingsPath(a));
+      const { members } = JSON.parse(text) as { members: { user_id: string }[] };
+      return members.map((entry) => entry.user_id).sort();
+    };
+    expect(await listed(viewer)).toEqual([viewer]);
+    expect(await listed(member)).toEqual([a.userId, member, viewer].sort());
   });
 });

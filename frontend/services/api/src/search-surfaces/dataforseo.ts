@@ -8,6 +8,7 @@ import {
   acceptedStatus,
   costMicrousd,
   dataforseoClient,
+  EnvelopeRefusal,
   envelopeStatusError,
 } from '../providers/dataforseo.ts';
 import { ProviderError } from '../providers/errors.ts';
@@ -160,6 +161,7 @@ export function createDataforseoClient(
       } catch (error) {
         if (
           error instanceof ProviderError &&
+          !(error instanceof EnvelopeRefusal) &&
           ['connection', 'timeout', 'parse_error', 'server_error'].includes(error.code)
         )
           throw new SubmissionUncertain();

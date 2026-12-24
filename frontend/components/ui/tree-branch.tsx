@@ -6,14 +6,9 @@ import { Text } from '@/components/ui/typography';
 
 export function TreeBranch({
   as: Component = 'ul',
-  'aria-label': label,
   children,
-}: Readonly<{ as?: ElementType; 'aria-label'?: string; children: ReactNode }>) {
-  return (
-    <Component aria-label={label} className="border-rule grid min-w-0 gap-2 border-l pl-4">
-      {children}
-    </Component>
-  );
+}: Readonly<{ as?: ElementType; children: ReactNode }>) {
+  return <Component className="border-rule grid min-w-0 gap-2 border-l pl-4">{children}</Component>;
 }
 
 type JumpItem = Readonly<{ key: string | number; label: ReactNode; onJump: () => void }>;

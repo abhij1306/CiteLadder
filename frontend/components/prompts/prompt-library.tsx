@@ -54,7 +54,8 @@ import { useTopicMutations } from './use-topic-mutations';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
 
-import { Notice, readErrorProps, type RetryableRead } from '@/components/ui/notice';
+import { Notice, readErrorProps } from '@/components/ui/notice';
+import { RefreshNotice, type RetainedRead } from '@/components/ui/retained-read';
 import { StateBlock } from '@/components/ui/state-block';
 
 function mutationFailure(
@@ -87,10 +88,7 @@ function topicNamesOf(topics: readonly Topic[] | undefined) {
   return topics && new Map(topics.map((topic) => [topic.id, topic.name]));
 }
 
-function topicsLoadError<Read extends RetryableRead & { isError: boolean }>(
-  read: Read,
-  pageFailed: boolean,
-): Read | null {
+function topicsLoadError<Read extends RetainedRead>(read: Read, pageFailed: boolean): Read | null {
   return read.isError && !pageFailed ? read : null;
 }
 
@@ -373,6 +371,7 @@ export function PromptLibrary() {
           resetKey={filterKey}
           setNames={setNames}
           topicNames={topicNamesOf(topicsQuery.data)}
+          emptyHeading={`No ${STATUS_LABELS[statusFilter].toLowerCase()} prompts`}
           onClearFilters={clearWhenNarrowed(byStatus.length, () => {
             setSearch('');
             setFilters(emptyFilters);
@@ -431,8 +430,7 @@ export function PromptLibrary() {
         <>
           <ActiveRunProgress scope={scope} />
           {error && !failedEmpty ? (
-            <Notice
-              kind="read"
+            <RefreshNotice
               error={error}
               title="Couldn't refresh the prompts"
               fallback="The prompts below are from the last successful read."

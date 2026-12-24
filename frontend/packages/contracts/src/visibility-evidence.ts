@@ -136,6 +136,12 @@ export const visibilitySourcesSchema = responseObject({
   ),
 });
 
+const sourceSeriesPointSchema = responseObject({
+  at: z.string(),
+  responses: z.number().int(),
+  share: z.number().nullable(),
+});
+
 export const visibilitySourceSeriesSchema = responseObject({
   dimension: z.enum(['domain', 'url']),
   granularity: z.string(),
@@ -144,16 +150,22 @@ export const visibilitySourceSeriesSchema = responseObject({
   series: z.array(
     responseObject({
       key: z.string(),
+      owned: z.boolean().optional(),
+      named: z
+        .boolean()
+        .optional()
+        .describe('False when the chart folds this source into `other`.'),
       citations: z.number().int(),
-      points: z.array(
-        responseObject({
-          at: z.string(),
-          responses: z.number().int(),
-          share: z.number().nullable(),
-        }),
-      ),
+      points: z.array(sourceSeriesPointSchema),
     }),
   ),
+  other: z
+    .array(sourceSeriesPointSchema)
+    .nullable()
+    .optional()
+    .describe(
+      'Answers citing at least one source not named, each counted once; null when all are.',
+    ),
 });
 
 export const visibilitySourceNearMissesSchema = responseObject({

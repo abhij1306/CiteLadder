@@ -116,7 +116,7 @@ export const performanceRoutes = [
       const workspace = c.get('workspace');
       const row = await workspace.scope
         .selectFrom(db, 'analytics_tasks')
-        .select(['id', 'status', 'payload'])
+        .select(['id', 'status', 'error_code', 'payload'])
         .where('project_id', '=', path.project_id)
         .where('task_kind', '=', 'performance_range_projection')
         .where('id', '=', path.task_id)

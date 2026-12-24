@@ -18,14 +18,20 @@ import type { AgentStore } from '../agent/store.ts';
 import { normalizeDomain } from '../analysis/domains.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
+import { jsonbText } from '../db/json.ts';
 import { taskProject, type Executor } from '../queue/executor.ts';
 import type { QueueTask } from '../queue/task-queue.ts';
 import type { FetchedPage, WebsiteFetcher } from '../safe-fetch.ts';
+import {
+  interpretationLimit,
+  readPageDocumentAsync,
+  type InterpretationLimit,
+} from '../site-health/analysis/off-thread.ts';
 import { isBotBlock, SitePageFetcher, siteFetchSettings } from '../site-health/page-fetch.ts';
 import { hardExcluded } from '../site-health/url-admission.ts';
 import { pageLocalChecks, type PageCheck } from './checks.ts';
 import { pageFetchPayloadSchema, type PageFetchPayload } from './keys.ts';
-import { readPageDocument, type PageReading } from './markdown.ts';
+import type { PageReading } from './markdown.ts';
 import { insertSuggestion, type PageField, type RevisionText } from './suggestions.ts';
 
 const p = policy.content_optimization.page_fetch;
@@ -72,6 +78,13 @@ function refusedResponse(page: FetchedPage, fetchedAt: Date): Failure | null {
   return null;
 }
 
+const UNREAD = {
+  too_complex: { outcome: 'unsupported', reason: 'document_too_complex' },
+  timeout: { outcome: 'unsupported', reason: 'document_read_timeout' },
+  out_of_memory: { outcome: 'unsupported', reason: 'document_out_of_memory' },
+  busy: { outcome: 'failed', reason: 'document_reader_busy' },
+} as const satisfies Record<InterpretationLimit, Pick<Failure, 'outcome' | 'reason'>>;
+
 export async function fetchPage(
   db: Database,
   url: string,
@@ -81,6 +94,7 @@ export async function fetchPage(
   const pageFetcher = new SitePageFetcher(db, fetcher, {
     ...base,
     acquisition: { ...base.acquisition, timeout: p.timeout_seconds },
+    pageDeadline: p.deadline_seconds,
     maxWireBytes: p.max_wire_bytes,
     maxDecodedBytes: p.max_decoded_bytes,
   });
@@ -93,14 +107,30 @@ export async function fetchPage(
   const { page } = result;
   const refused = refusedResponse(page, fetchedAt);
   if (refused) return refused;
-  const reading = readPageDocument(page.body, { finalUrl: page.url, charset: page.charset });
+  try {
+    return await readFetched(page, { fetchedAt, latencyMs: result.latencyMs });
+  } catch (error) {
+    const limit = interpretationLimit(error);
+    if (!limit) throw error;
+    return { ...UNREAD[limit], page, fetchedAt };
+  }
+}
+
+async function readFetched(
+  page: FetchedPage,
+  { fetchedAt, latencyMs }: { fetchedAt: Date; latencyMs: number },
+): Promise<FetchResult> {
+  const reading = await readPageDocumentAsync(page.body, {
+    finalUrl: page.url,
+    charset: page.charset,
+  });
   if (reading.kind === 'no_content')
     return { outcome: 'unsupported', reason: 'no_content', page, fetchedAt };
   if (reading.kind === 'too_long')
     return { outcome: 'unsupported', reason: 'document_too_long', page, fetchedAt };
   const { pageKind, checks } = await pageLocalChecks(page, {
     at: fetchedAt,
-    latencyMs: result.latencyMs,
+    latencyMs,
   });
   return { outcome: 'fetched', page, document: reading, pageKind, checks, fetchedAt };
 }
@@ -109,6 +139,11 @@ const REASONS: Record<string, string> = {
   unsupported_content_type: 'it is not an HTML page',
   response_too_large: 'it is larger than CiteLadder fetches',
   no_content: 'it has no main content to read',
+  document_too_complex: 'its markup is too large or too deeply nested',
+  document_read_timeout: 'reading it took longer than CiteLadder allows',
+  document_out_of_memory: 'reading it needs more memory than CiteLadder allows',
+  document_reader_busy: 'CiteLadder was still busy reading other pages',
+  robots_rules_limit: 'its robots.txt has more rules than CiteLadder can check',
   document_too_long: 'it is longer than one editable document',
 };
 /** Why the page could not be read, in words the person can act on. No model was called. */
@@ -116,13 +151,15 @@ function fetchNotice(url: string, result: Pick<Failure, 'outcome' | 'reason' | '
   const end = 'Start a new chat on the page once it can be read.';
   switch (result.outcome) {
     case 'blocked_robots':
+      if (REASONS[result.reason])
+        return `I couldn’t read ${url}: ${REASONS[result.reason]}. ${end}`;
       return `I couldn’t read ${url}: the site’s robots.txt or access rules don’t allow CiteLadder’s crawler to fetch it. ${end}`;
     case 'http_error':
       return `I couldn’t read ${url}: the site answered with HTTP ${result.page?.status ?? 'an error'}. Check that the page is live. ${end}`;
     case 'unsupported':
       return `I couldn’t use ${url} as a page to edit: ${REASONS[result.reason] ?? 'its response could not be read'}. ${end}`;
     case 'failed':
-      return `I couldn’t read ${url} because the fetch failed. ${end}`;
+      return `I couldn’t read ${url} because ${REASONS[result.reason] ?? 'the fetch failed'}. ${end}`;
     default: {
       const _exhaustive: never = result.outcome;
       return _exhaustive;
@@ -168,7 +205,7 @@ async function insertSnapshot(
       extractor_version: p.extractor_version,
       rules_version: fetched ? policy.site_health.versions.rules : null,
       page_kind: fetched?.pageKind ?? null,
-      evaluations: fetched ? JSON.stringify(fetched.checks) : null,
+      evaluations: fetched ? jsonbText(fetched.checks) : null,
       created_at: new Date(),
     })
     .returning('id')

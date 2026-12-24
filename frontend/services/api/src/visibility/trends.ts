@@ -1,3 +1,4 @@
+import { auditFrozenRetrievalEnabled } from '../audits/frozen-configuration.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { toUtc, type ParsedDatetime } from '../http/datetimes.ts';
@@ -5,6 +6,7 @@ import { applyIdentities, brandIdentities } from './brand-identities.ts';
 import { withPointSentiments } from './ranking-sentiment.ts';
 import {
   loadMeasuredRuns,
+  sourceModel,
   trendSource,
   type MeasuredRun,
   type RunScope,
@@ -12,7 +14,7 @@ import {
 } from './runs.ts';
 import { TrendQueryError, validateEngineAndRange, validateCohort } from './selection.ts';
 import { withTrendEvents } from './trend-events.ts';
-import { bucketPoints, bucketStart, rawPoint, type TrendPoint } from './trend-folding.ts';
+import { bucketPoints, bucketStart, byLaunch, rawPoint, type TrendPoint } from './trend-folding.ts';
 
 const visibility = policy.visibility;
 
@@ -27,12 +29,17 @@ export type TrendQuery = {
 };
 
 function sliceSource(run: MeasuredRun, query: TrendQuery): TrendSource | null {
-  const source = trendSource(run, query.logicalEngine, query.cohort);
-  if (source === null) return null;
-  if (query.transportModel !== null && source.transportModel !== query.transportModel) return null;
-  if (query.retrievalEnabled !== null && source.retrievalEnabled !== query.retrievalEnabled)
+  if (
+    query.transportModel !== null &&
+    sourceModel(run.provenance, query.logicalEngine) !== query.transportModel
+  )
     return null;
-  return source;
+  if (
+    query.retrievalEnabled !== null &&
+    auditFrozenRetrievalEnabled(run.configuration) !== query.retrievalEnabled
+  )
+    return null;
+  return trendSource(run, query.logicalEngine, query.cohort);
 }
 
 async function newestSources(
@@ -44,6 +51,7 @@ async function newestSources(
   const window = {
     fromAt: query.fromAt && toUtc(query.fromAt),
     toAt: query.toAt && toUtc(query.toAt),
+    transportModel: query.transportModel,
   };
   const newestFirst: TrendSource[] = [];
   let olderThan: string | undefined;
@@ -60,8 +68,8 @@ async function newestSources(
   const [cut, ...kept] = newestFirst.slice(0, bound + 1).toReversed();
   if (cut === undefined || newestFirst.length <= bound) return newestFirst.toReversed();
   if (query.granularity === 'run') return kept;
-  const cutBucket = bucketStart(cut.completedAt, query.granularity);
-  return kept.filter((source) => bucketStart(source.completedAt, query.granularity) > cutBucket);
+  const cutBucket = bucketStart(cut.createdAt, query.granularity);
+  return kept.filter((source) => bucketStart(source.createdAt, query.granularity) > cutBucket);
 }
 
 export async function getVisibilityTrends(
@@ -77,7 +85,7 @@ export async function getVisibilityTrends(
   }
   validateEngineAndRange(query);
   validateCohort(query.cohort);
-  const sources = await newestSources(db, scope, query);
+  const sources = (await newestSources(db, scope, query)).sort(byLaunch);
   if (sources.length === 0) return [];
   const points = (
     query.granularity === 'run' ? sources.map(rawPoint) : bucketPoints(sources, query.granularity)

@@ -36,12 +36,12 @@ const logger = getLogger('app.domain.prompts.topic_proposals');
 const wordsOf = (text: string) => text.trim().split(/\s+/u).filter(Boolean);
 const escape = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
 const WORD_GAP = String.raw`[\s\p{P}]+`;
-function removePhrase(text: string, phrase: string): string {
-  const parts = wordsOf(phrase).map(escape);
-  if (!parts.length) return text;
-  const body = parts.join(WORD_GAP);
-  const pattern = new RegExp(String.raw`(?<![\p{L}\p{N}])${body}(?![\p{L}\p{N}])`, 'giu');
-  return text.replaceAll(pattern, ' ');
+const ONLY_GAP = /^\p{P}+$/u;
+function phrasePattern(phrase: string): RegExp[] {
+  const parts = wordsOf(phrase).filter((part) => !ONLY_GAP.test(part));
+  if (!parts.length) return [];
+  const body = parts.map(escape).join(WORD_GAP);
+  return [new RegExp(String.raw`(?<![\p{L}\p{N}])${body}(?![\p{L}\p{N}])`, 'giu')];
 }
 
 const EDGE = /[\s\p{P}]/u;
@@ -93,9 +93,9 @@ function capitalRuns(tokens: readonly string[]): { start: number; run: string[] 
   return runs;
 }
 
-function categoryName(name: string, banned: readonly string[]): string | null {
+function categoryName(name: string, banned: readonly RegExp[]): string | null {
   let text = name.replaceAll(/\([^)]*\)?/gu, ' ');
-  for (const phrase of banned) text = removePhrase(text, phrase);
+  for (const pattern of banned) text = text.replaceAll(pattern, ' ');
   const kept = trimEdges(
     wordsOf(text)
       .filter((word) => !/\d/u.test(word))
@@ -156,7 +156,7 @@ export async function proposeTopics(
   const banned = [
     ...input.brandNames,
     ...productLineTerms(input.offerings, input.categoryTerms),
-  ].filter((term) => term.trim());
+  ].flatMap(phrasePattern);
   const category = input.categoryTerms.flatMap((term) => [...promptTokens(term)]);
   const dropped: TopicProposals['dropped'] = [];
   const kept: (TopicProposal & { tokens: Set<string> })[] = [];
@@ -170,8 +170,9 @@ export async function proposeTopics(
       ...offerings.flatMap((item) => [...promptTokens(item)]),
       ...category,
     ]);
-    if (!sharedTokens(promptTokens(name), grounding)) return 'unsupported';
-    return existing.some((other) => sameCategory(promptTokens(name), other)) ? 'existing' : null;
+    const tokens = promptTokens(name);
+    if (!sharedTokens(tokens, grounding)) return 'unsupported';
+    return existing.some((other) => sameCategory(tokens, other)) ? 'existing' : null;
   };
   const admit = (proposal: TopicProposal) => {
     const offerings = [

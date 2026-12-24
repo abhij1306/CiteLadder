@@ -6,7 +6,7 @@ import {
 
 import { policy } from '../../config.ts';
 import type { Database } from '../../db/database.ts';
-import { tableCsv, tableMarkdown } from '../../http/table-export.ts';
+import { csvStream, tableCsv, tableMarkdown } from '../../http/table-export.ts';
 import { compareText } from '../../text-order.ts';
 import { siteReadSettings } from '../runtime.ts';
 import {
@@ -19,7 +19,8 @@ import {
   type Paging,
 } from './issues.ts';
 import type { PageRowFilters } from './page-filters.ts';
-import type { PageSort } from './page-rows.ts';
+import { pagesExceed, type PageSort } from './page-rows.ts';
+import { readPagesAhead } from './pages-ahead.ts';
 import { pages } from './pages.ts';
 import { loadCrawl } from './crawl.ts';
 
@@ -54,7 +55,6 @@ const ISSUE_COLUMNS = [
 ];
 
 const EXPORT_PAGE = policy.site_health.reads.export_page_size;
-const PAGES_EXPORT_PAGE = policy.site_health.reads.pages_export_page_size;
 
 type ExportScope = { workspaceId: string; crawlId: string };
 export type TableExportRequest = ExportScope &
@@ -65,13 +65,12 @@ export type TableExportRequest = ExportScope &
 
 async function drain<T>(
   read: (paging: Paging) => Promise<{ items: T[]; next_cursor: string | null }>,
-  pageSize = EXPORT_PAGE,
 ) {
   const max = siteReadSettings().maxExportItems;
   const rows: T[] = [];
   let cursor: string | null = null;
   for (;;) {
-    const page = await read({ limit: pageSize, cursor }); // NOSONAR
+    const page = await read({ limit: EXPORT_PAGE, cursor }); // NOSONAR
     rows.push(...page.items);
     cursor = page.next_cursor;
     if (rows.length >= max || cursor === null)
@@ -79,15 +78,36 @@ async function drain<T>(
   }
 }
 
+async function pagesExport(
+  db: Database,
+  { workspaceId, crawlId, filters, sort }: Extract<TableExportRequest, { view: 'pages' }>,
+) {
+  const max = siteReadSettings().maxExportItems;
+  const limit = policy.site_health.reads.pages_export_page_size;
+  const read = (cursor: string | null) =>
+    pages(db, workspaceId, crawlId, filters, sort, { limit, cursor });
+  const crawl = await loadCrawl(db, workspaceId, crawlId);
+  await readPagesAhead(db, crawl);
+  const first = await read(null);
+  const truncated =
+    first.items.length > max ||
+    (first.next_cursor !== null && (await pagesExceed(db, crawl, { filters, max })));
+  async function* batches() {
+    let page = first;
+    let written = 0;
+    for (;;) {
+      yield page.items.slice(0, max - written);
+      written += page.items.length;
+      if (written >= max || page.next_cursor === null) return;
+      page = await read(page.next_cursor); // NOSONAR
+    }
+  }
+  return { body: csvStream('site-health-pages', PAGE_COLUMNS, batches()), truncated };
+}
+
 export async function tableExport(db: Database, request: TableExportRequest) {
   const { workspaceId, crawlId } = request;
-  if (request.view === 'pages') {
-    const { rows, truncated } = await drain(
-      (paging) => pages(db, workspaceId, crawlId, request.filters, request.sort, paging),
-      PAGES_EXPORT_PAGE,
-    );
-    return { body: tableCsv(PAGE_COLUMNS, rows), truncated };
-  }
+  if (request.view === 'pages') return pagesExport(db, request);
   const crawl = await loadCrawl(db, workspaceId, crawlId);
   const { rows, truncated } = await drain((paging) =>
     issues(db, crawl, request.filters, paging, request.issueView),

@@ -18,7 +18,7 @@ import { useMetaSuggestions } from '@/components/site-health/use-meta-suggestion
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { dimensionLabel, scoreRoleLabels, severityRank } from '@/lib/site-health/issues';
 import { StateBlock } from '@/components/ui/state-block';
-import { TitledSection } from '@/components/ui/section';
+import { Section } from '@/components/ui/section';
 import { Text } from '@/components/ui/typography';
 
 export function PageIssues({
@@ -32,7 +32,7 @@ export function PageIssues({
 }>) {
   const sorted = [...issues].sort((a, b) => severityRank(a.severity) - severityRank(b.severity));
   return (
-    <TitledSection title="All issues" count={sorted.length}>
+    <Section aria-label="Issues">
       {sorted.length === 0 ? (
         <StateBlock
           kind="empty"
@@ -42,7 +42,7 @@ export function PageIssues({
       ) : (
         <IssueList issues={sorted} crawlId={crawlId} />
       )}
-    </TitledSection>
+    </Section>
   );
 }
 
@@ -67,8 +67,8 @@ function IssueRow({ issue, children }: Readonly<{ issue: PageIssue; children: Re
       title={issue.issue_title}
       meta={
         <>
-          <IssueSeverityMark issue={issue} />
           <span>{dimensionLabel(issue.dimension)}</span>
+          <IssueSeverityMark issue={issue} />
         </>
       }
     >

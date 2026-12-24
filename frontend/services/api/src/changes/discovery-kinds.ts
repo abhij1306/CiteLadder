@@ -6,10 +6,10 @@ import {
   rerunDiscovery,
 } from '../projects/discovery.ts';
 import { discoveryComplete, discoveryCreate } from '../projects/discovery-inputs.ts';
-import { changeKind, MEMBER_RUN, rowsOf, type PreviewContext } from './kind.ts';
+import { changeKind, given, MEMBER_RUN, words, type PreviewContext } from './kind.ts';
 
 const PROJECTS = { label: 'Open Projects', path: '/projects' };
-const SPEND = "One of the day's brand discoveries; its research spends AI credits as it runs";
+const SPEND = "One of the day's brand discoveries; no AI credits";
 const discoveryPayload = z.strictObject({ discovery_id: z.uuid() });
 const discoveredNames = discoveryCreate.pick({ brand_name: true, website_url: true });
 
@@ -39,6 +39,8 @@ export const discoveryKinds = {
           { label: 'Brand', value: payload.brand_name },
           { label: 'Website', value: payload.website_url },
           { label: 'Market', value: `${payload.primary_market} · ${payload.language_code}` },
+          ...given('Industry', payload.industry),
+          ...given('Subindustry', payload.subindustry),
         ],
         spend: SPEND,
         opens: PROJECTS,
@@ -102,12 +104,22 @@ export const discoveryKinds = {
         title: 'Create a project from a brand discovery',
         rows: [
           { label: 'Project', value: completion.name ?? found.brand },
+          { label: 'From the discovery of', value: found.website },
           { label: 'Domains', value: completion.domains.join(', ') },
-          {
-            label: 'Competitors',
-            value: completion.competitors.map((competitor) => competitor.name).join(', ') || 'none',
-          },
-          ...rowsOf('Category', completion.profile.category ? [completion.profile.category] : []),
+          ...(completion.competitors.length
+            ? completion.competitors.map((competitor) => ({
+                label: 'Competitor',
+                value: [
+                  `${competitor.name}: ${competitor.domains.join(', ')}`,
+                  ...(competitor.aliases.length
+                    ? [`also called ${competitor.aliases.join(', ')}`]
+                    : []),
+                ].join('; '),
+              }))
+            : [{ label: 'Competitors', value: 'none' }]),
+          ...Object.entries(completion.profile)
+            .filter(([field]) => field !== 'field_confidence')
+            .flatMap(([field, value]) => given(words(field), value)),
         ],
         spend: null,
         opens: PROJECTS,

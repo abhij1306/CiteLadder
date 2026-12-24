@@ -1,7 +1,7 @@
 import { sql } from 'kysely';
 
 import { policy } from '../config.ts';
-import type { Database } from '../db/database.ts';
+import { matchesAsFilter, matchesUnseen, type Database } from '../db/database.ts';
 import { failedAs } from './task-outcome.ts';
 import type { Crawl } from './site-task.ts';
 import { canonicalIdentity } from './url-identity.ts';
@@ -131,6 +131,10 @@ async function analyzedAudits(
   if (!analyses.length) return [];
   const current = new Map(analyses.map((row) => [row.site_url_id, row]));
   const pageIds = [...current.keys()];
+  const audited = sql<string>`any(array(
+    select p.id from site_page_analyses p
+    where p.workspace_id = ${crawl.workspace_id} and p.crawl_id = ${crawl.id}
+      and p.site_url_id = any(${pageIds}::uuid[])))`;
   const evaluations = await db
     .selectFrom('site_rule_evaluations as e')
     .select((eb) => [
@@ -147,23 +151,16 @@ async function analyzedAudits(
         .as('site_url_id'),
     ])
     .where('e.workspace_id', '=', crawl.workspace_id)
-    .where(
-      'e.analysis_id',
-      '=',
-      sql<string>`any(array(
-        select p.id from site_page_analyses p
-        where p.workspace_id = ${crawl.workspace_id} and p.crawl_id = ${crawl.id}
-          and p.site_url_id = any(${pageIds}::uuid[])))`,
-    )
+    .where('e.analysis_id', '=', audited)
     .orderBy('e.id')
     .execute();
   const issues = await db
     .selectFrom('site_issues')
     .select(['id', 'site_url_id', 'rule_id', 'evaluation_id', 'rule_version'])
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('crawl_id', '=', crawl.id)
+    .where(matchesAsFilter('workspace_id', crawl.workspace_id))
+    .where(matchesUnseen('crawl_id', crawl.id))
+    .where('analysis_id', '=', audited)
     .where('is_current', '=', true)
-    .where('site_url_id', '=', sql<string>`any(${pageIds}::uuid[])`)
     .orderBy('id')
     .execute();
   const audits = new Map(

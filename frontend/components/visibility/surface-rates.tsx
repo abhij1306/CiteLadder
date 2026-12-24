@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useId } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 
@@ -17,6 +18,7 @@ import { FigureStrip, type FigureSegment } from '@/components/ui/figure-strip';
 const DENOMINATOR_COPY: Record<string, string> = {
   successful_observations: 'prompt runs observed',
   observations_with_ai_overview: 'prompt runs where it was shown',
+  observations_with_known_sources: 'prompt runs where its sources could be read',
 };
 
 function denominatorCopy(rate: AioRate): string {
@@ -87,7 +89,7 @@ export function SurfaceRatesPanel({
   engineLabel,
 }: Readonly<{ query: UseQueryResult<SurfaceRates, unknown>; engineLabel: string }>) {
   const data = query.data;
-  if (query.isError)
+  if (isUnread(query))
     return (
       <Notice
         kind="read"
@@ -106,6 +108,7 @@ export function SurfaceRatesPanel({
     );
   return (
     <Section aria-busy={query.isFetching}>
+      <StaleNotice read={query} subject={`the ${engineLabel} rates`} />
       <BusyRung active={query.isFetching} label={`Updating ${engineLabel} rates`} />
       <SectionHeader>
         <SectionTitle>{engineLabel}</SectionTitle>

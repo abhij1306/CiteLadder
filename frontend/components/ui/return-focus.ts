@@ -1,4 +1,4 @@
-import { useInsertionEffect, useRef } from 'react';
+import { useInsertionEffect, useRef, type RefObject } from 'react';
 
 export const CONTROL =
   'input:not([type=hidden]), textarea, select, button, a[href], [tabindex]:not([tabindex="-1"])';
@@ -42,7 +42,7 @@ export function returnTargetFor(node: HTMLElement | null) {
   return null;
 }
 
-export function useReturnFocus(open: boolean) {
+export function useReturnFocus(open: boolean, fallback?: RefObject<HTMLElement | null>) {
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
   useInsertionEffect(() => {
@@ -50,7 +50,8 @@ export function useReturnFocus(open: boolean) {
     wasOpenRef.current = open;
   }, [open]);
   return (event: Event) => {
-    const returnTarget = returnTargetFor(returnFocusRef.current);
+    const returnTarget =
+      returnTargetFor(returnFocusRef.current) ?? returnTargetFor(fallback?.current ?? null);
     returnFocusRef.current = null;
     if (!returnTarget) return;
     event.preventDefault();

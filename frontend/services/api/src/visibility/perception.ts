@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { z } from 'zod';
 import {
   perceptionLabelSchema,
@@ -15,6 +16,7 @@ import {
   encodeKeysetCursor,
   InvalidCursorError,
 } from '../http/keyset-cursor.ts';
+import { answerReadTurns } from '../http/work-turns.ts';
 import { chunked, groupBy } from '../lists.ts';
 import { frozenPerceptionVersions } from '../perception/admission.ts';
 import {
@@ -38,6 +40,7 @@ import { periodTrendSelection, samePeriod } from './runs.ts';
 import {
   citationsByAnalysis,
   evidenceScope,
+  frozenTopic,
   observedAt,
   perceptionCohorts,
   type RunSelection,
@@ -198,11 +201,12 @@ function mentionsOf(assessments: readonly Assessment[], perceived: Perceived | u
     });
 }
 
-async function selectionAnswers(
-  db: Database,
-  scoped: RunSelection,
-  options: { citations: boolean; brandQuestions?: boolean },
-) {
+type AnswerOptions = { citations: boolean; brandQuestions?: boolean };
+
+const selectionAnswers = (db: Database, scoped: RunSelection, options: AnswerOptions) =>
+  answerReadTurns.run(scoped.workspaceId, () => readAnswers(db, scoped, options));
+
+async function readAnswers(db: Database, scoped: RunSelection, options: AnswerOptions) {
   const cohorts = options.brandQuestions ? perceptionCohorts(scoped.cohort) : undefined;
   const selected = await evidenceScope(db, scoped, cohorts)
     .select([
@@ -212,9 +216,10 @@ async function selectionAnswers(
       'ra.logical_engine',
       'ra.entity_assessments',
       'snapshot.text as prompt',
-      'snapshot.theme as topic',
+      frozenTopic.as('topic'),
       'snapshot.topic_id',
       utcTextOf(observedAt).as('observed_at'),
+      utcTextOf(sql.ref('audit.created_at')).as('created_at'),
     ])
     .execute();
   const configurations = await runConfigurations(db, {
@@ -248,6 +253,7 @@ async function selectionAnswers(
     const assessments = assessmentsSchema.parse(row.entity_assessments);
     return {
       auditId: row.audit_id,
+      launchedAt: wireUtc(row.created_at),
       executionId: row.task_id,
       observedAt: wireUtc(row.observed_at),
       logicalEngine: row.logical_engine,
@@ -281,19 +287,19 @@ export async function getPerception(
   selection: RunSelection,
 ): Promise<PerceptionResponse> {
   const scoped = await windowSelection(db, selection);
-  const [{ answers, auditIds }, period, identities] = await Promise.all([
+  const [selected, period, identities] = await Promise.all([
     selectionAnswers(db, scoped, { citations: true, brandQuestions: true }),
     periodTrendSelection(db, scoped),
     brandIdentities(db, scoped),
   ]);
-  const summary = perceptionSummary(answers, policy.perception);
+  const summary = perceptionSummary(selected.answers, policy.perception);
   applyIdentities(summary.entities, identities);
-  if (period === null) return { ...summary, source_audit_ids: auditIds };
-  const periodAnswers = samePeriod({ period, selection: scoped })
-    ? answers
-    : (await selectionAnswers(db, period, { citations: false, brandQuestions: true })).answers;
-  const trend = perceptionTrend(periodAnswers);
-  return { ...summary, trend, source_audit_ids: auditIds };
+  const trended =
+    period === null || samePeriod({ period, selection: scoped })
+      ? selected
+      : await selectionAnswers(db, period, { citations: false, brandQuestions: true });
+  const trend = perceptionTrend(trended.answers);
+  return { ...summary, trend, source_audit_ids: selected.auditIds };
 }
 
 export async function perceivedAnswers(db: Database, selection: RunSelection) {

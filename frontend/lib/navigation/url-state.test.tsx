@@ -17,6 +17,7 @@ import {
   setUrlParams,
   setUrlStateRouter,
   sortUrlCodec,
+  stringListUrlCodec,
   stringUrlCodec,
   subscribeToUrlState,
   useUrlStateCommit,
@@ -32,6 +33,14 @@ describe('URL state codecs', () => {
     expect(codec.parse('unknown')).toBe('overview');
     expect(codec.serialize('overview')).toBeNull();
     expect(codec.serialize('issues')).toBe('issues');
+  });
+
+  it('round-trips a list and reads one plain value as a list of one', () => {
+    expect(stringListUrlCodec.parse('Price, value')).toEqual(['Price, value']);
+    expect(stringListUrlCodec.parse(null)).toEqual([]);
+    const encoded = stringListUrlCodec.serialize(['Price, value', 'Support']);
+    expect(stringListUrlCodec.parse(encoded)).toEqual(['Price, value', 'Support']);
+    expect(stringListUrlCodec.serialize([])).toBeNull();
   });
 
   it('reads a sort as a key with a leading minus for descending, leaving out the default', () => {

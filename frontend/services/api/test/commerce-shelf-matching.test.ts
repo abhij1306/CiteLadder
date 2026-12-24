@@ -8,7 +8,12 @@ import {
   sellerMerchant,
   type PreparedRecommendation,
 } from '../src/commerce/shelf-parsing.ts';
-import { matchRecommendation, namedBrand, ownProduct } from '../src/commerce/shelf-names.ts';
+import {
+  creditedHolders,
+  matchRecommendation,
+  namedBrand,
+  ownProduct,
+} from '../src/commerce/shelf-names.ts';
 import { itemMatch } from '../src/commerce/shelf.ts';
 import { cardSeller, observedRating, storeName } from '../src/commerce/card-facts.ts';
 import { answerProductCards } from '../src/commerce/answer-cards.ts';
@@ -188,6 +193,57 @@ describe('shelf matching', () => {
       0,
     ]);
   });
+  it('credits every product of one name, up to the most one answer credits', () => {
+    const shelf = (count: number) =>
+      catalog(...Array.from({ length: count }, () => item('Harbor Desk Lamp', 'Harbor')));
+    const credited = (count: number) =>
+      creditedHolders(matchRecommendation('Pick the Harbor Desk Lamp', shelf(count)));
+    const products = (count: number) => new Set(credited(count).map((row) => row.product?.id)).size;
+    expect(products(500)).toBe(500);
+    expect(products(501)).toBe(500);
+  });
+  it('reads only the products an answer could name once the catalog is known', () => {
+    const reads = new Set<number>();
+    const products = Array.from({ length: 300 }, (_, at) => {
+      const row = item(`Harbor Model${at} Lamp`, 'Harbor');
+      return new Proxy(row, {
+        get: (target, key) => {
+          reads.add(at);
+          return Reflect.get(target, key);
+        },
+      });
+    });
+    const target = catalog(...products);
+    const named = (text: string) => matchRecommendation(text, target).product?.name;
+    expect(named('Pick the Harbor Model7 Lamp')).toBe('Harbor Model7 Lamp');
+    reads.clear();
+    expect(named('Pick the Harbor Model12 Lamp or the Harbor Model3 Lamp')).toBe(
+      'Harbor Model12 Lamp',
+    );
+    expect(ownProduct({ title: 'The Model9', brand: '' }, { brands: [], catalog: target })).toBe(
+      true,
+    );
+    expect(named('No lamp of theirs is worth it')).toBeUndefined();
+    expect([...reads].sort((a, b) => a - b)).toEqual([3, 12]);
+  });
+  it.each([
+    ['Harbor lamps and Harbor Lamp Shade', ['Harbor Lamp Shade']],
+    ['The Harbor Desk Lamps light a room', ['Harbor Desk Lamp', 'Harbor Desk Lamp Women']],
+    ['See https://harbor.example/products/shade', ['Harbor Lamp Shade']],
+    ['Order code HL-220 today', ['Harbor Desk Lamp']],
+    ['ソニーワイヤレスイヤホンは軽い', []],
+    ['ソニー ワイヤレスイヤホン', ['ワイヤレスイヤホン']],
+  ])('finds the same products through the index: %s', (text, expected) => {
+    const target = catalog(
+      Object.assign(item('Harbor Desk Lamp', 'Harbor'), { sku: 'HL-220' }),
+      item('Harbor Desk Lamp Women', 'Harbor'),
+      item('Harbor Lamp Shade', 'Harbor', 'shade'),
+      item('ワイヤレスイヤホン', 'ソニー', 'wf-1'),
+    );
+    const match = matchRecommendation(text, target);
+    const found = match.product ? [match.product, ...match.twins].map((row) => row.name) : [];
+    expect(found.sort()).toEqual(expected);
+  });
   it('never takes the brand’s own products or lines for competitors', () => {
     const own = {
       brands: ['Saucony'],
@@ -315,6 +371,7 @@ describe('shelf matching', () => {
       '**Nova** — $80: A slim wallet that holds twelve cards and a cash strap.',
       '**Hide & Seek** rated 4.7 out of 5 by over 1,000 reviews',
       '**Nova Solo** — $95: list price · 4.6/5 (at least 3,000 reviews)',
+      '**Nova Duo** — $95: list price · 4.6/5 (3,000,000,000 reviews)',
     ];
     expect(lines.map((line) => [cardSeller(line), observedRating(line)])).toEqual([
       ['Ridge', { rating: 4.8, reviews: 53280 }],
@@ -327,6 +384,7 @@ describe('shelf matching', () => {
       ['', { rating: 4.1, reviews: null }],
       ['', { rating: null, reviews: null }],
       ['', { rating: 4.7, reviews: null }],
+      ['', { rating: 4.6, reviews: null }],
       ['', { rating: 4.6, reviews: null }],
     ]);
     expect(storeName('24S')).toBe('24S');

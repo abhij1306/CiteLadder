@@ -10,6 +10,7 @@ import { ReportPage } from '@/components/templates/report-page';
 import { NewChatLoading, ThreadPageLoading } from '@/components/templates/thread-page';
 import type { FilterBarProps } from '@/components/ui/filter-bar';
 import { RailColumns } from '@/components/ui/page-chrome';
+import { RecordIdentityLoading } from '@/components/ui/record-identity';
 import { HeldTabRail, HeldTabRow } from '@/components/ui/tabs';
 import { PageShape, SkeletonBlock, SkeletonFrame } from '@/components/ui/skeleton-block';
 import { MEDIA } from '@/lib/breakpoints';
@@ -31,7 +32,30 @@ function PhoneBandBlocks({ rows }: Readonly<{ rows: number }>) {
 
 export const RESERVED_CONTROLS: FilterBarProps = { actions: <PhoneBandBlocks rows={1} /> };
 
-const RESERVED_TOOLBAR: FilterBarProps = { actions: <PhoneBandBlocks rows={3} /> };
+const RESERVED_DATED: FilterBarProps = {
+  actions: (
+    <>
+      <PhoneBandBlocks rows={1} />
+      <span className="phone:block hidden basis-full">
+        <SkeletonBlock height="4" width="48" />
+      </span>
+    </>
+  ),
+};
+
+const RESERVED_TOOLBAR: FilterBarProps = {
+  actions: (
+    <>
+      <PhoneBandBlocks rows={2} />
+      <span className="phone:contents hidden">
+        <SkeletonBlock height="control" width="60-fit" shape="control" />
+        <SkeletonBlock height="control" width="24" shape="control" />
+      </span>
+    </>
+  ),
+};
+
+const RESERVED_BANDS = { dated: RESERVED_DATED, toolbar: RESERVED_TOOLBAR } as const;
 
 function HeldControls({ count }: Readonly<{ count: number }>) {
   return Array.from({ length: count }, (_, index) => (
@@ -124,6 +148,7 @@ function CardsLoading({
   return (
     <PageFrame
       actions={actions}
+      lead={loading.identity ? <RecordIdentityLoading label="Loading…" /> : undefined}
       tabs={loading.tabs ? <RouteTabs tabs={loading.tabs} search={location.search} /> : undefined}
       filters={reservedBand(loading.filters)}
     >
@@ -138,9 +163,9 @@ function CardsLoading({
   );
 }
 
-function reservedBand(filters: true | 'toolbar' | undefined) {
+function reservedBand(filters: true | keyof typeof RESERVED_BANDS | undefined) {
   if (filters === undefined) return undefined;
-  return filters === 'toolbar' ? RESERVED_TOOLBAR : RESERVED_CONTROLS;
+  return filters === true ? RESERVED_CONTROLS : RESERVED_BANDS[filters];
 }
 
 function RouteRail({

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { sql } from 'kysely';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import { agentSuggestionsPageSchema } from '@citeladder/contracts/agent';
@@ -15,7 +16,7 @@ import { runAgentOnce } from '../src/agent/worker.ts';
 import { createApp } from '../src/app.ts';
 import { pageFetchTask } from '../src/page-documents/fetch-task.ts';
 import { PAGE_FETCH_KIND } from '../src/page-documents/keys.ts';
-import { listSuggestions } from '../src/page-documents/suggestion-views.ts';
+import { documentBoard, listSuggestions } from '../src/page-documents/suggestion-views.ts';
 import { modelAvailable, reply, scripted, toolUse, type Response } from './agent-support.ts';
 import { drainWorkspace } from './analytics-drain.ts';
 import { recordedSite, SiteFixtures, storedFacts } from './site-health-fixtures.ts';
@@ -330,6 +331,40 @@ describe('applying suggestions', () => {
       .apply(chat.scope, target(chat, ids[0]!, await chat.latest()))
       .catch((error: unknown) => error);
     expect(stale).toMatchObject({ code: 'suggestion_not_open' });
+  });
+
+  it('keeps an untouched suggestion open, and compares few revisions, however often the page is saved', async () => {
+    const { chat, ids } = await suggested([
+      span('Pro costs $30 a month.', 'Pro costs $30 per user a month.'),
+    ]);
+    const revisions = async () =>
+      (await documentBoard(db, chat.scope.workspaceId, chat.outputId)).chain.revisions.length;
+    await outputs.edit(chat.scope, chat.chatId, chat.outputId, {
+      baseId: await chat.latest(),
+      title: 'CRM pricing compared',
+      body: BODY.replace('five tools', 'six tools'),
+    });
+    expect(await revisions()).toBe(2);
+    expect(await statusOf(chat, ids[0]!)).toBe('open');
+    await sql`
+      insert into agent_output_revisions (id, output_id, number, author, title, body, source_refs,
+        created_at, workspace_id, project_id, fields)
+      select gen_random_uuid(), output_id, number + step, author, title, body, source_refs,
+        created_at, workspace_id, project_id, fields
+      from agent_output_revisions, generate_series(1, 300) as step
+      where output_id = ${chat.outputId} and id = ${await chat.latest()}`.execute(db);
+    expect(await revisions()).toBe(201);
+    await outputs.edit(chat.scope, chat.chatId, chat.outputId, {
+      baseId: await chat.latest(),
+      title: 'CRM pricing compared',
+      body: BODY.replace('five tools', 'seven tools'),
+    });
+    expect(await statusOf(chat, ids[0]!)).toBe('open');
+    const applied = await agent.suggestions.apply(
+      chat.scope,
+      target(chat, ids[0]!, await chat.latest()),
+    );
+    expect(applied.revision?.body).toContain('Pro costs $30 per user a month.');
   });
 
   it('stales a field suggestion once the field no longer has the value it was made against', async () => {

@@ -41,6 +41,7 @@ const run: SearchIntelligenceRun = {
   completed_at: null,
   frozen_scope: {},
   call_plan: [],
+  planned_datasets: [],
   reused_datasets: [],
   created_at: '2026-10-09T10:00:00Z',
 };

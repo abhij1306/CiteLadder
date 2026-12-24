@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import type { VisibilityEvidenceResponse } from '@citeladder/contracts';
+import { ApiError } from '@/lib/api/errors';
 import { visibilityApi } from '@/lib/api/visibility';
 import { ActiveProjectScopeProvider } from '@/lib/project/active-project-scope';
 import { makeProject } from '@/test/fixtures/project';
@@ -172,6 +173,23 @@ describe('Fanout query share, change and brands', () => {
     expect(within(pricing).getByText('25.0%')).toBeVisible();
     expect(within(pricing).getByText('No tracked brand')).toBeVisible();
     expect(screen.queryByText('best crm')).toBeNull();
+  });
+
+  it('keeps the figures and says so when their refresh fails', async () => {
+    const read = vi
+      .spyOn(visibilityApi, 'getFanoutSummary')
+      .mockResolvedValue({ ...summary, items: [row('best crm', 0.75, -0.25, null)] });
+    const { queryClient } = renderWithProviders(<Panel projectId={A} />);
+    expect(await screen.findByText('75.0%')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    read.mockRejectedValue(new ApiError({ message: 'Down', status: 503, body: '' }));
+    queryClient.setDefaultOptions({ queries: { retry: false } });
+    await queryClient.refetchQueries();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't refresh the fan-out shares",
+    );
+    expect(screen.getByText('75.0%')).toBeVisible();
   });
 
   it('marks a query outside the Top lookup unavailable, not loading', async () => {

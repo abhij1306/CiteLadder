@@ -26,7 +26,7 @@ export const AUDIT_STATES = {
   analyzing: { label: 'Analyzing', badge: 'analyzing', active: true },
   reporting: { label: 'Reporting', badge: 'analyzing', active: true },
   completed: { label: 'Completed', badge: 'completed', active: false },
-  partially_completed: { label: 'Partially Completed', badge: 'partial', active: false },
+  partially_completed: { label: 'Partial', badge: 'partial', active: false },
   failed: { label: 'Failed', badge: 'failed', active: false },
   cancelled: { label: 'Cancelled', badge: 'cancelled', active: false },
 } as const satisfies JobStates<AuditStatus, RunStatusValue>;
@@ -53,7 +53,7 @@ export const EXECUTION_STATES = {
   queued: { label: 'Queued', badge: 'info', active: true },
   leased: { label: 'Leased', badge: 'info', active: true },
   running: { label: 'Running', badge: 'info', active: true },
-  succeeded: { label: 'Succeeded', badge: 'positive', active: false },
+  succeeded: { label: 'Completed', badge: 'positive', active: false },
   retry_wait: { label: 'Retry Wait', badge: 'warning', active: true },
   capacity_wait: { label: 'Capacity Wait', badge: 'warning', active: true },
   awaiting_provider_result: { label: 'Waiting for the provider', badge: 'info', active: true },
@@ -79,6 +79,10 @@ const FAILURE_REASONS: Record<string, string> = {
   timeout: 'The provider did not answer in time. Try again later.',
   connection: 'The provider could not be reached. Try again later.',
   server_error: 'The provider had an error. Try again later.',
+  parse_error: 'The provider sent a reply that could not be read. Try again.',
+  client_error:
+    'The provider refused the request. Check that the key may use this engine, then try again.',
+  result_unsaved: 'The answer arrived but could not be saved. Run it again.',
   content_filter: "The engine's safety filter declined to answer this prompt.",
   truncated_before_answer:
     'The engine used its output allowance before writing an answer. Run it again.',
@@ -99,8 +103,15 @@ export function executionFailureReason(errorCode: string, unknown = GENERIC_FAIL
 }
 
 const SCHEDULE_PAUSE_REASONS: Record<string, string> = {
+  database_interrupted:
+    'its runs could not be started for more than a day because of a problem on our side',
   execution_credentials_unavailable: 'no provider key is connected for its engines',
   manual_run_rate_exceeded: 'the daily run allowance was reached',
+  probe_runs_exhausted: 'your plan has too few market probe answers left',
+  probe_quote_changed: 'the probe now needs more answers than you confirmed',
+  capability_not_granted: 'your plan does not include them',
+  market_unsupported: 'none of its engines can measure its markets',
+  probe_engines_unavailable: 'none of its engines can be asked now',
 };
 
 export function schedulePauseReason(lastError: string): string {

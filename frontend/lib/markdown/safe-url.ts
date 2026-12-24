@@ -29,9 +29,14 @@ export function linkHost(value: string): string | null {
   }
 }
 
-export function leavesForUnknownHost(
+export type TrustedLinks = Readonly<{ hosts: readonly string[]; urls: readonly string[] }>;
+
+const sameAddress = (left: URL, right: string) =>
+  URL.canParse(right) && new URL(right).href === left.href;
+
+export function leavesTrustedLinks(
   href: string,
-  knownHosts: readonly string[],
+  trusted: TrustedLinks,
   appOrigin: string = globalThis.location?.origin ?? 'https://local.invalid',
 ): boolean {
   if (href === '') return false;
@@ -45,5 +50,6 @@ export function leavesForUnknownHost(
   if (url.origin === new URL(appOrigin).origin) return false;
   const host = linkHost(url.href);
   if (host === null) return true;
-  return !knownHosts.some((known) => host === known || host.endsWith(`.${known}`));
+  if (trusted.hosts.some((known) => host === known || host.endsWith(`.${known}`))) return false;
+  return !trusted.urls.some((known) => sameAddress(url, known));
 }

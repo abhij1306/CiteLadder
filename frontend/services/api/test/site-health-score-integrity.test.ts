@@ -42,6 +42,16 @@ describe('a full score needs every applicable check evaluated and passed', () =>
       ['missing', ''],
     ]);
     expect(shell.get('aeo.server_rendered_content')?.outcome).toBe('missing');
+    expect(
+      ['aeo.schema_matches_content', 'aeo.heading_hierarchy'].map((id) => [
+        shell.get(id)?.outcome,
+        shell.get(id)?.reason_code,
+        shell.get(id)?.score_applicability,
+      ]),
+    ).toEqual([
+      ['not_applicable', 'no_expected_type_block', false],
+      ['not_applicable', 'no_section_headings', false],
+    ]);
 
     const thin = byRule(chrome('<h1>Capalaba</h1><p>Open today 9am</p>').evaluations);
     expect([

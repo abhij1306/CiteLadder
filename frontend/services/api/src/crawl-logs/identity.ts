@@ -5,6 +5,39 @@ import type { Selectable } from 'kysely';
 import type { BotIpRangeSnapshots } from '../generated/db-schema.ts';
 import { strings } from '../db/json.ts';
 
+type IpRanges = ReadonlyMap<string, ReadonlyMap<number, ReadonlySet<string>>>;
+const rangesOf = new WeakMap<object, IpRanges>();
+
+function networkKey(address: readonly number[], prefix: number) {
+  const bytes = address.slice(0, Math.ceil(prefix / 8));
+  const last = bytes.pop();
+  if (last !== undefined) bytes.push(last & (0xff << (bytes.length * 8 + 8 - prefix)));
+  return bytes.join('.');
+}
+
+function ipRanges(snapshot: Selectable<BotIpRangeSnapshots>): IpRanges {
+  const known = rangesOf.get(snapshot);
+  if (known) return known;
+  const ranges = new Map<string, Map<number, Set<string>>>();
+  for (const cidr of strings(snapshot.cidrs)) {
+    const [network, prefix] = ipaddr.parseCIDR(cidr);
+    const kind = ranges.get(network.kind()) ?? new Map<number, Set<string>>();
+    const networks = kind.get(prefix) ?? new Set<string>();
+    networks.add(networkKey(network.toByteArray(), prefix));
+    ranges.set(network.kind(), kind.set(prefix, networks));
+  }
+  rangesOf.set(snapshot, ranges);
+  return ranges;
+}
+
+function inRanges(ranges: IpRanges, ip: string) {
+  const address = ipaddr.process(ip);
+  const bytes = address.toByteArray();
+  return [...(ranges.get(address.kind()) ?? [])].some(([prefix, networks]) =>
+    networks.has(networkKey(bytes, prefix)),
+  );
+}
+
 export function verifyBot(
   bot: CrawlerBot,
   ip: string | null,
@@ -33,11 +66,7 @@ export function verifyBot(
   )
     return result('unverifiable', 'stale_snapshot');
   try {
-    const address = ipaddr.process(ip);
-    const matches = strings(snapshot.cidrs).some((cidr) => {
-      const [network, prefix] = ipaddr.parseCIDR(cidr);
-      return address.kind() === network.kind() && address.match(network, prefix);
-    });
+    const matches = inRanges(ipRanges(snapshot), ip);
     const basis =
       Math.abs(snapshot.fetched_at.getTime() - at.getTime()) <=
       crawlLogs.ip_range_contemporaneous_hours * 3600000

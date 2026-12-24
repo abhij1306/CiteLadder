@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { asOwner, ownerActor, testDatabase } from './support.ts';
@@ -10,7 +11,12 @@ import { createAudits } from '../src/audits/creation.ts';
 import { AuditMaintenance, cancelAudit, repairOwnedCompletion } from '../src/audits/maintenance.ts';
 import { auditProjections } from '../src/audits/projections.ts';
 import { deriveExecution } from '../src/audits/derivation.ts';
-import { persistExecutionSuccess, type ExecutionResult } from '../src/audits/result-persistence.ts';
+import { UnusableAnswer } from '../src/answer-engines/unusable-answer.ts';
+import {
+  persistAnswerFailure,
+  persistExecutionSuccess,
+  type ExecutionResult,
+} from '../src/audits/result-persistence.ts';
 import type { AuditTask } from '../src/queue/audit-queue.ts';
 
 const db = testDatabase(),
@@ -194,10 +200,59 @@ describe('audit recovery against PostgreSQL', () => {
       })
       .where('id', '=', task.id)
       .execute();
+    await db
+      .updateTable('audit_tasks')
+      .set({
+        status: 'awaiting_provider_result',
+        provider_metadata: JSON.stringify({ provider_submission_cost_microusd: 600 }),
+      })
+      .where('id', '=', t.tasks[1]!.id)
+      .execute();
     await cancelAudit(db, { workspaceId: t.workspaceId, projectId: null }, t.auditId);
+    const late = answer(task);
+    late.normalized_usage = { ...late.normalized_usage, output_tokens: 7 };
+    const callId = randomUUID();
+    for (const _ of ['reply lost', 'saved again'])
+      expect(
+        await persistExecutionSuccess(db, task, 'worker', late, deriveExecution, { callId }),
+      ).toBeNull();
+    const unsaved = new UnusableAnswer(late, { code: 'result_unsaved', retryable: false, callId });
+    await persistAnswerFailure(db, task, 'worker', unsaved, runtime, { called: true });
+    const costs = await db
+      .selectFrom('provider_attempts')
+      .select(['task_id', 'error_code', 'cost_microusd', 'usage'])
+      .where('audit_id', '=', t.auditId)
+      .where('usage', 'is not', null)
+      .execute();
+    expect(costs).toHaveLength(2);
+    expect(costs).toContainEqual({
+      task_id: t.tasks[1]!.id,
+      error_code: 'cancelled',
+      cost_microusd: '600',
+      usage: { provider_cost_microusd: 600 },
+    });
+    expect(costs).toContainEqual(
+      expect.objectContaining({
+        task_id: task.id,
+        error_code: 'result_discarded',
+        cost_microusd: '35',
+        usage: expect.objectContaining({ output_tokens: 7 }),
+      }),
+    );
     expect(
-      await persistExecutionSuccess(db, task, 'worker', answer(task), deriveExecution),
-    ).toBeNull();
+      await db
+        .selectFrom('raw_response_artifacts')
+        .select('id')
+        .where('audit_id', '=', t.auditId)
+        .execute(),
+    ).toEqual([]);
+    expect(
+      await db
+        .selectFrom('response_analyses')
+        .select('id')
+        .where('audit_id', '=', t.auditId)
+        .execute(),
+    ).toEqual([]);
     expect(
       (
         await db

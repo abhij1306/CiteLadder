@@ -42,7 +42,7 @@ export function VisibilityAds({
   return (
     <AnalysisRead
       query={query}
-      title="Couldn't load the ads"
+      subject="the ads"
       busyLabel="Updating ads"
       busy={query.isFetching && !query.isFetchingNextPage}
       ready={firstPage}

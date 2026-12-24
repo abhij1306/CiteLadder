@@ -12,9 +12,9 @@ import type { ExecutionContext } from '../execution-context.ts';
 import { persistExecutionSuccess, persistSurfaceFailure } from '../result-persistence.ts';
 import { commitSubmissionIntent } from '../submission-intent.ts';
 import { persistSurfaceExchange, releaseRefusedSubmission } from '../surface-persistence.ts';
-import type { PhaseDeps, SurfaceAdapter } from './adapter.ts';
-import { pauseRefused } from './dataforseo.ts';
+import type { DispatchState, PhaseDeps, SurfaceAdapter } from './adapter.ts';
 import { directRequest, failureFor, llmSurface } from './llm.ts';
+import { pauseRefused } from './refusals.ts';
 
 const cloro = providerPolicy.cloro;
 type Client = ReturnType<typeof createCloroClient>;
@@ -32,13 +32,18 @@ async function failTask(
   await persistSurfaceFailure(deps.db, failure.task, deps.owner, failure.error, deps.runtime, {
     exchange: failure.exchange,
     record: { kind: 'failure_artifact', outcome: failure.error.code },
-    context,
     at: deps.now(),
   });
 }
 
-async function submit(deps: PhaseDeps, context: ExecutionContext, client: Client) {
+async function submit(
+  deps: PhaseDeps,
+  { context, state }: { context: ExecutionContext; state: DispatchState },
+  client: Client,
+) {
+  state.handed = false;
   const intent = await commitSubmissionIntent(deps.db, context, deps.owner, deps.now());
+  state.handed = true;
   if (!intent) return;
   const task = intent.task;
   let taskId: string;
@@ -94,12 +99,10 @@ async function settle(deps: PhaseDeps, context: ExecutionContext, state: CloroTa
   }
   let answer;
   try {
-    const latencyMs = state.task.latencyMs;
-    if (latencyMs == null) throw new ProviderError('parse_error');
     answer = finished(
       parseCloro(state.response, directRequest(context), {
         taskId: state.task.id,
-        latencyMs,
+        latencyMs: state.task.latencyMs ?? null,
         creditsCharged: state.credits?.creditsCharged ?? null,
       }),
       state.response,
@@ -166,10 +169,10 @@ export const cloroAdapter: SurfaceAdapter = {
       { send: deps.send, signal },
     );
     if (context.task.provider_task_id) await poll(deps, context, client);
-    else await submit(deps, context, client);
+    else await submit(deps, { context, state }, client);
   },
   async fail(deps, failed) {
-    const { task, context, failure } = failed;
+    const { task, failure } = failed;
     const stored = await deps.db
       .selectFrom('audit_tasks')
       .select('provider_submission_ref')
@@ -182,7 +185,6 @@ export const cloroAdapter: SurfaceAdapter = {
     return persistSurfaceFailure(deps.db, task, deps.owner, error, deps.runtime, {
       exchange: 'none',
       record: { kind: 'failure_artifact', outcome: error.code },
-      context,
       at: deps.now(),
     });
   },

@@ -193,6 +193,14 @@ describe('bootstrapPrivateRoutes', () => {
     expect(await pending).toBe(`/onboarding?workspace=${WORKSPACE}`);
   });
 
+  it.each(['//other.example/', '//other.example/visibility?tab=1'])(
+    'keeps %s inside the app',
+    async (pathname) => {
+      stub({ projects: [PROJECT_SUMMARY] });
+      expect(await run(pathname)).toBe('/projects');
+    },
+  );
+
   it('puts the resolved project in the address instead of rewriting it a frame later', async () => {
     stub({ projects: [PROJECT_SUMMARY] });
     expect(await run('/projects')).toBe(`/projects?project=${PROJECT}`);
@@ -385,6 +393,7 @@ describe('bootstrapPrivateRoutes', () => {
         snapshot_id: null,
         quota: { used: 0, limit: 50 },
         root_errors: [],
+        last_result: null,
       };
       stub({ projects: [] });
       mswServer.use(

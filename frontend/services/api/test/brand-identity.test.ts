@@ -9,6 +9,7 @@ import type { observedCompetitorSchema } from '@citeladder/contracts/visibility'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 
+import { policy } from '../src/config.ts';
 import { persistObservedCompetitors } from '../src/analysis/observed-competitors.ts';
 import { scoringConfig } from '../src/analysis/scoring.ts';
 import { createApp } from '../src/app.ts';
@@ -239,6 +240,19 @@ describe('project themes', () => {
     ]);
     expect((await request(`/themes/${price.body.id}`, { method: 'DELETE' })).status).toBe(204);
     expect(await names()).toEqual([['Delivery speed', 'user']]);
+  });
+
+  it('refuses an added theme past the limit, also for concurrent requests', async () => {
+    const add = (name: string) => request('/themes', { method: 'POST', body: { name } });
+    const bound = policy.perception.project_themes.user_max;
+    policy.perception.project_themes.user_max = 2;
+    try {
+      const added = await Promise.all(['Price', 'Delivery', 'Support', 'Quality'].map(add));
+      expect(added.map((response) => response.status).sort()).toEqual([201, 201, 409, 409]);
+      expect(await names()).toHaveLength(2);
+    } finally {
+      policy.perception.project_themes.user_max = bound;
+    }
   });
 
   it("never renames or deletes another workspace's theme through the caller's own project", async () => {

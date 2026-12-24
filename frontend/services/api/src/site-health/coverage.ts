@@ -1,10 +1,11 @@
 import { sql } from 'kysely';
 import { policy } from '../config.ts';
-import type { Database } from '../db/database.ts';
+import { readWithoutRowLoops, type Database } from '../db/database.ts';
 import { record } from '../db/json.ts';
 import { compareText } from '../text-order.ts';
 import type { Crawl } from './site-task.ts';
 import { failedAs } from './task-outcome.ts';
+import { withFoundByKind } from './url-list.ts';
 import { kindPriority } from './url-admission.ts';
 
 export type CoverageSignals = {
@@ -23,8 +24,15 @@ export type CoverageSignals = {
     limitReached: boolean;
     unreadDocuments: number;
     tracked: number;
+    documents: number;
   } | null;
-  map?: { failed: boolean; partial: boolean; discovered: number; tracked: number } | null;
+  map?: {
+    failed: boolean;
+    partial: boolean;
+    discovered: number;
+    tracked: number;
+    documents: number;
+  } | null;
 };
 export type ValueKindCoverage = { kind: string; found: number; analyzed: number };
 
@@ -37,13 +45,13 @@ function partialReasons({ sitemap, map, cancelled }: CoverageSignals) {
   if (sitemap) {
     add('sitemap_limit_reached', sitemap.limitReached);
     add('sitemap_documents_unread', sitemap.unreadDocuments > 0);
-    add('tracked_pages_below_site', sitemap.tracked < sitemap.discovered);
+    add('tracked_pages_below_site', sitemap.tracked + sitemap.documents < sitemap.discovered);
     add('discovery_bounded_or_stopped', cancelled);
   }
   if (map) {
     add('url_map_failed', map.failed);
     add('url_map_partial', map.partial);
-    add('tracked_pages_below_site', map.tracked < map.discovered);
+    add('tracked_pages_below_site', map.tracked + map.documents < map.discovered);
     add('discovery_bounded_or_stopped', cancelled);
   }
   return [...reasons];
@@ -89,8 +97,8 @@ function allowance(value: unknown) {
 
 const EXPECTED_KINDS: readonly string[] = policy.site_health.crawl.coverage_expected_value_kinds;
 
-export async function valueKindCoverage(db: Database, crawl: Crawl): Promise<ValueKindCoverage[]> {
-  const rows = await db
+function observedByKind(db: Database, crawl: Crawl) {
+  return db
     .selectFrom('site_url_observations as o')
     .leftJoin('site_page_analyses as a', (join) =>
       join
@@ -108,10 +116,20 @@ export async function valueKindCoverage(db: Database, crawl: Crawl): Promise<Val
     .where('o.crawl_id', '=', crawl.id)
     .groupBy('o.value_kind')
     .execute();
+}
+
+export async function valueKindCoverage(db: Database, crawl: Crawl): Promise<ValueKindCoverage[]> {
+  const rows = await readWithoutRowLoops(db, (trx) => observedByKind(trx, crawl));
   if (!rows.length) return [];
-  const seen = new Set(rows.map((row) => row.kind));
+  const found = withFoundByKind(crawl, new Map(rows.map((row) => [row.kind, row.found])));
+  const analyzed = new Map(rows.map((row) => [row.kind, row.analyzed]));
+  const seen = new Set(found.keys());
   return [
-    ...rows,
+    ...[...found].map(([kind, count]) => ({
+      kind,
+      found: count,
+      analyzed: analyzed.get(kind) ?? 0,
+    })),
     ...EXPECTED_KINDS.filter((kind) => !seen.has(kind)).map((kind) => ({
       kind,
       found: 0,
@@ -133,6 +151,14 @@ export async function inventoryComplete(db: Database, crawl: Crawl) {
   return assessCoverage(await coverageSignals(db, crawl)).state === 'complete';
 }
 
+const analyzedUrls = (crawl: Crawl) => sql`(select t.site_url_id from site_crawl_tasks t
+  where t.workspace_id = ${crawl.workspace_id} and t.crawl_id = ${crawl.id}
+    and t.task_kind = 'analyze')`;
+
+const listedDocuments = (crawl: Crawl) => sql`(select u.id from site_urls u
+  where u.workspace_id = ${crawl.workspace_id} and u.project_id = ${crawl.project_id}
+    and u.corpus_disposition = 'inventory_only')`;
+
 async function sitemapCoverage(db: Database, crawl: Crawl) {
   if (crawl.sample_mode) return null;
   const sitemap = record(record(crawl.site_facts).sitemap);
@@ -140,10 +166,10 @@ async function sitemapCoverage(db: Database, crawl: Crawl) {
     .selectFrom('site_sitemap_entries as e')
     .select([
       sql<number>`count(*)::int`.as('listed'),
-      sql<number>`count(*) filter (where exists (
-        select 1 from site_crawl_tasks t
-        where t.workspace_id = e.workspace_id and t.crawl_id = e.crawl_id
-          and t.site_url_id = e.site_url_id and t.task_kind = 'analyze'))::int`.as('tracked'),
+      sql<number>`count(*) filter (
+        where e.site_url_id in ${analyzedUrls(crawl)})::int`.as('tracked'),
+      sql<number>`count(*) filter (
+        where e.site_url_id in ${listedDocuments(crawl)})::int`.as('documents'),
     ])
     .where('e.workspace_id', '=', crawl.workspace_id)
     .where('e.project_id', '=', crawl.project_id)
@@ -157,10 +183,11 @@ async function sitemapCoverage(db: Database, crawl: Crawl) {
     limitReached: sitemap.limit_reached === true,
     unreadDocuments,
     tracked: members.tracked,
+    documents: members.documents,
   };
 }
 
-function mapCoverage(crawl: Crawl, tracked: number) {
+function mapCoverage(crawl: Crawl, listed: { tracked: number; documents: number }) {
   if (crawl.sample_mode) return null;
   const map = record(record(crawl.site_facts).url_map);
   if (map.state !== 'mapped' && map.state !== 'failed') return null;
@@ -168,7 +195,7 @@ function mapCoverage(crawl: Crawl, tracked: number) {
     failed: map.state === 'failed',
     partial: map.partial === true,
     discovered: Number(map.url_count) || 0,
-    tracked,
+    ...listed,
   };
 }
 
@@ -177,10 +204,10 @@ async function coverageSignals(db: Database, crawl: Crawl): Promise<CoverageSign
     .selectFrom('site_url_observations as o')
     .select([
       sql<number>`count(*)::int`.as('count'),
-      sql<number>`count(*) filter (where o.source_kind = 'map' and exists (
-        select 1 from site_crawl_tasks t
-        where t.workspace_id = o.workspace_id and t.crawl_id = o.crawl_id
-          and t.site_url_id = o.site_url_id and t.task_kind = 'analyze'))::int`.as('mapTracked'),
+      sql<number>`count(*) filter (where o.source_kind = 'map'
+        and o.site_url_id in ${analyzedUrls(crawl)})::int`.as('mapTracked'),
+      sql<number>`count(*) filter (where o.source_kind = 'map'
+        and o.site_url_id in ${listedDocuments(crawl)})::int`.as('mapDocuments'),
     ])
     .where('o.workspace_id', '=', crawl.workspace_id)
     .where('o.project_id', '=', crawl.project_id)
@@ -189,7 +216,10 @@ async function coverageSignals(db: Database, crawl: Crawl): Promise<CoverageSign
   const config = record(crawl.configuration);
   return {
     sitemap: await sitemapCoverage(db, crawl),
-    map: mapCoverage(crawl, observations.mapTracked),
+    map: mapCoverage(crawl, {
+      tracked: observations.mapTracked,
+      documents: observations.mapDocuments,
+    }),
     cancelled: crawl.status === 'cancelled',
     discoveryStatus: crawl.discovery_status,
     requestedPageLimit: Number(crawl.discovery_requested_count || config.requested_page_limit || 0),

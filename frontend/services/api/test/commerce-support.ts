@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { z } from 'zod';
+
 import type { Database } from '../src/db/database.ts';
 import { policy } from '../src/config.ts';
 import type { CatalogFormat } from '../src/commerce/catalog-sources.ts';
-import { applyImport, stageImport } from '../src/commerce/import.ts';
+import { freezeCommerce } from '../src/commerce/audit-context.ts';
+import { freezeCatalog } from '../src/commerce/catalog-freeze.ts';
+import { withFrozenProducts } from '../src/commerce/frozen-products.ts';
+import { applyImport, readImport, stageImport } from '../src/commerce/import.ts';
 import type { CommerceScope } from '../src/commerce/reads.ts';
 import { SiteFixtures, storedFacts, type SiteSeed } from './site-health-fixtures.ts';
 import type { Tenant } from './visibility-fixtures.ts';
@@ -183,6 +189,47 @@ async function commercePrompt(
   return { promptId, candidateId };
 }
 
+export const freezeRevision = (db: Database, scope: CommerceScope) =>
+  db.transaction().execute(async (trx) => {
+    const revision = await freezeCatalog(trx, scope);
+    if (revision === 'too_large') throw new Error('The catalog of this test is too large');
+    return revision;
+  });
+
+const frozenCommerce = z.object({
+  prompt_target_ids: z.array(z.string()),
+  targets: z.array(
+    z.looseObject({
+      kind: z.string(),
+      id: z.string(),
+      products: z.array(z.looseObject({ id: z.string(), name: z.string() })),
+      approved_competitors: z.array(z.looseObject({ id: z.string() })),
+    }),
+  ),
+});
+
+export async function wholeMeasurement(
+  db: Database,
+  scope: CommerceScope,
+  measurement: string | null,
+) {
+  const { targets, ...facts } = z
+    .looseObject({ targets: z.array(z.unknown()) })
+    .parse(JSON.parse(measurement ?? 'null'));
+  const whole = await Promise.all(targets.map((row) => withFrozenProducts(db, scope, row)));
+  return frozenCommerce.parse({ ...facts, targets: whole });
+}
+
+export async function freezeCommerceContext(
+  db: Database,
+  { workspaceId, projectId }: CommerceScope,
+  promptIds: string[],
+) {
+  const scope = { workspaceId, projectId };
+  const { measurement } = await freezeCommerce(db, scope, { measured: true, promptIds });
+  return wholeMeasurement(db, scope, measurement);
+}
+
 export async function importCatalog(
   db: Database,
   scope: CommerceScope,
@@ -190,8 +237,15 @@ export async function importCatalog(
   format: CatalogFormat = 'csv',
 ) {
   const staged = await stageImport(db, scope, { format, content, label: 'catalog.csv' });
-  return applyImport(db, scope, staged.import_id, []);
+  return applyStaged(db, scope, staged.import_id);
 }
+
+export const applyStaged = async (
+  db: Database,
+  scope: CommerceScope,
+  importId: string,
+  excluded: readonly string[] = [],
+) => applyImport(db, scope, await readImport(db, scope, importId), excluded);
 
 export async function commerceFixture<T>(phase: string, ...args: string[]): Promise<T> {
   const db = testDatabase();
@@ -208,4 +262,35 @@ export async function commerceFixture<T>(phase: string, ...args: string[]): Prom
   } finally {
     await db.destroy();
   }
+}
+
+export const scopeOf = ({ workspaceId, projectId }: CommerceScope) => ({ workspaceId, projectId });
+
+export const catalogFile = (name: string) =>
+  readFileSync(new URL(`./fixtures/catalog-sources/${name}`, import.meta.url), 'utf8');
+
+export function storedCatalog(db: Database) {
+  async function categoryTree(t: Tenant) {
+    const rows = await db
+      .selectFrom('commerce_categories as c')
+      .leftJoin('commerce_categories as p', 'p.id', 'c.parent_category_id')
+      .select(['c.name', 'p.name as parent'])
+      .where('c.workspace_id', '=', t.workspaceId)
+      .where('c.project_id', '=', t.projectId)
+      .orderBy('c.name')
+      .execute();
+    return rows.map((row) => [row.name, row.parent]);
+  }
+
+  async function products(t: Tenant) {
+    return db
+      .selectFrom('commerce_products')
+      .select(['id', 'name', 'canonical_url', 'price', 'price_max', 'image_url'])
+      .where('workspace_id', '=', t.workspaceId)
+      .where('project_id', '=', t.projectId)
+      .orderBy('name')
+      .execute();
+  }
+
+  return { categoryTree, products };
 }

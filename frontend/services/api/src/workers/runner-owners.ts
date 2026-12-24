@@ -26,6 +26,7 @@ import { AnalyticsWorker } from './analytics-worker.ts';
 import {
   ANALYTICS_COMPUTE_KINDS,
   ANALYTICS_KIND_NAMES,
+  ANALYTICS_ONE_PER_RUNNER_KINDS,
   ANALYTICS_WEB_FETCH_KINDS,
 } from './analytics-kinds.ts';
 import { DiscoveryWorker } from './discovery-worker.ts';
@@ -60,7 +61,7 @@ async function untilAdmissionEnds<T>(
 
 export type RunnerOwnerOptions = { signal?: AbortSignal; leaseDb?: Database };
 
-export async function runnerOwners(
+export function runnerOwners(
   db: Database,
   config: ServiceConfig,
   options: RunnerOwnerOptions = {},
@@ -88,8 +89,9 @@ export async function runnerOwners(
   const compute = analytics(
     ANALYTICS_COMPUTE_KINDS,
     'exclude',
-    Math.min(analyticsSettings.concurrency, slots),
+    Math.min(analyticsSettings.concurrency, Math.max(1, slots - 1)),
   );
+  const projecting = analytics(ANALYTICS_ONE_PER_RUNNER_KINDS, 'exclude');
   const fetching = analytics(ANALYTICS_WEB_FETCH_KINDS, 'exclude');
   const analyticsSuspects = analytics(ANALYTICS_KIND_NAMES, 'only');
   const discovery = new DiscoveryWorker(db, { env });
@@ -133,7 +135,17 @@ export async function runnerOwners(
         run: (canAdmit) => siteSuspects.runOnce(1, canAdmit),
         nextDue: () => siteSuspects.nextDue(),
       },
-      { name: 'analytics', run: () => compute.runOnce(), nextDue: () => compute.nextDue() },
+      {
+        name: 'analytics',
+        refills: true,
+        run: (canClaim) => compute.drain(canClaim),
+        nextDue: () => compute.nextDue(),
+      },
+      {
+        name: 'analytics-projections',
+        run: () => projecting.runOnce(),
+        nextDue: () => projecting.nextDue(),
+      },
       {
         name: 'analytics-fetch',
         group: crawler,
@@ -252,4 +264,4 @@ export async function runnerOwners(
   };
 }
 
-export type RunnerOwners = Awaited<ReturnType<typeof runnerOwners>>;
+export type RunnerOwners = ReturnType<typeof runnerOwners>;

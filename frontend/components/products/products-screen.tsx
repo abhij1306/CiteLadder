@@ -8,6 +8,7 @@ import { ExportAction } from '@/components/ui/export-action';
 import { Icon } from '@/components/ui/icon';
 import { Menu, MenuCheckboxItem, MenuContent, MenuLabel, MenuTrigger } from '@/components/ui/menu';
 import { SearchField } from '@/components/ui/search-field';
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
 import { TabPanel, TabRow, TabsRoot } from '@/components/ui/tabs';
@@ -259,7 +260,8 @@ function ProductsContent({
           ) : (
             <>
               {header.notices}
-              {buyerPrompts.isError ? (
+              <StaleNotice read={buyerPrompts} subject="shopping prompts" />
+              {isUnread(buyerPrompts) ? (
                 <Notice
                   kind="read"
                   {...readErrorProps(buyerPrompts)}

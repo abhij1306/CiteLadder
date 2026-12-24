@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { recordStatements } from './statement-log.ts';
 import { SiteFixtures, type SiteSeed } from './site-health-fixtures.ts';
 import { TEST_SESSION_COOKIE, testConfig, testDatabase, sessionToken } from './support.ts';
 import { createApp } from '../src/app.ts';
@@ -334,8 +335,6 @@ describe('A3 persisted Pages join', () => {
       seed,
     )(`ai-traffic/pages?start_date=${day}&end_date=${day}`);
     expect(appRequest.response.status).toBe(200);
-    const { createApp } = await import('../src/app.ts');
-    const { testConfig, sessionToken } = await import('./support.ts');
     const config = testConfig();
     const response = await createApp(config, db).request(
       `/api/v1/projects/${seed.projectId}/ai-traffic/pages/export?start_date=${day}&end_date=${day}&folder=/guide`,
@@ -414,8 +413,9 @@ describe('A3 persisted Pages join', () => {
       ),
     ].join('\r\n');
     const config = testConfig();
+    const { recording, statements } = recordStatements(db);
     const exportCsv = async () =>
-      createApp(config, db).request(
+      createApp(config, recording).request(
         `/api/v1/projects/${seed.projectId}/ai-traffic/pages/export?start_date=${day}&end_date=${day}`,
         {
           headers: {
@@ -430,6 +430,7 @@ describe('A3 persisted Pages join', () => {
       const response = await exportCsv();
       expect(response.status).toBe(200);
       expect(await response.text()).toBe(expected + '\r\n');
+      expect(statements.filter(({ sql }) => sql.includes('joined as (select'))).toHaveLength(1);
       crawlLogs.max_export_rows = paged.length - 1;
       expect((await exportCsv()).status).toBe(422);
     } finally {

@@ -36,6 +36,7 @@ import {
   prefetchRoute,
   type ProjectScope,
 } from '@/lib/navigation/route-prefetch';
+import { isAppRoute } from '@/lib/navigation/app-route';
 import { isWorkspaceOnlyRoute } from '@/lib/navigation/app-routes';
 import {
   readStoredActiveProjectId,
@@ -258,9 +259,15 @@ function resolveSelection(scope: Scope, listed: ProjectSummary[]) {
   return { activeProjectId, status };
 }
 
+function appAddress(request: Request): URL {
+  const url = new URL(request.url);
+  if (!isAppRoute(url.pathname)) throw redirect('/projects');
+  return url;
+}
+
 export async function bootstrapPrivateRoutes({ request }: { request: Request }) {
   const client = getAppQueryClient();
-  const url = new URL(request.url);
+  const url = appAddress(request);
 
   // `me` and the membership list are independent — the tree's own providers
   // already issue them in parallel, and the loader pays for every round trip

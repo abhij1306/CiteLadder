@@ -16,6 +16,7 @@ import {
   stamped,
   text,
 } from './payload.ts';
+import { isGoogleRedirect, redirectDomain } from '../analysis/domains.ts';
 import { casefold } from '../casefold.ts';
 import { onlyOf } from '../lists.ts';
 
@@ -180,6 +181,8 @@ function resolveOverviewTask(
     return { early: emptyOverview(s.outcome_parser_error, task.raw) };
   return { task, status, page };
 }
+const surfaceDomain = (link: { url: string; domain: string }) =>
+  isGoogleRedirect(link.url) ? redirectDomain(link.domain) : domain(link.domain || link.url);
 function overviewContent(walked: [number, OverviewElement][]) {
   const seenText = new Set<string>(),
     parts: string[] = [];
@@ -195,7 +198,7 @@ function overviewContent(walked: [number, OverviewElement][]) {
       if (link.url && !links.has(link.url))
         links.set(link.url, {
           url: link.url,
-          domain: domain(link.domain || link.url),
+          domain: surfaceDomain(link),
           title: link.title,
           element_index: index,
         });
@@ -207,7 +210,7 @@ function overviewReferences(block: OverviewBlock, walked: [number, OverviewEleme
   const references = new Map<string, SurfaceReference>();
   const owners = [block, ...walked.flatMap(([, element]) => withComponents(element))];
   for (const ref of owners.flatMap((owner) => owner.references)) {
-    const host = domain(ref.domain || ref.url);
+    const host = surfaceDomain(ref);
     if (ref.url && !references.has(ref.url))
       references.set(ref.url, {
         url: ref.url,

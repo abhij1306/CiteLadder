@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
+import { interactiveExecution } from '../src/config/execution.ts';
 import { IntegrationClient } from '../src/integrations/client.ts';
 import { integrationPolicy } from '../src/integrations/config.ts';
 
@@ -109,6 +110,9 @@ describe('Bing property discovery', () => {
     ['bing', { d: {} }],
     ['ga4', { accountSummaries: [], nextPageToken: 23 }],
     ['merchant_center', { accounts: [{ accountName: 'No id' }] }],
+    ['gsc', { siteEntry: [{ site: 'https://example.test/' }] }],
+    ['bing', { d: [{ SiteUrl: 'https://example.test/' }] }],
+    ['ga4', { accountSummaries: [{ propertySummaries: [{ name: 'properties/1' }] }] }],
   ] as const)('classifies a malformed %s discovery response', async (provider, payload) => {
     const client = new IntegrationClient(
       {},
@@ -120,6 +124,76 @@ describe('Bing property discovery', () => {
     await expect(client.properties(provider, 'recorded-token')).rejects.toMatchObject({
       code: 'provider_api_error',
     });
+  });
+  it('ends a property list that never finishes within one bound, across its pages', async () => {
+    const { propertyListSeconds } = interactiveExecution;
+    interactiveExecution.propertyListSeconds = 0.05;
+    let pages = 0;
+    const client = new IntegrationClient(
+      {},
+      {
+        fetch: async (_url, init) => {
+          pages += 1;
+          if (pages < 3)
+            return Response.json({ accountSummaries: [], nextPageToken: `page-${pages}` });
+          return new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          });
+        },
+        sleep: async () => {},
+      },
+    );
+    try {
+      await expect(client.properties('ga4', 'recorded-token')).rejects.toMatchObject({
+        code: 'provider_api_error',
+        retryable: true,
+      });
+    } finally {
+      interactiveExecution.propertyListSeconds = propertyListSeconds;
+    }
+    expect(pages).toBe(3);
+  });
+  const cutOff = () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"siteEntry":['));
+          controller.error(new TypeError('terminated'));
+        },
+      }),
+    );
+  const refusal = (reason: string) =>
+    Response.json({ error: { code: 403, errors: [{ reason }] } }, { status: 403 });
+  it.each([
+    ['a reply cut off part way', cutOff, 'provider_api_error', true],
+    ['a reply that is not JSON', () => new Response('<html>'), 'provider_api_error', true],
+    ['a reply of the wrong shape', () => Response.json([]), 'provider_api_error', false],
+    ['HTTP 520', () => new Response('', { status: 520 }), 'provider_api_error', true],
+    ['a spent quota', () => refusal('quotaExceeded'), 'rate_limited', true],
+    ['a refused property', () => refusal('forbidden'), 'property_not_accessible', false],
+  ] as const)('classifies %s', async (_, reply, code, retryable) => {
+    const client = new IntegrationClient({}, { fetch: async () => reply(), sleep: async () => {} });
+    await expect(client.properties('gsc', 'recorded-token')).rejects.toMatchObject({
+      code,
+      retryable,
+    });
+  });
+  it.each([
+    ['invalid_token', 'resolves'],
+    ['invalid_request', 'rejects'],
+  ])('treats a revocation refused as %s as one that %s', async (error, outcome) => {
+    const client = new IntegrationClient(
+      {},
+      {
+        fetch: async () => new Response(JSON.stringify({ error }), { status: 400 }),
+        sleep: async () => {},
+      },
+    );
+    const settled = await client.revoke('google_oauth', 'recorded-token').then(
+      () => 'resolves',
+      () => 'rejects',
+    );
+    expect(settled).toBe(outcome);
   });
   it('accepts the recorded GetUserSites Site response without a synthetic verification flag', async () => {
     const recorded = await readFile(
@@ -151,3 +225,23 @@ describe('Bing property discovery', () => {
     ]);
   });
 });
+
+it.each([
+  ['gsc', 'gsc_query_daily', { rows: [], error: { code: 500 } }],
+  ['ga4', 'ga4_channel_daily', { rows: [], error: { code: 500 } }],
+  ['bing', 'bing_query_daily', { d: [], error: { code: 500 } }],
+] as const)(
+  'reads a %s error beside an empty list as an error',
+  async (provider, dataset, reply) => {
+    const template = Object.values(integrationPolicy.datasets).find(
+      (item) => item.dataset === dataset,
+    )!;
+    const page = (body: unknown) =>
+      new IntegrationClient(
+        {},
+        { fetch: async () => Response.json(body), sleep: async () => {} },
+      ).page(provider, 'recorded-token', 'property', template, '2026-01-01', '2026-01-02', 0);
+    await expect(page(reply)).rejects.toMatchObject({ code: 'provider_api_error' });
+    expect(await page({ ...reply, error: undefined })).toMatchObject({ rawRowCount: 0 });
+  },
+);

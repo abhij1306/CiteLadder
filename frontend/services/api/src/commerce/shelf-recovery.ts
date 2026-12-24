@@ -1,3 +1,4 @@
+import { AUDIT_ROW } from '../audits/audit-row.ts';
 import type { Database } from '../db/database.ts';
 import { record } from '../db/json.ts';
 import { policy } from '../config.ts';
@@ -15,7 +16,7 @@ export async function prepareSavedShelf(
   const prepared = new Map<string, DeriveExecution>();
   const audit = await db
     .selectFrom('audits')
-    .selectAll()
+    .select(AUDIT_ROW)
     .where('workspace_id', '=', workspaceId)
     .where('id', '=', auditId)
     .executeTakeFirst();

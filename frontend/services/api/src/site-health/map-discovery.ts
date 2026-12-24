@@ -1,4 +1,5 @@
 import { policy } from '../config.ts';
+import { forEachYielding } from '../event-loop.ts';
 import { failureFacts, getLogger } from '../logging.ts';
 import { candidate, crawlScope } from './frontier.ts';
 import type { ListedUrl } from './sitemap-walk.ts';
@@ -19,13 +20,16 @@ export type UrlMapFacts =
     }
   | { state: 'failed'; provider: string; provider_version: string; error: string };
 
-function mappedUrls(urls: readonly string[], crawl: Crawl, known: ReadonlySet<string>) {
+async function mappedUrls(
+  urls: readonly string[],
+  { crawl, known, signal }: { crawl: Crawl; known: ReadonlySet<string>; signal: AbortSignal },
+) {
   const scope = crawlScope(crawl);
   const found = new Map<string, ListedUrl>();
-  for (const url of urls) {
+  const admit = (url: string) => {
     const admission = classifyUrlAdmission(url, scope);
-    if (!admission.accepted || !admission.url) continue;
-    if (known.has(admission.hash) || found.has(admission.hash)) continue;
+    if (!admission.accepted || !admission.url) return;
+    if (known.has(admission.hash) || found.has(admission.hash)) return;
     found.set(admission.hash, {
       item: candidate(admission, {
         url: admission.url,
@@ -35,7 +39,8 @@ function mappedUrls(urls: readonly string[], crawl: Crawl, known: ReadonlySet<st
       lastmod: null,
       declaredKind: null,
     });
-  }
+  };
+  await forEachYielding(urls, admit, signal);
   return [...found.values()].toSorted((a, b) => trackedOrder(a.item, b.item));
 }
 
@@ -53,7 +58,11 @@ export async function mapListing(
       limit: site.limit,
       signal: ctx.signal,
     });
-    const listed = mappedUrls(map.urls, crawl, site.known ?? new Set());
+    const listed = await mappedUrls(map.urls, {
+      crawl,
+      known: site.known ?? new Set(),
+      signal: ctx.signal,
+    });
     return {
       listed,
       facts: {

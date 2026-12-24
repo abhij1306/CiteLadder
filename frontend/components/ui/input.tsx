@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import { textRoleClass } from '@/components/ui/text-role';
 
 export const FIELD_EDGE =
-  'bg-panel border border-transparent site:bg-well app:shadow-[var(--shadow-field,0_0_transparent)] app:not-disabled:hover:overlay-hover';
+  'bg-panel border border-transparent site:border-control-line app:shadow-[var(--shadow-field,0_0_transparent)] app:not-disabled:hover:overlay-hover';
 
 export const FIELD_TYPE = cn(textRoleClass('plain'), 'pointer-coarse:text-body-lg');
 
@@ -22,7 +22,7 @@ const ADORNMENT = cn(
 
 export const FIELD_BOX = `${FIELD_EDGE} ${FIELD_TYPE} ${FIELD_SHAPE}`;
 
-export const TRIGGER_FACE = 'face border border-transparent';
+const TRIGGER_FACE = 'face border border-transparent';
 
 export const TRIGGER_BOX = `${TRIGGER_FACE} ${textRoleClass('plain')} ${CONTROL_FRAME} px-control-x`;
 

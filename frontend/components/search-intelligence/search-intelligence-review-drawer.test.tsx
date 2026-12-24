@@ -60,16 +60,25 @@ const reviewedRun: SearchIntelligenceRun = {
   cancelled_at: null,
   completed_at: null,
   frozen_scope: {},
-  call_plan: [
+  call_plan: [],
+  planned_datasets: [
     {
-      request_key: 'ranking:1',
+      dataset_key: '0:ranking',
       dataset_kind: 'ranking_keywords',
-      estimated_cost_usd: '0.132',
+      target_origin: 'https://www.example.com',
+      comparison_origin: '',
+      requested_rows: 1001,
+      requests: 2,
+      estimated_cost_usd: '0.132000',
     },
     {
-      request_key: 'ranking:2',
-      dataset_kind: 'ranking_keywords',
-      estimated_cost_usd: '0.01212',
+      dataset_key: '1:footprint',
+      dataset_kind: 'footprint',
+      target_origin: 'https://www.example.com',
+      comparison_origin: '',
+      requested_rows: 1,
+      requests: 1,
+      estimated_cost_usd: '0.012120',
     },
   ],
   reused_datasets: [],
@@ -319,8 +328,30 @@ describe('SearchIntelligenceReviewDrawer', () => {
     expect(review).toHaveBeenCalledTimes(1);
     expect(confirm).not.toHaveBeenCalled();
     expect(await screen.findByText('$0.1442')).toBeInTheDocument();
+    expect(screen.getByText(/· www\.example\.com · 2 requests$/)).toBeInTheDocument();
+    expect(screen.getByText('$0.1320')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Confirm $0.1442 analysis' }));
     expect(confirm).toHaveBeenCalledWith(RUN_ID);
+  });
+
+  it('says that the requests are unknown when the API does not send them', async () => {
+    const { planned_datasets: _unsent, ...older } = reviewedRun;
+    render(
+      <SearchIntelligenceReviewDrawer
+        open
+        action="analysis"
+        readiness={readiness}
+        onOpenChange={vi.fn()}
+        onReview={vi.fn().mockResolvedValue(older)}
+        onConfirm={vi.fn()}
+        busy={false}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /^Review/u }));
+    expect(
+      await screen.findByText('What each request covers and costs: unknown'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Requests' })).toBeNull();
   });
 });

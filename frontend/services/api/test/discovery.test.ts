@@ -5,10 +5,12 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../src/app.ts';
 import { completeDiscovery, createDiscovery, discoveryRow } from '../src/projects/discovery.ts';
+import { readProject } from '../src/projects/service.ts';
 import { discoveryComplete, discoveryCreate } from '../src/projects/discovery-inputs.ts';
 import { FetchError, type WebsiteFetcher } from '../src/safe-fetch.ts';
 import { DISCOVERY_LANE, TaskQueue } from '../src/queue/task-queue.ts';
 import { recoverDiscoveryLeases } from '../src/queue/recovery.ts';
+import { withTaskCalls } from '../src/queue/task-calls.ts';
 import { DiscoveryWorker } from '../src/workers/discovery-worker.ts';
 import {
   TEST_SESSION_COOKIE,
@@ -16,6 +18,8 @@ import {
   sessionToken,
   testConfig,
   testDatabase,
+  databaseFault,
+  holdClock,
 } from './support.ts';
 import { gatewayCalls } from '../src/models/gateway.ts';
 import { ModelError } from '../src/models/http.ts';
@@ -83,7 +87,10 @@ describe('durable onboarding', () => {
         provider: '',
         model: '',
         method: 'recorded-test',
-        extracted_fields: JSON.stringify({ themes: ['Price', 'Delivery speed'] }),
+        extracted_fields: JSON.stringify({
+          themes: ['Price', 'Delivery speed'],
+          brand_names: ['The Acme'],
+        }),
         field_confidence: '{}',
         warnings: '[]',
         created_at: new Date(),
@@ -159,7 +166,7 @@ describe('durable onboarding', () => {
       .selectAll()
       .where('discovery_id', '=', selected.id)
       .executeTakeFirstOrThrow();
-    expect(task).toMatchObject({ status: 'retry_wait', attempt_count: 1, lease_owner: null });
+    expect(task).toMatchObject({ status: 'retry_wait', attempt_count: 0, lease_owner: null });
     expect(await worker.claim('too-early', target)).toBeNull();
     await db
       .updateTable('brand_discovery_tasks')
@@ -214,6 +221,7 @@ describe('durable onboarding', () => {
   });
 
   it('bounds active and daily discoveries per workspace while replays stay free', async () => {
+    holdClock();
     const [t, other] = [await tenant(), await tenant()];
     vi.stubEnv('ABUSE_ACTIVE_BRAND_DISCOVERIES_PER_WORKSPACE', '2');
     vi.stubEnv('ABUSE_BRAND_DISCOVERIES_PER_WORKSPACE_DAILY', '3');
@@ -496,6 +504,9 @@ describe('durable onboarding', () => {
       { name: 'Price', source: 'research', workspace_id: t.workspaceId },
       { name: 'Delivery speed', source: 'research', workspace_id: t.workspaceId },
     ]);
+    expect(
+      (await readProject(db, { workspaceId: t.workspaceId, projectId })).brand.aliases,
+    ).toEqual(['The Acme']);
     await expect(
       completeDiscovery(db, t.workspaceId, t.userId, row.id, completion, 'different'),
     ).rejects.toMatchObject({ status: 409 });
@@ -711,11 +722,20 @@ describe('durable onboarding', () => {
       .set({ available_at: new Date(), max_attempts: 2 })
       .where('id', '=', task.id)
       .execute();
-    const final = (await worker.claim('final-worker', {
-      workspaceId: t.workspaceId,
-      discoveryId: row.id,
-    }))!;
-    await worker.finish(final, 'final-worker', null, new Error('another secret failure'));
+    const target = { workspaceId: t.workspaceId, discoveryId: row.id };
+    const held = (await worker.claim('interrupted', target))!;
+    await withTaskCalls(task.id, () =>
+      worker.finish(held, 'interrupted', null, databaseFault('57P01')),
+    );
+    expect((await discoveryRow(db, t.workspaceId, row.id)).status).not.toBe('failed');
+    await db
+      .updateTable('brand_discovery_tasks')
+      .set({ available_at: new Date() })
+      .where('id', '=', task.id)
+      .execute();
+    const final = (await worker.claim('final-worker', target))!;
+    const refused = Object.assign(new Error('another secret failure'), { code: 'ECONNREFUSED' });
+    await worker.finish(final, 'final-worker', null, refused);
     const failed = await discoveryRow(db, t.workspaceId, row.id);
     expect(failed.status).toBe('failed');
     expect(JSON.stringify([failed, retry])).not.toMatch(/secret/);

@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { type ReactNode, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
@@ -64,7 +65,7 @@ const GROUP_NOUNS: Record<(typeof GROUP_OPTIONS)[number]['value'], string> = {
 };
 
 const GROUP_OPTIONS = [
-  { value: 'none', label: 'None' },
+  { value: 'none', label: 'Not grouped' },
   { value: 'prompt', label: 'Prompt' },
   { value: 'topic', label: 'Topic' },
 ] as const;
@@ -166,7 +167,7 @@ export function FanoutEvidence({
         shape={{ kind: 'table', columns: COLUMNS.length }}
       />
     );
-  if (query.isError)
+  if (isUnread(query))
     return (
       <StateBlock
         kind="error"
@@ -180,46 +181,50 @@ export function FanoutEvidence({
   }
 
   return (
-    <DataTable
-      label={TITLE}
-      busy={{ active: query.isFetching || queries.read.isFetching, label: 'Updating evidence' }}
-      toolbar={{
-        view: (
-          <SegmentedControl
-            ariaLabel="Query fan-outs view"
-            value={view}
-            onChange={setView}
-            options={FANOUT_VIEWS}
-          />
-        ),
-        search: (
-          <SearchField
-            value={search ?? ''}
-            onValueChange={(value) => setSearch(value || null)}
-            placeholder="Search query fan-outs…"
-            aria-label="Filter query fan-outs by text"
-            maxLength={SEARCH_MAX_LENGTH}
-          />
-        ),
-        status: <SearchScopeNote search={needle} matched={matched} />,
-      }}
-      columns={COLUMNS}
-      {...tableState({ view, rows: visible.length, needle, matched, queries })}
-      pager={tablePager({
-        view,
-        unit,
-        from,
-        to,
-        grouping,
-        page,
-        pageCount,
-        setPage,
-        pageSizeControl,
-      })}
-      footer={query.data?.truncated ? `Newest ${limit} shown` : null}
-    >
-      <FanoutRows view={view} groups={paged} queries={queries} />
-    </DataTable>
+    <>
+      <StaleNotice read={query} subject="query fan-outs" />
+      {view === 'top' ? <StaleNotice read={queries.read} subject="the fan-out shares" /> : null}
+      <DataTable
+        label={TITLE}
+        busy={{ active: query.isFetching || queries.read.isFetching, label: 'Updating evidence' }}
+        toolbar={{
+          view: (
+            <SegmentedControl
+              ariaLabel="Query fan-outs view"
+              value={view}
+              onChange={setView}
+              options={FANOUT_VIEWS}
+            />
+          ),
+          search: (
+            <SearchField
+              value={search ?? ''}
+              onValueChange={(value) => setSearch(value || null)}
+              placeholder="Search query fan-outs…"
+              aria-label="Filter query fan-outs by text"
+              maxLength={SEARCH_MAX_LENGTH}
+            />
+          ),
+          status: <SearchScopeNote search={needle} matched={matched} />,
+        }}
+        columns={COLUMNS}
+        {...tableState({ view, rows: visible.length, needle, matched, queries })}
+        pager={tablePager({
+          view,
+          unit,
+          from,
+          to,
+          grouping,
+          page,
+          pageCount,
+          setPage,
+          pageSizeControl,
+        })}
+        footer={query.data?.truncated ? `Newest ${limit} shown` : null}
+      >
+        <FanoutRows view={view} groups={paged} queries={queries} />
+      </DataTable>
+    </>
   );
 }
 

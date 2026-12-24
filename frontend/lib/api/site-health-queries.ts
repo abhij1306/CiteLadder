@@ -26,12 +26,8 @@ import {
   type RobotsPage,
   type StartCrawlInput,
 } from './site-health';
-import { afterMutation } from './mutation-callbacks';
-
-const scoped = (scope: ProjectScope, signal?: AbortSignal) => ({
-  signal,
-  workspaceId: scope.workspaceId,
-});
+import { afterMutation, afterMutationError } from './mutation-callbacks';
+import { scoped } from './request';
 
 const ISSUE_KEY_PARAMS = [
   'cursor',
@@ -340,6 +336,10 @@ export const siteHealthMutations = {
       onSuccess: afterMutation(({ client, variables: input, onMutateResult: start }) => {
         void refreshCrawlBudgets(client);
         start.refreshed = refreshCrawlStart(client, input.project_id);
+      }),
+      onError: afterMutationError(({ client, variables: input }) => {
+        void refreshCrawlBudgets(client);
+        void refreshCrawlStart(client, input.project_id);
       }),
     }),
   updateCrawlSchedule: (scope: ProjectScope) =>

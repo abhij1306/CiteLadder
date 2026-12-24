@@ -3,7 +3,7 @@ id: ai_visibility
 label: AI visibility diagnosis
 group: visibility
 order: 8
-version: 5
+version: 6
 output_kind: diagnosis
 description: Diagnose why AI answers leave the brand out, cite it weakly or recommend others, from CiteLadder prompts, answers and cited sources, and choose owned, earned, technical or prompt work.
 ---
@@ -17,6 +17,7 @@ Find where buyer questions fail to produce a useful mention of the brand, and pi
 ## Where the data is
 
 - `read_visibility_overview` (`view: topics` per topic), then `read_prompt_metrics` for the prompts won and lost.
+- To compare engines or brands: `engine_rankings` in `read_visibility_overview`, the measured rates with their counts per engine and brand. Quote those; never count answers for a rate. `read_visibility_sources` with `engine` gives what each engine cites.
 - `read_visibility_results` for what the answers said, and `read_visibility_sources` for what they cite (`view: near_misses` for your pages engines read but did not cite).
 - As the question needs: `read_competitors` (one competitor in focus), `read_query_fanouts` (what engines searched while answering), `read_content_differentiation` (an owned page against the pages that win).
 

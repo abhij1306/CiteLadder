@@ -1,4 +1,5 @@
 import { policy } from '../../config.ts';
+import { isGoogleRedirect } from '../domains.ts';
 import type {
   AnalysisEvidence,
   DetectorHit,
@@ -78,11 +79,15 @@ function gapHit(
     gap_factor: gapFactorVisibility(competitors.length, 0, strength),
   };
 }
+const sourcesReadable = (row: AnalysisEvidence) =>
+  row.owned_citation_count > 0 ||
+  !row.citations.some(({ url, domain }) => !domain && isGoogleRedirect(url));
+
 function visibilityGaps(e: VisibilityEvidence, rule: string, absent: boolean): DetectorHit[] {
   if (!rules[rule]!.enabled || (!absent && !e.owned_domains.length)) return [];
   const snapshots = new Map(e.prompt_snapshots.map((s) => [s.prompt_index, s]));
   const groups = new Map<number, AnalysisEvidence[]>();
-  for (const row of e.analyses) {
+  for (const row of absent ? e.analyses : e.analyses.filter(sourcesReadable)) {
     const group = groups.get(row.prompt_index) ?? [];
     group.push(row);
     groups.set(row.prompt_index, group);

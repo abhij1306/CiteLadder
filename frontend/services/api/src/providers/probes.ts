@@ -20,7 +20,9 @@ import {
   type ProbeRequest,
   type ProbeTransport,
 } from './probe-transport.ts';
+import { envelopeStatusError } from './dataforseo.ts';
 import { isNonEmpty, lastOf } from '../lists.ts';
+import { boundedJson } from './response.ts';
 
 const object = z.record(z.string(), z.unknown());
 function probeSecret(encrypted: string, key: string) {
@@ -60,20 +62,18 @@ type ProbeItem = {
 };
 type ProbeOutcome = { status: 'ok' | 'failed'; errorCode: string; model: string };
 
-async function attemptProbe(o: {
-  connection: Connection;
-  item: ProbeItem;
+type ProbeTarget = {
+  baseUrl: string;
+  transport: string;
+  model: string;
   engine: Engine;
-  encryptionKey: string;
+  secret: string;
   settings: ProviderSettings;
-  send: ProbeTransport;
-}) {
-  const { connection, item, engine, encryptionKey, settings, send } = o;
-  const transport = connection.transport_provider;
-  let model = item.model;
-  const secret = probeSecret(connection.api_key_encrypted, encryptionKey);
-  const request = probeRequest(connection.base_url, transport, model, secret, settings, engine);
-  const response = await send(request);
+};
+async function attemptProbe(target: ProbeTarget, send: ProbeTransport) {
+  const { transport } = target;
+  let { model } = target;
+  const response = await send(probeRequest(target));
   if (response.status < 200 || response.status >= 300)
     throw new ProbeError(
       isOutOfCredit(response.status, response.body)
@@ -81,8 +81,9 @@ async function attemptProbe(o: {
         : providerErrorCode(response.status),
     );
   if (transport === 'dataforseo') {
-    if (object.parse(response.body).status_code !== providerPolicy.dataforseo.success_status)
-      throw new ProbeError('auth_failure');
+    const status = z.object({ status_code: z.number() }).parse(response.body).status_code;
+    if (status !== providerPolicy.dataforseo.success_status)
+      throw new ProbeError(envelopeStatusError(status).code);
   } else if (transport === 'cloro') {
     if (cloroBalance.parse(response.body).remaining < 1) throw new ProbeError(OUT_OF_CREDIT_CODE);
   } else model = requireAnswer(transport, response.body) ?? model;
@@ -103,6 +104,7 @@ function recordProbe(
   let { status, errorCode } = outcome;
   return db.transaction().execute(async (trx) => {
     const current = await tenantConnections(trx, workspaceId)
+      .select(['c.credential_revision', 'c.base_url'])
       .where('c.id', '=', id)
       .forUpdate('c')
       .executeTakeFirst();
@@ -192,14 +194,17 @@ export async function probeConnection(
     let errorCode = '';
     let model = item.model;
     try {
-      model = await attemptProbe({
-        connection,
-        item,
-        engine,
-        encryptionKey,
-        settings,
+      model = await /* NOSONAR */ attemptProbe(
+        {
+          baseUrl: connection.base_url,
+          transport,
+          model: item.model,
+          engine,
+          secret: probeSecret(connection.api_key_encrypted, encryptionKey),
+          settings,
+        },
         send,
-      });
+      );
     } catch (error) {
       status = 'failed';
       errorCode = error instanceof ProbeError ? error.code : 'parse_error';
@@ -216,14 +221,40 @@ export async function probeConnection(
   if (!isNonEmpty(results)) throw new Error('Expected at least one probe result');
   return results.find((result) => result.status === 'failed') ?? lastOf(results);
 }
-function probeRequest(
-  baseUrl: string,
-  transport: string,
-  model: string,
-  secret: string,
-  settings: ProviderSettings,
-  engine: Engine,
-): ProbeRequest {
+const fetchedProbe =
+  (send: typeof fetch): ProbeTransport =>
+  async (input) => {
+    const signal = AbortSignal.timeout(input.timeoutSeconds * 1000);
+    const response = await send(input.url, {
+      method: input.body === undefined ? 'GET' : 'POST',
+      headers: { ...input.headers, 'content-type': 'application/json' },
+      ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) }),
+      signal,
+      redirect: 'error',
+    });
+    const body = await boundedJson(response, input.maxBytes, signal).catch(() => null);
+    return { status: response.status, body };
+  };
+const CREDENTIAL_REFUSALS = new Set<string>(['auth_failure', OUT_OF_CREDIT_CODE]);
+export async function credentialRefused({
+  send,
+  ...target
+}: ProbeTarget & { send: typeof fetch }): Promise<boolean> {
+  try {
+    await attemptProbe(target, fetchedProbe(send));
+    return false;
+  } catch (error) {
+    return error instanceof ProbeError && CREDENTIAL_REFUSALS.has(error.code);
+  }
+}
+function probeRequest({
+  baseUrl,
+  transport,
+  model,
+  secret,
+  settings,
+  engine,
+}: ProbeTarget): ProbeRequest {
   const common = {
     timeoutSeconds: settings.timeoutSeconds,
     maxBytes: providerPolicy.probe_max_response_bytes,

@@ -17,14 +17,16 @@ import type { Topic } from '@citeladder/contracts';
 import { orderTopicsForRail } from '@/lib/prompts/topic-tree';
 
 import type { useTopicMutations } from './use-topic-mutations';
-import { Notice, readErrorProps, type RetryableRead } from '@/components/ui/notice';
+import { Notice, readErrorProps } from '@/components/ui/notice';
+import { isUnread, StaleNotice, type RetainedRead } from '@/components/ui/retained-read';
 import { StateBlock } from '@/components/ui/state-block';
 
 type TopicMutations = ReturnType<typeof useTopicMutations>;
 
-type TopicsLoadError = RetryableRead | null;
+type TopicsLoadError = RetainedRead | null;
 
-function TopicsLoadNotice({ read }: Readonly<{ read: RetryableRead }>) {
+function TopicsLoadNotice({ read }: Readonly<{ read: RetainedRead }>) {
+  if (!isUnread(read)) return <StaleNotice read={read} subject="topics" />;
   return (
     <Notice
       kind="read"

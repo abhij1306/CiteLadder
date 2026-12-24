@@ -19,7 +19,6 @@ import { textRoleClass } from '@/components/ui/text-role';
 export function SettingsGroup({
   title,
   count,
-  status,
   description,
   action,
   id,
@@ -28,7 +27,6 @@ export function SettingsGroup({
 }: Readonly<{
   title: ReactNode;
   count?: number;
-  status?: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
   id?: string;
@@ -49,7 +47,6 @@ export function SettingsGroup({
               <TitleCount count={count} />
             </span>
           </h2>
-          {status}
         </div>
         {description ? <SectionDescription>{description}</SectionDescription> : null}
       </SectionHeader>
@@ -127,16 +124,18 @@ export function SettingRow({
     <div data-setting-row="" className="grid min-h-13 min-w-0 content-center gap-3">
       <div
         className={cn(
-          'flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2',
+          'phone:has-[[role=switch]]:flex-nowrap flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2',
           bare && 'phone:flex-wrap flex-nowrap',
-          bare && hasValue && 'phone:items-center items-baseline',
+          bare &&
+            hasValue &&
+            'phone:items-center has-[[data-brand-mark]]:items-center items-baseline',
         )}
       >
         <RowName label={label} description={description} fit={bare} />
         {hasValue || action ? (
           <div
             className={cn(
-              'phone:ms-0 phone:justify-start ms-auto flex max-w-full min-w-0 flex-wrap items-center gap-2',
+              'phone:ms-0 phone:justify-start ms-auto flex max-w-full min-w-0 flex-wrap items-center gap-2 has-[[role=switch]]:shrink-0',
               actionWidth ? CONTROL_WIDTH[actionWidth] : 'justify-end',
             )}
           >

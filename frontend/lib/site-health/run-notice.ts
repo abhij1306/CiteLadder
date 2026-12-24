@@ -14,31 +14,22 @@ import { crawlDisplayStatus } from './status';
  */
 export type CrawlFailureCopy = { reason: string; guidance: string };
 
-function failureGuidanceFor(code: string | undefined): string {
-  switch (code) {
-    case 'dns_resolution_failed':
-      return 'Check that the domain is spelled correctly and publicly reachable, then re-crawl.';
-    case 'connection_failed':
-    case 'timeout':
-      return 'The site may be down or blocking automated traffic. Re-crawl to try again.';
-    case 'robots_denied':
-      return "Allow the crawler in the site's robots.txt, then re-crawl.";
-    case 'robots_unavailable':
-      return 'This is usually temporary. Re-crawl to try again.';
-    case 'access_blocked':
-      return 'Re-crawling will not help until the site’s security settings allow the crawler.';
-    case 'bot_blocked':
-      return 'Allowlist the crawler with the site’s bot protection, then re-crawl.';
-    case 'http_4xx':
-      return 'Check that the start URL is correct and publicly reachable, then re-crawl.';
-    case 'http_5xx':
-      return 'The site is having server trouble. This is often temporary. Re-crawl to try again.';
-    case 'ssrf_blocked':
-      return 'Choose a publicly reachable start URL, then re-crawl.';
-    default:
-      return 'Re-crawl to try again.';
-  }
-}
+const FAILURE_GUIDANCE: Readonly<Record<string, string>> = {
+  dns_resolution_failed:
+    'Check that the domain is spelled correctly and publicly reachable, then re-crawl.',
+  connection_failed: 'The site may be down or blocking automated traffic. Re-crawl to try again.',
+  timeout: 'The site may be down or blocking automated traffic. Re-crawl to try again.',
+  robots_denied: "Allow the crawler in the site's robots.txt, then re-crawl.",
+  robots_unavailable: 'This is usually temporary. Re-crawl to try again.',
+  robots_rules_limit:
+    'Shorten the robots.txt file, then re-crawl. Re-crawling will not help until then.',
+  access_blocked: 'Re-crawling will not help until the site’s security settings allow the crawler.',
+  bot_blocked: 'Allowlist the crawler with the site’s bot protection, then re-crawl.',
+  http_4xx: 'Check that the start URL is correct and publicly reachable, then re-crawl.',
+  http_5xx: 'The site is having server trouble. This is often temporary. Re-crawl to try again.',
+  ssrf_blocked: 'Choose a publicly reachable start URL, then re-crawl.',
+};
+const failureGuidanceFor = (code = '') => FAILURE_GUIDANCE[code] ?? 'Re-crawl to try again.';
 
 const guidanceFor = (code: string | undefined) =>
   code?.startsWith('tls_cert_')

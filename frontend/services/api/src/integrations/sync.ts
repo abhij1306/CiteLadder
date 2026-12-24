@@ -7,9 +7,9 @@ import { codes, integrationPolicy, integrationSettings } from './config.ts';
 import { policy } from '../config.ts';
 import { budget, spendBudget } from '../abuse/usage.ts';
 import { isoDateText } from '../db/timestamps.ts';
-import { addDays, reportingDay } from '../calendar-days.ts';
+import { addDays, DAY_MS, reportingDay } from '../calendar-days.ts';
+import { projectLive } from '../projects/live.ts';
 import { selectedPartition } from './partitions.ts';
-import { widen } from '../widen.ts';
 
 const settings = integrationSettings();
 
@@ -27,9 +27,30 @@ function day(value: string): number {
   return Date.parse(`${value}T00:00:00Z`);
 }
 
+type RetiredRuns = Readonly<{ workspaceId: string; mappingIds: readonly string[]; at: Date }>;
+
+export async function cancelRetiredRuns(trx: Database, retired: RetiredRuns): Promise<void> {
+  if (!retired.mappingIds.length) return;
+  await trx
+    .updateTable('integration_sync_runs')
+    .set({ status: 'cancelled', completed_at: retired.at, updated_at: retired.at })
+    .where('workspace_id', '=', retired.workspaceId)
+    .where('id', 'in', (eb) =>
+      eb
+        .selectFrom('integration_sync_runs')
+        .select('id')
+        .where('workspace_id', '=', retired.workspaceId)
+        .where('mapping_id', 'in', retired.mappingIds)
+        .where('status', 'in', ['queued', 'retry_wait'])
+        .forUpdate()
+        .skipLocked(),
+    )
+    .execute();
+}
+
 type PropertyZone = { provider: string; reporting_timezone: string | null };
 
-function propertyYesterday(property: PropertyZone, now = new Date()): string {
+export function propertyYesterday(property: PropertyZone, now = new Date()): string {
   const zones: Record<string, string> = integrationPolicy.reporting_time_zones;
   const timeZone = property.reporting_timezone ?? zones[property.provider] ?? 'UTC';
   return addDays(reportingDay(now, timeZone), -1);
@@ -75,6 +96,8 @@ export function enqueueSyncRun(db: Database, input: SyncInput) {
     const kind = input.syncKind ?? 'on_demand';
     if (input.windowStart === undefined && kind !== codes.SYNC_KIND_BACKFILL)
       await refuseWhilePropertySyncs(trx, input.workspaceId, target.id);
+    const volume = QUEUED_VOLUME[kind];
+    if (volume) await admitEvidenceVolume(trx, input.workspaceId, volume);
     if (kind === 'on_demand')
       await admitOnDemandSync(trx, input.workspaceId, target.id, windowStart, windowEnd);
     const prior = await previousSequence(trx, input, target);
@@ -126,7 +149,7 @@ export function enqueueSyncRun(db: Database, input: SyncInput) {
   });
 }
 
-const ACTIVE_SYNC = ['queued', 'leased', 'running', 'retry_wait'] as const;
+export const ACTIVE_SYNC = ['queued', 'leased', 'running', 'retry_wait'] as const;
 
 export async function activePropertySync(db: Database, workspaceId: string, mappingId: string) {
   const run = await db
@@ -176,7 +199,59 @@ async function admitOnDemandSync(
     .executeTakeFirstOrThrow();
   if (Number(count.count) >= settings.sync_on_demand_active_limit)
     throw new ApiError(429, 'Workspace sync capacity exceeded');
+  await admitEvidenceVolume(trx, workspaceId, REQUESTED);
   await spendBudget(trx, budget('integration_sync', process.env), workspaceId);
+}
+
+type DailyVolume = {
+  kinds: readonly string[];
+  bytes: number;
+  perUnfinishedRun: number;
+  refusal: string;
+};
+const REQUESTED: DailyVolume = {
+  kinds: ['on_demand', 'catch_up'],
+  bytes: settings.sync_on_demand_stored_bytes_per_day,
+  perUnfinishedRun: 0,
+  refusal: 'This workspace has imported its daily volume of on-demand sync data',
+};
+const HISTORY: DailyVolume = {
+  kinds: ['backfill'],
+  bytes: settings.sync_backfill_stored_bytes_per_day,
+  perUnfinishedRun: settings.sync_backfill_queued_bytes,
+  refusal: 'This workspace has imported its daily volume of history',
+};
+const QUEUED_VOLUME: Partial<Record<NonNullable<SyncInput['syncKind']>, DailyVolume>> = {
+  catch_up: REQUESTED,
+  backfill: HISTORY,
+};
+
+async function admitEvidenceVolume(trx: Database, workspaceId: string, volume: DailyVolume) {
+  const runs = trx
+    .selectFrom('integration_sync_runs as run')
+    .leftJoin('integration_import_artifacts as artifact', (join) =>
+      join
+        .onRef('artifact.sync_run_id', '=', 'run.id')
+        .onRef('artifact.workspace_id', '=', 'run.workspace_id'),
+    )
+    .select([
+      sql<boolean>`run.status = any(${[...ACTIVE_SYNC]}::text[])`.as('unfinished'),
+      sql<string>`coalesce(sum(pg_column_size(artifact.payload)), 0)`.as('stored'),
+    ])
+    .where('run.workspace_id', '=', workspaceId)
+    .where('run.sync_kind', 'in', volume.kinds)
+    .where('run.created_at', '>', new Date(Date.now() - DAY_MS))
+    .groupBy('run.id');
+  const { taken } = await trx
+    .selectFrom(runs.as('runs'))
+    .select(
+      sql<string>`coalesce(sum(case when unfinished then greatest(stored, ${volume.perUnfinishedRun}::bigint) else stored end), 0)`.as(
+        'taken',
+      ),
+    )
+    .executeTakeFirstOrThrow();
+  if (Number(taken) + volume.perUnfinishedRun >= volume.bytes)
+    throw new ApiError(429, volume.refusal);
 }
 
 async function resolveSyncTarget(trx: Database, input: SyncInput) {
@@ -194,7 +269,8 @@ async function resolveSyncTarget(trx: Database, input: SyncInput) {
     .selectAll()
     .where('connection_id', '=', input.connectionId)
     .where('workspace_id', '=', input.workspaceId)
-    .where('status', '=', 'active');
+    .where('status', '=', 'active')
+    .where(projectLive('integration_property_mappings.project_id'));
   if (input.projectId !== undefined) mappings = mappings.where('project_id', '=', input.projectId);
   if (input.mappingId !== undefined) mappings = mappings.where('id', '=', input.mappingId);
   const targets = await mappings.execute();
@@ -234,7 +310,7 @@ async function syncWindow(
   return [await rereadStart(trx, input.workspaceId, target, covered, yesterday), yesterday];
 }
 
-const earlierDay = (a: string, b: string) => (a < b ? a : b);
+export const earlierDay = (a: string, b: string) => (a < b ? a : b);
 const laterDay = (a: string, b: string) => (a > b ? a : b);
 
 async function rereadStart(
@@ -304,98 +380,17 @@ type SyncInput = {
   syncKind?: 'on_demand' | 'scheduled' | 'catch_up' | 'backfill';
 };
 
-const snapshotProviders = new Set<string>(integrationPolicy.snapshot_providers);
-
-/** Enqueue the configured history's missing or failed immutable windows. */
-export async function enqueueHistoryBackfill(db: Database, input: BackfillInput): Promise<void> {
-  if (snapshotProviders.has(input.provider)) {
-    await enqueueSyncRun(db, { ...input, syncKind: 'catch_up' }).catch((error: unknown) => {
-      if (!(error instanceof ApiError && error.code === 'sync_active_window_conflict')) throw error;
-    });
-    return;
-  }
-  const candidates = await backfillWindows(db, input, settings.sync_backfill_max_days);
-  for (const [windowStart, windowEnd] of candidates) {
-    try {
-      await enqueueSyncRun(db, {
-        workspaceId: input.workspaceId,
-        connectionId: input.connectionId,
-        mappingId: input.mappingId,
-        projectId: input.projectId,
-        windowStart,
-        windowEnd,
-        syncKind: 'backfill',
-      });
-    } catch (error) {
-      if (error instanceof ApiError && error.code === 'sync_active_window_conflict') continue;
-      throw error;
-    }
-  }
-}
-
-type BackfillInput = {
-  provider: string;
-  workspaceId: string;
-  connectionId: string;
-  mappingId: string;
-  projectId: string;
-  propertyRef: string;
-};
-
-async function backfillWindows(
-  db: Database,
-  input: BackfillInput,
-  days: number,
-): Promise<Array<[string, string]>> {
-  const prior = await db
-    .selectFrom('integration_sync_runs')
-    .select([
-      sql<string>`window_start::text`.as('window_start'),
-      sql<string>`window_end::text`.as('window_end'),
-      'status',
-    ])
-    .where('workspace_id', '=', input.workspaceId)
-    .where('project_id', '=', input.projectId)
-    .where('property_ref', '=', input.propertyRef)
-    .where('sync_kind', '=', 'backfill')
-    .execute();
-  const alive = new Set(
-    prior
-      .filter((row) => !['failed', 'cancelled'].includes(row.status))
-      .map((row) => `${isoDay(row.window_start)}:${isoDay(row.window_end)}`),
-  );
-  const candidates: Array<[string, string]> = [];
-  if (prior.length) {
-    for (const row of prior) {
-      const window = widen<[string, string]>([isoDay(row.window_start), isoDay(row.window_end)]);
-      if (['failed', 'cancelled'].includes(row.status) && !alive.has(`${window[0]}:${window[1]}`))
-        candidates.push(window);
-    }
-  } else {
-    const mapping = await db
-      .selectFrom('integration_property_mappings')
-      .select(['provider', 'reporting_timezone'])
-      .where('id', '=', input.mappingId)
-      .where('workspace_id', '=', input.workspaceId)
-      .executeTakeFirstOrThrow();
-    const end = propertyYesterday(mapping);
-    let start = addDays(end, -(days - 1));
-    while (start <= end) {
-      const chunkEnd = addDays(start, settings.sync_backfill_max_days - 1);
-      const boundedEnd = chunkEnd < end ? chunkEnd : end;
-      candidates.push([start, boundedEnd]);
-      start = addDays(boundedEnd, 1);
-    }
-  }
-
-  return candidates;
-}
-
 function backfillState(total: number, pending: number, failed: number): string {
   if (total === 0) return 'not_started';
   if (pending > 0) return 'importing';
   if (failed > 0) return 'partial';
   return 'complete';
+}
+
+function shownDetail(run: { error_code: string; error_detail: string }): string {
+  return run.error_code === codes.ERROR_PROVIDER_API
+    ? integrationPolicy.sync_failed_detail
+    : run.error_detail;
 }
 
 export async function getSyncRun(
@@ -446,7 +441,8 @@ export async function getSyncRun(
             .whereRef('tasks.workspace_id', '=', 'runs.workspace_id')
             .whereRef('tasks.project_id', '=', 'runs.project_id')
             .where('tasks.task_kind', 'in', integrationPolicy.post_sync_task_kinds)
-            .where('tasks.status', 'in', policy.task_queue.active),
+            .where('tasks.status', 'in', policy.task_queue.active)
+            .where('runs.status', '=', 'succeeded'),
         )
         .as('processing'),
     )
@@ -464,44 +460,10 @@ export async function getSyncRun(
       updated_at: isoTimestamp(row.updated_at),
       completed_at: isoTimestamp(row.completed_at),
       row_count: Number(row.row_count),
+      error_detail: shownDetail(row),
       processing: Boolean(row.processing),
     }
   );
-}
-
-export async function listMappings(db: Database, workspaceId: string, connectionId: string) {
-  const connection = await db
-    .selectFrom('integration_connections')
-    .select('id')
-    .where('id', '=', connectionId)
-    .where('workspace_id', '=', workspaceId)
-    .executeTakeFirst();
-  if (connection === undefined) throw notFound('Integration connection');
-  const rows = await db
-    .selectFrom('integration_property_mappings')
-    .select([
-      'id',
-      'workspace_id',
-      'connection_id',
-      'provider',
-      'property_ref',
-      'project_id',
-      'status',
-      'created_at',
-      'updated_at',
-      'reporting_timezone',
-      'currency_code',
-    ])
-    .where('workspace_id', '=', workspaceId)
-    .where('connection_id', '=', connectionId)
-    .orderBy('created_at', 'asc')
-    .orderBy('id', 'asc')
-    .execute();
-  return rows.map((row) => ({
-    ...row,
-    created_at: isoTimestamp(row.created_at),
-    updated_at: isoTimestamp(row.updated_at),
-  }));
 }
 
 export async function getBackfillProgress(db: Database, workspaceId: string, connectionId: string) {

@@ -1,3 +1,5 @@
+import { spreadsheetText } from '@citeladder/contracts/spreadsheet-text';
+
 import { saveBlob } from '@/lib/download';
 
 type CsvCell = string | number | null | undefined;
@@ -5,9 +7,7 @@ type CsvCell = string | number | null | undefined;
 function escapeCell(value: CsvCell): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'number') return String(value);
-  const text = value;
-  const risky = /^\s*[=+\-@]|^[\t\r\n]/.test(text);
-  const body = risky ? `'${text}` : text;
+  const body = spreadsheetText(value);
   return /[",\n\r]/.test(body) ? `"${body.replaceAll('"', '""')}"` : body;
 }
 

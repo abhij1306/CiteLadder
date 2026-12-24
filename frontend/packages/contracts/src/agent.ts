@@ -28,6 +28,7 @@ export const agentRunStepSchema = responseObject({
 export const agentRunSchema = responseObject({
   id: uuid(),
   status: agentRunStatusSchema,
+  requested_by: uuid().nullable().optional(),
   skill_id: z.string().nullable(),
   skill_source: z.string().nullable(),
   steps_used: z.number().int(),
@@ -43,6 +44,7 @@ export const agentToolStatusSchema = z.enum([
   'started',
   'completed',
   'unavailable',
+  'unknown',
   'refused',
   'failed',
 ]);
@@ -65,6 +67,7 @@ export const agentTurnEventSchema = z.discriminatedUnion('type', [
     tool: z.string(),
     status: agentToolStatusSchema,
     target: z.string().nullable().default(null),
+    writes: z.boolean().optional(),
   }),
   z.object({ type: z.literal('done'), run: agentRunSchema }),
   z.object({ type: z.literal('error'), code: z.string() }),
@@ -121,7 +124,11 @@ export const agentStepSchema = z.discriminatedUnion('kind', [
   }),
   responseObject({ kind: z.literal('suggestion') }),
   responseObject({ kind: z.literal('proposal'), label: z.string() }),
-  responseObject({ kind: z.literal('change'), label: z.string() }),
+  responseObject({
+    kind: z.literal('change'),
+    label: z.string(),
+    full_card: z.number().int().nonnegative().optional(),
+  }),
   responseObject({
     kind: z.literal('tool'),
     ordinal: z.number().int(),
@@ -129,6 +136,7 @@ export const agentStepSchema = z.discriminatedUnion('kind', [
     status: z.string(),
     call_id: z.string(),
     target: z.string().nullable().default(null),
+    writes: z.boolean().optional(),
   }),
   responseObject({
     kind: z.literal('search'),

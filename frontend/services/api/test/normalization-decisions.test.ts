@@ -7,6 +7,7 @@ import {
   domainMatches,
   isGroundingRedirect,
   isSearchResultsPage,
+  linkDomain,
   normalizeDomain,
   siteDomain,
 } from '../src/analysis/domains.ts';
@@ -48,6 +49,31 @@ describe('recorded evidence normalization', () => {
     ]);
     for (const value of [true, false, Infinity, 'NaN'])
       expect(() => metricSeriesPoints([{ value }])).toThrow();
+  });
+
+  it('recognizes a Google redirect link on any Google host, and leaves its other pages alone', () => {
+    for (const link of [
+      'https://google.com/goto?url=CAESabc',
+      'https://www.google.co.uk/goto?url=CAESabc&sa=X',
+      'google.com.au/goto/?url=CAESabc',
+      '//www.google.de/goto?url=CAESabc',
+      '/goto?url=CAESabc',
+    ])
+      expect(isGroundingRedirect(link), link).toBe(true);
+    for (const link of [
+      'https://www.google.com/search?q=shoes',
+      'https://www.google.com/maps/place/shop',
+      'https://google.com/gotoshop?url=a',
+      'https://shop.example/goto?url=a',
+      'https://google.evil.example/goto?url=a',
+    ])
+      expect(isGroundingRedirect(link), link).toBe(false);
+    const hidden = 'https://google.com/goto?url=CAESabc';
+    expect(linkDomain({ url: hidden, domain: 'google.com' })).toBe('');
+    expect(linkDomain({ url: hidden, domain: 'Acme Shoes' })).toBe('');
+    expect(linkDomain({ url: hidden, domain: 'www.acme.co.uk' })).toBe('acme.co.uk');
+    expect(linkDomain({ url: hidden, domain: 'shop.acme.com' })).toBe('shop.acme.com');
+    expect(linkDomain({ url: 'https://google.com/maps', domain: 'google.com' })).toBe('google.com');
   });
 
   it('uses URL host identity without accepting a lookalike suffix', () => {

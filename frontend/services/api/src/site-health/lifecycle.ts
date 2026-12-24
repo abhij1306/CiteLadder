@@ -136,7 +136,14 @@ type SettledTask = { id: string; crawl_id: string; workspace_id: string };
 
 function settledRow(db: Database, task: SettledTask) {
   return db
-    .selectFrom('site_crawl_tasks as t')
+    .selectFrom((eb) =>
+      eb
+        .selectFrom('site_crawl_tasks')
+        .select(['crawl_id', 'workspace_id', 'task_kind', 'status', 'result_artifact_id'])
+        .where('id', '=', task.id)
+        .offset(0)
+        .as('t'),
+    )
     .innerJoin('site_crawls as c', (join) =>
       join.onRef('c.id', '=', 't.crawl_id').onRef('c.workspace_id', '=', 't.workspace_id'),
     )
@@ -153,7 +160,6 @@ function settledRow(db: Database, task: SettledTask) {
           and o.task_kind = any(${LIFECYCLE_KINDS}::text[])
           and o.status not in (${TERMINAL_STATUSES}))`.as('outstanding'),
     ])
-    .where('t.id', '=', task.id)
     .where('t.crawl_id', '=', task.crawl_id)
     .where('t.workspace_id', '=', task.workspace_id)
     .executeTakeFirst();
@@ -274,9 +280,12 @@ function overdueCrawls(db: Database, settings: SiteWorkerSettings['lifecycle'], 
   const at = (seconds: number) => new Date(Date.now() - seconds * 1000);
   const started = sql<Date>`coalesce(c.started_at, c.created_at)`;
   const tasks = sql`site_crawl_tasks t where t.workspace_id = c.workspace_id and t.crawl_id = c.id`;
+  const idleSince = at(settings.noProgressSeconds);
   const progressed = sql<Date>`greatest(${started},
     (select max(t.completed_at) from ${tasks}),
     (select max(t.heartbeat_at) from ${tasks} and t.task_kind = 'finalize'))`;
+  const landedBatch = sql<boolean>`exists (select 1 from site_page_analyses p
+    where p.crawl_id = c.id and p.is_current and p.finalized_at >= ${idleSince})`;
   return db
     .selectFrom('site_crawls as c')
     .select(['c.id', 'c.workspace_id'])
@@ -285,7 +294,7 @@ function overdueCrawls(db: Database, settings: SiteWorkerSettings['lifecycle'], 
     .where((eb) =>
       eb.or([
         eb(started, '<', at(settings.overdueSeconds)),
-        eb(progressed, '<', at(settings.noProgressSeconds)),
+        eb.and([eb(progressed, '<', idleSince), eb.not(landedBatch)]),
       ]),
     )
     .orderBy('c.created_at')

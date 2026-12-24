@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { choiceFilter, type FilterDefinition } from '@/components/ui/all-filters';
-import { engineOptionMark } from '@/components/ui/engine-mark';
+import { engineOption } from '@/components/ui/engine-mark';
 import { useEngineCatalog } from '@/lib/providers/engines';
 import { EXECUTION_STATES } from '@/lib/runs/status';
 import type { Execution, ExecutionStatus } from '@citeladder/contracts';
@@ -36,12 +36,7 @@ export function useExecutionFilters(executions: readonly Execution[]): Readonly<
           {
             options: [
               { value: ALL, label: 'All engines' },
-              ...engines.map((value) => ({
-                value,
-                label: catalog.label(value),
-                mark: engineOptionMark(value),
-                detail: catalog.provider(value) ?? undefined,
-              })),
+              ...engines.map((value) => engineOption(value, catalog, engines)),
             ],
           },
         ],

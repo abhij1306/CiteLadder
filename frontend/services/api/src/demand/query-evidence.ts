@@ -7,6 +7,7 @@ import { isoDateText } from '../db/timestamps.ts';
 import { WorkspaceScope } from '../db/workspace-scope.ts';
 import { numberOrNull } from '../traffic/accumulators.ts';
 import { record } from '../db/json.ts';
+import { InputsChangedError } from '../queue/executor.ts';
 import { normalizeQuery } from './classification.ts';
 import { resolveOwnedPages } from './page-equivalence.ts';
 import { unique } from './projection.ts';
@@ -113,7 +114,7 @@ async function sourceMaterial(db: Database, scope: DemandScope) {
         .execute()
     : [];
   if ((await partitionEpoch(db, scope)) !== epoch)
-    throw new Error('Integration partitions changed during Demand projection; retry');
+    throw new InputsChangedError('Integration partitions changed during Demand projection');
   const key = (r: (typeof material)[number]) =>
     [r.source.day, r.source.dataset, r.source.dimension_key, r.source.id].join('\0');
   const selected = material
@@ -131,9 +132,6 @@ async function sourceMaterial(db: Database, scope: DemandScope) {
     false,
   );
   return { rows, material, selected, artifacts: matched, sourceHash, quality };
-}
-export async function queryEvidenceRevision(db: Database, scope: DemandScope) {
-  return (await sourceMaterial(db, scope)).sourceHash.slice(0, 24);
 }
 
 export async function buildQueryEvidence(db: Database, scope: DemandScope) {

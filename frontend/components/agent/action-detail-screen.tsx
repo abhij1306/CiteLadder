@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
@@ -42,7 +43,7 @@ export function ActionDetailScreen() {
   });
   const fallback = (body: ReactNode) => <PageFrame>{body}</PageFrame>;
   if (isNotFound(query.error)) return <NotFoundScreen />;
-  if (query.isError)
+  if (isUnread(query))
     return fallback(
       <StateBlock
         kind="error"
@@ -55,7 +56,14 @@ export function ActionDetailScreen() {
     return fallback(<StateBlock kind="loading" shape={{ kind: 'facts', rows: 5 }} />);
   if (query.data.project_id !== projectId)
     return fallback(<Notice tone="negative">This Action belongs to another project.</Notice>);
-  return <ActionPage key={query.data.id} action={query.data} workspaceId={workspaceId} />;
+  return (
+    <ActionPage
+      key={query.data.id}
+      action={query.data}
+      workspaceId={workspaceId}
+      stale={<StaleNotice read={query} subject="this Action" />}
+    />
+  );
 }
 
 function ActionPages({
@@ -87,7 +95,8 @@ function ActionPages({
 function ActionPage({
   action,
   workspaceId,
-}: Readonly<{ action: ActionDetail; workspaceId: string }>) {
+  stale,
+}: Readonly<{ action: ActionDetail; workspaceId: string; stale: ReactNode }>) {
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const title = actionTarget(action);
   const placement = action.target_kind === 'earned_page';
@@ -103,6 +112,7 @@ function ActionPage({
     >
       <RecordBody clearsBar>
         <PageSections>
+          {stale}
           <TitledSection region title="Overview" description={suggested}>
             <Stack gap="item">
               <Text as="p" variant="body" wrap="words">

@@ -5,9 +5,25 @@ import {
   createAppQueryClient,
   retainPreviousDataForScope,
   retainSameShapeData,
+  queryRetryDelay,
   shouldRetryQuery,
   warmQuery,
 } from './query-client';
+
+describe('queryRetryDelay', () => {
+  const busy = (retryAfterSeconds?: number) =>
+    new ApiError({ message: 'busy', status: 503, body: '', retryAfterSeconds });
+  it('spreads repeats across the wait the server asked for, up to five seconds', () => {
+    const random = vi.spyOn(Math, 'random');
+    random.mockReturnValue(0);
+    expect(queryRetryDelay(0, busy(4))).toBe(2000);
+    random.mockReturnValue(1);
+    expect(queryRetryDelay(0, busy(4))).toBe(4000);
+    expect(queryRetryDelay(0, busy(15))).toBe(5000);
+    expect(queryRetryDelay(0, busy())).toBe(500);
+    random.mockRestore();
+  });
+});
 
 describe('shouldRetryQuery', () => {
   it('retries network / unknown errors up to the cap', () => {

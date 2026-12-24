@@ -145,7 +145,7 @@ async function seed(db: Database, content: boolean): Promise<ActionSeed> {
   });
 }
 
-function revision(db: Database, workspace: string, project: string, action: string) {
+export function revision(db: Database, workspace: string, project: string, action: string) {
   return db.transaction().execute(async (trx) => {
     const scope = { workspace_id: workspace, project_id: project };
     const now = new Date();

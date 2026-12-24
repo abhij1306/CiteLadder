@@ -7,36 +7,87 @@ import { lockCatalog } from './catalog-store.ts';
 import type { ShelfTargetRef } from './catalog-revisions.ts';
 import type { CommerceScope } from './reads.ts';
 import { boundedText } from './shelf-parsing.ts';
-import { matchRecommendation } from './shelf-names.ts';
+import { FormIndex, inTurns, wordsOf } from './shelf-index.ts';
+import { matchRecommendation, spokenWords } from './shelf-names.ts';
 
 export type Candidate = Selectable<CommerceCompetitorCandidates>;
 
-async function knownProduct(
-  db: Database,
-  { workspaceId, projectId }: CommerceScope,
-  observed: { title: string; brand: string },
-  url: string,
-) {
-  const known = await db
-    .selectFrom('commerce_competitor_candidates')
-    .select(['id', 'canonical_url', 'product_name', 'brand_name', 'target_kind', 'target_id'])
-    .where('workspace_id', '=', workspaceId)
-    .where('project_id', '=', projectId)
-    .orderBy(sql`state = 'approved'`, 'desc')
-    .orderBy('created_at')
-    .orderBy('id')
-    .execute();
-  const samePage = url ? known.find((row) => row.canonical_url === url) : undefined;
-  if (samePage) return samePage;
-  const brand = observed.brand.trim().toLowerCase();
-  const sameBrand = known.filter(
-    (row) => !brand || !row.brand_name.trim() || row.brand_name.trim().toLowerCase() === brand,
-  );
-  const named = matchRecommendation(`${observed.brand} ${observed.title}`, {
-    products: [],
-    approved_competitors: sameBrand.map((row) => ({ ...row, brand_name: '' })),
-  }).competitor;
-  return known.find((row) => row.id === named?.id) ?? null;
+type KnownRow = Pick<
+  Candidate,
+  'id' | 'canonical_url' | 'product_name' | 'brand_name' | 'target_kind' | 'target_id'
+>;
+
+const brandKey = (brand: string) => brand.trim().toLowerCase();
+
+export class KnownCandidates {
+  private rows: KnownRow[] | null = null;
+  private readonly pages = new Map<string, KnownRow>();
+  private readonly spelled = new FormIndex<number>();
+
+  private async load(db: Database, { workspaceId, projectId }: CommerceScope) {
+    if (this.rows) return this.rows;
+    const rows: KnownRow[] = await db
+      .selectFrom('commerce_competitor_candidates')
+      .select(['id', 'canonical_url', 'product_name', 'brand_name', 'target_kind', 'target_id'])
+      .where('workspace_id', '=', workspaceId)
+      .where('project_id', '=', projectId)
+      .orderBy(sql`state = 'approved'`, 'desc')
+      .orderBy('created_at')
+      .orderBy('id')
+      .execute();
+    let at = 0;
+    await inTurns(() => {
+      const row = rows[at];
+      if (row) this.index(row, at++);
+      return row !== undefined;
+    });
+    this.rows = rows;
+    return rows;
+  }
+
+  private index(row: KnownRow, at: number) {
+    this.indexPage(row, at);
+    this.spelled.add(wordsOf(row.product_name), at);
+  }
+
+  private indexPage(row: KnownRow, at: number) {
+    if (!row.canonical_url) return;
+    if (!this.pages.has(row.canonical_url)) this.pages.set(row.canonical_url, row);
+    this.spelled.add(wordsOf(row.canonical_url), at);
+  }
+
+  async find(
+    db: Database,
+    scope: CommerceScope,
+    { title, brand, url }: { title: string; brand: string; url: string },
+  ): Promise<KnownRow | null> {
+    const rows = await this.load(db, scope);
+    const samePage = url ? this.pages.get(url) : undefined;
+    if (samePage) return samePage;
+    const own = brandKey(brand);
+    const text = `${brand} ${title}`;
+    const possible = [...this.spelled.within(spokenWords(text))]
+      .sort((a, b) => a - b)
+      .flatMap((at) => rows[at] ?? [])
+      .filter((row) => !own || !row.brand_name.trim() || brandKey(row.brand_name) === own);
+    const named = matchRecommendation(text, {
+      products: [],
+      approved_competitors: possible.map((row) => ({ ...row, brand_name: '' })),
+    }).competitor;
+    return possible.find((row) => row.id === named?.id) ?? null;
+  }
+
+  filled(row: KnownRow, url: string) {
+    row.canonical_url = url;
+    const at = this.rows?.indexOf(row) ?? -1;
+    if (at >= 0) this.indexPage(row, at);
+  }
+
+  created({ id, canonical_url, product_name, brand_name, target_kind, target_id }: Candidate) {
+    if (!this.rows) return;
+    const row = { id, canonical_url, product_name, brand_name, target_kind, target_id };
+    this.index(row, this.rows.push(row) - 1);
+  }
 }
 
 async function fillPageUrl(
@@ -49,13 +100,13 @@ async function fillPageUrl(
   }: {
     scope: CommerceScope;
     target: ShelfTargetRef | null;
-    known: Pick<Candidate, 'id' | 'canonical_url' | 'target_kind' | 'target_id'> | null;
+    known: KnownRow | null;
     page: { url: string; evidence: Record<string, unknown> };
   },
 ) {
-  if (!known || known.canonical_url || !page.url) return;
-  if (known.target_kind !== (target?.target_kind ?? null)) return;
-  if (known.target_id !== (target?.target_id ?? null)) return;
+  if (!known || known.canonical_url || !page.url) return false;
+  if (known.target_kind !== (target?.target_kind ?? null)) return false;
+  if (known.target_id !== (target?.target_id ?? null)) return false;
   const { workspaceId, projectId } = scope;
   await db
     .updateTable('commerce_competitor_candidates')
@@ -68,12 +119,34 @@ async function fillPageUrl(
     .where('id', '=', known.id)
     .where('canonical_url', '=', '')
     .execute();
-  known.canonical_url = page.url;
+  return true;
+}
+
+async function knownWithPage(
+  db: Database,
+  candidates: KnownCandidates,
+  {
+    scope,
+    target,
+    observed,
+    observedUrl,
+  }: {
+    scope: CommerceScope;
+    target: ShelfTargetRef | null;
+    observed: { title: string; brand: string; evidence: Record<string, unknown> };
+    observedUrl: string;
+  },
+) {
+  const known = await candidates.find(db, scope, { ...observed, url: observedUrl });
+  const page = { url: observedUrl, evidence: observed.evidence };
+  const filled = await fillPageUrl(db, { scope, target, known, page });
+  if (known && filled) candidates.filled(known, observedUrl);
+  return known;
 }
 
 export async function findOrCreateCandidate(
   db: Database,
-  scope: CommerceScope,
+  scope: CommerceScope & { candidates?: KnownCandidates },
   target: ShelfTargetRef | null,
   observed: { title: string; brand: string; evidence: Record<string, unknown> },
   observedUrl: string,
@@ -102,20 +175,15 @@ export async function findOrCreateCandidate(
     if (existing) return existing;
   }
   await lockCatalog(db, { workspaceId, projectId });
-  const known = await knownProduct(db, scope, observed, observedUrl);
-  await fillPageUrl(db, {
-    scope,
-    target,
-    known,
-    page: { url: observedUrl, evidence: observed.evidence },
-  });
+  const candidates = scope.candidates ?? new KnownCandidates();
+  const known = await knownWithPage(db, candidates, { scope, target, observed, observedUrl });
   const url = known?.canonical_url ?? observedUrl;
   const raced = await find(url, {
     title: known?.product_name ?? observed.title,
     brand: known?.brand_name || observed.brand,
   });
   if (raced) return raced;
-  return db
+  const created = await db
     .insertInto('commerce_competitor_candidates')
     .values({
       id: randomUUID(),
@@ -135,4 +203,6 @@ export async function findOrCreateCandidate(
     })
     .returningAll()
     .executeTakeFirstOrThrow();
+  candidates.created(created);
+  return created;
 }

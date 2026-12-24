@@ -18,6 +18,7 @@ import {
 import { marketLabel } from '@citeladder/contracts/markets';
 import { z } from 'zod';
 
+import { answerReadTurns } from '../http/work-turns.ts';
 import { frozenComparisonKey } from '../analysis/comparison.ts';
 import { readFrozenConfiguration } from '../audits/frozen-configuration.ts';
 import { policy } from '../config.ts';
@@ -269,11 +270,12 @@ async function claimsOf(
   return result;
 }
 
-async function selectionAnswers(
-  db: Database,
-  scoped: RunSelection,
-  options: { citations: boolean },
-) {
+type AnswerOptions = { citations: boolean };
+
+const selectionAnswers = (db: Database, scoped: RunSelection, options: AnswerOptions) =>
+  answerReadTurns.run(scoped.workspaceId, () => readAnswers(db, scoped, options));
+
+async function readAnswers(db: Database, scoped: RunSelection, options: AnswerOptions) {
   const selected = await evidenceScope(db, scoped, perceptionCohorts(scoped.cohort))
     .select([
       'ra.id',

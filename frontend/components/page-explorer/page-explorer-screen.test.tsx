@@ -1,6 +1,8 @@
 import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
+import type { crawlSourceListSchema } from '@citeladder/contracts/ai-traffic';
+import type { z } from 'zod';
 import { afterAll, afterEach, beforeAll, expect, it } from 'vite-plus/test';
 import { mswServer } from '@/test/msw-server';
 import { chooseFilterOption, openFilterOptions } from '@/test/all-filters';
@@ -35,6 +37,17 @@ const page = {
   last_crawl: null,
 };
 
+const NO_LOG_SOURCES = {
+  availability: 'not_in_plan',
+  gcp_pull: {
+    availability: 'available',
+    reader_email: 'citeladder-log-reader@example.iam.gserviceaccount.com',
+    log_filter: 'resource.type="http_load_balancer"',
+    catalog_version: '2',
+  },
+  items: [],
+} satisfies z.input<typeof crawlSourceListSchema>;
+
 beforeAll(() => mswServer.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   mswServer.resetHandlers();
@@ -46,9 +59,9 @@ it('narrows Page explorer by signal, folder and resource and exports the same vi
   const listed: URLSearchParams[] = [];
   const exported = { value: null as URLSearchParams | null };
   mswServer.use(
-    http.get(root + '/crawl-logs/sources', () =>
-      HttpResponse.json({ availability: 'not_in_plan', gcp_pull: null, items: [] }),
-    ),
+    http.get('/api/v1/integrations', () => HttpResponse.json([CONNECTED])),
+    http.get(`/api/v1/integrations/${CONNECTED.id}/mappings`, () => HttpResponse.json([MAPPED])),
+    http.get(root + '/crawl-logs/sources', () => HttpResponse.json(NO_LOG_SOURCES)),
     http.get(root + '/ai-traffic/pages', ({ request }) => {
       listed.push(new URL(request.url).searchParams);
       return HttpResponse.json({
@@ -124,3 +137,145 @@ it('narrows Page explorer by signal, folder and resource and exports the same vi
       ?.textContent,
   ).toBe('2Flagged by a data-quality check · Partial coverage · Thresholding');
 }, 20_000);
+
+const CONNECTED = {
+  id: '55555555-5555-4555-8555-555555555551',
+  workspace_id: project.workspace_id,
+  grant_id: '55555555-5555-4555-8555-555555555552',
+  provider: 'gsc',
+  label: 'example.test',
+  account_ref: 'sc-domain:example.test',
+  grant_status: 'connected',
+  granted_scopes: [],
+  last_synced_at: null,
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+};
+const MAPPED = {
+  id: '55555555-5555-4555-8555-555555555553',
+  workspace_id: project.workspace_id,
+  provider: 'gsc',
+  connection_id: CONNECTED.id,
+  project_id: project.id,
+  property_ref: 'sc-domain:example.test',
+  status: 'active',
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+};
+
+const LOG_SOURCE = {
+  id: '55555555-5555-4555-8555-555555555554',
+  kind: 'webhook',
+  setup: 'custom',
+  preset: 'custom_ndjson',
+  buffer_interval_seconds: null,
+  format: 'ndjson',
+  collection_point: 'application',
+  sampling: { kind: 'none' },
+  origin: 'https://example.test',
+  host: 'example.test',
+  status: 'active',
+  state: 'active',
+  stall_reason: null,
+  stalled_at: null,
+  token_prefix: 'clw_abcdefgh',
+  token_holder_left: false,
+  connection: 'connected',
+  last_accepted_batch: null,
+  last_processed_at: null,
+  rejected_lines: 0,
+  overlapping_lines: 0,
+  unsupported_uploads: 0,
+  unsupported_batches: 0,
+  pull: null,
+};
+
+it.each([
+  ['no source is connected', [], [], true],
+  ['only a revoked log source', [], [{ ...LOG_SOURCE, status: 'revoked', state: 'revoked' }], true],
+  ['an active log source', [], [LOG_SOURCE], false],
+  ['a source is connected and the period is empty', [CONNECTED], [], false],
+] as const)('with no pages and %s, offers the setup', async (_, connections, items, offered) => {
+  const read = { connections: 0, mappings: 0 };
+  mswServer.use(
+    http.get(root + '/crawl-logs/sources', () => HttpResponse.json({ ...NO_LOG_SOURCES, items })),
+    http.get('/api/v1/integrations', () => {
+      read.connections += 1;
+      return HttpResponse.json(connections);
+    }),
+    http.get(`/api/v1/integrations/${CONNECTED.id}/mappings`, () => {
+      read.mappings += 1;
+      return HttpResponse.json([MAPPED]);
+    }),
+    http.get(root + '/ai-traffic/pages', () =>
+      HttpResponse.json({
+        window_start: '2026-10-01',
+        window_end: '2026-10-30',
+        currency_code: null,
+        items: [],
+        next_cursor: null,
+        observed_crawl_coverage: {
+          state: 'unavailable',
+          share: null,
+          known_pages: 0,
+          observed_pages: null,
+          inventory_date: null,
+          inventory_complete: false,
+          sample_mode: false,
+          label: 'Observed crawl coverage',
+        },
+      }),
+    ),
+  );
+  renderWithProviders(<PageExplorerScreen />, { projectSelection: projectScope(project) });
+  expect(await screen.findByText('No pages were observed')).toBeVisible();
+  await waitFor(() => expect(read).toEqual({ connections: 1, mappings: connections.length }));
+  if (offered)
+    expect(await screen.findByRole('link', { name: 'Set up data sources' })).toBeVisible();
+  else expect(screen.queryByRole('link', { name: 'Set up data sources' })).toBeNull();
+});
+
+it.each([
+  ['Search Console is not connected', [], '', 'citations_desc'],
+  [
+    'Search Console is not connected but clicks were chosen',
+    [],
+    '&sort=clicks_desc',
+    'clicks_desc',
+  ],
+  ['Search Console is connected', [CONNECTED], '', 'clicks_desc'],
+] as const)(
+  'when %s, reads pages once in the matching order',
+  async (_, connections, chosen, sort) => {
+    const sorts: (string | null)[] = [];
+    mswServer.use(
+      http.get('/api/v1/integrations', () => HttpResponse.json(connections)),
+      http.get(`/api/v1/integrations/${CONNECTED.id}/mappings`, () => HttpResponse.json([MAPPED])),
+      http.get(root + '/crawl-logs/sources', () => HttpResponse.json(NO_LOG_SOURCES)),
+      http.get(root + '/ai-traffic/pages', ({ request }) => {
+        sorts.push(new URL(request.url).searchParams.get('sort'));
+        return HttpResponse.json({
+          window_start: '2026-10-01',
+          window_end: '2026-10-30',
+          currency_code: null,
+          items: [page],
+          next_cursor: null,
+          observed_crawl_coverage: {
+            state: 'unavailable',
+            share: null,
+            known_pages: 1,
+            observed_pages: null,
+            inventory_date: null,
+            inventory_complete: false,
+            sample_mode: false,
+            label: 'Observed crawl coverage',
+          },
+        });
+      }),
+    );
+    window.history.replaceState(null, '', `/pages?project=${project.id}${chosen}`);
+    renderWithProviders(<PageExplorerScreen />, { projectSelection: projectScope(project) });
+    expect(await screen.findByText('/page')).toBeVisible();
+    expect(sorts).toEqual([sort]);
+  },
+);

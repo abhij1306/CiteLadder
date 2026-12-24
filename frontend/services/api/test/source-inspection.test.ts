@@ -278,7 +278,12 @@ it('stops counting a reading judged against an outdated roster until the page is
   expect(await gaps()).toEqual([]);
 });
 it('inspects claimed pages through one provider batch, keeps a provider block distinct and does not resend fresh evidence', async () => {
-  const own = await seed(['https://publisher.test/review', 'https://publisher.test/walled']);
+  const own = await seed([
+    'https://publisher.test/review',
+    'https://publisher.test/walled',
+    'https://publisher.test/nested',
+  ]);
+  const nested = '<div>'.repeat(policy.web_fetch.markup_max_depth + 1);
   const html = `<h1>Acme review</h1><p>${'Acme tools are measured here. '.repeat(30)}</p>`;
   const submitted: unknown[] = [];
   const transport = vi.fn(async (url: unknown, init?: RequestInit) => {
@@ -290,7 +295,7 @@ it('inspects claimed pages through one provider batch, keeps a provider block di
           .select('id')
           .where('project_id', '=', own.projectId)
           .execute(),
-      ).toHaveLength(2);
+      ).toHaveLength(3);
       const body = z
         .object({ inputs: z.array(z.object({ url: z.string() })) })
         .parse(JSON.parse(String(init?.body)));
@@ -310,22 +315,24 @@ it('inspects claimed pages through one provider batch, keeps a provider block di
         status: 'success',
         id: 'batch-1',
         completed: true,
-        completed_count: 2,
+        completed_count: 3,
         progress: 1,
       });
     if (path === '/v2/batches/batch-1')
       return Response.json({
         tasks: [
           { id: '/review', state: 'success', status_code: 200 },
+          { id: '/nested', state: 'success', status_code: 200 },
           { id: '/walled', state: 'error', status_code: 403, error_type: 'blocked' },
         ],
       });
-    if (path === '/v2/tasks/%2Freview/results')
+    const read = /^\/v2\/tasks\/%2F(review|nested)\/results$/u.exec(path)?.[1];
+    if (read)
       return Response.json({
-        url: 'https://publisher.test/review',
+        url: `https://publisher.test/${read}`,
         status: 'success',
         status_code: 200,
-        data: { html, headers: { 'content-type': 'text/html' } },
+        data: { html: read === 'review' ? html : nested, headers: { 'content-type': 'text/html' } },
         metadata: { driver: 'vx8' },
       });
     throw new Error(`unexpected ${path}`);
@@ -338,6 +345,7 @@ it('inspects claimed pages through one provider batch, keeps a provider block di
   await execute(own.task, context);
   await execute(own.task, context);
   expect(submitted.toSorted()).toEqual([
+    'https://publisher.test/nested',
     'https://publisher.test/review',
     'https://publisher.test/walled',
   ]);
@@ -347,7 +355,7 @@ it('inspects claimed pages through one provider batch, keeps a provider block di
     .where('project_id', '=', own.projectId)
     .orderBy('canonical_url')
     .execute();
-  expect(pages.map((row) => row.inspection_state)).toEqual(['inspected', 'blocked']);
+  expect(pages.map((row) => row.inspection_state)).toEqual(['failed', 'inspected', 'blocked']);
   expect(
     await db
       .selectFrom('source_page_snapshots')
@@ -370,6 +378,14 @@ it('inspects claimed pages through one provider batch, keeps a provider block di
       status_code: 403,
       fetch_provider: 'nimble',
       fetch_driver: null,
+    },
+    {
+      outcome: 'failed',
+      outcome_reason: 'page_too_complex',
+      robots_state: null,
+      status_code: 200,
+      fetch_provider: 'nimble',
+      fetch_driver: 'vx8',
     },
     {
       outcome: 'inspected',

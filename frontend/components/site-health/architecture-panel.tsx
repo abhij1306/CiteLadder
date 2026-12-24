@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { Fragment, useId, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
@@ -28,6 +29,7 @@ import { Section, SectionHeader, SectionStack, SectionTitle } from '@/components
 import { FigureStrip } from '@/components/ui/figure-strip';
 import { Text } from '@/components/ui/typography';
 import { QuietLink } from '@/components/ui/actions';
+import { useOpenRows } from '@/lib/use-open-rows';
 
 const COVERAGE_LABELS: Record<CoverageState, string> = {
   complete: 'Complete coverage',
@@ -66,7 +68,7 @@ export function ArchitecturePanel({
       />
     );
   }
-  if (architecture.isError)
+  if (isUnread(architecture))
     return (
       <StateBlock
         kind="error"
@@ -84,7 +86,12 @@ export function ArchitecturePanel({
       />
     );
   }
-  return <ArchitectureLedger data={architecture.data} />;
+  return (
+    <>
+      <StaleNotice read={architecture} subject="the site architecture" />
+      <ArchitectureLedger data={architecture.data} />
+    </>
+  );
 }
 
 function pagesByKind(nodes: ArchitectureNode[]): Map<string, ArchitectureNode[]> {
@@ -142,7 +149,7 @@ function PageKindTable({
   coverage: CoverageState;
   reasons: readonly string[];
 }>) {
-  const [openKind, setOpenKind] = useState<string | null>(null);
+  const { isOpen, toggle } = useOpenRows();
   const pagesId = useId();
   const why = pageKindDescription(coverage, reasons);
   return (
@@ -167,7 +174,7 @@ function PageKindTable({
       }
     >
       {pageKinds.map((pageKind) => {
-        const open = openKind === pageKind.page_kind;
+        const open = isOpen(pageKind.page_kind);
         const pages = grouped.get(pageKind.page_kind) ?? [];
         const listId = `${pagesId}-${pageKind.page_kind}`;
         return (
@@ -178,7 +185,7 @@ function PageKindTable({
                   type="button"
                   aria-expanded={open}
                   aria-controls={listId}
-                  onClick={() => setOpenKind(open ? null : pageKind.page_kind)}
+                  onClick={() => toggle(pageKind.page_kind)}
                   box="auto"
                 >
                   <Inline as="span">
@@ -189,7 +196,7 @@ function PageKindTable({
               </TableCell>
               <TableCell numeric>{pageKind.page_count}</TableCell>
               <TableCell numeric>
-                {pageKind.indexable_count} / {pageKind.page_count}
+                <IndexableCount pageKind={pageKind} />
               </TableCell>
               <TableCell numeric>
                 {pageKind.orphan_count ?? <Absence state="not_measured" />}
@@ -201,6 +208,12 @@ function PageKindTable({
       })}
     </DataTable>
   );
+}
+
+function IndexableCount({ pageKind }: Readonly<{ pageKind: ArchitecturePageKind }>) {
+  const { indexable_count: indexable, indexable_checked_count: checked } = pageKind;
+  if (indexable === null || checked === 0) return <Absence state="not_measured" />;
+  return `${formatCount(indexable)} / ${formatCount(checked)}${checked < pageKind.page_count ? ' checked' : ''}`;
 }
 
 const PAGE_KIND_COLUMNS: readonly DataTableColumn[] = [
@@ -262,7 +275,7 @@ function ArchitectureEvidence({ data }: Readonly<{ data: SiteArchitecture }>) {
           {
             key: 'content-links',
             label: 'In-content links',
-            value: linking.content_link_count,
+            value: formatCount(linking.content_link_count),
             sub: `${formatCount(linking.internal_link_count)} including menus`,
           },
           {

@@ -23,17 +23,13 @@ import { promptBulkDelete, promptBulkTopic } from '../prompts/bulk.ts';
 import { candidateReview, listCandidates } from '../prompts/candidates.ts';
 import {
   createPromptSet,
-  deletePromptSet,
   listPromptSets,
   promptFormLimits,
   promptSetCreate,
-  promptSetUpdate,
   readPromptSet,
-  updatePromptSet,
 } from '../prompts/prompt-sets.ts';
 import {
   checkPrompts,
-  listPrompts,
   promptBulkStatus,
   promptCheck,
   promptImport,
@@ -119,34 +115,6 @@ export const promptRoutes = [
     handle: ({ c, db }, { path }) =>
       readPromptSet(db, c.get('workspace').workspaceId, path.prompt_set_id),
   }),
-  definePatchRoute({
-    family,
-    path: setRoot,
-    capability: 'write',
-    params: { path: setPath, query: noQuery },
-    body: promptSetUpdate,
-    response: promptSetSchema,
-    async handle({ c, db }, { path }) {
-      const input = await readBody(c, promptSetUpdate);
-      return updatePromptSet(db, c.get('workspace').workspaceId, path.prompt_set_id, input);
-    },
-  }),
-  defineDeleteRoute({
-    family,
-    path: setRoot,
-    capability: 'write',
-    params: { path: setPath, query: noQuery },
-    handle: ({ c, db }, { path }) =>
-      deletePromptSet(db, c.get('workspace').workspaceId, path.prompt_set_id),
-  }),
-  defineGetRoute({
-    family,
-    path: `${setRoot}/prompts`,
-    params: { path: setPath, query: noQuery },
-    response: z.array(promptSchema),
-    handle: ({ c, db }, { path }) =>
-      listPrompts(db, c.get('workspace').workspaceId, path.prompt_set_id),
-  }),
   definePostRoute({
     family,
     path: `${setRoot}/prompts`,
@@ -195,16 +163,12 @@ export const promptRoutes = [
     body: promptImport,
     response: promptSetSchema,
     async handle({ c, db }, { path }) {
-      return commands.importPrompts(
-        db,
-        routeActor(c, commands.PROMPTS_WRITE),
-        requestProjectOf(c),
-        path.prompt_set_id,
-        {
-          bytes: Buffer.byteLength(await c.req.text(), 'utf8'),
-          read: () => readBody(c, promptImport),
-        },
-      );
+      return commands.importPrompts(db, routeActor(c, commands.PROMPTS_WRITE), {
+        projectId: requestProjectOf(c),
+        promptSetId: path.prompt_set_id,
+        bytes: Buffer.byteLength(await c.req.text(), 'utf8'),
+        read: () => readBody(c, promptImport),
+      });
     },
   }),
   defineGetRoute({

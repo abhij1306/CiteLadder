@@ -188,6 +188,7 @@ export function ProviderRow({
             <Button
               type="button"
               variant="quiet"
+              box="action"
               aria-expanded={open}
               aria-controls={formId}
               aria-label={`${toggleLabel} ${group.label}`}

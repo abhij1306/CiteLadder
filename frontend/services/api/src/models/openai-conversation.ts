@@ -23,6 +23,7 @@ import {
   postModel,
   providerErrorCode,
   transientStatus,
+  readChatStream,
   type Transport,
 } from './http.ts';
 import { normalizedUsage } from './usage.ts';
@@ -101,6 +102,7 @@ const chunkSchema = z.object({
     )
     .optional(),
   usage: z.record(z.string(), z.unknown()).nullish(),
+  error: z.unknown().optional(),
 });
 const completionSchema = z.object({
   model: z.string().optional(),
@@ -134,56 +136,34 @@ type Folded = {
 };
 
 async function folded(response: Response, listener?: ConversationListener): Promise<Folded> {
-  if (!response.body) throw new ModelError('parse');
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   const answer: Folded = { text: '', calls: [], finish: null };
-  const line = (raw: string) => {
-    const data = raw.startsWith('data:') ? raw.slice(5).trim() : '';
-    if (!data || data === '[DONE]') return;
-    let chunk;
-    try {
-      chunk = chunkSchema.parse(JSON.parse(data));
-    } catch {
-      throw new ModelError('parse');
-    }
-    answer.model = chunk.model ?? answer.model;
-    answer.usage = chunk.usage ?? answer.usage;
-    const choice = chunk.choices?.[0];
-    const delta = choice?.delta?.content ?? '';
-    if (delta) {
-      answer.text += delta;
-      listener?.text?.(delta);
-    }
-    for (const call of choice?.delta?.tool_calls ?? []) {
-      const slot = (answer.calls[call.index] ??= { id: '', name: '', arguments: '' });
-      slot.id ||= call.id ?? '';
-      slot.name ||= call.function?.name ?? '';
-      slot.arguments += call.function?.arguments ?? '';
-    }
-    answer.finish = choice?.finish_reason ?? answer.finish;
-  };
-  let buffer = '';
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += value;
-    const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
-    for (const raw of lines) line(raw.trim());
-  }
-  line(buffer.trim());
+  await readChatStream(response, {
+    parse: (data) => chunkSchema.parse(data),
+    chunk: (chunk) => {
+      answer.model = chunk.model ?? answer.model;
+      answer.usage = chunk.usage ?? answer.usage;
+      const choice = chunk.choices?.[0];
+      const delta = choice?.delta?.content ?? '';
+      if (delta) {
+        answer.text += delta;
+        listener?.text?.(delta);
+      }
+      for (const call of choice?.delta?.tool_calls ?? []) {
+        const slot = (answer.calls[call.index] ??= { id: '', name: '', arguments: '' });
+        slot.id ||= call.id ?? '';
+        slot.name ||= call.function?.name ?? '';
+        slot.arguments += call.function?.arguments ?? '';
+      }
+      answer.finish = choice?.finish_reason ?? answer.finish;
+    },
+    finished: () => answer.finish !== null,
+  });
   return answer;
 }
 
 async function readAnswer(response: Response, listener?: ConversationListener): Promise<Folded> {
-  if (response.ok && response.headers.get('content-type')?.includes('event-stream')) {
-    try {
-      return await folded(response, listener);
-    } catch (error) {
-      if (error instanceof ModelError) throw error;
-      throw new ModelError('connection');
-    }
-  }
+  if (response.ok && response.headers.get('content-type')?.includes('event-stream'))
+    return folded(response, listener);
   const parsed = completionSchema.safeParse(await modelJson(response));
   if (!parsed.success) throw new ModelError('parse');
   const [choice] = parsed.data.choices;

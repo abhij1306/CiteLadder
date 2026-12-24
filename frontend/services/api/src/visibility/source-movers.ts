@@ -2,6 +2,7 @@ import type { visibilitySourceMoversSchema } from '@citeladder/contracts/visibil
 import { sql } from 'kysely';
 import type { z } from 'zod';
 
+import { citedDomain } from '../analysis/unresolved-sources.ts';
 import type { Database } from '../db/database.ts';
 import { compareText } from '../text-order.ts';
 import { runSetComparisonStatus } from './run-sets.ts';
@@ -27,17 +28,16 @@ async function shares(
   scope: ReturnType<typeof evidenceScope>,
   dimension: MoverQuery['dimension'],
 ): Promise<{ answers: number; citations: number; byKey: Map<string, number> }> {
-  const column = dimension === 'url' ? 'citation.url' : 'citation.domain';
+  const site = citedDomain('citation');
+  const column = dimension === 'url' ? sql<string>`citation.url` : site;
   const answers = scope.select('ra.id as analysis_id').as('answers');
   const [counted, total] = await Promise.all([
     db
       .selectFrom('citations as citation')
       .innerJoin(answers, 'answers.analysis_id', 'citation.analysis_id')
       .where('citation.workspace_id', '=', selection.workspaceId)
-      .select([
-        sql<string>`${sql.ref(column)}`.as('key'),
-        sql<number>`count(citation.id)::int`.as('citations'),
-      ])
+      .where(site, '<>', '')
+      .select([column.as('key'), sql<number>`count(citation.id)::int`.as('citations')])
       .groupBy(column)
       .execute(),
     db

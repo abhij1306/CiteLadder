@@ -10,6 +10,7 @@ import {
 } from '@citeladder/contracts/audits';
 import type { z } from 'zod';
 
+import { citedDomain, citedSourceClass } from '../analysis/unresolved-sources.ts';
 import type { Database } from '../db/database.ts';
 import { isRecord, record } from '../db/json.ts';
 import { wireUtc, utcText } from '../db/timestamps.ts';
@@ -21,6 +22,7 @@ import { executionClaims } from './accuracy.ts';
 import { executionPerception } from './perception.ts';
 import { executionAds } from './ads.ts';
 import { searchOf } from './prompt-answers.ts';
+import { frozenSettings } from '../audits/audit-row.ts';
 
 export type ExecutionEvidenceResponse = z.input<typeof executionEvidenceSchema>;
 
@@ -91,9 +93,9 @@ export async function getExecutionEvidence(
       'ordinal',
       'url',
       'title',
-      'domain',
+      citedDomain('citations').as('domain'),
       'classification',
-      'source_class',
+      citedSourceClass('citations').as('source_class'),
       'source_origin',
       'source_taxonomy_version',
       'is_owned',
@@ -114,7 +116,7 @@ export async function getExecutionEvidence(
     .executeTakeFirst();
   const audit = await db
     .selectFrom('audits')
-    .select(['configuration', 'project_id'])
+    .select([frozenSettings(), 'project_id'])
     .where('id', '=', analysis.audit_id)
     .where('workspace_id', '=', input.workspaceId)
     .executeTakeFirst();

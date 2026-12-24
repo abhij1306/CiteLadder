@@ -57,14 +57,7 @@ function schemaSuggestion(facts: Facts): [string, string] | null {
   return null;
 }
 
-function productEvidence(facts: Facts) {
-  const product = record(record(facts.entity).product);
-  const purchase = Boolean(product.has_purchase_control);
-  const variant = Boolean(product.has_variant_control);
-  const sku = Boolean(product.has_sku_marker);
-  if (purchase && (variant || sku)) return 'primary_buy_box';
-  if (!product.has_primary_price) return '';
-  if (!purchase) return product.has_product_detail_heading ? 'primary_price+product_heading' : '';
+function declaresOneProduct(facts: Facts) {
   const structured = record(facts.structured_data);
   const products = list(structured.blocks).filter(
     (block) => text(record(block).type) === 'Product',
@@ -74,7 +67,18 @@ function productEvidence(facts: Facts) {
     (textList(structured.types).includes('Offer') ||
       list(record(structured.product).price).length > 0);
   const ogProduct = text(record(facts.open_graph)['og:type']).trim().toLowerCase() === 'product';
-  return ogProduct || singleSchemaProduct ? 'primary_buy_box' : '';
+  return ogProduct || singleSchemaProduct;
+}
+
+function productEvidence(facts: Facts) {
+  const product = record(record(facts.entity).product);
+  const purchase = Boolean(product.has_purchase_control);
+  const variant = Boolean(product.has_variant_control);
+  const sku = Boolean(product.has_sku_marker);
+  if (purchase && (variant || sku)) return 'primary_buy_box';
+  if (!product.has_primary_price) return '';
+  if (!purchase) return product.has_product_detail_heading ? 'primary_price+product_heading' : '';
+  return declaresOneProduct(facts) ? 'primary_buy_box' : '';
 }
 
 function listingEvidence(facts: Facts) {
@@ -105,10 +109,17 @@ function locationEvidence(facts: Facts, localRoute: boolean) {
   return location.has_phone || location.has_hours ? 'single_address_entity' : '';
 }
 
+const agreedListing = (hints: Signal[]) =>
+  hints.length > 1 && hints.every((hint) => hint.page_kind === 'category');
+
 function structuralSignals(facts: Facts, hints: Signal[]) {
   const found: Signal[] = [];
   const product = productEvidence(facts);
-  if (product) found.push(signal('primary_product_entity', 'product', product));
+  if (product)
+    found.push({
+      ...signal('primary_product_entity', 'product', product),
+      ...(agreedListing(hints) && !declaresOneProduct(facts) ? { tier: 'semantic' } : {}),
+    });
   const listing = listingEvidence(facts);
   if (listing)
     found.push(

@@ -13,7 +13,7 @@ import { choiceFilter, type FilterDefinition } from '@/components/ui/all-filters
 import { SegmentedAction } from '@/components/ui/segmented-action';
 import { SegmentedControl } from '@/components/ui/tabs';
 import { ChevronDown, RefreshCw } from '@/lib/icons';
-import type { PerformanceGranularity } from '@/lib/api/performance';
+import type { PerformanceDashboard, PerformanceGranularity } from '@/lib/api/performance';
 import { formatWindowDate } from '@/lib/format';
 import { useWorkspaceCapability } from '@/lib/project/project-context';
 import {
@@ -89,6 +89,7 @@ export function PerformanceToolbar({
           <SegmentedAction
             selected={isMoreActive}
             aria-haspopup="dialog"
+            aria-label={`Date range: ${moreLabel}`}
             data-testid="compare-button"
             onClick={comparing ? onOpenCompare : onOpenRange}
             label={moreLabel}
@@ -202,6 +203,7 @@ export function performanceNotices({
   selectedMissing,
   comparisonMissing,
   readinessFailed,
+  oversized,
 }: Readonly<{
   sync: ReturnType<typeof usePerformanceSync>;
   projecting: boolean;
@@ -209,6 +211,7 @@ export function performanceNotices({
   selectedMissing: boolean;
   comparisonMissing: boolean;
   readinessFailed: boolean;
+  oversized: PerformanceDashboard['coverage']['oversized_window'];
 }>): PerformanceMessage[] {
   const messages: PerformanceMessage[] = [];
   if (sync.error) messages.push({ key: 'sync-error', tone: 'warning', text: sync.error });
@@ -241,7 +244,13 @@ export function performanceNotices({
     messages.push({
       key: 'projection-failed',
       tone: 'warning',
-      text: "Couldn't build this range from imported data. Retry to build it again.",
+      text: "Couldn't build this range from imported data.",
+    });
+  if (oversized)
+    messages.push({
+      key: 'oversized',
+      tone: 'warning',
+      text: `The latest import isn't in this range yet: ${formatWindowDate(oversized.start)} to ${formatWindowDate(oversized.end)} has too many distinct pages and queries to total. Choose a shorter range to see it.`,
     });
   const coverageNotice =
     projecting || projectionFailed

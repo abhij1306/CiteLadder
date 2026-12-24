@@ -11,8 +11,8 @@ import { getAction, listActions } from '../opportunities/actions.ts';
 import { listDifferentiationReports } from '../source-pages/differentiation-reads.ts';
 import { productDetail } from '../commerce/product-detail.ts';
 import { productMetrics } from '../commerce/products.ts';
-import { catalog } from '../commerce/reads.ts';
-import { readiness, datasetPage, listRuns } from '../search-intelligence/reads.ts';
+import { catalogSummary } from '../commerce/reads.ts';
+import { readiness, datasetPage, runSummaries } from '../search-intelligence/reads.ts';
 import { mcpPolicy } from './config.ts';
 import { noCatalog, shoppingTotals } from './views-work.ts';
 import { appLink } from './links.ts';
@@ -117,7 +117,7 @@ export async function shelfRead(
   const executions = { windowDays, engine: null, promptSet: null };
   if (args.holder_id)
     return { state: 'available', ...(await productDetail(db, scope, args.holder_id, executions)) };
-  const { product_total, categories, projection } = await catalog(db, scope);
+  const { product_total, categories, projection } = await catalogSummary(db, scope);
   if (projection.applicability !== 'applicable' && !product_total)
     return noCatalog(projection.applicability);
   const products = await productMetrics(db, scope, {
@@ -263,8 +263,11 @@ export async function seedQueriesRead({ db, scope }: ProjectRead): Promise<Evide
   };
 }
 
-const runSummary = <Run extends { call_plan: unknown; frozen_scope: unknown }>({
+const runSummary = <
+  Run extends { call_plan: unknown; planned_datasets?: unknown; frozen_scope: unknown },
+>({
   call_plan: _plan,
+  planned_datasets: _datasets,
   frozen_scope: _scope,
   ...run
 }: Run) => run;
@@ -299,10 +302,10 @@ export async function researchRuns({ db, scope }: ProjectRead, args: Page): Prom
       throw new McpInputError('cursor is invalid');
   }
   const count = args.limit ?? mcpPolicy.default_list_limit;
-  const runs = await listRuns(
+  const runs = await runSummaries(
     db,
     { workspace: new WorkspaceScope(scope.workspaceId), projectId: scope.projectId },
-    { offset, limit: count + 1, awaitingConfirmation: true },
+    { offset, limit: count + 1 },
   );
   const items = runs.slice(0, count).map((run) => ({
     id: run.id,
@@ -312,11 +315,11 @@ export async function researchRuns({ db, scope }: ProjectRead, args: Page): Prom
     planned_calls: run.planned_calls,
     completed_calls: run.completed_calls,
     error_code: run.error_code,
-    expires_at: run.expires_at,
-    confirmed_at: run.confirmed_at,
-    cancelled_at: run.cancelled_at,
-    completed_at: run.completed_at,
-    created_at: run.created_at,
+    expires_at: run.expires_at.toISOString(),
+    confirmed_at: run.confirmed_at?.toISOString() ?? null,
+    cancelled_at: run.cancelled_at?.toISOString() ?? null,
+    completed_at: run.completed_at?.toISOString() ?? null,
+    created_at: run.created_at.toISOString(),
   }));
   return {
     state: 'available',

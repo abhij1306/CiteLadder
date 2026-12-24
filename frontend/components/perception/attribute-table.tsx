@@ -17,7 +17,7 @@ import { Text } from '@/components/ui/typography';
 import { Inline } from '@/components/ui/layout';
 import { PolaritySplit } from '@/components/ui/polarity-bars';
 import { formatCount } from '@/lib/format';
-import { optionalStringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
+import { stringListUrlCodec, useUrlState } from '@/lib/navigation/url-state';
 import {
   categoryShare,
   filterCategories,
@@ -26,6 +26,7 @@ import {
   type BreakdownNarrowing,
   type CategorySort,
 } from '@/lib/visibility/perception';
+import { toggledKeys } from '@/lib/use-open-rows';
 
 type Category = PerceptionResponse['entities'][number]['categories'][number];
 
@@ -39,7 +40,7 @@ export function AttributeTable({
   empty: DataTableState | undefined;
 }>) {
   const [sort, setSort] = useState<CategorySort | null>(null);
-  const [open, setOpen] = useUrlState('attribute', optionalStringUrlCodec, { history: 'replace' });
+  const [open, setOpen] = useUrlState('attribute', stringListUrlCodec, { history: 'replace' });
   const shown = filterCategories(categories, narrowing);
   const rows = sort ? sortCategories(shown, sort) : shown;
   const sortable = (key: CategorySort['key']) => ({
@@ -70,8 +71,8 @@ export function AttributeTable({
         <CategoryRow
           key={category.category}
           category={category}
-          open={open === category.category}
-          onToggle={() => setOpen(open === category.category ? null : category.category)}
+          open={open.includes(category.category)}
+          onToggle={() => setOpen(toggledKeys(open, category.category))}
         />
       ))}
     </DataTable>

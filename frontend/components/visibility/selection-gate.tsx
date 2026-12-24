@@ -1,9 +1,10 @@
+import { isUnread, StaleNotice, type RetainedRead } from '@/components/ui/retained-read';
 import type { ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 
 import type { Visibility } from '@citeladder/contracts';
 import { isMetricsPending } from '@/lib/api/visibility-queries';
-import { Notice, readErrorProps, type RetryableRead } from '@/components/ui/notice';
+import { Notice, readErrorProps } from '@/components/ui/notice';
 import { BusyRung } from '@/components/ui/rung-meter';
 import { SectionStack } from '@/components/ui/section';
 import { StateBlock, screenState } from '@/components/ui/state-block';
@@ -35,31 +36,35 @@ export function SelectionGate({
       description: 'Results appear here once a run in this selection finishes measuring.',
     },
   });
-  if (state.kind === 'state') return <StateBlock {...state.state} />;
-  return children(state.data);
+  return (
+    <>
+      <StaleNotice read={query} subject="the selected measurement" />
+      {state.kind === 'state' ? <StateBlock {...state.state} /> : children(state.data)}
+    </>
+  );
 }
 
 export function AnalysisRead<T>({
   query,
-  title,
+  subject,
   busyLabel,
   busy,
   ready,
   children,
 }: Readonly<{
-  query: RetryableRead;
-  title: string;
+  query: RetainedRead;
+  subject: string;
   busyLabel: string;
   busy: boolean;
   ready: T | undefined;
   children: (ready: T) => ReactNode;
 }>) {
-  if (query.error)
+  if (isUnread(query))
     return (
       <Notice
         kind="read"
         {...readErrorProps(query)}
-        title={title}
+        title={`Couldn't load ${subject}`}
         fallback="The request failed or timed out."
       />
     );
@@ -73,6 +78,7 @@ export function AnalysisRead<T>({
   return (
     <div className="relative">
       <BusyRung active={busy} label={busyLabel} />
+      <StaleNotice read={query} subject={subject} />
       {children(ready)}
     </div>
   );

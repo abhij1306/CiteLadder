@@ -130,7 +130,7 @@ describe('Shopping overview', () => {
 
     const ranking = await screen.findByRole('region', { name: 'Ranking' });
     expect(rowCells(ranking, 'Acme')).toEqual([
-      'AcmeYour brand',
+      'AcmeYou',
       '66.7%',
       '50.0%',
       '1.5',
@@ -207,6 +207,14 @@ describe('Shopping overview', () => {
     ]);
     expect(screen.getByRole('heading', { name: 'Brand visibility' })).toBeInTheDocument();
     expect(screen.queryByText('Category shelf')).not.toBeInTheDocument();
+  });
+
+  it('says that the latest run had no catalog, where answers would show', async () => {
+    serve({ ...OVERVIEW, executions: 0, catalog_left_out: 'too_large' });
+    renderWithProviders(<Harness />, projectRoute);
+    expect(
+      await screen.findByText(/latest run was made without your product catalog/),
+    ).toBeVisible();
   });
 
   it('keeps unmeasured and empty states apart from zeros', async () => {

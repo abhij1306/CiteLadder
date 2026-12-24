@@ -2,12 +2,13 @@ import { getDomain } from 'tldts';
 import { fragmentText } from '../web-evidence/html.ts';
 import { z } from 'zod';
 import { policy } from '../config.ts';
+import { onlyOf } from '../lists.ts';
 import { jsonObject, record, strings } from '../db/json.ts';
 import { catalogFactsSchema, type CatalogFacts } from '../site-health/analysis/catalog-facts.ts';
 import { canonicalUrl } from '../site-health/url-identity.ts';
 import type { CatalogVariant } from './catalog-rows.ts';
 import { productPrice } from './projection-prices.ts';
-import { metaFallback, productAttributes, productGtin, productImage } from './projection-stated.ts';
+import { productAttributes, productGtin, productImage, statedField } from './projection-stated.ts';
 
 export { AMOUNT_CHARACTERS, localizedPrice } from './projection-prices.ts';
 
@@ -85,7 +86,7 @@ const plainText = (value: string) => {
   return /[<&]/u.test(text) ? fragmentText(text) : text;
 };
 
-const SEPARATOR = /(?<!\s)\s+[-–—|]\s+/u;
+const SEPARATOR = /(?<!\s)\s+[-–—|]\s+(?![^()[\]]*[)\]])/u;
 function undoubled(title: string) {
   const parts = title.split(SEPARATOR).map((part) => part.trim());
   const kept = parts.filter(
@@ -94,15 +95,29 @@ function undoubled(title: string) {
   return kept.length === parts.length ? title : kept.join(' - ');
 }
 
+const projection = policy.commerce.projection;
+const hiddenName = (name: string) =>
+  projection.hidden_name_markers.some((marker) => name.toLowerCase().includes(marker));
+const nameWords = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+function pageHeading(facts: CatalogFacts) {
+  const heading = facts.headings.h1_texts[0] ?? '';
+  const name = onlyOf(facts.embedded_state.product.name) ?? '';
+  const words = nameWords(heading);
+  const named = nameWords(name);
+  const lead = words.slice(0, words.length - named.length);
+  const repeats =
+    lead.length > 0 &&
+    words.slice(lead.length).join(' ') === named.join(' ') &&
+    lead.every((word, index) => named[index] === word);
+  return repeats ? name : heading;
+}
+
 const productTitle = (facts: CatalogFacts) =>
   undoubled(
-    plainText(facts.structured_data.product.name[0] ?? '') ||
-      facts.headings.h1_texts[0] ||
-      facts.title,
+    plainText(facts.structured_data.product.name[0] ?? '') || pageHeading(facts) || facts.title,
   );
 
-const nameWords = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-const projection = policy.commerce.projection;
 const hasPhrase = (text: string, phrases: readonly string[]) => {
   const spaced = ` ${nameWords(text).join(' ')} `;
   return phrases.some((phrase) => spaced.includes(` ${nameWords(phrase).join(' ')} `));
@@ -122,7 +137,7 @@ function subBrand(base: string, brand: string) {
 
 function headedSource(facts: CatalogFacts, title: string, brand: string) {
   const words = new Set(nameWords(title));
-  const heading = (facts.headings.h1_texts[0] ?? '').trim();
+  const heading = pageHeading(facts).trim();
   const headed = nameWords(heading);
   const fits =
     headed.length > 0 &&
@@ -161,22 +176,23 @@ export function productFacts(facts: CatalogFacts, url: string, ownBrand = '') {
   const p = facts.structured_data.product;
   const { price, price_max, list_price, currency, paths } = productPrice(facts, url);
   const evidencePaths: Record<string, string> = { ...paths };
-  const declared = metaFallback(facts, {
+  const declared = statedField(facts, {
+    name: 'brand',
     structured: plainText(p.brand[0] ?? ''),
-    path: 'structured_data.product.brand',
     meta: 'product:brand',
   });
   const brand = productBrand(declared.value, ownBrand);
   if (brand) evidencePaths.brand = brand === ownBrand ? 'project.brand_name' : declared.path;
-  const stated = metaFallback(facts, {
+  const stated = statedField(facts, {
+    name: 'sku',
     structured: (p.sku[0] ?? '').trim(),
-    path: 'structured_data.product.sku',
     meta: 'product:retailer_item_id',
   });
   if (stated.value) evidencePaths.sku = stated.path;
   const title = productTitle(facts);
   const sku = stated.value,
-    gtin = productGtin(facts);
+    { value: gtin, path: gtinPath } = productGtin(facts);
+  if (gtin) evidencePaths.gtin = gtinPath;
   const image_url = productImage(facts, { fetched: facts.delivery.final_url || url, url });
   const group_id = p.group_id[0] ?? '';
   const values = {
@@ -218,23 +234,25 @@ export function excludedPage(
   if (collection) return 'collection';
   const hidden =
     facts.robots.noindex ||
-    names.some((name) =>
-      projection.hidden_name_markers.some((marker) => name.toLowerCase().includes(marker)),
-    ) ||
+    names.some(hiddenName) ||
     [...names, handle].some((name) => hasPhrase(name, projection.non_product_terms));
   return hidden ? 'hidden' : null;
 }
 
+const shownCategory = (name: string) => isCategoryName(name) && !hiddenName(name);
+
 export function categoryTitle(facts: CatalogFacts, fallback: string): string {
-  const crumb = facts.commerce.breadcrumbs.findLast(isCategoryName);
-  const heading = facts.headings.h1_texts.find(isCategoryName);
+  const crumb = facts.commerce.breadcrumbs.findLast(shownCategory);
+  const own = [facts.commerce.breadcrumbs.at(-1), facts.headings.h1_texts[0], facts.title];
+  if (own.some((name) => hiddenName(name ?? ''))) return '';
+  const heading = facts.headings.h1_texts.find(shownCategory);
   const title = (facts.title || fallback).split(/\||–|—|·|»| - /u)[0]!.trim();
-  return (crumb || heading || (isCategoryName(title) ? title : '')).trim().slice(0, 255);
+  return (crumb || heading || (shownCategory(title) ? title : '')).trim().slice(0, 255);
 }
 
 export function breadcrumbParent(facts: CatalogFacts, name: string): string {
   const crumbs = facts.commerce.breadcrumbs.filter(
-    (crumb) => isCategoryName(crumb) && !indexNames.has(categoryKey(crumb)),
+    (crumb) => shownCategory(crumb) && !indexNames.has(categoryKey(crumb)),
   );
   const position = crumbs.findLastIndex((crumb) => categoryKey(crumb) === categoryKey(name));
   return position > 0 ? crumbs[position - 1]!.trim().replaceAll(/\s+/gu, ' ').slice(0, 255) : '';
@@ -244,7 +262,7 @@ export function productCategories(facts: CatalogFacts, url: string, aliases: str
   const path = breadcrumbPath(facts, url, aliases);
   return {
     names: [...new Set([...facts.structured_data.product.category, ...path])].filter(
-      (name) => isCategoryName(name) && !indexNames.has(categoryKey(name)),
+      (name) => shownCategory(name) && !indexNames.has(categoryKey(name)),
     ),
     path,
   };
@@ -269,7 +287,7 @@ function breadcrumbPath(facts: CatalogFacts, url: string, aliases: string[]): st
   }
   return crumbs
     .slice(1, linked.has(crumbs.length - 1) ? undefined : -1)
-    .filter((name) => isCategoryName(name) && !indexNames.has(categoryKey(name)));
+    .filter((name) => shownCategory(name) && !indexNames.has(categoryKey(name)));
 }
 
 export function shelfLinks(facts: CatalogFacts, base: string): string[] {

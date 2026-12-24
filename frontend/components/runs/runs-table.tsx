@@ -1,7 +1,12 @@
 import type { ReactNode } from 'react';
 
 import { StatusMark } from '@/components/ui/status-mark';
-import { DataTable, type DataTableColumn, type DataTablePager } from '@/components/ui/data-table';
+import {
+  DataTable,
+  type DataTableColumn,
+  type DataTablePager,
+  type DataTableState,
+} from '@/components/ui/data-table';
 import { useServerTablePage } from '@/components/ui/pager';
 import { Joined } from '@/components/ui/joined';
 import { TableCell, TableCellLines, TableRow } from '@/components/ui/table';
@@ -9,13 +14,14 @@ import { TextLink } from '@/components/ui/text-link';
 import { useQuery } from '@tanstack/react-query';
 
 import type { Audit, AuditStatus } from '@citeladder/contracts';
+import { auditStatusSchema } from '@citeladder/contracts/audits';
 import { retainPreviousDataForScope } from '@/lib/api/query-client';
 import { runsQueries } from '@/lib/api/runs';
 import { useProjectScope } from '@/lib/project/active-project-scope';
 import { marketLabel } from '@citeladder/contracts/markets';
 import { Play } from '@/lib/icons';
 import { formatCount, formatDisplayTimestamp } from '@/lib/format';
-import { AUDIT_STATES, countedStatuses, pollAudits, runKind } from '@/lib/runs/status';
+import { AUDIT_STATES, countedStatuses, pollAudits, runKind, statusCount } from '@/lib/runs/status';
 import { useDisplayTimeZone } from '@/lib/display-timezone';
 import { sortUrlCodec, useUrlState, type UrlSort } from '@/lib/navigation/url-state';
 import { Text } from '@/components/ui/typography';
@@ -62,12 +68,14 @@ export type RunsTablePage = Readonly<{
   onSort: (key: SortKey) => void;
   pageSize: number;
   pager: DataTablePager;
+  loadingRows?: number;
 }>;
 
 export function useRunsPage(statuses: readonly AuditStatus[]) {
   const { workspaceId, projectId } = useProjectScope();
   const [sort, setSort] = useUrlState('sort', SORT_CODEC, { clearKeys: PAGE_KEYS });
   const { page, pageSize, pager } = useServerTablePage(PAGE_KEYS[0]);
+  const shownStatuses = statuses.length ? statuses : auditStatusSchema.options;
   const query = useQuery({
     ...runsQueries.list(
       { workspaceId, projectId },
@@ -79,21 +87,25 @@ export function useRunsPage(statuses: readonly AuditStatus[]) {
         page_size: pageSize,
       },
     ),
-    placeholderData: (data, previous) =>
-      String(previous?.queryKey[4].status) === String(statuses)
-        ? retainPreviousDataForScope(projectId, data, previous)
-        : undefined,
+    placeholderData: (data, previous) => {
+      const kept = retainPreviousDataForScope(projectId, data, previous);
+      if (!kept || String(previous?.queryKey[4].status) === String(statuses)) return kept;
+      return { ...kept, items: [], total: statusCount(kept.status_counts, shownStatuses) };
+    },
     refetchInterval: (current) => pollAudits(countedStatuses(current.state.data?.status_counts)),
   });
   const onSort = (key: SortKey) =>
     setSort(sort.key === key ? { key, descending: !sort.descending } : { key, descending: true });
+  const total = query.data?.total ?? 0;
+  const switching = query.isPlaceholderData && query.data?.items.length === 0;
   return {
     query,
     table: {
+      loadingRows: switching ? Math.min(pageSize, total) : 0,
       sort,
       onSort,
       pageSize,
-      pager: pager({ total: query.data?.total ?? 0, noun: 'runs' }),
+      pager: pager({ total, noun: 'runs' }),
     } satisfies RunsTablePage,
   };
 }
@@ -119,7 +131,7 @@ export function RunsTable({
   emptyHeading: string;
 }>) {
   const timeZone = useDisplayTimeZone();
-  const { sort, onSort, pageSize, pager } = table;
+  const { sort, onSort, pageSize, pager, loadingRows = 0 } = table;
   return (
     <DataTable
       title="All runs"
@@ -129,12 +141,8 @@ export function RunsTable({
         </Text>
       }
       columns={runsColumns(sort, onSort)}
-      pageSize={pageSize}
-      state={
-        audits.length === 0
-          ? { kind: 'empty', headingLevel: 3, icon: Play, heading: emptyHeading }
-          : undefined
-      }
+      pageSize={loadingRows || pageSize}
+      state={runsState({ loading: loadingRows > 0, empty: audits.length === 0, emptyHeading })}
       pager={pager}
     >
       {audits.map((audit, index) => (
@@ -166,6 +174,18 @@ export function RunsTable({
       ))}
     </DataTable>
   );
+}
+
+function runsState({
+  loading,
+  empty,
+  emptyHeading,
+}: Readonly<{ loading: boolean; empty: boolean; emptyHeading: string }>):
+  | DataTableState
+  | undefined {
+  if (loading) return { kind: 'loading', label: 'Loading runs…' };
+  if (!empty) return undefined;
+  return { kind: 'empty', headingLevel: 3, icon: Play, heading: emptyHeading };
 }
 
 function runCaption({ audit, launchAbove }: Readonly<{ audit: Audit; launchAbove: boolean }>) {

@@ -1,11 +1,24 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../src/app.ts';
+import { budget, budgetUse, releaseBudget, spendBudget } from '../src/abuse/usage.ts';
+import { importStore } from '../src/commerce/interactive.ts';
+import { policy } from '../src/config.ts';
+import { storeReadSlots } from '../src/http/interactive-slots.ts';
+import { withLongRun } from '../src/http/request-life.ts';
+import { heavyWorkTurns } from '../src/http/work-turns.ts';
 import { integrationSecrets, integrationSettings } from '../src/integrations/config.ts';
 import { freshAccessToken } from '../src/integrations/tokens.ts';
 import { IntegrationWorker } from '../src/workers/integration-worker.ts';
 import { STORE_HASH, STORE_TOKEN, storeApi, storeProducts } from './bigcommerce-fixtures.ts';
-import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
+import {
+  TEST_SESSION_COOKIE,
+  sessionToken,
+  testConfig,
+  testDatabase,
+  holdClock,
+} from './support.ts';
 import { VisibilityFixtures, type Tenant } from './visibility-fixtures.ts';
 
 const config = testConfig();
@@ -60,6 +73,7 @@ async function connect(as = tenant, token = STORE_TOKEN) {
 }
 
 async function syncRun(connectionId: string) {
+  await releaseBudget(db, 'integration_sync', tenant.workspaceId);
   const queued = await call(`/api/v1/integrations/${connectionId}/sync`, {
     method: 'POST',
     body: { project_id: tenant.projectId },
@@ -135,6 +149,92 @@ describe('the BigCommerce store connection and catalog sync', () => {
       body: { store_hash: STORE_HASH, access_token: STORE_TOKEN },
     });
     expect(refused.status).toBe(403);
+  });
+
+  it('reads one store at a time for a workspace, within its hourly budget', async () => {
+    const stage = () =>
+      call(commerce(tenant, 'catalog/imports'), {
+        method: 'POST',
+        body: { source: 'bigcommerce', connection_id: connectionId },
+      });
+    const reading = Array.from({ length: 3 }, () => {
+      const [workspaceId, userId] = [randomUUID(), randomUUID()];
+      return storeReadSlots.acquire({ workspaceId, userId });
+    });
+    expect((await stage()).status).toBe(429);
+    const file = await call(commerce(tenant, 'catalog/imports'), {
+      method: 'POST',
+      body: { source: 'csv', filename: 'one.csv', content: 'title,brand\nLamp,Acme' },
+    });
+    expect(file.status).toBe(201);
+    for (const slot of reading) slot.release();
+    const slot = storeReadSlots.acquire({ ...tenant, userId: tenant.userId });
+    expect((await stage()).status).toBe(429);
+    slot.release();
+    holdClock();
+    await spendBudget(db, budget('catalog_store_read', {}), tenant.workspaceId, { amount: 30 });
+    try {
+      const refused = await stage();
+      expect(refused.status).toBe(429);
+      expect(refused.text).toMatch(/read its stores 30 times.*Try again after \d\d:\d\d UTC/u);
+    } finally {
+      await releaseBudget(db, 'catalog_store_read', tenant.workspaceId);
+    }
+  });
+
+  it('keeps a downloaded store until an import place is free, and gives the read back without one', async () => {
+    const request = { source: 'bigcommerce', connection_id: connectionId } as const;
+    const reads = () => budgetUse(db, budget('catalog_store_read', {}), tenant.workspaceId);
+    const takePlace = () => {
+      const work = Promise.withResolvers<void>();
+      const done = heavyWorkTurns.run('another workspace', () => work.promise);
+      return () => {
+        work.resolve();
+        return done;
+      };
+    };
+    holdClock();
+    const { used } = await reads();
+    const leavePlace = takePlace();
+    const waiting = importStore(db, tenant, { request, closed: new AbortController().signal });
+    await vi.waitFor(() => expect(reads()).resolves.toMatchObject({ used: used + 1 }));
+    await leavePlace();
+    expect(await waiting).toMatchObject({ source_format: 'bigcommerce' });
+    expect(await reads()).toMatchObject({ used: used + 1 });
+
+    const leaveAgain = takePlace();
+    const gone = new AbortController();
+    const wait = vi.spyOn(heavyWorkTurns, 'run');
+    const left = withLongRun(gone.signal, () =>
+      importStore(db, tenant, { request, closed: gone.signal }),
+    );
+    const refused = expect(left).rejects.toMatchObject({ status: 503 });
+    await vi.waitFor(() => expect(wait).toHaveBeenCalled());
+    gone.abort();
+    await refused;
+    wait.mockRestore();
+    await leaveAgain();
+    expect(await reads()).toMatchObject({ used: used + 1 });
+    await releaseBudget(db, 'catalog_store_read', tenant.workspaceId);
+  });
+
+  it('stops reading the store when the caller goes away', async () => {
+    const request = { source: 'bigcommerce', connection_id: connectionId } as const;
+    const gone = AbortSignal.abort();
+    await expect(importStore(db, tenant, { request, closed: gone })).rejects.toMatchObject({
+      message: expect.stringContaining('could not be reached'),
+    });
+    await releaseBudget(db, 'catalog_store_read', tenant.workspaceId);
+  });
+
+  it('limits store connections per workspace like connection tests', async () => {
+    holdClock();
+    await spendBudget(db, budget('integration_test', {}), tenant.workspaceId, { amount: 57 });
+    try {
+      expect((await connect()).status).toBe(429);
+    } finally {
+      await releaseBudget(db, 'integration_test', tenant.workspaceId);
+    }
   });
 
   it('refuses another workspace staging from this connection', async () => {
@@ -216,6 +316,128 @@ describe('the BigCommerce store connection and catalog sync', () => {
       .where('normalized_name', '=', 'sale')
       .execute();
     expect(sale).toEqual([]);
+  });
+
+  it('stores an unchanged store once, and a store that changed back again', async () => {
+    const changed = products;
+    const stored = async () =>
+      (
+        await db
+          .selectFrom('commerce_csv_imports')
+          .select('id')
+          .where('workspace_id', '=', tenant.workspaceId)
+          .execute()
+      ).length;
+    await syncRun(connectionId);
+    const before = await stored();
+    expect(await syncRun(connectionId)).toMatchObject({ status: 'succeeded' });
+    expect(await stored()).toBe(before);
+    products = [{ ...storeProducts()[0]!, name: 'Trail Runner Two' }];
+    await syncRun(connectionId);
+    products = changed;
+    await syncRun(connectionId);
+    expect(await stored()).toBe(before + 2);
+    const names = await db
+      .selectFrom('commerce_products')
+      .select('name')
+      .where('project_id', '=', tenant.projectId)
+      .where('sku', '=', 'TR-1')
+      .execute();
+    expect(names).toEqual([{ name: 'Trail Runner' }]);
+  });
+
+  it('adds the products of an unchanged store once the catalog has room for them', async () => {
+    const limits = policy.commerce;
+    const most = limits.import_catalog_products_max;
+    const kept = products;
+    products = [
+      {
+        ...storeProducts()[1]!,
+        id: 9,
+        name: 'Peak Runner',
+        sku: 'PR-9',
+        gtin: '',
+        custom_url: { url: '/peak/' },
+      },
+    ];
+    const added = async () => (await call(commerce(tenant, 'catalog/store-sync'))).body.last_import;
+    try {
+      limits.import_catalog_products_max = 1;
+      await syncRun(connectionId);
+      expect(await added()).toMatchObject({ created: 0, rejected: 1 });
+      limits.import_catalog_products_max = most;
+      await syncRun(connectionId);
+      expect(await added()).toMatchObject({ created: 1, rejected: 0 });
+    } finally {
+      limits.import_catalog_products_max = most;
+      products = kept;
+    }
+  });
+
+  it('names the size limit when a store sync passes an import limit', async () => {
+    holdClock();
+    const limits = policy.commerce;
+    const most = limits.import_membership_max;
+    const failed = { status: 'failed', error_code: 'payload_too_large' };
+    products = [{ ...storeProducts()[1]!, name: 'Road Runner Two' }];
+    try {
+      limits.import_membership_max = 0;
+      expect(await syncRun(connectionId)).toMatchObject(failed);
+      limits.import_membership_max = most;
+      vi.stubEnv('ABUSE_CATALOG_IMPORT_KILOBYTES_PER_WORKSPACE_DAILY', '1');
+      products = products.concat(storeProducts());
+      expect(await syncRun(connectionId)).toMatchObject({
+        status: 'failed',
+        error_code: 'workspace_usage_limit_exceeded',
+      });
+    } finally {
+      limits.import_membership_max = most;
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('says how many products a sync left without categories the project has no room for', async () => {
+    const limits = policy.commerce;
+    const most = limits.categories_max;
+    const last = async () =>
+      (await call(commerce(tenant, 'catalog/store-sync'))).body.last_import
+        .products_without_categories;
+    expect(await last()).toBeUndefined();
+    products = storeProducts().map((row) => ({ ...row, name: `${row.name} Three` }));
+    await db
+      .deleteFrom('commerce_product_categories')
+      .where('project_id', '=', tenant.projectId)
+      .execute();
+    await db.deleteFrom('commerce_categories').where('project_id', '=', tenant.projectId).execute();
+    limits.categories_max = 0;
+    try {
+      expect(await syncRun(connectionId)).toMatchObject({ status: 'succeeded' });
+      expect(await last()).toBe(2);
+    } finally {
+      limits.categories_max = most;
+    }
+  });
+
+  it('names a store that has no products to import', async () => {
+    holdClock();
+    products = [];
+    expect(await syncRun(connectionId)).toMatchObject({
+      status: 'failed',
+      error_code: 'catalog_empty',
+    });
+  });
+
+  it.each([404, 410, 423])('names a store that answers %d as gone', async (status) => {
+    const gone = storeApi({ reply: () => ({ status }) });
+    vi.stubGlobal('fetch', gone.fetch);
+    try {
+      expect(await syncRun(connectionId)).toMatchObject({
+        status: 'failed',
+        error_code: 'store_not_found',
+      });
+    } finally {
+      vi.stubGlobal('fetch', api.fetch);
+    }
   });
 
   it('waits out a BigCommerce rate limit on the queue instead of failing the sync', async () => {

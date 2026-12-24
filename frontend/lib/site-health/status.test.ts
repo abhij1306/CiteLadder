@@ -331,6 +331,20 @@ describe('crawlFailureCopy', () => {
     expect(copy.guidance).toMatch(/server trouble/i);
   });
 
+  it('does not promise that a re-crawl reads an overlong robots.txt', () => {
+    const copy = crawlFailureCopy({
+      error_message: '',
+      failure_summary: {
+        code: 'robots_rules_limit',
+        message: "The site's robots.txt has more rules than the crawler can check",
+        attempts: 1,
+        status_code: null,
+        target_url: 'https://acme.com/',
+      },
+    });
+    expect(copy.guidance).toMatch(/^Shorten the robots\.txt file/);
+  });
+
   it('falls back to error_message, then to a neutral sentence — never a bare code', () => {
     const fromError = crawlFailureCopy({
       error_message: 'The site returned HTTP 404 for the start URL',

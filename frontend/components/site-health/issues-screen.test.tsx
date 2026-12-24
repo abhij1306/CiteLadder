@@ -87,7 +87,7 @@ describe('IssuesScreen read recovery', () => {
       http.get(`/api/v1/projects/${PROJECT}/site-health`, () =>
         available
           ? HttpResponse.json(dashboard)
-          : HttpResponse.json({ error: { message: 'Refresh failed' } }, { status: 404 }),
+          : HttpResponse.json({ error: { message: 'Refresh failed' } }, { status: 503 }),
       ),
     );
 
@@ -97,7 +97,7 @@ describe('IssuesScreen read recovery', () => {
     available = false;
     void refreshSiteHealthDashboard(queryClient, PROJECT);
 
-    expect(await screen.findByText('Refresh failed')).toBeVisible();
+    expect(await screen.findByText(/last successful read/)).toBeVisible();
     expect(screen.getByTestId('issues-catalog')).toHaveTextContent(`${WORKSPACE}:${CRAWL}`);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled());
   });

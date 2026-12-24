@@ -18,7 +18,7 @@ afterAll(() => mswServer.close());
 const AUDIT_ROWS = [{ label: 'Engines', value: 'chatgpt, perplexity', flagged: false }];
 
 function proposedChat(
-  outcome: 'open' | 'executed' | 'dismissed',
+  outcome: 'open' | 'executed' | 'dismissed' | 'unavailable',
   refusal: string | null = null,
   rows = AUDIT_ROWS,
 ) {
@@ -177,5 +177,93 @@ it('highlights prompts that match nothing in the project and lists many rows', a
   );
   const check = within(card).getByText('Check');
   expect(check.closest('div')).toHaveTextContent('Cheapest flights to Lisbon');
-  expect(card.querySelector('[data-fact-list]')).toHaveAttribute('data-fact-list', 'ruled');
+  expect(card.querySelector('[data-fact-list]')).toHaveAttribute('data-fact-list', 'detail');
+});
+
+it('offers no toggle when every row of a long list already shows', async () => {
+  const rows = Array.from({ length: 27 }, (_, index) => ({
+    label: 'Prompt',
+    value: `Which flight suits traveller ${index}?`,
+    flagged: true,
+  }));
+  mswServer.use(
+    http.get('/api/v1/agent/skills', () => HttpResponse.json(skills)),
+    http.get(`/api/v1/agent/chats/${CHAT}`, () =>
+      HttpResponse.json(proposedChat('open', null, rows)),
+    ),
+  );
+  renderChat('member');
+
+  const card = await screen.findByRole('region', { name: 'Launch an audit' });
+  expect(within(card).getByText('Which flight suits traveller 15?')).toBeVisible();
+  expect(within(card).queryByRole('button', { name: /rows/u })).toBeNull();
+});
+
+it('says how many rows and characters are hidden and shows all of them on request', async () => {
+  const rows = [
+    ...Array.from({ length: 40 }, (_, index) => ({
+      label: 'Prompt',
+      value: `Which shoe suits runner ${index}?`,
+      flagged: index === 25,
+    })),
+    {
+      label: 'Undo',
+      value: `${'Read this first. '.repeat(60)}It cannot be undone.`,
+      flagged: false,
+    },
+  ];
+  mswServer.use(
+    http.get('/api/v1/agent/skills', () => HttpResponse.json(skills)),
+    http.get(`/api/v1/agent/chats/${CHAT}`, () =>
+      HttpResponse.json(proposedChat('open', null, rows)),
+    ),
+  );
+  const user = userEvent.setup();
+  renderChat('member');
+
+  const card = await screen.findByRole('region', { name: 'Launch an audit' });
+  expect(within(card).getByText('Which shoe suits runner 25?')).toBeVisible();
+  expect(within(card).queryByText('Which shoe suits runner 20?')).not.toBeInTheDocument();
+  await user.click(
+    within(card).getByRole('button', { name: 'Show all 42 rows, 25 hidden', expanded: false }),
+  );
+  expect(within(card).getByText('Which shoe suits runner 20?')).toBeVisible();
+  const text = within(card).getByRole('button', { name: 'Show all 1,040 characters' });
+  await user.click(text);
+  expect(within(card).getByRole('button', { name: 'Show less' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+});
+
+it('shows short values in full and marks characters that are normally invisible', async () => {
+  const rows = [{ label: 'Domain', value: 'acme\u200B-shoes.example', flagged: false }];
+  mswServer.use(
+    http.get('/api/v1/agent/skills', () => HttpResponse.json(skills)),
+    http.get(`/api/v1/agent/chats/${CHAT}`, () =>
+      HttpResponse.json(proposedChat('open', null, rows)),
+    ),
+  );
+  renderChat('member');
+
+  const card = await screen.findByRole('region', { name: 'Launch an audit' });
+  expect(card).toHaveTextContent('acme[U+200B]-shoes.example');
+  expect(card).toHaveTextContent('mark characters that are normally invisible');
+  expect(card.querySelector('[data-fact-list]')).toHaveAttribute('data-fact-list', 'detail');
+});
+
+it('says why a card made before an update can no longer be confirmed', async () => {
+  const reason = 'Ask for it again to see the full card.';
+  mswServer.use(
+    http.get('/api/v1/agent/skills', () => HttpResponse.json(skills)),
+    http.get(`/api/v1/agent/chats/${CHAT}`, () =>
+      HttpResponse.json(proposedChat('unavailable', reason)),
+    ),
+  );
+  renderChat('member');
+
+  const card = await screen.findByRole('region', { name: 'Launch an audit' });
+  expect(card).toHaveTextContent('No longer available');
+  expect(card).toHaveTextContent(reason);
+  expect(within(card).queryByRole('button')).not.toBeInTheDocument();
 });

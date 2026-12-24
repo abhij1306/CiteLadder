@@ -1,5 +1,6 @@
 import { robotsFactsSchema } from '@citeladder/contracts/site-health';
 import { sql } from 'kysely';
+import { policy } from '../../config.ts';
 import type { Database } from '../../db/database.ts';
 import { wireUtc, utcTextOf } from '../../db/timestamps.ts';
 import { WorkspaceScope } from '../../db/workspace-scope.ts';
@@ -9,6 +10,48 @@ import {
   InvalidCursorError,
 } from '../../http/keyset-cursor.ts';
 import { parseUuid } from '../../http/uuid.ts';
+
+const CONTROL_CHARACTERS = String.raw`[\u0001-\u0008\u000B\u000C\u000E-\u001F]`;
+
+function sharedLimit(lengths: readonly number[], total: number) {
+  let left = total;
+  const shortestFirst = lengths.toSorted((a, b) => a - b);
+  for (const [index, length] of shortestFirst.entries()) {
+    const share = Math.floor(left / (shortestFirst.length - index));
+    if (length > share) return share;
+    left -= length;
+  }
+  return total;
+}
+
+async function snapshotsOf(
+  db: Database,
+  scope: { workspaceId: string; projectId: string },
+  ids: string[],
+) {
+  if (!ids.length) return [];
+  const chosen = () =>
+    new WorkspaceScope(scope.workspaceId)
+      .selectFrom(db, 'robots_snapshots')
+      .where('project_id', '=', scope.projectId)
+      .where('id', 'in', ids);
+  const lengths = await chosen()
+    .select(sql<number>`length(body)`.as('length'))
+    .execute();
+  const limit = sharedLimit(
+    lengths.map((row) => row.length),
+    policy.site_health.reads.robots_history_body_chars,
+  );
+  return chosen()
+    .select(['id', 'origin', 'content_hash', 'status_code'])
+    .select([
+      sql<string>`regexp_replace(left(body, ${limit}), ${CONTROL_CHARACTERS}, ${'\ufffd'}, 'g')`.as(
+        'body',
+      ),
+      sql<boolean>`truncated or length(body) > ${limit}`.as('truncated'),
+    ])
+    .execute();
+}
 
 export async function robotsHistory(
   db: Database,
@@ -43,14 +86,7 @@ export async function robotsHistory(
   const ids = [
     ...new Set(page.flatMap((row) => (row.robots_snapshot_id ? [row.robots_snapshot_id] : []))),
   ];
-  const snapshots = ids.length
-    ? await workspace
-        .selectFrom(db, 'robots_snapshots')
-        .select(['id', 'origin', 'content_hash', 'body', 'truncated', 'status_code'])
-        .where('project_id', '=', projectId)
-        .where('id', 'in', ids)
-        .execute()
-    : [];
+  const snapshots = await snapshotsOf(db, { workspaceId, projectId }, ids);
   const last = page.at(-1);
   return {
     items: page.map((row) => ({

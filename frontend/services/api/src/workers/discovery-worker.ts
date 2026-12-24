@@ -6,8 +6,13 @@ import { policy } from '../config.ts';
 import { queueRecovery } from '../config/queue-recovery.ts';
 import { recoverDiscoveryLeases } from '../queue/recovery.ts';
 import { leaseSignal, maintainLease } from '../queue/heartbeat.ts';
-import { logLaneFailure } from '../queue/lane-log.ts';
+import { logLaneFailure, logLaneFault } from '../queue/lane-log.ts';
 import type { Database } from '../db/database.ts';
+import {
+  databaseFaultRetrySeconds,
+  uncountedRetrySeconds,
+  withTaskCalls,
+} from '../queue/task-calls.ts';
 import { jsonObject } from '../db/json.ts';
 import { getLogger } from '../logging.ts';
 import { discoveryProgress, discoveryRow } from '../projects/discovery.ts';
@@ -19,7 +24,9 @@ import {
   type ResearchDependencies,
 } from '../projects/research.ts';
 import { resolveSite } from '../projects/site-resolution.ts';
-import { FetchError, fetchWebsite } from '../safe-fetch.ts';
+import { interpretingFor } from '../site-health/analysis/off-thread.ts';
+import { FetchError, type WebsiteFetcher } from '../safe-fetch.ts';
+import { controlledFetcher } from '../web-evidence/acquisition.ts';
 import { meterFor, type Meter } from '../models/metering.ts';
 import { DISCOVERY_LANE, TaskQueue, type TaskFor } from '../queue/task-queue.ts';
 
@@ -27,6 +34,7 @@ type DiscoveryTask = TaskFor<'brand_discovery_tasks'>;
 type DiscoveryTarget = { workspaceId: string; discoveryId: string };
 
 const cfg = policy.discovery.constants;
+const RESEARCH = 'brand_research';
 const logger = getLogger('app.workers.brand_discovery_worker');
 type Result = Awaited<ReturnType<typeof researchBrand>>;
 type WorkerDependencies = Omit<ResearchDependencies, 'meter'> & {
@@ -41,6 +49,33 @@ function isSiteFailure(error: unknown): error is FetchError {
 function retryable(error: unknown, attempt: number, maximum: number) {
   if (error instanceof ResearchFailure && !error.retryable) return false;
   return error != null && !isSiteFailure(error) && attempt < maximum;
+}
+class RunnerStopped extends Error {}
+function uncountedSeconds(error: unknown, task: DiscoveryTask, now: Date) {
+  if (error instanceof RunnerStopped)
+    return uncountedRetrySeconds({ since: task.created_at, at: now });
+  return databaseFaultRetrySeconds(error, { since: task.created_at, at: now });
+}
+function settlement(
+  error: unknown,
+  held: DiscoveryTask,
+  { now, backoffSeconds }: { now: Date; backoffSeconds: number },
+) {
+  const uncounted = uncountedSeconds(error, held, now);
+  if (uncounted !== null)
+    return { attempt: held.attempt_count, retry: true, retrySeconds: uncounted };
+  const attempt = held.attempt_count + 1;
+  return {
+    attempt,
+    retry: retryable(error, attempt, held.max_attempts),
+    retrySeconds: backoffSeconds,
+  };
+}
+function stoppedOr(error: unknown, signal?: AbortSignal) {
+  const settled = isSiteFailure(error) || (error instanceof ResearchFailure && !error.retryable);
+  return signal?.aborted && !settled
+    ? new RunnerStopped('Runner stopped', { cause: error })
+    : error;
 }
 function failureCode(error: unknown) {
   if (isSiteFailure(error)) return error.code;
@@ -84,21 +119,37 @@ export class DiscoveryWorker {
   }
   async runOnce(owner: string, target?: DiscoveryTarget, signal?: AbortSignal): Promise<boolean> {
     const started = performance.now();
-    const budgetEndsAt = started + this.settings.interactive_timeout_seconds * 1000;
     if (!target) await recoverDiscoveryLeases(this.db);
     signal?.throwIfAborted();
     const task = await this.claim(owner, target);
     if (!task) return false;
+    return withTaskCalls(task.id, () => this.#runClaimed(task, { owner, started, signal }));
+  }
+  async #runClaimed(
+    task: DiscoveryTask,
+    { owner, started, signal }: { owner: string; started: number; signal?: AbortSignal },
+  ): Promise<boolean> {
+    const budgetEndsAt = started + this.settings.interactive_timeout_seconds * 1000;
     const heartbeat = maintainLease(
       () => this.queue.heartbeat(task.id, owner, task.workspace_id, task.attempt_count),
       this.settings.heartbeat_interval_seconds * 1000,
-      (error) => logger.exception('discovery_heartbeat_failed', error, { task_id: task.id }),
+      (error) =>
+        logLaneFault(
+          logger,
+          {
+            event: 'discovery_heartbeat_failed',
+            lane: DISCOVERY_LANE.table,
+            kind: RESEARCH,
+            error,
+          },
+          { task_id: task.id },
+        ),
     );
     const executionSignal = leaseSignal(heartbeat.signal, signal);
     const checkCancelled = () => executionSignal.throwIfAborted();
-    const fetcher: typeof fetchWebsite = async (url, options) => {
+    const fetcher: WebsiteFetcher = async (url, options) => {
       checkCancelled();
-      return (this.dependencies.fetcher ?? fetchWebsite)(url, {
+      return controlledFetcher(this.db, this.dependencies.fetcher)(url, {
         ...options,
         signal: leaseSignal(executionSignal, options?.signal),
       });
@@ -113,12 +164,13 @@ export class DiscoveryWorker {
       const input = discoveryCreate.parse(row.input_data);
       phase = 'opening_website';
       await this.progress(task, owner, phase, 0);
-      const site = await resolveSite(input.website_url, fetcher);
+      const inWorkspace = <T>(run: () => T) => interpretingFor(task.workspace_id, run);
+      const site = await inWorkspace(() => resolveSite(input.website_url, fetcher));
       checkCancelled();
       const homepageRead = site.page ? 1 : 0;
       phase = 'understanding_business';
       await this.progress(task, owner, phase, 1, homepageRead, site);
-      const result = await researchBrand(input, site, {
+      const dependencies: Parameters<typeof researchBrand>[2] = {
         ...this.dependencies,
         meter: (this.dependencies.meter ?? ((workspaceId) => meterFor(this.db, workspaceId)))(
           task.workspace_id,
@@ -139,20 +191,22 @@ export class DiscoveryWorker {
           phase = 'finding_competitors';
           await this.progress(task, owner, phase, 2, homepageRead);
         },
-      });
+      };
+      const result = await inWorkspace(() => researchBrand(input, site, dependencies));
       checkCancelled();
       await this.finish(task, owner, result, null);
     } catch (error) {
       if (heartbeat.signal.aborted) return true;
       logLaneFailure(DISCOVERY_LANE.table, task, {
         phase,
+        kind: RESEARCH,
         startedAt: started,
         attempt: task.attempt_count + 1,
         error,
         code: error instanceof FetchError ? error.code : failureCode(error),
         facts: failureFields(error),
       });
-      await this.finish(task, owner, null, error);
+      await this.finish(task, owner, null, stoppedOr(error, signal));
     } finally {
       await heartbeat.stop();
     }
@@ -199,8 +253,10 @@ export class DiscoveryWorker {
       const row = await discoveryRow(trx, task.workspace_id, task.discovery_id, true);
       if (!(await this.#held(trx, task, owner))) return;
       const now = new Date();
-      const attempt = held.attempt_count + 1;
-      const retry = retryable(error, attempt, held.max_attempts);
+      const { attempt, retry, retrySeconds } = settlement(error, held, {
+        now,
+        backoffSeconds: this.settings.failure_backoff_max_seconds,
+      });
       if (result) {
         await trx
           .insertInto('brand_research_snapshots')
@@ -266,9 +322,7 @@ export class DiscoveryWorker {
           status: terminalStatus(retry, error),
           attempt_count: attempt,
           completed_at: retry ? null : now,
-          available_at: retry
-            ? new Date(now.getTime() + this.settings.failure_backoff_max_seconds * 1000)
-            : now,
+          available_at: retry ? new Date(now.getTime() + retrySeconds * 1000) : now,
           lease_owner: null,
           lease_expires_at: null,
           error_code: error != null ? failureCode(error) : '',

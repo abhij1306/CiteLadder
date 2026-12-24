@@ -12,11 +12,19 @@ import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 
+import { policy } from '../src/config.ts';
 import { spendBudget, type Budget } from '../src/abuse/usage.ts';
 import { createApp } from '../src/app.ts';
 import { ApiError } from '../src/errors.ts';
 import { candidate, generationRun, prompt, promptSet, topic } from './prompt-fixtures.ts';
-import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
+import { deletePromptSet, updatePromptSet } from '../src/prompts/prompt-sets.ts';
+import {
+  TEST_SESSION_COOKIE,
+  sessionToken,
+  testConfig,
+  testDatabase,
+  holdClock,
+} from './support.ts';
 import { VisibilityFixtures, type Tenant } from './visibility-fixtures.ts';
 import { acquireProjectLock } from '../src/prompts/locks.ts';
 
@@ -77,8 +85,8 @@ describe('prompt sets', () => {
     const created = await post<PromptSet>('/prompt-sets', { project_id: t.projectId, name: 'B' });
     expect(created.status).toBe(201);
     await prompt(db, created.body.id, 'acme running shoes');
-    const edited = await patch<PromptSet>(`/prompt-sets/${created.body.id}`, { description: 'd' });
-    expect(edited.body).toMatchObject({ name: 'B', description: 'd', prompt_count: 1 });
+    const edited = await updatePromptSet(db, t.workspaceId, created.body.id, { description: 'd' });
+    expect(edited).toMatchObject({ name: 'B', description: 'd', prompt_count: 1 });
     const listed = await call<PromptSetList>(`/prompt-sets?project_id=${t.projectId}`);
     expect(listed.body.prompt_sets.map((set) => set.id).sort()).toEqual(
       [t.setId, created.body.id].sort(),
@@ -107,7 +115,15 @@ describe('prompt sets', () => {
     expect((await call(`/prompt-sets/${foreign}`)).status).toBe(404);
     expect((await post('/prompt-sets', { project_id: other.projectId })).status).toBe(404);
 
-    expect((await call(`/prompt-sets/${created.body.id}`, { method: 'DELETE' })).status).toBe(204);
+    await expect(
+      updatePromptSet(db, t.workspaceId, foreign, { description: 'd' }),
+    ).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(deletePromptSet(db, t.workspaceId, foreign)).rejects.toMatchObject({
+      status: 404,
+    });
+    await deletePromptSet(db, t.workspaceId, created.body.id);
     expect((await call(`/prompt-sets/${created.body.id}`)).status).toBe(404);
   });
 });
@@ -459,6 +475,13 @@ describe('import', () => {
       ],
     });
     expect(checked.body).toEqual({ unmatched: [3] });
+    const checkOf = async (row: { text: string; topic?: string }) =>
+      (await post(`/projects/${t.projectId}/prompts/check`, { prompts: [row] })).status;
+    expect([
+      await checkOf({ text: 'a'.repeat(300), topic: 'b'.repeat(255) }),
+      await checkOf({ text: 'a'.repeat(301) }),
+      await checkOf({ text: 'acme', topic: 'b'.repeat(256) }),
+    ]).toEqual([200, 422, 422]);
     const imported = await post(`/prompt-sets/${t.setId}/import`, {
       prompts: [{ text: 'acme trail shoes' }, { text: 'cheapest flights to lisbon' }],
     });
@@ -467,6 +490,7 @@ describe('import', () => {
   });
 
   it('spends the workspace import budget before reading the upload', async () => {
+    holdClock();
     const limit: Budget = {
       subject: 'workspace',
       operation: `bulk_import_test_${randomUUID()}`,
@@ -649,6 +673,32 @@ describe('topics', () => {
     ]);
     const promoted = await patch<Topic>(`/topics/${child.body.id}`, { parent_id: null });
     expect([promoted.body.parent_id, promoted.body.active_count]).toEqual([null, 1]);
+  });
+
+  it('refuses topics past the project limit while an over-limit project can still edit', async () => {
+    const shoes = await topic(db, t.projectId, 'Shoes');
+    const socks = await topic(db, t.projectId, 'Socks');
+    await topic(db, t.projectId, 'Hats');
+    const topicsPath = `/projects/${t.projectId}/topics`;
+    const importTopic = (name: string) =>
+      post(`/prompt-sets/${t.setId}/import`, { prompts: [{ text: `acme ${name}`, topic: name }] });
+    const bound = policy.prompts.topics_per_project_max;
+    policy.prompts.topics_per_project_max = 2;
+    try {
+      expect((await post(topicsPath, { name: 'Gloves' })).status).toBe(409);
+      expect((await importTopic('Gloves')).status).toBe(409);
+      expect((await importTopic('Hats')).status).toBe(201);
+      expect((await patch(`/topics/${shoes}`, { name: 'Trainers' })).status).toBe(200);
+      const swap = { create: [{ name: 'Gloves' }], delete: [socks] };
+      expect((await post(`${topicsPath}/confirm`, swap)).status).toBe(200);
+      expect((await post(`${topicsPath}/confirm`, { create: [{ name: 'Belts' }] })).status).toBe(
+        409,
+      );
+    } finally {
+      policy.prompts.topics_per_project_max = bound;
+    }
+    const listed = await call<Topic[]>(topicsPath);
+    expect(listed.body.map((row) => row.name)).toEqual(['Gloves', 'Hats', 'Trainers']);
   });
 
   it('detaches prompts when a topic is deleted and hides other workspaces', async () => {

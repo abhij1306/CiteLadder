@@ -54,18 +54,20 @@ export const topicLinks = z.record(z.string(), z.array(z.string())).catch({});
 
 export function topicOfferings(
   values: Record<string, unknown>,
-  topic: { id: string; name: string },
-): string[] {
-  const linked = topicLinks.parse(values.topic_offerings ?? {})[topic.id] ?? [];
-  return linked.length ? linked : [topic.name];
+): (topic: { id: string; name: string }) => string[] {
+  const links = topicLinks.parse(values.topic_offerings ?? {});
+  return (topic) => {
+    const linked = links[topic.id] ?? [];
+    return linked.length ? linked : [topic.name];
+  };
 }
 
 export function topicWeights(
   context: Pick<PlanContext, 'selected' | 'context'>,
 ): Map<string, number> {
-  const values = business(context);
+  const offeringsOf = topicOfferings(business(context));
   return new Map(
-    context.selected.map((topic) => [topic.id, Math.max(1, topicOfferings(values, topic).length)]),
+    context.selected.map((topic) => [topic.id, Math.max(1, offeringsOf(topic).length)]),
   );
 }
 
@@ -102,7 +104,7 @@ export function namesPlace(text: string, terms: readonly string[]): boolean {
   return terms.some((term) => {
     if (DENSE_SCRIPT.test(term)) return folded(text).includes(folded(term.trim()));
     if (/^\p{Lu}{2,3}$/u.test(term.replaceAll('.', ''))) {
-      const optionalDots = term.replaceAll('.', String.raw`\.?`);
+      const optionalDots = term.replaceAll(/\.+/gu, String.raw`\.?`);
       return new RegExp(String.raw`(?<![\p{L}\p{N}])${optionalDots}(?![\p{L}\p{N}])`, 'u').test(
         text,
       );
@@ -134,23 +136,21 @@ type Planner = {
   usage: Map<string, number>;
 };
 
+type MapLookup = {
+  offeringsOf: ReturnType<typeof topicOfferings>;
+  byOffering: ReadonlyMap<string, OfferingMap[]>;
+};
 function topicMaps(
   context: PlanContext,
-  maps: readonly OfferingMap[],
+  { offeringsOf, byOffering }: MapLookup,
   topic: GenerationContext['selected'][number],
 ): { maps: OfferingMap[]; offering: string } {
-  const values = business(context);
-  const withFacets = (name: string) =>
-    maps.filter(
-      (map) =>
-        map.offering.toLowerCase() === name.toLowerCase() &&
-        dimensions.some((dimension) => map[dimension].length),
-    );
+  const withFacets = (name: string) => byOffering.get(name.toLowerCase()) ?? [];
   const parent = context.topics.find((item) => item.id === topic.parent_id);
   for (const owner of parent ? [topic, parent] : [topic]) {
     const named = withFacets(owner.name);
     if (named[0]) return { maps: named.slice(0, 1), offering: named[0].offering };
-    const linked = topicOfferings(values, owner).flatMap(withFacets);
+    const linked = offeringsOf(owner).flatMap(withFacets);
     if (linked.length) return { maps: linked, offering: topic.name };
   }
   return { maps: [], offering: topic.name };
@@ -162,12 +162,17 @@ export function planners(
   input: GenerationInput,
 ): Planner[] {
   const maps = [...context.maps, ...suggestions];
+  const offeringsOf = topicOfferings(business(context));
+  const byOffering = Map.groupBy(
+    maps.filter((map) => dimensions.some((dimension) => map[dimension].length)),
+    (map) => map.offering.toLowerCase(),
+  );
   const requested = personaFacets(input.distribution?.personas ?? [], 'requested');
   const roles = personaFacets(strings(business(context).buyer_roles), 'suggested');
   const audiences = maps.flatMap((map) => entryFacets(PERSONA, map.audiences));
   const fallback = distinctFacets(requested.length ? requested : [...roles, ...audiences]);
   return context.selected.map((topic) => {
-    const { maps: own, offering } = topicMaps(context, maps, topic);
+    const { maps: own, offering } = topicMaps(context, { offeringsOf, byOffering }, topic);
     const confirmedAudience = own.some((map) =>
       map.audiences.some((entry) => entry.review_state === 'confirmed'),
     );
@@ -193,7 +198,7 @@ export function planners(
       topic,
       offering,
       options: options.length ? options : fallback,
-      claims: [...new Set([...topicOfferings(business(context), topic), ...confirmed])],
+      claims: [...new Set([...offeringsOf(topic), ...confirmed])],
       cells: 0,
       located: 0,
       usage: new Map(),

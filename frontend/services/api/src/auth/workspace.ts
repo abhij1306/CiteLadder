@@ -11,10 +11,11 @@ import { sql } from 'kysely';
 
 import { policy } from '../config.ts';
 import type { AppEnv } from '../context.ts';
+import { anyProjectDeleted, projectRecords, type ProjectRecord } from '../projects/live.ts';
 import type { Database } from '../db/database.ts';
 import { WorkspaceScope } from '../db/workspace-scope.ts';
 import { ApiError, notFound } from '../errors.ts';
-import { RequestValidationError, UUID_MESSAGE } from '../http/params.ts';
+import { RequestValidationError, UUID_MESSAGE, type ParamSpecs } from '../http/params.ts';
 import { parseUuid } from '../http/uuid.ts';
 
 export type WorkspaceCapability = keyof typeof policy.workspaces.denial_messages;
@@ -148,8 +149,13 @@ export function pathUuid(raw: string | undefined, name: string): string {
 export type MembershipTarget =
   | { kind: 'project'; projectId: string }
   /** `projectId`: the path project the resolved workspace must hold, if any. */
-  | { kind: 'workspace'; workspaceId: string; projectId: string | null }
-  | { kind: 'earliest'; projectId: string | null };
+  | {
+      kind: 'workspace';
+      workspaceId: string;
+      projectId: string | null;
+      records?: readonly ProjectRecord[];
+    }
+  | { kind: 'earliest'; projectId: string | null; records?: readonly ProjectRecord[] };
 
 /**
  * The `X-Workspace-Id` the request sent: absent, or a UUID. Anything else,
@@ -227,13 +233,28 @@ export function pathWorkspaceMembership(capability?: WorkspaceCapability): Membe
  * client selects one, otherwise the caller's earliest tenant membership.
  * Membership is verified either way, and a foreign workspace is a 404.
  */
-export function activeWorkspaceMembership(capability?: WorkspaceCapability): MembershipRule {
+type DeclaredParams = Readonly<{ path: ParamSpecs; query: ParamSpecs }>;
+
+const receivedNames = (specs: ParamSpecs) =>
+  Object.entries(specs).map(([name, spec]) => spec.alias ?? name);
+
+/** A declared parameter naming a record of a project pending deletion makes the request a 404. */
+export function activeWorkspaceMembership(
+  params: DeclaredParams,
+  capability?: WorkspaceCapability,
+): MembershipRule {
+  const path = receivedNames(params.path);
+  const query = receivedNames(params.query);
   return {
     target: (c) => {
       const workspaceId = selectedWorkspace(c);
+      const records = [
+        ...projectRecords(path, (name) => [c.req.param(name) ?? '']),
+        ...projectRecords(query, (name) => c.req.queries(name) ?? []),
+      ];
       return workspaceId === null
-        ? { kind: 'earliest', projectId: null }
-        : { kind: 'workspace', workspaceId, projectId: null };
+        ? { kind: 'earliest', projectId: null, records }
+        : { kind: 'workspace', workspaceId, projectId: null, records };
     },
     capability,
   };
@@ -248,11 +269,14 @@ export function membershipQuery(db: Database, userId: string, target: Membership
   const holdsProject =
     projectId === null
       ? sql<boolean>`false`
-      : sql<boolean>`exists (select 1 from projects where projects.id = ${projectId} and projects.workspace_id = workspace_members.workspace_id)`;
+      : sql<boolean>`exists (select 1 from projects where projects.id = ${projectId} and projects.workspace_id = workspace_members.workspace_id and projects.deletion_requested_at is null)`;
+  const records = target.kind === 'project' ? [] : (target.records ?? []);
+  const recordDeleted = anyProjectDeleted(records, 'workspace_members.workspace_id');
   const member = db
     .selectFrom('workspace_members')
     .select(['workspace_members.workspace_id', 'workspace_members.role'])
     .select(holdsProject.as('holds_project'))
+    .select(recordDeleted.as('record_deleted'))
     .where('workspace_members.user_id', '=', userId);
   switch (target.kind) {
     case 'project':
@@ -262,7 +286,8 @@ export function membershipQuery(db: Database, userId: string, target: Membership
         db
           .selectFrom('projects')
           .select('projects.workspace_id')
-          .where('id', '=', target.projectId),
+          .where('id', '=', target.projectId)
+          .where('deletion_requested_at', 'is', null),
       );
     case 'workspace':
       return member.where('workspace_members.workspace_id', '=', target.workspaceId);
@@ -282,10 +307,16 @@ export function membershipQuery(db: Database, userId: string, target: Membership
 /** The context a resolved membership authorizes, or the target's 404. */
 export function membershipContext(
   target: MembershipTarget,
-  member: { workspace_id: string | null; role: string | null; holds_project: boolean | null },
+  member: {
+    workspace_id: string | null;
+    role: string | null;
+    holds_project: boolean | null;
+    record_deleted: boolean | null;
+  },
 ): WorkspaceContext {
   if (member.workspace_id === null || member.role === null)
     throw notFound(target.kind === 'project' ? 'Project' : 'Workspace');
+  if (member.record_deleted) throw notFound('Project');
   // A project target resolved through its project; others name it only when held.
   const named = target.kind === 'project' || member.holds_project === true;
   return new WorkspaceContext(member.workspace_id, member.role, named ? target.projectId : null);

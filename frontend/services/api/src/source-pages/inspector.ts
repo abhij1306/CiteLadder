@@ -13,6 +13,11 @@ import {
 import { getLogger } from '../logging.ts';
 import { meterFor } from '../models/metering.ts';
 import type { FetchedPage } from '../safe-fetch.ts';
+import {
+  interpretationLimit,
+  readSourcePageAsync,
+  type InterpretationLimit,
+} from '../site-health/analysis/off-thread.ts';
 import { authorizeAcquisition } from '../web-evidence/acquisition.ts';
 import type { NimbleClient } from '../web-evidence/nimble-client.ts';
 import {
@@ -22,13 +27,12 @@ import {
 } from '../web-evidence/page-extract.ts';
 import { pageIdentity } from './identity.ts';
 import { claimPages, spendRedirect, type SourceScope } from './admission.ts';
-import { assessPage } from './assessment.ts';
-import { extractSourcePage } from './extract.ts';
 import { recordInspection, type FetchOutcome } from './persistence.ts';
 import { projectRoster } from './reading.ts';
 import { syncCitedPages, syncPages, resolveCitation } from './sync.ts';
 import { refreshDifferentiation } from './differentiation.ts';
 import { fenceInspectionTask } from './task-fence.ts';
+import { frozenSettings } from '../audits/audit-row.ts';
 
 const p = policy.source_pages;
 const logger = getLogger('app.workers.source_pages');
@@ -41,7 +45,7 @@ async function auditScope(db: Database, task: QueueTask) {
   const projectId = await taskProject(db, task);
   const audit = await db
     .selectFrom('audits')
-    .select(['id', 'configuration'])
+    .select(['id', frozenSettings()])
     .where('id', '=', auditId(task))
     .where('workspace_id', '=', task.workspace_id)
     .where('project_id', '=', projectId)
@@ -117,6 +121,23 @@ function fetchOutcome(url: string, result: ExtractOutcome): FetchOutcome {
     response: null,
   };
 }
+const UNREAD = {
+  too_complex: 'page_too_complex',
+  timeout: 'page_read_timeout',
+  out_of_memory: 'page_out_of_memory',
+  busy: 'page_reader_busy',
+} as const satisfies Record<InterpretationLimit, string>;
+const unread = (fetched: FetchOutcome, limit: InterpretationLimit): FetchOutcome => ({
+  ...fetched,
+  outcome: 'failed',
+  reason: UNREAD[limit],
+  status: fetched.response?.status ?? null,
+});
+function overLimit(error: unknown) {
+  const limit = interpretationLimit(error);
+  if (limit) return limit;
+  throw error;
+}
 export function sourcePageInspector(provider: Partial<NimbleClient> = {}): Executor {
   return async (task, context) => {
     const { db, checkCancelled } = context;
@@ -160,20 +181,18 @@ export function sourcePageInspector(provider: Partial<NimbleClient> = {}): Execu
       await checkCancelled('source-page publication');
       try {
         const fetched = fetchOutcome(url, result);
-        const extracted =
+        const read =
           fetched.outcome === 'inspected' && result.kind === 'page'
-            ? extractSourcePage(result.page.body, result.page.charset)
-            : undefined;
-        const assessment = extracted ? assessPage(extracted, configuration) : undefined;
+            ? await readSourcePageAsync(result.page, configuration).catch(overLimit)
+            : null;
         const recorded = await recordInspection(db, task, {
           scope,
           pageId: id,
           lease,
-          fetch: fetched,
+          fetch: typeof read === 'string' ? unread(fetched, read) : fetched,
           auditId: audit.id,
           roster,
-          extracted,
-          assessment,
+          ...(typeof read === 'string' ? null : read),
         });
         if (recorded) inspected.push(id);
       } catch (error) {

@@ -227,6 +227,42 @@ describe('Consumer engine selection', () => {
 describe('Market selection', () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it('launches one run when Launch run is double-clicked', async () => {
+    const launch = stubApis(ESTIMATE);
+    renderWithProviders(
+      <RoutedLaunchDialog
+        open
+        onOpenChange={() => undefined}
+        projectId={PROJECT_ID}
+        fixedPromptIds={PROMPT_IDS}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'ChatGPT API' }));
+    const button = screen.getByRole('button', { name: 'Launch run' });
+    await waitFor(() => expect(button).toBeEnabled());
+    act(() => {
+      fireEvent.click(button, { detail: 1 });
+      fireEvent.click(button, { detail: 2 });
+    });
+    await waitFor(() => expect(launch).toHaveBeenCalled());
+    expect(launch).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a run may have started when no answer comes back', async () => {
+    const launch = stubApis(ESTIMATE);
+    launch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    renderWithProviders(
+      <RoutedLaunchDialog
+        open
+        onOpenChange={() => undefined}
+        projectId={PROJECT_ID}
+        fixedPromptIds={PROMPT_IDS}
+      />,
+    );
+    await selectEngineAndLaunch();
+    expect(await screen.findByText(/the run may have started/)).toBeVisible();
+  });
+
   it('launches the default market alone unless more are picked', async () => {
     const launch = stubApis(ESTIMATE);
     renderWithProviders(
@@ -423,7 +459,7 @@ describe('LaunchDialog fixed prompt selection', () => {
     );
   });
 
-  it('locks a fixed prompt set and launches that same set', async () => {
+  it('locks fixed prompts under their label and launches those same prompts', async () => {
     const launch = stubApis();
 
     renderWithProviders(
@@ -431,7 +467,7 @@ describe('LaunchDialog fixed prompt selection', () => {
         open
         onOpenChange={() => undefined}
         projectId={PROJECT_ID}
-        fixedPromptSetId={PROMPT_SET_ID}
+        fixedPromptIds={PROMPT_IDS}
         promptSelectionLabel="Commerce Product Visibility"
       />,
     );
@@ -443,7 +479,7 @@ describe('LaunchDialog fixed prompt selection', () => {
     await waitFor(() =>
       expect(launch).toHaveBeenCalledWith(
         expect.objectContaining({
-          prompt_set_id: PROMPT_SET_ID,
+          prompt_ids: PROMPT_IDS,
           audit_scope: 'brand',
         }),
         { workspaceId: WORKSPACE_ID },

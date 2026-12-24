@@ -2,7 +2,7 @@ export const unavailableMeanings: ReadonlyMap<string, string> = new Map([
   ['no_completed_run', 'No run has finished yet.'],
   [
     'metrics_pending',
-    'The latest run has finished but its results are still being written; try again later rather than report that nothing was measured.',
+    'The latest run has finished but its results are still being written, so they are not readable yet.',
   ],
   ['topic_not_measured', 'The run asked no prompt in that topic.'],
   ['no_measured_runs', 'No run fell in the window.'],

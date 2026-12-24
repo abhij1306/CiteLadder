@@ -8,6 +8,7 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 
 import { apiClient, type ApiRequestOptions } from './client';
+import { expecting } from './request';
 import { queryKeys } from './query-keys';
 import {
   connectionTestResultSchema,
@@ -19,52 +20,46 @@ import type {
   ProviderConnectionCreateRequest,
   ProviderConnectionUpdateRequest,
 } from '@citeladder/contracts/provider-requests';
-import { strictValidate } from '@citeladder/contracts/validation';
-import type { ProviderCatalog, ProviderConnection } from '@citeladder/contracts';
 
 const connectionListSchema = z.array(providerConnectionSchema);
 
-type ConnectionTestResult = z.infer<typeof connectionTestResultSchema>;
-
 export const providersApi = {
-  listConnections: async (options?: ApiRequestOptions) => {
-    const res = await apiClient.get<ProviderConnection[]>('/provider-connections', options);
-    return strictValidate(connectionListSchema, res, 'providers.listConnections');
-  },
-  createConnection: async (input: ProviderConnectionCreateRequest, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<ProviderConnection>('/provider-connections', input, options);
-    return strictValidate(providerConnectionSchema, res, 'providers.createConnection');
-  },
+  listConnections: async (options?: ApiRequestOptions) =>
+    expecting(connectionListSchema, 'providers.listConnections').get(
+      '/provider-connections',
+      options,
+    ),
+  createConnection: async (input: ProviderConnectionCreateRequest, options?: ApiRequestOptions) =>
+    expecting(providerConnectionSchema, 'providers.createConnection').post(
+      '/provider-connections',
+      input,
+      options,
+    ),
   updateConnection: async (
     connectionId: string,
     input: ProviderConnectionUpdateRequest,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.patch<ProviderConnection>(
+  ) =>
+    expecting(providerConnectionSchema, 'providers.updateConnection').patch(
       `/provider-connections/${connectionId}`,
       input,
       options,
-    );
-    return strictValidate(providerConnectionSchema, res, 'providers.updateConnection');
-  },
+    ),
   deleteConnection: (connectionId: string, options?: ApiRequestOptions) =>
     apiClient.delete<void>(`/provider-connections/${connectionId}`, options),
-  testConnection: async (connectionId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<ConnectionTestResult>(
+  testConnection: async (connectionId: string, options?: ApiRequestOptions) =>
+    expecting(connectionTestResultSchema, 'providers.testConnection').post(
       `/provider-connections/${connectionId}/test`,
       undefined,
       options,
-    );
-    return strictValidate(connectionTestResultSchema, res, 'providers.testConnection');
-  },
-  getCatalog: async (options?: ApiRequestOptions) => {
-    const res = await apiClient.get<ProviderCatalog>('/provider-catalog', options);
-    return strictValidate(providerCatalogSchema, res, 'providers.getCatalog');
-  },
-  getConnectionStates: async (options?: ApiRequestOptions) => {
-    const res = await apiClient.get<unknown>('/provider-connections/states', options);
-    return strictValidate(providerConnectionStatesSchema, res, 'providers.getConnectionStates');
-  },
+    ),
+  getCatalog: async (options?: ApiRequestOptions) =>
+    expecting(providerCatalogSchema, 'providers.getCatalog').get('/provider-catalog', options),
+  getConnectionStates: async (options?: ApiRequestOptions) =>
+    expecting(providerConnectionStatesSchema, 'providers.getConnectionStates').get(
+      '/provider-connections/states',
+      options,
+    ),
 };
 
 export const providerQueries = {

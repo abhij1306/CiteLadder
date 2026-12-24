@@ -4,10 +4,11 @@ import { useModelPicker, type ModelRequest } from '@/components/agent/model-pick
 
 import { useComposerCommands } from '@/components/agent/use-composer-commands';
 import { useChatConnectors } from '@/components/agent/use-chat-connectors';
+import { useSessionUser } from '@/lib/auth/session-guard';
 import { agentWriteFailure } from '@/lib/agent/errors';
 import { newIdempotencyKey, useRequestKey } from '@/lib/agent/idempotency';
 import { isLiveTurnConnected, startLiveTurn, useLiveTurnConnected } from '@/lib/agent/live-turns';
-import { fetchedTurnToStart, isPageReading, isRunActive, runPollMs } from '@/lib/agent/run-state';
+import { queuedTurnToStart, isPageReading, isRunActive, runPollMs } from '@/lib/agent/run-state';
 import { AGENT_PAGE_FETCH_POLL_MS } from '@/lib/config/agent';
 import {
   agentMutations,
@@ -18,6 +19,7 @@ import {
 import type { AgentAttachment, AgentContextRefs } from '@citeladder/contracts/agent';
 
 export function useChatDetail(workspaceId: string, chatId: string) {
+  const { id: userId } = useSessionUser();
   const query = useQuery({
     ...agentQueries.chat(workspaceId, chatId),
     enabled: Boolean(workspaceId && chatId),
@@ -37,10 +39,10 @@ export function useChatDetail(workspaceId: string, chatId: string) {
   useEffect(() => {
     if (closed) void refetch();
   }, [closed, refetch]);
-  const fetchedTurn = fetchedTurnToStart(query.data);
+  const queuedTurn = queuedTurnToStart(query.data, { userId, readAt: query.dataUpdatedAt });
   useEffect(() => {
-    if (fetchedTurn) startLiveTurn(chatId, fetchedTurn, workspaceId);
-  }, [chatId, fetchedTurn, workspaceId]);
+    if (queuedTurn) startLiveTurn(chatId, queuedTurn, workspaceId);
+  }, [chatId, queuedTurn, workspaceId]);
   return query;
 }
 

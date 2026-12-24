@@ -6,7 +6,8 @@ import {
 } from '@tanstack/react-query';
 import type { z } from 'zod';
 
-import { apiClient, type ApiRequestOptions } from './client';
+import { type ApiRequestOptions } from './client';
+import { expecting } from './request';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
 import {
@@ -29,7 +30,6 @@ import {
   type ActionTreeGroupBy,
   type ActionUserStatus,
 } from '@citeladder/contracts/actions';
-import { strictValidate } from '@citeladder/contracts/validation';
 import { definedQuery, withQuery } from './shared';
 import { ACTIONS_GROUPING_PAGE_SIZE, AGENT_MENTION_SEARCH_LIMIT } from '@/lib/config/agent';
 import { TABLE_DEFAULT_PAGE_SIZE } from '@/lib/config/tables';
@@ -83,68 +83,47 @@ type Query = Readonly<Record<string, string | undefined>>;
 
 export const actionsApi = {
   list: async (projectId: string, params?: ActionsParams, options?: ApiRequestOptions) =>
-    strictValidate(
-      actionsPageSchema,
-      await apiClient.get(
-        withQuery(`/projects/${projectId}/actions`, definedQuery(params)),
-        options,
-      ),
-      'actions.list',
+    expecting(actionsPageSchema, 'actions.list').get(
+      withQuery(`/projects/${projectId}/actions`, definedQuery(params)),
+      options,
     ),
   page: async (projectId: string, query: Query, options?: ApiRequestOptions) =>
-    strictValidate(
-      actionsPageSchema,
-      await apiClient.get(
-        withQuery(`/projects/${projectId}/actions`, definedQuery(query)),
-        options,
-      ),
-      'actions.page',
+    expecting(actionsPageSchema, 'actions.page').get(
+      withQuery(`/projects/${projectId}/actions`, definedQuery(query)),
+      options,
     ),
   tree: async (projectId: string, params: ActionTreeParams, options?: ApiRequestOptions) =>
-    strictValidate(
-      actionTreeSchema,
-      await apiClient.get(
-        withQuery(`/projects/${projectId}/actions/tree`, definedQuery(params)),
-        options,
-      ),
-      'actions.tree',
+    expecting(actionTreeSchema, 'actions.tree').get(
+      withQuery(`/projects/${projectId}/actions/tree`, definedQuery(params)),
+      options,
     ),
   bulkStatus: async (
     projectId: string,
     body: ActionBulkStatusRequest,
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      actionBulkStatusResultSchema,
-      await apiClient.post(`/projects/${projectId}/actions/status`, body, options),
-      'actions.bulkStatus',
+    expecting(actionBulkStatusResultSchema, 'actions.bulkStatus').post(
+      `/projects/${projectId}/actions/status`,
+      body,
+      options,
     ),
   get: async (actionId: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      actionDetailSchema,
-      await apiClient.get(`/actions/${actionId}`, options),
-      'actions.get',
-    ),
+    expecting(actionDetailSchema, 'actions.get').get(`/actions/${actionId}`, options),
   urls: async (actionId: string, cursor: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      actionUrlsPageSchema,
-      await apiClient.get(
-        withQuery(`/actions/${actionId}/urls`, definedQuery({ cursor })),
-        options,
-      ),
-      'actions.urls',
+    expecting(actionUrlsPageSchema, 'actions.urls').get(
+      withQuery(`/actions/${actionId}/urls`, definedQuery({ cursor })),
+      options,
     ),
   urlActions: async (projectId: string, siteUrlId: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      urlActionsSchema,
-      await apiClient.get(`/projects/${projectId}/urls/${siteUrlId}/actions`, options),
-      'actions.urlActions',
+    expecting(urlActionsSchema, 'actions.urlActions').get(
+      `/projects/${projectId}/urls/${siteUrlId}/actions`,
+      options,
     ),
   updateStatus: async (actionId: string, status: ActionUserStatus, options?: ApiRequestOptions) =>
-    strictValidate(
-      actionItemSchema,
-      await apiClient.patch(`/actions/${actionId}`, { status }, options),
-      'actions.updateStatus',
+    expecting(actionItemSchema, 'actions.updateStatus').patch(
+      `/actions/${actionId}`,
+      { status },
+      options,
     ),
   declare: async (
     {
@@ -154,26 +133,22 @@ export const actionsApi = {
     }: { actionId: string; input: ActionDeclarationRequest; idempotencyKey: string },
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      actionDeclarationSchema,
-      await apiClient.post(`/actions/${actionId}/declaration`, input, {
+    expecting(actionDeclarationSchema, 'actions.declare').post(
+      `/actions/${actionId}/declaration`,
+      input,
+      {
         ...options,
         idempotencyKey,
         retryNetworkFailures: true,
-      }),
-      'actions.declare',
+      },
     ),
   analyzablePages: async (projectId: string, search: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      analyzablePagesSchema,
-      await apiClient.get(
-        withQuery(
-          `/projects/${projectId}/actions/analyze/pages`,
-          definedQuery({ q: search.trim() || undefined }),
-        ),
-        options,
+    expecting(analyzablePagesSchema, 'actions.analyzablePages').get(
+      withQuery(
+        `/projects/${projectId}/actions/analyze/pages`,
+        definedQuery({ q: search.trim() || undefined }),
       ),
-      'actions.analyzablePages',
+      options,
     ),
   analyze: async (
     {
@@ -183,13 +158,13 @@ export const actionsApi = {
     }: { projectId: string; input: ActionAnalyzeRequest; idempotencyKey: string },
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      actionAnalyzeResultSchema,
-      await apiClient.post(`/projects/${projectId}/actions/analyze`, input, {
+    expecting(actionAnalyzeResultSchema, 'actions.analyze').post(
+      `/projects/${projectId}/actions/analyze`,
+      input,
+      {
         ...options,
         idempotencyKey,
-      }),
-      'actions.analyze',
+      },
     ),
 };
 

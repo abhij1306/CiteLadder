@@ -1,12 +1,10 @@
 import type { Database } from '../db/database.ts';
 import { providerPolicy } from './config.ts';
-import { tenantConnections } from './connections.ts';
+import { connectionSummaries, type ConnectionSummary } from './connections.ts';
 
 export async function connectionStates(db: Database, workspaceId: string, at = new Date()) {
-  const connections = await tenantConnections(db, workspaceId)
+  const connections = await connectionSummaries(db, workspaceId)
     .where('c.active', '=', true)
-    .orderBy('c.created_at', 'desc')
-    .orderBy('c.id', 'desc')
     .execute();
   const ids = connections.map((row) => row.id);
   const probes = ids.length
@@ -52,11 +50,9 @@ export async function connectionStates(db: Database, workspaceId: string, at = n
   };
 }
 
-type Connection = Awaited<ReturnType<ReturnType<typeof tenantConnections>['execute']>>[number];
-
 function resolveState(o: {
   entry: (typeof providerPolicy.catalog)[number];
-  connection: Connection | undefined;
+  connection: ConnectionSummary | undefined;
   probe: { status: string; error_code: string } | undefined;
   at: Date;
 }): {
@@ -67,7 +63,7 @@ function resolveState(o: {
   const { entry, connection, probe, at } = o;
   if (!entry.adapter_shipped)
     return { state: 'unavailable', reason: entry.unavailable_reason, pause: null };
-  if (!connection?.api_key_encrypted || !probe || connection.last_tested_at == null)
+  if (!connection?.api_key_set || !probe || connection.last_tested_at == null)
     return { state: 'missing', reason: 'verification_required', pause: null };
   const paused =
     connection.paused_at != null && (connection.pause_until == null || connection.pause_until > at);

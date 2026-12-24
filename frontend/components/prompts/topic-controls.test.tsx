@@ -205,7 +205,13 @@ describe('ManageTopicsDialog', () => {
     empty.unmount();
     renderManage({
       topics: [],
-      loadError: { error: new Error('offline'), refetch, isFetching: false },
+      loadError: {
+        error: new Error('offline'),
+        refetch,
+        isError: true,
+        data: undefined,
+        isFetching: false,
+      },
     });
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load topics");
     expect(screen.queryByText('No topics yet.')).not.toBeInTheDocument();

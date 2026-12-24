@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   crawlBudgetsSchema,
   rerunPageResponseSchema,
@@ -6,7 +6,13 @@ import {
 } from '@citeladder/contracts/site-health';
 import { budget, spendBudget } from '../src/abuse/usage.ts';
 import { createApp } from '../src/app.ts';
-import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
+import {
+  TEST_SESSION_COOKIE,
+  sessionToken,
+  testConfig,
+  testDatabase,
+  holdClock,
+} from './support.ts';
 import { controlHarness } from './site-health-control-support.ts';
 import type { Tenant } from './visibility-fixtures.ts';
 
@@ -48,6 +54,7 @@ async function startCrawl(tenant: Tenant) {
 }
 
 describe('Site Health crawl budgets', () => {
+  beforeEach(() => holdClock());
   it('keeps full crawls and single-page crawls on separate monthly budgets', async () => {
     const seed = await fixtures.crawl();
     await allow(seed, 1);

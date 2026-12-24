@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
+import { budget, spendBudget } from '../src/abuse/usage.ts';
 import { createReview, resolveCompetitor } from '../src/search-intelligence/reviews.ts';
+import { plannedPages } from '../src/search-intelligence/plan.ts';
+import { listRuns } from '../src/search-intelligence/reads.ts';
+import { jsonObjects, record } from '../src/db/json.ts';
+import { insertResearchRun } from './search-intelligence-fixtures.ts';
 import { reviewBody } from '../src/routes/search-intelligence-contracts.ts';
 import { createSecretCipher } from '../src/integrations/fernet.ts';
 import { WorkspaceScope } from '../src/db/workspace-scope.ts';
@@ -146,6 +151,101 @@ describe('atomic Search Intelligence reviews', () => {
       ),
     ).rejects.toMatchObject({ code: 'dataforseo_connection_required' });
   });
+  it('stores one plan entry per request, which a runner can follow page by page', async () => {
+    const t = await tenant();
+    const review = await createReview(
+      db,
+      t.scope,
+      t.userId,
+      'paged',
+      reviewBody.parse({
+        research_scope: 'exact_host',
+        datasets: [
+          { kind: 'footprint' },
+          { kind: 'ranking_keywords', depth: 2500, order: 'traffic', min_volume: 10 },
+          { kind: 'backlink_summary' },
+          { kind: 'referring_domains', depth: 1001 },
+        ],
+      }),
+      key,
+    );
+    const { call_plan: stored } = await db
+      .selectFrom('search_intelligence_runs')
+      .select('call_plan')
+      .where('id', '=', review.id)
+      .executeTakeFirstOrThrow();
+    const pages = jsonObjects(stored, 'call_plan');
+    const steps = pages.map((page, sequence) => {
+      const request = record(page.request);
+      const more = pages.slice(sequence + 1).some((next) => next.dataset_key === page.dataset_key);
+      return [
+        page.dataset_kind,
+        page.page,
+        request.limit,
+        request.offset,
+        page.estimated_cost_usd,
+        more,
+      ];
+    });
+    expect(steps).toEqual([
+      ['footprint', 0, 1, 0, '0.01212', false],
+      ['ranking_keywords', 0, 1000, 0, '0.132', true],
+      ['ranking_keywords', 1, 1000, 1000, '0.132', true],
+      ['ranking_keywords', 2, 500, 2000, '0.072', false],
+      ['backlink_summary', 0, undefined, undefined, '0.024036', false],
+      ['referring_domains', 0, 1000, 0, '0.06', true],
+      ['referring_domains', 1, 1, 1000, '0.024036', false],
+    ]);
+    expect(plannedPages(pages.filter((page) => page.page === 0))).toEqual(pages);
+    expect(review).toMatchObject({ planned_calls: 7, call_plan: pages });
+    expect(
+      review.planned_datasets?.map((row) => [
+        row.dataset_kind,
+        row.requests,
+        row.estimated_cost_usd,
+      ]),
+    ).toEqual([
+      ['footprint', 1, '0.012120'],
+      ['ranking_keywords', 3, '0.336000'],
+      ['backlink_summary', 1, '0.024036'],
+      ['referring_domains', 2, '0.084036'],
+    ]);
+  });
+  it('limits the requests of one analysis and of one page of runs', async () => {
+    const t = await tenant();
+    const analysis = (id: string, extra: object[]) =>
+      createReview(
+        db,
+        t.scope,
+        t.userId,
+        id,
+        reviewBody.parse({
+          datasets: [{ kind: 'ranking_keywords', depth: 1_000_000 }, ...extra],
+        }),
+        key,
+      );
+    const largest = await analysis('largest', []);
+    expect(largest).toMatchObject({ planned_calls: 1000 });
+    await expect(analysis('larger', [{ kind: 'footprint' }])).rejects.toMatchObject({
+      status: 422,
+      message: expect.stringContaining('needs 1001 requests and one analysis can make 1000'),
+    });
+    for (const [hour, planned_calls] of [2000, 2500, 2500, 5001].entries())
+      await insertResearchRun(db, t, t.connectionId, {
+        planned_calls,
+        created_at: new Date(Date.UTC(2020, 0, 1, 12 - hour)),
+      });
+    const list = async (offset: number, limit: number) =>
+      (await listRuns(db, t.scope, { offset, limit })).map((run) => run.planned_calls);
+    await expect(list(0, 25)).rejects.toMatchObject({
+      status: 422,
+      message: expect.stringContaining('Ask again with limit=2.'),
+    });
+    expect(await list(0, 2)).toEqual([2000, 2500]);
+    expect(await list(1, 2)).toEqual([2500, 2500]);
+    expect(await list(3, 25)).toEqual([5001]);
+    expect(await list(4, 25)).toEqual([]);
+  });
   it('reads a competitor website only for an exact host, with no project lock, and rejects a changed saved competitor', async () => {
     const t = await tenant(),
       competitorId = randomUUID();
@@ -181,6 +281,11 @@ describe('atomic Search Intelligence reviews', () => {
       research_scope: 'exact_host',
       datasets: [{ kind: 'missing_keywords', competitor_id: competitorId }],
     });
+    const env = { ABUSE_COMPETITOR_HOST_CHECK_LIMIT: '1' };
+    await spendBudget(db, budget('competitor_host_check', env), t.workspaceId);
+    await expect(
+      createReview(db, t.scope, t.userId, 'checked-too-often', input, key, { env }),
+    ).rejects.toMatchObject({ status: 429 });
     await expect(
       createReview(db, t.scope, t.userId, 'changed-target', input, key, {
         resolve: async (target) => {

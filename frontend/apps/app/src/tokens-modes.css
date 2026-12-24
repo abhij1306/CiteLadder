@@ -31,6 +31,7 @@
   --color-info: var(--ramp-blue-67_8);
   --color-info-wash: var(--ramp-blue-27);
   --color-data-rival-3: var(--ramp-violet-55_1);
+  --color-brand-grok: var(--text-color-ink);
   --color-data-other: var(--ramp-neutral-65);
   --color-state-hover: var(--ramp-white-a4);
   --color-state-selected: var(--ramp-white-a7-srgb);
@@ -64,7 +65,7 @@
   --color-ground: var(--ramp-bd-secondary-10);
   --color-panel: var(--ramp-bd-white);
   --color-raised-2: var(--ramp-bd-secondary-10);
-  --color-well: var(--ramp-bd-secondary-10);
+  --color-well: var(--ramp-bd-secondary-20);
   --color-page: var(--ramp-bd-secondary-10);
   --color-rule: var(--ramp-bd-secondary-30);
   --color-well-hover: var(--ramp-bd-secondary-20);
@@ -93,9 +94,9 @@
   --color-warning-wash: var(--ramp-bd-warning-10);
   --color-info: var(--ramp-bd-primary-60);
   --color-info-wash: var(--ramp-bd-primary-10);
-  --color-data-rival-2: var(--ramp-blue-53_2);
+  --color-data-rival-2: var(--ramp-teal-54_3);
   --color-data-rival-3: var(--ramp-violet-43_6);
-  --color-data-rival-4: var(--ramp-teal-54_3);
+  --color-data-rival-4: var(--ramp-blue-53_2);
   --color-data-other: var(--ramp-bd-secondary-60);
   --color-state-hover: var(--ramp-bd-primary-10);
   --color-state-selected: var(--ramp-bd-primary-10);
@@ -156,6 +157,7 @@
 @media (min-width: 768px) {
   :root:not([data-public-surface]) {
     --spacing-page-inline: var(--spacing-page-block);
+    --spacing-tray-head-start: var(--spacing-card);
   }
 }
 

@@ -78,6 +78,9 @@
 @utility overlay-selected {
   background-image: linear-gradient(var(--color-state-selected), var(--color-state-selected));
 }
+@utility fade-tail {
+  mask-image: linear-gradient(to left, transparent 14px, black 26px);
+}
 @utility link-rule {
   text-decoration-thickness: 1.5px;
 }

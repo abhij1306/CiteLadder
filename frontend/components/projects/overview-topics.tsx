@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import type { UseQueryResult } from '@tanstack/react-query';
 
 import type { VisibilityTopics } from '@citeladder/contracts/visibility-topics';
@@ -27,7 +28,7 @@ const NONE_MEASURED = <StateBlock kind="empty" inline message="No topic measured
 
 function TopicRows({ topics }: Readonly<{ topics: UseQueryResult<VisibilityTopics> }>) {
   if (topics.isError && isNotMeasured(topics.error)) return NONE_MEASURED;
-  if (topics.isError)
+  if (isUnread(topics))
     return (
       <Notice
         kind="read"
@@ -46,20 +47,23 @@ function TopicRows({ topics }: Readonly<{ topics: UseQueryResult<VisibilityTopic
       NONE_MEASURED
     );
   return (
-    <Stack as="ul" aria-label="AI visibility by topic" gap="group">
-      {rows.map((row) => (
-        <li key={row.id}>
-          <MeterRow
-            wide
-            name={row.name}
-            figure={percentText(row.rate)}
-            value={row.rate * 100}
-            label={`${row.name} visibility`}
-            tone="accent"
-          />
-        </li>
-      ))}
-    </Stack>
+    <>
+      <StaleNotice read={topics} subject="topics" />
+      <Stack as="ul" aria-label="AI visibility by topic" gap="group">
+        {rows.map((row) => (
+          <li key={row.id}>
+            <MeterRow
+              wide
+              name={row.name}
+              figure={percentText(row.rate)}
+              value={row.rate * 100}
+              label={`${row.name} visibility`}
+              tone="accent"
+            />
+          </li>
+        ))}
+      </Stack>
+    </>
   );
 }
 

@@ -3,21 +3,20 @@ import { getDomain } from 'tldts';
 
 import { policy } from '../config.ts';
 import { compareText, scalarText } from '../text-order.ts';
-import type { Database } from '../db/database.ts';
+import {
+  matchesAsFilter,
+  matchesUnseen,
+  readWithoutRowLoops,
+  type Database,
+} from '../db/database.ts';
 import { record } from '../db/json.ts';
+import { chunksOf } from '../lists.ts';
+import { rowsWithFacts } from './facts-sql.ts';
 import { deactivateSystemMemberships } from './frontier.ts';
 import { syncIssueCurrency } from './issue-currency.ts';
 import type { Crawl } from './site-task.ts';
 import { inScope } from './url-admission.ts';
-import { canonicalIdentity } from './url-identity.ts';
-
-function rootHash(crawl: Crawl) {
-  try {
-    return canonicalIdentity(crawl.root_url).hash;
-  } catch {
-    return '';
-  }
-}
+import { canonicalIdentity, rootUrlHash } from './url-identity.ts';
 
 function targetHash(crawl: Crawl, hash: string, declared: string, base: string) {
   if (!declared.trim()) return '';
@@ -30,13 +29,22 @@ function targetHash(crawl: Crawl, hash: string, declared: string, base: string) 
   } catch {
     return '';
   }
-  if (target.hash === hash || hash === rootHash(crawl) || !root || !inScope(target.url, root))
+  if (
+    target.hash === hash ||
+    hash === rootUrlHash(crawl.root_url) ||
+    !root ||
+    !inScope(target.url, root)
+  )
     return '';
   return target.hash;
 }
 
 export async function markDuplicates(trx: Database, crawl: Crawl, hashes: string[]) {
-  if (!hashes.length) return;
+  const size = policy.site_health.crawl.finalize.read_pages;
+  for (const batch of chunksOf(hashes, size)) await markBatch(trx, crawl, batch); // NOSONAR
+}
+
+async function markBatch(trx: Database, crawl: Crawl, hashes: string[]) {
   const urls = await trx
     .updateTable('site_urls')
     .set({
@@ -55,9 +63,9 @@ export async function markDuplicates(trx: Database, crawl: Crawl, hashes: string
   const retired = await trx
     .updateTable('site_page_analyses')
     .set({ is_current: false })
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('project_id', '=', crawl.project_id)
-    .where('crawl_id', '=', crawl.id)
+    .where(matchesAsFilter('workspace_id', crawl.workspace_id))
+    .where(matchesAsFilter('project_id', crawl.project_id))
+    .where(matchesUnseen('crawl_id', crawl.id))
     .where('site_url_id', '=', sql<string>`any(${ids}::uuid[])`)
     .where('is_current', '=', true)
     .returning(['id', 'supersedes_analysis_id'])
@@ -69,8 +77,8 @@ export async function markDuplicates(trx: Database, crawl: Crawl, hashes: string
   );
 }
 
-export async function duplicateAliases(db: Database, crawl: Crawl) {
-  const rows = await db
+function observedUrls(db: Database, crawl: Crawl) {
+  return db
     .selectFrom('site_urls as u')
     .innerJoin('site_url_observations as o', (join) =>
       join
@@ -90,10 +98,10 @@ export async function duplicateAliases(db: Database, crawl: Crawl) {
     .where('u.workspace_id', '=', crawl.workspace_id)
     .where('u.project_id', '=', crawl.project_id)
     .execute();
-  const admitted = new Set(rows.map((row) => row.url_hash));
-  const active = new Set(rows.filter((row) => row.active).map((row) => row.url_hash));
-  const protectedHashes = new Set([rootHash(crawl)]);
-  const artifacts = await db
+}
+
+function fetchedArtifacts(db: Database, crawl: Crawl) {
+  return db
     .selectFrom('site_crawl_tasks as t')
     .innerJoin('site_fetch_artifacts as a', (join) =>
       join
@@ -101,31 +109,34 @@ export async function duplicateAliases(db: Database, crawl: Crawl) {
         .onRef('a.workspace_id', '=', 't.workspace_id')
         .onRef('a.crawl_id', '=', 't.crawl_id'),
     )
-    .select([
-      't.url_hash',
-      'a.final_url',
-      sql<unknown>`a.normalized_facts -> 'canonical_url'`.as('canonical_url'),
-    ])
+    .select(['t.url_hash', 'a.id as artifact_id', 'a.final_url'])
     .where('t.workspace_id', '=', crawl.workspace_id)
     .where('t.crawl_id', '=', crawl.id)
     .orderBy('a.fetched_at')
     .orderBy('a.id')
     .execute();
-  const known = new Set<string>();
+}
+
+export async function duplicateAliases(db: Database, crawl: Crawl) {
+  const rows = await readWithoutRowLoops(db, (trx) => observedUrls(trx, crawl));
+  const admitted = new Set(rows.map((row) => row.url_hash));
+  const active = new Set(rows.filter((row) => row.active).map((row) => row.url_hash));
+  const protectedHashes = new Set([rootUrlHash(crawl.root_url)]);
+  const artifacts = await readWithoutRowLoops(db, (trx) => fetchedArtifacts(trx, crawl));
+  const latest = new Map(
+    artifacts.filter((row) => admitted.has(row.url_hash)).map((row) => [row.url_hash, row]),
+  );
   const edges = new Map<string, string>();
-  for (const artifact of artifacts) {
-    if (!admitted.has(artifact.url_hash)) continue;
-    known.add(artifact.url_hash);
-    const target = targetHash(
-      crawl,
-      artifact.url_hash,
-      scalarText(artifact.canonical_url),
-      artifact.final_url,
-    );
-    if (admitted.has(target)) edges.set(artifact.url_hash, target);
-    else edges.delete(artifact.url_hash);
+  const read = rowsWithFacts(db, {
+    workspaceId: crawl.workspace_id,
+    rows: [...latest.values()],
+    build: (facts) => sql`${facts} -> 'canonical_url'`,
+  });
+  for await (const { row, facts: canonical } of read) {
+    const target = targetHash(crawl, row.url_hash, scalarText(canonical), row.final_url);
+    if (admitted.has(target)) edges.set(row.url_hash, target);
   }
-  return resolveDuplicateAliases({ edges, known, active, protectedHashes });
+  return resolveDuplicateAliases({ edges, known: new Set(latest.keys()), active, protectedHashes });
 }
 
 export type AliasGraph = {
@@ -135,33 +146,41 @@ export type AliasGraph = {
   protectedHashes: Set<string>;
 };
 
-function representative(graph: AliasGraph, source: string) {
-  const path: string[] = [];
-  let current = source;
-  while (true) {
-    if (current !== source && graph.protectedHashes.has(current)) return current;
-    const cycleStart = path.indexOf(current);
-    if (cycleStart >= 0) {
-      const cycle = path.slice(cycleStart).sort(compareText);
-      return (
-        cycle.find((hash) => graph.protectedHashes.has(hash)) ??
-        cycle.find((hash) => graph.active.has(hash)) ??
-        ''
-      );
-    }
+function cycleRepresentative(graph: AliasGraph, cycle: string[]) {
+  return cycle.toSorted(compareText).find((hash) => graph.active.has(hash)) ?? '';
+}
+
+function representatives(graph: AliasGraph) {
+  const settled = new Map<string, string>();
+  const chainEnd = (current: string, positions: ReadonlyMap<string, number>) => {
+    if (graph.protectedHashes.has(current)) return current;
+    const start = positions.get(current);
+    if (start !== undefined) return cycleRepresentative(graph, [...positions.keys()].slice(start));
     if (!graph.known.has(current)) return '';
-    path.push(current);
-    const next = graph.edges.get(current);
-    if (!next) return graph.active.has(current) ? current : '';
-    current = next;
-  }
+    return settled.get(current) ?? null;
+  };
+  return (source: string) => {
+    const positions = new Map<string, number>();
+    let current = source;
+    let end = chainEnd(current, positions);
+    while (end === null) {
+      positions.set(current, positions.size);
+      const next = graph.edges.get(current);
+      if (next) end = chainEnd(next, positions);
+      else end = graph.active.has(current) ? current : '';
+      current = next ?? current;
+    }
+    for (const hash of positions.keys()) settled.set(hash, end);
+    return end;
+  };
 }
 
 export function resolveDuplicateAliases(graph: AliasGraph) {
   const resolved = new Map<string, string>();
+  const representative = representatives(graph);
   for (const source of [...graph.active].sort(compareText)) {
     if (graph.protectedHashes.has(source)) continue;
-    const target = representative(graph, source);
+    const target = representative(source);
     if (target !== source && graph.active.has(target)) resolved.set(source, target);
   }
   return [...resolved].filter(([, target]) => !resolved.has(target)).map(([source]) => source);

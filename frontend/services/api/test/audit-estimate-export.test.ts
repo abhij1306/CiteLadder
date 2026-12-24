@@ -145,5 +145,19 @@ describe('provider-free audit estimates and persisted exports', () => {
     await expect(exportAudit(db, foreign.workspaceId, auditId, 'csv')).rejects.toMatchObject({
       status: 404,
     });
+
+    const loaded = new Set<string>();
+    const watched = db.withPlugin({
+      transformQuery: ({ node }) => node,
+      transformResult: ({ result }) => {
+        for (const row of result.rows)
+          if ('latency_ms' in row) Object.keys(row).forEach((column) => loaded.add(column));
+        return Promise.resolve(result);
+      },
+    });
+    await exportAudit(watched, t.workspaceId, auditId, 'csv');
+    expect(loaded).toContain('answer_text');
+    expect(loaded).not.toContain('provider_metadata');
+    expect(loaded).not.toContain('error_detail');
   });
 });

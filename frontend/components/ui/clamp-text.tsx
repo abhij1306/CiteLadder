@@ -76,7 +76,6 @@ const BOX = {
   'cell-title': 'flex min-w-0 items-baseline gap-2',
   'ledger-label': 'basis-[15rem] grow',
   'fill-rest': 'w-0 grow',
-  figure: 'min-w-13 shrink-0 text-right',
 } as const;
 
 export function ClampText({
@@ -142,7 +141,12 @@ export function ClampText({
 
 const ONE_TOKEN = /^(?:\/|\S[^\s.@/]*[.@/])\S+$/u;
 
-type CutParts = Readonly<{ head: string; tail: string }>;
+type CutParts = Readonly<
+  | { kind: 'middle'; head: string; tail: string }
+  | { kind: 'host'; host: string; head: string; tail: string }
+>;
+
+const LEADING_HOST = /^[^\s/@]+\.[^\s/@]+(?=\/)/u;
 
 function useMiddleCut(children: ReactNode, single: boolean) {
   const phone = useMediaQuery(MEDIA.phone);
@@ -157,6 +161,18 @@ function ClampContent({
   children,
 }: Readonly<{ parts: CutParts | null; children: ReactNode }>) {
   if (!parts) return children;
+  if (parts.kind === 'host')
+    return (
+      <>
+        <span className="phone:max-w-[calc(100%-1rem)] phone:shrink-0 phone:truncate">
+          {parts.host}
+        </span>
+        {parts.head ? (
+          <span className="phone:min-w-4 phone:shrink-[999] phone:truncate">{parts.head}</span>
+        ) : null}
+        <span className="phone:min-w-0 phone:truncate">{parts.tail}</span>
+      </>
+    );
   return (
     <>
       <span className="phone:min-w-4 phone:truncate">{parts.head}</span>
@@ -169,10 +185,16 @@ function ClampContent({
 
 function middleCut(children: ReactNode): CutParts | null {
   if (typeof children !== 'string' || !ONE_TOKEN.test(children)) return null;
-  const at = children.indexOf('@');
-  if (at > 0) return { head: children.slice(0, at), tail: children.slice(at) };
   const parts = urlCut(children);
-  return parts.head ? parts : null;
+  const [host] = LEADING_HOST.exec(children) ?? [];
+  if (host === undefined) {
+    const at = children.indexOf('@');
+    if (at > 0) return { kind: 'middle', head: children.slice(0, at), tail: children.slice(at) };
+    return parts.head ? { kind: 'middle', ...parts } : null;
+  }
+  return parts.head.length > host.length
+    ? { kind: 'host', ...parts, host, head: parts.head.slice(host.length) }
+    : { kind: 'host', host, head: '', tail: children.slice(host.length) };
 }
 
 function isTextOrPartCut(node: HTMLElement) {

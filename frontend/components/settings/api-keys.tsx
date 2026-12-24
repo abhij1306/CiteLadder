@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useMutation, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -165,7 +166,7 @@ function ApiKeysBody({
     return (
       <StateBlock kind="loading" label="Loading API keys…" shape={{ kind: 'table', columns: 6 }} />
     );
-  if (query.isError)
+  if (isUnread(query))
     return (
       <StateBlock
         kind="error"
@@ -177,6 +178,7 @@ function ApiKeysBody({
   const { keys } = query.data;
   return (
     <>
+      <StaleNotice read={query} subject="the API keys" />
       {keys.length === 0 ? (
         <StateBlock
           kind="empty"

@@ -20,12 +20,14 @@ import {
   PageBody,
   PageFilterBand,
   PageHeadingRow,
+  PageLead,
   PageTabBand,
   PageTitle,
   PageWidthFrame,
   type PageVariant,
   type PageWidth,
 } from '@/components/ui/page-chrome';
+import { OneRefreshNotice } from '@/components/ui/retained-read';
 import { StickyBand } from '@/components/ui/sticky-band';
 import { resolveTitle, routeWidth } from '@/lib/navigation/app-routes';
 import { useUrlSearch } from '@/lib/navigation/url-params';
@@ -38,11 +40,11 @@ const Breadcrumb = lazy(() =>
 );
 
 export type PageFrameSlots = Readonly<{
-  width?: Extract<PageWidth, 'full'>;
   title?: string;
   trail?: readonly Crumb[];
   crumb?: Pick<Crumb, 'label' | 'mark'>;
   actions?: ReactNode;
+  lead?: ReactNode;
   tabs?: ReactNode;
   filters?: FilterBarProps;
 }>;
@@ -52,10 +54,10 @@ export function PageFrame({
   trail,
   crumb,
   actions,
+  lead,
   tabs,
   filters,
   fill,
-  width: widthOverride,
   variant = 'page',
   children,
 }: PageFrameSlots &
@@ -68,7 +70,6 @@ export function PageFrame({
     title,
     trail,
     fill,
-    widthOverride,
     variant,
   });
   const strips = Boolean(tabs || filters);
@@ -89,15 +90,21 @@ export function PageFrame({
             <PageHeading
               title={resolved}
               named={parents.length > 0}
+              renamed={crumb !== undefined && crumb.label !== resolved}
               narrow={narrow}
               actions={variant === 'page' ? actions : undefined}
-              strips={strips}
+              strips={strips || Boolean(lead)}
               width={width}
             />
           ) : null}
+          {lead ? (
+            <PageLead width={width} strips={strips}>
+              {lead}
+            </PageLead>
+          ) : null}
           {strips ? <PageStrips tabs={tabs} filters={filters} onTabEnd={setTabEnd} /> : null}
           <PageBody width={width} variant={variant}>
-            {children}
+            <OneRefreshNotice>{children}</OneRefreshNotice>
           </PageBody>
         </PageWidthFrame>
       </PageTabEndContext>
@@ -149,19 +156,17 @@ function usePageLayout({
   title,
   trail,
   fill,
-  widthOverride,
   variant,
 }: Readonly<{
   title: string | undefined;
   trail: readonly Crumb[] | undefined;
   fill: true | undefined;
-  widthOverride: PageWidth | undefined;
   variant: PageVariant;
 }>) {
   const pathname = useLocation().pathname ?? '';
   const resolved = useRouteTitle(title, pathname);
   const parents = trail ?? routeTrail(pathname);
-  const width: PageWidth = fill ? 'fill' : (widthOverride ?? routeWidth(pathname));
+  const width: PageWidth = fill ? 'fill' : routeWidth(pathname);
   const narrow = useMediaQuery(MEDIA.compact);
   return {
     pathname,
@@ -176,6 +181,7 @@ function usePageLayout({
 function PageHeading({
   title,
   named,
+  renamed,
   narrow,
   actions,
   strips,
@@ -183,6 +189,7 @@ function PageHeading({
 }: Readonly<{
   title: string;
   named: boolean;
+  renamed: boolean;
   narrow: boolean;
   actions?: ReactNode;
   strips: boolean;
@@ -193,9 +200,9 @@ function PageHeading({
   const [primarySlot, setPrimarySlot] = useState<HTMLElement | null>(null);
   if (narrow)
     return (
-      <PageHeadingRow ref={block} width={width} strips={strips}>
+      <PageHeadingRow ref={block} width={width} strips={strips} shown={renamed}>
         {named ? (
-          <div className="phone:not-sr-only sr-only min-w-0">
+          <div className={renamed ? 'min-w-0' : 'phone:not-sr-only sr-only min-w-0'}>
             <PageTitle>{title}</PageTitle>
           </div>
         ) : (

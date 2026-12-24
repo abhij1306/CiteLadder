@@ -218,3 +218,57 @@ it("lists every market's headline, keeping an unmeasured market apart from a mea
     ),
   ).rejects.toThrow();
 });
+
+it('reads every brand per engine with its counts, equal to the read of that one engine', async () => {
+  const tenant = await fixtures.tenant();
+  const engineBlock = (named: number, cited: number, rival: number) => ({
+    ...metrics(14),
+    brand_mention_count: named,
+    owned_citation_response_count: cited,
+    brand_mention_rate: named / 14,
+    owned_citation_rate: cited / 14,
+    competitor_mention_rate: { Globex: rival / 14 },
+    competitor_citation_rate: { Globex: 4 / 14 },
+    share_of_voice: { mention_counts: { 'Acme Corp': named, Globex: rival } },
+  });
+  const auditId = await fixtures.audit(tenant, {
+    completedAt: new Date('2026-03-01T00:00:00Z'),
+    configuration: frozen(),
+  });
+  await fixtures.metricSnapshot(tenant, auditId, {
+    metrics: {
+      ...engineBlock(12, 3, 13),
+      total_completed: 28,
+      per_engine: { chatgpt: engineBlock(2, 0, 1), google_ai_mode: engineBlock(10, 3, 12) },
+    },
+  });
+  const overview = (args: Record<string, unknown> = {}) =>
+    reader(tenant)('read_visibility_overview', args);
+  const row = (name: string, named: number, cited: number) => ({
+    name,
+    is_brand: name === 'Acme Corp',
+    named_answers: named,
+    mention_rate: named / 14,
+    cited_answers: cited,
+    citation_rate: cited / 14,
+  });
+  const aiMode = {
+    logical_engine: 'google_ai_mode',
+    answers: 14,
+    brands: [row('Globex', 12, 4), row('Acme Corp', 10, 3)],
+  };
+  expect((await overview()).engine_rankings).toEqual([
+    {
+      logical_engine: 'chatgpt',
+      answers: 14,
+      brands: [row('Acme Corp', 2, 0), row('Globex', 1, 4)],
+    },
+    aiMode,
+  ]);
+  const one = await overview({ engine: 'google_ai_mode' });
+  expect(one.rankings).toMatchObject([
+    { name: 'Globex', mention_rate: 12 / 14 },
+    { name: 'Acme Corp', mention_rate: 10 / 14 },
+  ]);
+  expect(one.engine_rankings).toEqual([aiMode]);
+});

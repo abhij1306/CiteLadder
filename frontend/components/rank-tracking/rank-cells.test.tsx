@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vite-plus/test';
 
 import type { RankCheck } from '@citeladder/contracts/rank-tracking';
 
-import { RankChange, RankPosition } from './rank-cells';
+import { RankAio, RankChange, RankPosition } from './rank-cells';
 
 const observed = (position: number | null): RankCheck => ({
   kind: 'observed',
@@ -34,6 +34,19 @@ describe('rank cells', () => {
         shown(<RankPosition check={check} />),
       ),
     ).toEqual(['—Not run yet', 'Failed', 'Not ranked', '4']);
+  });
+
+  it('says the overview sources are hidden instead of calling them not cited', () => {
+    const overview = (kind: 'not_cited' | 'unresolved'): RankCheck => ({
+      kind: 'observed',
+      checked_at: '2026-12-01T08:00:00Z',
+      position: 3,
+      url: 'https://acme.example/trail',
+      aio: { kind },
+      competitors: [],
+    });
+    expect(shown(<RankAio check={overview('unresolved')} />)).toBe('Sources hidden by Google');
+    expect(shown(<RankAio check={overview('not_cited')} />)).not.toContain('hidden');
   });
 
   it('reads a move between two checks, where a lower position is better', () => {

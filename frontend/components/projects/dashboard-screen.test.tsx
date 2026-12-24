@@ -78,7 +78,7 @@ function overviewReads() {
       }),
       shopping: loaded({ executions: 0 }),
       search: loaded({ selected: { evidence_state: 'not_run' } }),
-      analytics: loaded({ connected: false, visits: null, day: null }),
+      analytics: loaded({ connected: false, volume: [] }),
       traffic: loaded({ crawl: { connection: 'not_connected' } }),
     },
     topics: {
@@ -289,7 +289,7 @@ describe('DashboardScreen', () => {
     expect(within(figures).getByText('Named in 4 of 40 answers · Insights')).toBeVisible();
     expect(within(figures).getByText('7 of 231')).toBeVisible();
     expect(within(figures).getByText('82')).toBeVisible();
-    expect(within(figures).getByText('1,558 pages crawled · Site health')).toBeVisible();
+    expect(within(figures).getByText('1,558 pages scored · Site health')).toBeVisible();
     expect(within(figures).getByText('3 of 8')).toBeVisible();
     const order = [
       figures,
@@ -324,7 +324,7 @@ describe('DashboardScreen', () => {
   it('hides setup buttons from a Viewer but keeps the channel state', () => {
     const { container } = renderOverview('viewer');
     const search = container.querySelector<HTMLElement>('[data-channel="search"]');
-    expect(within(search ?? document.body).getByText('Not connected')).toBeVisible();
+    expect(within(search ?? document.body).getAllByText('Not connected')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: /^Connect/ })).not.toBeInTheDocument();
   });
 

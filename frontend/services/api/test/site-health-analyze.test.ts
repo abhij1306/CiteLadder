@@ -566,6 +566,23 @@ describe('analyze failures', () => {
     },
   );
 
+  it.each([
+    ['stops at', {}, codes.robots_rules_limit, ['/robots.txt']],
+    ['ignores', { configuration: IGNORE_ROBOTS }, '', ['/robots.txt', '/private']],
+  ])(
+    '%s a robots.txt with too many rules, as the customer chose',
+    async (_, chosen, code, sent) => {
+      const seed = await running(chosen);
+      const page = await fixtures.analyzable(seed, '/private');
+      const requests: string[] = [];
+      const robots = `User-agent: *\n${'Allow:/\n'.repeat(50_001)}`;
+      const routes = { '/robots.txt': { body: robots }, '/private': { body: RICH } };
+      await analyze(site(routes, requests), page.taskId);
+      expect((await task(page.taskId)).error_code).toBe(code);
+      expect(requests).toEqual(sent);
+    },
+  );
+
   it('never follows a redirect into a hard-excluded endpoint', async () => {
     const seed = await running();
     const page = await fixtures.analyzable(seed, '/promo');

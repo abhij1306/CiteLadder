@@ -52,6 +52,9 @@ function sum(values: Iterable<number>): number {
   return total;
 }
 
+export const citationResponses = (metrics: Metrics) =>
+  metricNumber(metrics.citation_response_count ?? metrics.total_completed);
+
 export function measurementCounts(metrics: Metrics): MeasurementCounts {
   const completed = metricCount(metrics.total_completed);
   const counts = mentionCounts(metrics);
@@ -72,10 +75,36 @@ export function measurementCounts(metrics: Metrics): MeasurementCounts {
       ? metricNumber(metrics.brand_mention_count)
       : brand,
     owned_citation_responses: metricNumber(metrics.owned_citation_response_count),
+    citation_responses: citationResponses(metrics) ?? 0,
     entity_presences: counts === null ? null : sum(Object.values(counts)),
     expected: metricNumber(coverage.requested),
     failed: metricNumber(coverage.failed),
     not_run: metricNumber(coverage.not_run),
+  };
+}
+
+export function citationTotals(
+  metrics: Metrics,
+): { citations: number; owned_citations: number; owned_share: number | null } | undefined {
+  if (metricCount(metrics.total_completed) && citationResponses(metrics) === 0) return undefined;
+  const totals = metricObject(metrics.citation_totals);
+  return {
+    citations: metricCount(totals.citations),
+    owned_citations: metricCount(totals.owned_citations),
+    owned_share: metricNumber(totals.owned_share),
+  };
+}
+
+const sourcedAnswers = (counts: MeasurementCounts) => counts.citation_responses ?? counts.responses;
+
+export function pooledCitations(rows: readonly MeasurementCounts[]) {
+  const sourced = rows.filter((row) => sourcedAnswers(row) > 0);
+  const owned = sourced.map((row) => row.owned_citation_responses ?? null);
+  const unread = !sourced.length && rows.some((row) => row.responses > 0);
+  return {
+    citation_responses: sum(sourced.map(sourcedAnswers)),
+    owned_citation_responses:
+      unread || owned.includes(null) ? null : sum(owned.map((value) => value ?? 0)),
   };
 }
 
@@ -90,9 +119,12 @@ type HeadlineRate = 'brand_mention_rate' | 'owned_citation_rate';
 export function observedRate(metrics: Metrics, key: HeadlineRate): number | null {
   if (!metricNumber(metrics.total_completed)) return null;
   const counts = measurementCounts(metrics);
-  const numerator =
-    key === 'brand_mention_rate' ? counts.brand_responses : counts.owned_citation_responses;
-  if (numerator !== null && numerator !== undefined) return numerator / counts.responses;
+  const [numerator, answers] =
+    key === 'brand_mention_rate'
+      ? [counts.brand_responses, counts.responses]
+      : [counts.owned_citation_responses, sourcedAnswers(counts)];
+  if (!answers) return null;
+  if (numerator !== null && numerator !== undefined) return numerator / answers;
   return metricNumber(metrics[key]);
 }
 
@@ -153,8 +185,18 @@ export function metricValues(metrics: Metrics): Record<string, number | null> {
   };
 }
 
+export const sameSources = (
+  current: MeasurementCounts | undefined,
+  baseline: MeasurementCounts | undefined,
+) =>
+  !current ||
+  !baseline ||
+  sourcedAnswers(current) * baseline.responses === sourcedAnswers(baseline) * current.responses;
+
 export function metricDeltas(current: Metrics, baseline: Metrics): Record<string, number | null> {
   const before = metricValues(baseline);
+  if (!sameSources(measurementCounts(current), measurementCounts(baseline)))
+    before.owned_citation = null;
   return Object.fromEntries(
     Object.entries(metricValues(current)).map(([key, value]) => {
       const previous = before[key] ?? null;

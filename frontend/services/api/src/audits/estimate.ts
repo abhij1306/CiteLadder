@@ -32,6 +32,7 @@ export async function estimateAudit(
     .select('id')
     .where('workspace_id', '=', workspaceId)
     .where('id', '=', input.project_id)
+    .where('deletion_requested_at', 'is', null)
     .executeTakeFirst();
   if (!project) throw invalid('Project not found');
   if (!input.prompt_ids.length && !input.prompt_set_id)

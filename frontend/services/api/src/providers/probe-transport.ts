@@ -85,8 +85,12 @@ export const sendProbe: ProbeTransport = async (input) => {
           try {
             parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
           } catch {
-            reject(new ProbeError('parse_error'));
-            return;
+            const status = res.statusCode ?? 0;
+            if (status >= 200 && status < 300) {
+              reject(new ProbeError('parse_error'));
+              return;
+            }
+            parsed = null;
           }
           resolve({ status: res.statusCode ?? 0, body: parsed });
         });

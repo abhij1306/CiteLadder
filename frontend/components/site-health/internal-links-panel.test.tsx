@@ -181,6 +181,25 @@ describe('Internal links', () => {
     expect(await screen.findByText(/42 pages/)).toBeInTheDocument();
   });
 
+  it('says when pages could not be checked instead of showing a plain empty result', async () => {
+    const unread = analysis({
+      state: 'partial',
+      diagnostics: { ...analysis().diagnostics, candidates: 0, completed: 0 },
+      selection: {
+        eligible: 20,
+        selected: 20,
+        excluded: {},
+        search_console: 'not_connected',
+        pages_with_search: 0,
+        unscored_sources: 20,
+      },
+    });
+    mswServer.use(http.get(endpoint, () => HttpResponse.json(read(unread))));
+    renderPanel();
+    expect(await screen.findByText(/20 pages not checked for links/)).toBeInTheDocument();
+    expect(screen.getByText('Not every page could be checked for links.')).toBeInTheDocument();
+  });
+
   it('names each saved analysis by its own state', async () => {
     const states = [
       'completed',
@@ -203,7 +222,7 @@ describe('Internal links', () => {
       option.textContent?.split(' · ').at(-1),
     );
     expect(labels).toEqual([
-      'Complete',
+      'Completed',
       'Queued',
       'Running',
       'Partial',

@@ -1,7 +1,9 @@
 import type { NetSentiment, VisibilityMarkets } from '@citeladder/contracts/visibility';
 import type { PerceptionResponse } from '@citeladder/contracts/visibility-perception';
 
+import { workTurnCapacity } from '../config/execution.ts';
 import type { Database } from '../db/database.ts';
+import { chunksOf } from '../lists.ts';
 import { listMarkets } from '../projects/markets.ts';
 import { getVisibility } from './dashboard.ts';
 import { getPerception } from './perception.ts';
@@ -82,8 +84,8 @@ export async function getMarketVisibility(
 ): Promise<VisibilityMarkets> {
   validateCohort(cohort);
   const markets = await listMarkets(db, scope);
-  return {
-    cohort,
-    markets: await Promise.all(markets.map((market) => marketRow(db, scope, market, cohort))),
-  };
+  const rows: MarketRow[] = [];
+  for (const some of chunksOf(markets, workTurnCapacity.answerReads.perHolder))
+    rows.push(...(await Promise.all(some.map((market) => marketRow(db, scope, market, cohort))))); // NOSONAR
+  return { cohort, markets: rows };
 }

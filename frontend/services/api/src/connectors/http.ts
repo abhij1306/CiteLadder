@@ -1,5 +1,6 @@
 import type { ConnectorConfig } from '../config/agent-connectors.ts';
 import { agentConnectors } from '../config/agent-connectors.ts';
+import { neverSent } from '../providers/retry.ts';
 
 export type ConnectorFetch = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -7,6 +8,8 @@ export type ConnectorErrorCode =
   | 'connector_unauthorized'
   | 'connector_reauth'
   | 'connector_unavailable'
+  | 'connector_rate_limited'
+  | 'connector_forbidden'
   | 'connector_protocol'
   | 'connector_too_large'
   | 'connector_state_invalid'
@@ -16,8 +19,10 @@ export type ConnectorErrorCode =
 
 export class ConnectorError extends Error {
   readonly code: ConnectorErrorCode;
-  constructor(code: ConnectorErrorCode, message: string = code) {
+  readonly refused: boolean;
+  constructor(code: ConnectorErrorCode, message: string = code, refused = false) {
     super(message);
+    this.refused = refused;
     this.name = 'ConnectorError';
     this.code = code;
   }
@@ -65,7 +70,11 @@ export async function connectorFetch(io: ConnectorFetch, request: ConnectorReque
     });
   } catch (error) {
     if (request.signal?.aborted) throw error;
-    throw new ConnectorError('connector_unavailable', 'The connector did not answer');
+    throw new ConnectorError(
+      'connector_unavailable',
+      'The connector did not answer',
+      neverSent(error),
+    );
   }
 }
 
@@ -88,13 +97,21 @@ export async function* streamOf(response: Response): AsyncGenerator<Uint8Array> 
   const reader = response.body.getReader();
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await reader.read().catch((error: unknown) => {
+        if (error instanceof Error && error.name === 'AbortError') throw error;
+        throw new ConnectorError('connector_unavailable', 'The connector stopped answering');
+      });
       if (done) return;
       yield value;
     }
   } finally {
     await reader.cancel().catch(() => undefined);
   }
+}
+
+export function outageCode(status: number) {
+  if (status === 429) return 'connector_rate_limited';
+  return status >= 500 ? 'connector_unavailable' : null;
 }
 
 export async function connectorJson(io: ConnectorFetch, request: ConnectorRequest) {

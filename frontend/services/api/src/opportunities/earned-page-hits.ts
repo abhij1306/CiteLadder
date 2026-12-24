@@ -7,6 +7,7 @@ import type {
   SourcePageEvidence,
   VisibilityEvidence,
 } from '../analysis/opportunities/evidence.ts';
+import { googleRedirect } from '../analysis/unresolved-sources.ts';
 import type { Database } from '../db/database.ts';
 import { WorkspaceScope } from '../db/workspace-scope.ts';
 import {
@@ -29,6 +30,7 @@ async function citedByHash(db: Database, workspaceId: string, auditId: string) {
     .where('audit_id', '=', auditId)
     .where('url_hash', 'is not', null)
     .where('is_owned', 'is', false)
+    .where(({ not }) => not(googleRedirect('url')))
     .execute();
   const grouped = new Map<string, Set<string>>();
   for (const row of rows) {

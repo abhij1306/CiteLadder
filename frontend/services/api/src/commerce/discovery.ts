@@ -19,6 +19,7 @@ import {
 import type { NimbleClient } from '../web-evidence/nimble-client.ts';
 import { pageExtract, type ExtractPages } from '../web-evidence/page-extract.ts';
 import { FetchError, fetchWebsite, type FetchedPage, type WebsiteFetcher } from '../safe-fetch.ts';
+import { isInterpretationLimit } from '../site-health/analysis/off-thread.ts';
 import { failureFacts, getLogger } from '../logging.ts';
 import { commerceMissing, type CommerceScope } from './reads.ts';
 import { lockCatalog } from './catalog-store.ts';
@@ -37,6 +38,7 @@ import {
   verifyPage,
 } from './discovery-validation.ts';
 import { fitsIndexKey } from '../db/index-key.ts';
+import { boundedText } from './shelf-parsing.ts';
 
 const p = policy.commerce.discovery;
 const logger = getLogger('commerce.discovery');
@@ -122,15 +124,20 @@ export function enqueueDiscoveries(
 
 type Prepared = ReturnType<typeof prepareResults>;
 const botBlocked = (page: FetchedPage) => p.provider_fallback_statuses.includes(page.status);
-const unreachable = (error: unknown) => !(error instanceof FetchError);
+const unreachable = (error: unknown) =>
+  !(error instanceof FetchError || isInterpretationLimit(error));
+function unverified(error: unknown) {
+  logger.info('commerce_candidate_verify_failed', failureFacts(error));
+  return false;
+}
 async function validate(
   db: Database,
   items: Prepared,
   target: { kind: 'category' | 'product'; owned: string[] },
-  fetching: { fetcher?: WebsiteFetcher; extractPages: ExtractPages },
+  fetching: { fetcher?: WebsiteFetcher; extractPages: ExtractPages; signal?: AbortSignal },
 ) {
   const { kind, owned } = target;
-  const { fetcher, extractPages } = fetching;
+  const { fetcher, extractPages, signal } = fetching;
   const boundedFetcher: WebsiteFetcher = (url, options) => {
     const timeout = AbortSignal.timeout(p.verify_timeout_seconds * 1000);
     return (fetcher ?? fetchWebsite)(url, {
@@ -171,7 +178,7 @@ async function validate(
               if (exclusion(url.href, '', owned)) throw new FetchError('excluded_destination');
             },
           });
-          if (verifyPage(page, kind, owned)) verified.add(candidate);
+          if (await verifyPage(page, kind, owned)) verified.add(candidate);
           else if (botBlocked(page)) fallback.push(candidate);
         } catch (error) {
           if (unreachable(error)) fallback.push(candidate);
@@ -186,15 +193,14 @@ async function validate(
   if (fallback.length && verified.size < p.result_limit) {
     const pages = await extractPages(fallback, {
       maxBytes: setting('max_response_decoded_bytes'),
+      signal,
     });
     for (const url of fallback) {
       const result = pages.get(url);
-      if (
-        verified.size < p.result_limit &&
-        result?.kind === 'page' &&
-        verifyPage(result.page, kind, owned)
-      )
-        verified.add(url);
+      if (verified.size >= p.result_limit) break;
+      if (result?.kind !== 'page') continue;
+      const accepted = await verifyPage(result.page, kind, owned).catch(unverified); // NOSONAR
+      if (accepted) verified.add(url);
     }
   }
   let accepted = 0;
@@ -250,9 +256,9 @@ async function publish(
       created_at: now,
       result_payload: JSON.stringify(
         items.map((item) => ({
-          url: item.url.slice(0, 2048),
-          title: item.title.slice(0, 512),
-          content: item.content.slice(0, p.snippet_chars),
+          url: boundedText(item.url, 2048),
+          title: boundedText(item.title, 512),
+          content: boundedText(item.content, p.snippet_chars),
           validation_outcome: item.validation_outcome,
           source_id: item.source_id,
           processing_version: item.processing_version,
@@ -277,10 +283,10 @@ async function publish(
           target_kind: payload.target.kind,
           target_id: payload.target.id,
           canonical_url: item.canonical!,
-          product_name: item.title.slice(0, 512),
+          product_name: boundedText(item.title, 512),
           brand_name: '',
           evidence: JSON.stringify({
-            search_excerpt: item.content.slice(0, p.snippet_chars),
+            search_excerpt: boundedText(item.content, p.snippet_chars),
             extractor_version: policy.site_health.versions.extractor,
             classifier_version: policy.site_health.page_analysis.classification.version,
             source_id: item.source_id,
@@ -307,6 +313,7 @@ export function competitorDiscovery(
     search?: CompetitorSearch;
     fetcher?: WebsiteFetcher;
     provider?: Partial<NimbleClient>;
+    signal?: AbortSignal;
   } = {},
 ): Executor {
   return async (task, { db, checkCancelled }) => {
@@ -332,7 +339,7 @@ export function competitorDiscovery(
       db,
       prepareResults(outcome.results, owned),
       { kind: payload.target.kind, owned },
-      { fetcher: options.fetcher, extractPages },
+      { fetcher: options.fetcher, extractPages, signal: options.signal },
     );
     let error: Error | null = null;
     if (outcome.retry) error = new Error('Competitor discovery provider failed');

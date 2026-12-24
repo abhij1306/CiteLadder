@@ -1,8 +1,8 @@
 import { Worker } from 'node:worker_threads';
 
 export class WorkerMemoryLimitError extends Error {
-  constructor(memoryMb: number) {
-    super(`Computation exceeded its ${memoryMb} MB memory limit`);
+  constructor(limit: string) {
+    super(`Computation exceeded its ${limit} limit`);
     this.name = 'WorkerMemoryLimitError';
   }
 }
@@ -10,7 +10,12 @@ export class WorkerMemoryLimitError extends Error {
 export const isWorkerOutOfMemory = (error: unknown) =>
   error instanceof Error && 'code' in error && error.code === 'ERR_WORKER_OUT_OF_MEMORY';
 
-type Limits = { memoryMb: number; signal: AbortSignal };
+type Limits = {
+  memoryMb: number;
+  youngMemoryMb?: number;
+  timeoutMs: number;
+  signal?: AbortSignal;
+};
 
 let running: Promise<unknown> = Promise.resolve();
 
@@ -21,24 +26,35 @@ export function computeOffThread<T>(entry: URL, input: unknown, limits: Limits):
 }
 
 function computeAlone<T>(entry: URL, input: unknown, limits: Limits): Promise<T> {
-  limits.signal.throwIfAborted();
+  limits.signal?.throwIfAborted();
+  const signal = AbortSignal.any([
+    AbortSignal.timeout(limits.timeoutMs),
+    ...(limits.signal ? [limits.signal] : []),
+  ]);
   const worker = new Worker(entry, {
     execArgv: [],
-    resourceLimits: { maxOldGenerationSizeMb: limits.memoryMb },
+    resourceLimits: {
+      maxOldGenerationSizeMb: limits.memoryMb,
+      ...(limits.youngMemoryMb && { maxYoungGenerationSizeMb: limits.youngMemoryMb }),
+    },
   });
   const stop = () => void worker.terminate();
-  limits.signal.addEventListener('abort', stop, { once: true });
+  signal.addEventListener('abort', stop, { once: true });
   return new Promise<T>((resolve, reject) => {
     worker.postMessage(input);
     worker.once('message', (result: T) => resolve(result));
     worker.once('error', (error: Error) =>
-      reject(isWorkerOutOfMemory(error) ? new WorkerMemoryLimitError(limits.memoryMb) : error),
+      reject(
+        isWorkerOutOfMemory(error)
+          ? new WorkerMemoryLimitError(`${limits.memoryMb} MB memory`)
+          : error,
+      ),
     );
     worker.once('exit', (code) =>
-      reject(limits.signal.reason ?? new Error(`Computation thread exited (${code})`)),
+      reject(signal.reason ?? new Error(`Computation thread exited (${code})`)),
     );
   }).finally(() => {
-    limits.signal.removeEventListener('abort', stop);
+    signal.removeEventListener('abort', stop);
     stop();
   });
 }

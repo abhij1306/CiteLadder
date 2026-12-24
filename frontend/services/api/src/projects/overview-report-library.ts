@@ -3,7 +3,7 @@ import { overviewWidgetTitles, type OverviewWidgetKey } from '@citeladder/contra
 import type { z } from 'zod';
 
 import { getAiReferrals } from '../analytics/ai-referrals.ts';
-import type { PdfReport } from '../documents/pdf.ts';
+import type { PdfDraft } from '../documents/pdf-draft.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { crawlSummary } from '../crawl-logs/reads.ts';
@@ -30,7 +30,7 @@ export type ReportContext = {
   db: Database;
   scope: ProjectScope;
   view: z.output<typeof commandCenterSchema>;
-  report: PdfReport;
+  report: PdfDraft;
   prompts: PromptMetricItem[] | null;
   brands: number | null;
 };
@@ -39,11 +39,11 @@ export type Section = (context: ReportContext) => Promise<void> | void;
 const ROWS = policy.projects.overview_report_list_rows;
 const COHORT = policy.visibility.core_cohort;
 
-export const heading = (report: PdfReport, key: OverviewWidgetKey) =>
+export const heading = (report: PdfDraft, key: OverviewWidgetKey) =>
   report.heading(overviewWidgetTitles[key]);
-export const quiet = (report: PdfReport, text: string) =>
+export const quiet = (report: PdfDraft, text: string) =>
   report.text(text, { size: 9, tone: 'ink2' });
-export function truncated(report: PdfReport, total: number, noun: string) {
+export function truncated(report: PdfDraft, total: number, noun: string) {
   if (total > ROWS) quiet(report, `Showing ${ROWS} of ${plural(total, noun)}.`);
 }
 

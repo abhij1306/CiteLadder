@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useContext, useRef, useState, type MutableRefObject } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 
@@ -80,7 +81,7 @@ export function UrlDetail({
         />
       </DrawerPane>
     );
-  if (detailQuery.isError || !detailQuery.data)
+  if (isUnread(detailQuery) || !detailQuery.data)
     return (
       <DrawerPane>
         <StateBlock
@@ -130,6 +131,7 @@ export function UrlDetail({
         </>
       }
     >
+      <StaleNotice read={detailQuery} subject="this page" />
       {usedUp ? <Notice tone="warning">{usedUp}</Notice> : null}
       {rerunError ? <Notice tone="negative">{rerunError}</Notice> : null}
     </PageDrawerView>

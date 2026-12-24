@@ -8,6 +8,7 @@ import { jsonObject, record, strings } from '../db/json.ts';
 import { enqueueTask } from '../queue/enqueue.ts';
 import type { CommerceProducts } from '../generated/db-schema.ts';
 import { canonicalUrl } from '../site-health/url-identity.ts';
+import { failedAs } from '../site-health/task-outcome.ts';
 import { TerminalExecutorError, type Executor } from '../queue/executor.ts';
 import {
   addMembership,
@@ -22,7 +23,7 @@ import {
 import { pathLocale } from '../site-health/internal-link-locale.ts';
 import { catalogReconciliation, pagePrices, type CrawlPages } from './projection-reconcile.ts';
 import type { CommerceScope } from './reads.ts';
-import { recordCatalogRevision } from './catalog-revisions.ts';
+import { catalogChanged } from './catalog-revisions.ts';
 import {
   breadcrumbParent,
   categoryKey,
@@ -63,6 +64,22 @@ async function crawlOf(db: Database, scope: CommerceScope, crawlId: string) {
       'Source Site Health crawl not found',
     );
   return crawl.status === 'completed' && crawl.inventory_complete && !crawl.sample_mode;
+}
+
+async function removedPages(db: Database, scope: CommerceScope, crawlId: string) {
+  const rows = await db
+    .selectFrom('site_crawl_tasks as t')
+    .innerJoin('site_urls as u', 'u.id', 't.site_url_id')
+    .select('u.normalized_url')
+    .where('t.workspace_id', '=', scope.workspaceId)
+    .where('t.crawl_id', '=', crawlId)
+    .where('t.task_kind', '=', 'analyze')
+    .where('t.status', '=', 'failed')
+    .where(failedAs('t', ['gone']))
+    .where('u.workspace_id', '=', scope.workspaceId)
+    .where('u.project_id', '=', scope.projectId)
+    .execute();
+  return new Set(rows.map((row) => canonicalUrl(row.normalized_url) ?? row.normalized_url));
 }
 
 type Shelf = { id: string; links: string[] };
@@ -580,7 +597,7 @@ export const projectCatalog: Executor = async (task, { db, checkCancelled }) => 
     crawlId,
     complete,
     kept: new Set(),
-    excluded: new Set(),
+    excluded: await removedPages(db, scope, crawlId),
     shelves: [],
   };
   let after: string | null = NIL;
@@ -600,7 +617,7 @@ export const projectCatalog: Executor = async (task, { db, checkCancelled }) => 
         .where('project_id', '=', scope.projectId)
         .execute();
     await linkShelves(trx, crawl);
-    await recordCatalogRevision(trx, scope, { kind: 'projection', id: crawlId });
+    await catalogChanged(trx, scope, { kind: 'projection', id: crawlId });
   });
 };
 

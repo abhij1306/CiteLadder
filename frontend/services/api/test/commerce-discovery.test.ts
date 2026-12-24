@@ -14,7 +14,7 @@ import { nimbleSettings } from '../src/web-evidence/nimble-client.ts';
 import { AnalyticsWorker } from '../src/workers/analytics-worker.ts';
 import { ANALYTICS_LANE, TaskQueue } from '../src/queue/task-queue.ts';
 import { recoverAnalyticsLeases } from '../src/queue/analytics-recovery.ts';
-import { testDatabase } from './support.ts';
+import { testDatabase, holdClock } from './support.ts';
 import { VisibilityFixtures, type Tenant } from './visibility-fixtures.ts';
 
 const db = testDatabase(),
@@ -105,6 +105,7 @@ const successful: CompetitorSearch = async () => ({
 });
 
 it('bounds daily competitor discovery targets per workspace before queueing work', async () => {
+  holdClock();
   vi.stubEnv('ABUSE_COMMERCE_DISCOVERIES_PER_WORKSPACE_DAILY', '2');
   try {
     await enqueueDiscoveries(db, scope(), { targets: [target, target] });
@@ -122,6 +123,23 @@ it('bounds daily competitor discovery targets per workspace before queueing work
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+it('stores results whose text is cut inside a character or carries unpaired characters', async () => {
+  const search: CompetitorSearch = async () => ({
+    ...(await successful('', '', meter)),
+    results: [
+      {
+        url: 'https://merchant.example/products/tool',
+        title: 'Merchant tool \ud83d',
+        content: `${'a'.repeat(policy.commerce.discovery.snippet_chars - 1)}\u{1f600} tail`,
+      },
+    ],
+  });
+  await enqueue();
+  await worker(search, fetcher).runOnce();
+  expect((await candidates())[0]).toMatchObject({ product_name: 'Merchant tool \ufffd' });
+  expect((await attempts())[0]).toMatchObject({ status: 'succeeded' });
 });
 
 it('validates real page facts, preserves every verdict and source attempt, and never overrides approval', async () => {
@@ -287,6 +305,22 @@ it('refuses an oversized valid Tavily envelope before parsing candidates', async
     retry: true,
     results: [],
   });
+});
+
+it.each([
+  ['a refused key', () => new Response('key text', { status: 401 }), 'auth_failure'],
+  ['a spent quota', () => new Response('plan text', { status: 432 }), 'client_error'],
+  ['a renamed field', () => Response.json({ results: [{ link: 'x' }] }), 'parse_error'],
+])('reports %s as a failed search and logs its cause', async (_, reply, code) => {
+  const records: Record<string, unknown>[] = [];
+  const restore = setLogSink((line) => records.push(JSON.parse(line) as Record<string, unknown>));
+  try {
+    const search = competitorSearch({ TAVILY_API_KEY: 'fixture' }, async () => reply());
+    expect(await search('Tool', '', meter)).toMatchObject({ status: 'unavailable', retry: true });
+  } finally {
+    setLogSink(restore);
+  }
+  expect(records.map((entry) => entry.error_code)).toEqual([code]);
 });
 
 it('retries a bot-blocked candidate once through the provider and verifies the returned page', async () => {
@@ -566,7 +600,8 @@ it('falls back from failed Tavily to the existing Keenable transport and refuses
   expect(records.filter((entry) => entry.event === 'commerce_competitor_search_failed')).toEqual([
     expect.objectContaining({
       provider: 'tavily',
-      error_class: 'Error',
+      error_class: 'ProviderError',
+      error_code: 'server_error',
       elapsed_ms: expect.any(Number),
     }),
   ]);

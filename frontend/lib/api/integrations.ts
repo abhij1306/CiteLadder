@@ -14,6 +14,7 @@ import type { z } from 'zod';
 
 import { API_BASE_URL } from '@/lib/config/operational';
 import { apiClient, type ApiRequestOptions } from './client';
+import { expecting } from './request';
 import { startInteractiveWork } from './interactive-work';
 import { queryKeys } from './query-keys';
 import {
@@ -33,7 +34,6 @@ import {
   type IntegrationPropertyMappingRequest,
   type IntegrationSyncRequest,
 } from '@citeladder/contracts/integrations';
-import { strictValidate } from '@citeladder/contracts/validation';
 import { afterMutation } from './mutation-callbacks';
 
 export type IntegrationProvider = z.infer<typeof integrationProviderSchema>;
@@ -53,99 +53,74 @@ export type IntegrationProperty = z.infer<typeof integrationPropertySchema>;
 export type IntegrationPropertyMapping = z.infer<typeof integrationPropertyMappingSchema>;
 
 export const integrationsApi = {
-  list: async (options?: ApiRequestOptions) => {
-    const res = await apiClient.get<IntegrationConnection[]>('/integrations', options);
-    return strictValidate(integrationConnectionListSchema, res, 'integrations.list');
-  },
-  connectBigCommerce: async (input: BigCommerceConnectRequest, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<IntegrationConnection>(
+  list: async (options?: ApiRequestOptions) =>
+    expecting(integrationConnectionListSchema, 'integrations.list').get('/integrations', options),
+  connectBigCommerce: async (input: BigCommerceConnectRequest, options?: ApiRequestOptions) =>
+    expecting(integrationConnectionSchema, 'integrations.connectBigCommerce').post(
       '/integrations/bigcommerce',
       input,
       options,
-    );
-    return strictValidate(integrationConnectionSchema, res, 'integrations.connectBigCommerce');
-  },
-  test: async (connectionId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.post<IntegrationTestResult>(
+    ),
+  test: async (connectionId: string, options?: ApiRequestOptions) =>
+    expecting(integrationTestResultSchema, 'integrations.test').post(
       `/integrations/${connectionId}/test`,
       undefined,
       options,
-    );
-    return strictValidate(integrationTestResultSchema, res, 'integrations.test');
-  },
+    ),
   sync: async (
     connectionId: string,
     input?: IntegrationSyncRequest,
     options?: ApiRequestOptions,
   ) => {
-    const res = await apiClient.post<IntegrationSyncEnqueue>(
+    const run = await expecting(integrationSyncEnqueueSchema, 'integrations.sync').post(
       `/integrations/${connectionId}/sync`,
       input,
       options,
     );
-    const run = strictValidate(integrationSyncEnqueueSchema, res, 'integrations.sync');
     startInteractiveWork(
       `/integrations/${connectionId}/run?sync_run_id=${run.sync_run_id}`,
       options,
     );
     return run;
   },
-  getBackfillProgress: async (connectionId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<IntegrationBackfillProgress>(
+  getBackfillProgress: async (connectionId: string, options?: ApiRequestOptions) =>
+    expecting(integrationBackfillProgressSchema, 'integrations.getBackfillProgress').get(
       `/integrations/${connectionId}/syncs/progress`,
       options,
-    );
-    return strictValidate(
-      integrationBackfillProgressSchema,
-      res,
-      'integrations.getBackfillProgress',
-    );
-  },
-  getSync: async (connectionId: string, syncId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<IntegrationSyncRun>(
+    ),
+  getSync: async (connectionId: string, syncId: string, options?: ApiRequestOptions) =>
+    expecting(integrationSyncRunSchema, 'integrations.getSync').get(
       `/integrations/${connectionId}/syncs/${syncId}`,
       options,
-    );
-    return strictValidate(integrationSyncRunSchema, res, 'integrations.getSync');
-  },
+    ),
   delete: (connectionId: string, options?: ApiRequestOptions) =>
     apiClient.delete<void>(`/integrations/${connectionId}`, options),
   discoverProperties: async (
     connectionId: string,
     projectId?: string,
     options?: ApiRequestOptions,
-  ) => {
-    const res = await apiClient.post<IntegrationProperty[]>(
+  ) =>
+    expecting(integrationPropertyListSchema, 'integrations.discoverProperties').post(
       `/integrations/${connectionId}/properties`,
       projectId
         ? ({ project_id: projectId } satisfies IntegrationPropertyDiscoveryRequest)
         : undefined,
       options,
-    );
-    return strictValidate(integrationPropertyListSchema, res, 'integrations.discoverProperties');
-  },
-  listMappings: async (connectionId: string, options?: ApiRequestOptions) => {
-    const res = await apiClient.get<IntegrationPropertyMapping[]>(
+    ),
+  listMappings: async (connectionId: string, options?: ApiRequestOptions) =>
+    expecting(integrationPropertyMappingListSchema, 'integrations.listMappings').get(
       `/integrations/${connectionId}/mappings`,
       options,
-    );
-    return strictValidate(integrationPropertyMappingListSchema, res, 'integrations.listMappings');
-  },
+    ),
   createMapping: async (
     connectionId: string,
     input: IntegrationPropertyMappingRequest,
     options?: ApiRequestOptions,
   ) => {
-    const res = await apiClient.post<IntegrationPropertyMapping>(
-      `/integrations/${connectionId}/mappings`,
-      input,
-      options,
-    );
-    const mapping = strictValidate(
+    const mapping = await expecting(
       integrationPropertyMappingSchema,
-      res,
       'integrations.createMapping',
-    );
+    ).post(`/integrations/${connectionId}/mappings`, input, options);
     startInteractiveWork(`/integrations/${connectionId}/run?mapping_id=${mapping.id}`, options);
     return mapping;
   },

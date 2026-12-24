@@ -17,12 +17,14 @@ import { listTopics, topicConfirm, topicCreate } from '../prompts/topics.ts';
 import {
   changeKind,
   countOf,
+  given,
+  nowAfter,
   PERMANENT,
   plural,
   quoted,
   ROW_COUNT,
   rowsOf,
-  shownValue,
+  words,
   type PreviewContext,
 } from './kind.ts';
 
@@ -33,7 +35,7 @@ async function topicNames(context: PreviewContext) {
   return new Map(topics.map((topic) => [topic.id, topic.name]));
 }
 
-async function promptTexts(context: PreviewContext, ids: readonly string[]) {
+export async function promptTexts(context: PreviewContext, ids: readonly string[]) {
   const rows = await scopedPrompts(context.db, scopeOf(context), ids);
   return rows.map((row) => row.text);
 }
@@ -66,6 +68,19 @@ export async function promptSetName(context: PreviewContext, setId: string) {
     .where('id', '=', setId)
     .executeTakeFirst();
   return set?.name ?? 'the prompt set';
+}
+
+type DescribedPrompt = Readonly<
+  Pick<z.output<typeof promptBatch>['prompts'][number], 'text'> &
+    Partial<Record<'topic' | 'cohort' | 'theme' | 'intent' | 'buyer_stage' | 'persona', string>>
+> & { enabled?: boolean };
+
+export function describedPrompt(prompt: DescribedPrompt) {
+  const notes = (['topic', 'cohort', 'theme', 'intent', 'buyer_stage', 'persona'] as const).flatMap(
+    (field) => (prompt[field] ? `${words(field)}: ${prompt[field]}` : []),
+  );
+  const noted = [...notes, ...(prompt.enabled === false ? ['not asked in audits'] : [])];
+  return noted.length ? `${prompt.text} (${noted.join('; ')})` : prompt.text;
 }
 
 const topicName = topicCreate.shape.name;
@@ -129,10 +144,11 @@ export const promptKinds = {
       );
       const rows = payload.prompts.map((prompt, index) => {
         const topic = topicOf(prompt);
-        const notes = [topic && `topic: ${topic}`, prompt.cohort && `cohort: ${prompt.cohort}`];
-        const noted = notes.filter(Boolean).join('; ');
-        const value = noted ? `${prompt.text} (${noted})` : prompt.text;
-        return { label: 'Prompt', value, ...(unmatched.has(index) ? { flagged: true } : {}) };
+        return {
+          label: 'Prompt',
+          value: describedPrompt({ ...prompt, topic }),
+          ...(unmatched.has(index) ? { flagged: true } : {}),
+        };
       });
       return {
         title: `Add ${plural(payload.prompts.length, 'prompt')}`,
@@ -248,10 +264,12 @@ export const promptKinds = {
         title: edit.text ? 'Reword a prompt' : 'Edit a prompt',
         rows: [
           ...(edit.text ? [] : [{ label: 'Prompt', value: now.text }]),
-          ...Object.entries(edit).map(([field, value]) => ({
-            label: field === 'topic_id' ? 'Topic' : field.replaceAll('_', ' '),
-            value: `${shownValue(named(field, current[field]))} → ${shownValue(named(field, value))}`,
-          })),
+          ...Object.entries(edit).flatMap(([field, value]) =>
+            nowAfter(field === 'topic_id' ? 'Topic' : words(field), {
+              now: named(field, current[field]),
+              after: named(field, value),
+            }),
+          ),
         ],
         spend: null,
         opens: null,
@@ -322,13 +340,12 @@ export const promptKinds = {
       return {
         title: 'Save the topic plan',
         rows: [
-          ...rowsOf(
-            'Create',
-            payload.create.map((topic) => topic.name),
-          ),
-          ...rowsOf(
-            'Rename',
-            payload.rename.map((topic) => `${named(topic.id)} → ${topic.name}`),
+          ...payload.create.flatMap((topic) => [
+            { label: 'Create', value: topic.name },
+            ...given('For offerings', topic.offerings),
+          ]),
+          ...payload.rename.flatMap((topic) =>
+            nowAfter('Rename', { now: named(topic.id), after: topic.name }),
           ),
           ...rowsOf('Delete', payload.delete.map(named)),
           ...(payload.delete.length

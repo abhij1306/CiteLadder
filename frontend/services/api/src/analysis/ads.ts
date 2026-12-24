@@ -5,7 +5,8 @@ import { record } from '../db/json.ts';
 import { policy } from '../config.ts';
 import { getLogger } from '../logging.ts';
 import { parseAds, type AdItem } from '../search-surfaces/scraper-parsing.ts';
-import { domainIn, type ScoringConfig } from './scoring.ts';
+import { domainIn } from './domains.ts';
+import type { ScoringConfig } from './scoring.ts';
 
 const logger = getLogger('citeladder.analysis.ads');
 

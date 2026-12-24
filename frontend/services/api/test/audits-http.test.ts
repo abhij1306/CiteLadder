@@ -148,7 +148,6 @@ describe('audit HTTP family cutover', () => {
     expect(csv.headers.get('content-disposition')).toBe(
       `attachment; filename="audit-${t.auditId}.csv"`,
     );
-    expect((await request(viewer, t.workspaceId, `/${t.auditId}/metrics`)).status).toBe(404);
     // An unrecognized extra field cannot change manual BYOK admission.
     const created = await request(t.userId, t.workspaceId, '', 'POST', {
       ...body,

@@ -188,7 +188,7 @@ export function ScheduleFields({
             choices.map((engine) => (
               <Checkbox
                 key={engine}
-                label={<EngineLabel engine={engine} />}
+                label={<EngineLabel engine={engine} among={choices} />}
                 checked={plan.engines.includes(engine)}
                 onCheckedChange={() =>
                   set.engines((current) =>

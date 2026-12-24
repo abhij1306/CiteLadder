@@ -1,15 +1,21 @@
 import type { visibilitySourceUrlSchema } from '@citeladder/contracts/visibility-evidence';
-import { sql } from 'kysely';
+import { sql, type NotNull } from 'kysely';
 import type { z } from 'zod';
 
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { latestReadings, pageEntities, readAt, readingPresences } from '../source-pages/reading.ts';
-import { wireUtcOrNull, utcText } from '../db/timestamps.ts';
+import { wireUtc, wireUtcOrNull, utcTextOf } from '../db/timestamps.ts';
+import { chunked, groupBy } from '../lists.ts';
 import { brandIdentities, identityKey } from './brand-identities.ts';
 import { pageStanding } from './page-standing.ts';
 import { earnedPageActions } from '../opportunities/earned-page-actions.ts';
-import { authorizedSelection, evidenceScope, observedAt, type RunSelection } from './selection.ts';
+import {
+  authorizedSelection,
+  citedAnswers,
+  evidenceScope,
+  type RunSelection,
+} from './selection.ts';
 import { compareText } from '../text-order.ts';
 
 const limits = {
@@ -19,49 +25,56 @@ const limits = {
 
 export type SourceUrlDetail = z.input<typeof visibilitySourceUrlSchema>;
 
-function scopeOf(db: Database, selection: RunSelection) {
-  return evidenceScope(db, selection)
+type CitedRow = {
+  analysis_id: string;
+  logical_engine: string | null;
+  transport_model: string | null;
+  observed_at: string;
+  prompt_text: string;
+  topic: string | null;
+  prompt_key: string;
+  title: string;
+  url_hash: string | null;
+};
+
+function citedRows(
+  db: Database,
+  selection: RunSelection,
+  url: string,
+): Promise<readonly CitedRow[]> {
+  return citedAnswers(db, selection, { url })
     .select([
-      'ra.id as analysis_id',
-      'ra.logical_engine as logical_engine',
-      'ra.transport_model as transport_model',
-      observedAt.as('observed_at'),
-      'snapshot.text as prompt_text',
-      'snapshot.theme as theme',
-      sql`coalesce(snapshot.prompt_id::text, snapshot.text)`.as('prompt_key'),
+      'citation.analysis_id',
+      'citation.logical_engine',
+      'citation.transport_model',
+      utcTextOf(sql.ref('citation.observed_at')).as('observed_at'),
+      'citation.prompt_text',
+      'citation.topic',
+      sql<string>`coalesce(citation.prompt_id::text, citation.prompt_text)`.as('prompt_key'),
+      'citation.title',
+      'citation.url_hash',
     ])
-    .as('scope');
-}
-
-type Scope = ReturnType<typeof scopeOf>;
-
-function citedOf(db: Database, scope: Scope, workspaceId: string, url: string) {
-  return db
-    .selectFrom(scope)
-    .innerJoin('citations as citation', 'citation.analysis_id', 'scope.analysis_id')
-    .where('citation.workspace_id', '=', workspaceId)
-    .where('citation.url', '=', url)
-    .selectAll('scope')
-    .as('cited');
-}
-
-type Cited = ReturnType<typeof citedOf>;
-
-async function engines(db: Database, cited: Cited): Promise<SourceUrlDetail['engines']> {
-  const rows = await db
-    .selectFrom(cited)
-    .select([
-      'cited.logical_engine',
-      'cited.transport_model',
-      sql<string>`count(distinct cited.analysis_id)`.as('retrievals'),
-    ])
-    .groupBy(['cited.logical_engine', 'cited.transport_model'])
+    .orderBy('citation.observed_at', 'desc')
+    .orderBy('citation.id')
+    .$narrowType<{
+      analysis_id: NotNull;
+      prompt_text: NotNull;
+      title: NotNull;
+    }>()
     .execute();
-  return rows
-    .map((row) => ({
-      logical_engine: row.logical_engine || '',
-      transport_model: row.transport_model,
-      retrievals: Number(row.retrievals),
+}
+
+const distinct = (rows: readonly CitedRow[], key: keyof CitedRow) =>
+  new Set(rows.map((row) => row[key])).size;
+
+function engines(cited: readonly CitedRow[]): SourceUrlDetail['engines'] {
+  return [
+    ...groupBy(cited, (row) => JSON.stringify([row.logical_engine, row.transport_model])).values(),
+  ]
+    .map((rows) => ({
+      logical_engine: rows[0].logical_engine || '',
+      transport_model: rows[0].transport_model,
+      retrievals: distinct(rows, 'analysis_id'),
     }))
     .sort(
       (left, right) =>
@@ -71,82 +84,71 @@ async function engines(db: Database, cited: Cited): Promise<SourceUrlDetail['eng
     );
 }
 
-async function promptRows(db: Database, cited: Cited): Promise<SourceUrlDetail['prompt_rows']> {
-  const responses = sql<string>`count(distinct cited.analysis_id)`;
-  const rows = await db
-    .selectFrom(cited)
-    .select([
-      'cited.prompt_text',
-      'cited.theme',
-      responses.as('responses'),
-      utcText(sql`max(cited.observed_at)`).as('last_seen'),
-      sql<(string | null)[] | null>`array_agg(distinct cited.logical_engine)`.as('engines'),
-    ])
-    .groupBy(['cited.prompt_text', 'cited.theme'])
-    .orderBy(responses, 'desc')
-    .limit(limits.prompts)
-    .execute();
-  return rows.map((row) => ({
-    prompt_text: row.prompt_text || '',
-    topic: row.theme || null,
-    responses: Number(row.responses),
-    last_seen: wireUtcOrNull(row.last_seen),
-    engines: (row.engines ?? [])
-      .filter((engine): engine is string => Boolean(engine))
-      .sort(compareText),
-  }));
+function promptRows(cited: readonly CitedRow[]): SourceUrlDetail['prompt_rows'] {
+  return [...groupBy(cited, (row) => JSON.stringify([row.prompt_text, row.topic])).values()]
+    .map((rows) => ({
+      prompt_text: rows[0].prompt_text || '',
+      topic: rows[0].topic,
+      responses: distinct(rows, 'analysis_id'),
+      last_seen: wireUtc(rows[0].observed_at),
+      engines: [...new Set(rows.flatMap((row) => row.logical_engine || []))].sort(compareText),
+    }))
+    .sort(
+      (left, right) =>
+        right.responses - left.responses || compareText(left.prompt_text, right.prompt_text),
+    )
+    .slice(0, limits.prompts);
 }
 
 async function mentionCounts(
   db: Database,
   workspaceId: string,
-  cited: Cited,
-  kind: 'brand' | 'competitor',
-): Promise<{ name: string; responses: number }[]> {
-  const rows =
-    kind === 'brand'
-      ? await db
-          .selectFrom('brand_mentions as mention')
-          .innerJoin(cited, 'cited.analysis_id', 'mention.analysis_id')
-          .where('mention.workspace_id', '=', workspaceId)
-          .where('mention.brand_name', '!=', '')
+  analysisIds: readonly string[],
+): Promise<{ kind: 'brand' | 'competitor'; name: string; responses: number }[]> {
+  const found = await chunked([...analysisIds], (ids) =>
+    db
+      .selectFrom('brand_mentions')
+      .where('workspace_id', '=', workspaceId)
+      .where('analysis_id', 'in', ids)
+      .select([
+        sql<'brand' | 'competitor'>`'brand'`.as('kind'),
+        'brand_name as name',
+        'analysis_id',
+      ])
+      .union(
+        db
+          .selectFrom('competitor_mentions')
+          .where('workspace_id', '=', workspaceId)
+          .where('analysis_id', 'in', ids)
           .select([
-            'mention.brand_name as name',
-            sql<string>`count(distinct mention.analysis_id)`.as('responses'),
-          ])
-          .groupBy('mention.brand_name')
-          .execute()
-      : await db
-          .selectFrom('competitor_mentions as mention')
-          .innerJoin(cited, 'cited.analysis_id', 'mention.analysis_id')
-          .where('mention.workspace_id', '=', workspaceId)
-          .where('mention.competitor_name', '!=', '')
-          .select([
-            'mention.competitor_name as name',
-            sql<string>`count(distinct mention.analysis_id)`.as('responses'),
-          ])
-          .groupBy('mention.competitor_name')
-          .execute();
-  return rows.map((row) => ({ name: row.name, responses: Number(row.responses) }));
+            sql<'brand' | 'competitor'>`'competitor'`.as('kind'),
+            'competitor_name as name',
+            'analysis_id',
+          ]),
+      )
+      .execute(),
+  );
+  return [...groupBy(found, (row) => JSON.stringify([row.kind, row.name])).values()].map(
+    (rows) => ({ kind: rows[0].kind, name: rows[0].name, responses: rows.length }),
+  );
 }
 
 async function brands(
   db: Database,
   selection: RunSelection,
-  cited: Cited,
+  cited: readonly CitedRow[],
 ): Promise<SourceUrlDetail['brands']> {
-  const [brand, competitor, identities] = await Promise.all([
-    mentionCounts(db, selection.workspaceId, cited, 'brand'),
-    mentionCounts(db, selection.workspaceId, cited, 'competitor'),
+  const [mentions, identities] = await Promise.all([
+    mentionCounts(db, selection.workspaceId, [...new Set(cited.map((row) => row.analysis_id))]),
     brandIdentities(db, selection),
   ]);
-  const ordered = [
-    ...brand.map((row) => ({ kind: 'brand' as const, ...row })),
-    ...competitor.map((row) => ({ kind: 'competitor' as const, ...row })),
-  ]
+  const ordered = mentions
     .filter((row) => row.name)
     .toSorted(
-      (left, right) => right.responses - left.responses || compareText(left.name, right.name),
+      (left, right) =>
+        right.responses - left.responses ||
+        compareText(left.name, right.name) ||
+        compareText(left.kind, right.kind),
     )
     .slice(0, limits.brands);
   return ordered.map((entry) => {
@@ -211,60 +213,34 @@ export async function getSourceUrlDetail(
   url: string,
 ): Promise<SourceUrlDetail> {
   const selection = await authorizedSelection(db, requested);
-  const scope = scopeOf(db, selection);
-  const cited = citedOf(db, scope, selection.workspaceId, url);
-  const matching = db
-    .selectFrom('citations as citation')
-    .innerJoin(scope, 'scope.analysis_id', 'citation.analysis_id')
-    .where('citation.workspace_id', '=', selection.workspaceId)
-    .where('citation.url', '=', url);
-  const [denominator, overview, counted, title, engineRows, prompts, brandRows] = await Promise.all(
-    [
-      db
-        .selectFrom(scope)
-        .select(sql<string>`count(distinct scope.analysis_id)`.as('responses'))
-        .executeTakeFirstOrThrow(),
-      db
-        .selectFrom(cited)
-        .select([
-          sql<string>`count(distinct cited.analysis_id)`.as('retrievals'),
-          utcText(sql`min(cited.observed_at)`).as('first_seen'),
-          utcText(sql`max(cited.observed_at)`).as('last_seen'),
-          sql<string>`count(distinct cited.prompt_key)`.as('prompts'),
-        ])
-        .executeTakeFirstOrThrow(),
-      matching
-        .select([
-          sql<string>`count(citation.id)`.as('citations'),
-          sql<string | null>`max(citation.url_hash)`.as('url_hash'),
-        ])
-        .executeTakeFirstOrThrow(),
-      matching
-        .where('citation.title', '!=', '')
-        .select('citation.title')
-        .orderBy('scope.observed_at', 'desc')
-        .limit(1)
-        .executeTakeFirst(),
-      engines(db, cited),
-      promptRows(db, cited),
-      brands(db, selection, cited),
-    ],
+  const [denominator, cited] = await Promise.all([
+    evidenceScope(db, selection)
+      .select(sql<number>`count(*)::int`.as('responses'))
+      .executeTakeFirstOrThrow(),
+    citedRows(db, selection, url),
+  ]);
+  const retrievals = distinct(cited, 'analysis_id');
+  const urlHash = cited.reduce<string | null>(
+    (last, row) => (row.url_hash !== null && row.url_hash > (last ?? '') ? row.url_hash : last),
+    null,
   );
-  const { citations, url_hash: urlHash } = counted;
-  const retrievals = Number(overview.retrievals);
+  const [brandRows, page] = await Promise.all([
+    brands(db, selection, cited),
+    pageSection(db, selection, urlHash),
+  ]);
   return {
     url,
-    title: title?.title ?? '',
+    title: cited.find((row) => row.title !== '')?.title ?? '',
     retrievals,
-    citations: Number(citations),
-    responses: Number(denominator.responses),
-    citation_rate: retrievals ? Number(citations) / retrievals : null,
-    prompts: Number(overview.prompts),
-    first_seen: wireUtcOrNull(overview.first_seen),
-    last_seen: wireUtcOrNull(overview.last_seen),
-    engines: engineRows,
-    prompt_rows: prompts,
+    citations: cited.length,
+    responses: denominator.responses,
+    citation_rate: retrievals ? cited.length / retrievals : null,
+    prompts: distinct(cited, 'prompt_key'),
+    first_seen: wireUtcOrNull(cited.at(-1)?.observed_at ?? null),
+    last_seen: wireUtcOrNull(cited[0]?.observed_at ?? null),
+    engines: engines(cited),
+    prompt_rows: promptRows(cited),
     brands: brandRows,
-    page: await pageSection(db, selection, urlHash),
+    page,
   };
 }

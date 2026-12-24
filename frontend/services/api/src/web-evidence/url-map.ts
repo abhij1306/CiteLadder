@@ -57,6 +57,7 @@ export function urlMap(context: {
         url: config.endpoint,
         failure: 'web_map_failed',
         schema: mapResponse,
+        maxBytes: config.max_response_bytes,
         signal: options.signal,
         body: {
           url: site.origin,

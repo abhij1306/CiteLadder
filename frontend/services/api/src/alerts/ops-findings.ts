@@ -51,6 +51,23 @@ async function stallFindings(db: Database, scope: ProjectScope, rules: Rules): P
     .where('status', '=', 'active')
     .where('stall_reason', 'is not', null)
     .where('stalled_at', 'is not', null)
+    .where(({ exists, not, selectFrom }) =>
+      not(
+        exists(
+          selectFrom('alerts')
+            .select('alerts.id')
+            .where('alerts.workspace_id', '=', scope.workspaceId)
+            .where('alerts.project_id', '=', scope.projectId)
+            .where('alerts.rule_kind', '=', 'log_source_stalled')
+            .whereRef('alerts.source_id', '=', 'crawl_log_sources.id')
+            .where(
+              'alerts.created_at',
+              '>=',
+              sql<Date>`date_trunc('day', crawl_log_sources.stalled_at, 'UTC')`,
+            ),
+        ),
+      ),
+    )
     .execute();
   return sources.flatMap(({ id, host, stall_reason: reason, stalled_at: at }) =>
     reason && at

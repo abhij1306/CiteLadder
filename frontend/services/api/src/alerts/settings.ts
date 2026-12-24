@@ -43,7 +43,11 @@ export async function effectiveRules(
   );
 }
 
-export async function readAlertSettings(db: Database, scope: ProjectScope): Promise<AlertSettings> {
+export async function readAlertSettings(
+  db: Database,
+  scope: ProjectScope,
+  viewer: { userId: string; seesMembers: boolean },
+): Promise<AlertSettings> {
   const [rules, members, recipients, webhook] = await Promise.all([
     effectiveRules(db, scope),
     db
@@ -52,6 +56,7 @@ export async function readAlertSettings(db: Database, scope: ProjectScope): Prom
       .select(['u.id', 'u.email'])
       .where('m.workspace_id', '=', scope.workspaceId)
       .where('u.is_active', '=', true)
+      .$if(!viewer.seesMembers, (query) => query.where('u.id', '=', viewer.userId))
       .orderBy('u.email')
       .execute(),
     db
@@ -181,7 +186,7 @@ export async function saveAlertSettings(
         )
         .execute();
   });
-  return readAlertSettings(db, scope);
+  return readAlertSettings(db, scope, { userId, seesMembers: true });
 }
 
 export function slackWebhookUrl(raw: string): URL {
@@ -231,4 +236,15 @@ export async function setSlackWebhook(
 
 export async function clearSlackWebhook(db: Database, workspaceId: string): Promise<void> {
   await db.deleteFrom('workspace_alert_webhooks').where('workspace_id', '=', workspaceId).execute();
+}
+
+export async function clearDepartedWebhook(
+  trx: Database,
+  departed: { workspaceId: string; userId: string },
+): Promise<void> {
+  await trx
+    .deleteFrom('workspace_alert_webhooks')
+    .where('workspace_id', '=', departed.workspaceId)
+    .where('updated_by_user_id', '=', departed.userId)
+    .execute();
 }

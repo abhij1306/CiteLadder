@@ -48,6 +48,9 @@
     border-color: var(--metric);
     background: var(--metric);
     color: var(--metric-ink);
+    & [data-metric-help] button {
+      color: inherit;
+    }
     & .check-box {
       background: transparent;
       border-color: currentColor;

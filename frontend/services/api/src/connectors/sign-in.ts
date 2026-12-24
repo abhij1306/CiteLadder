@@ -163,13 +163,17 @@ export async function startSignIn(db: Database, input: SignInStart) {
   return { url, nonce, maxAge: agentConnectors.state_ttl_seconds };
 }
 
-async function consumeState(db: Database, state: string, nonce: string) {
+type SignInReturn = Readonly<{ state: string; nonce: string; signedInUserId: string | null }>;
+
+async function consumeState(db: Database, { state, nonce, signedInUserId }: SignInReturn) {
+  if (signedInUserId === null) throw new ConnectorError('connector_state_invalid');
   const now = new Date();
   const row = await db
     .updateTable('agent_connector_oauth_states')
     .set({ consumed_at: now })
     .where('state_hash', '=', digest(state))
     .where('browser_nonce_hash', '=', digest(nonce))
+    .where('user_id', '=', signedInUserId)
     .where('consumed_at', 'is', null)
     .where('expires_at', '>', now)
     .returningAll()
@@ -187,9 +191,9 @@ async function consumeState(db: Database, state: string, nonce: string) {
 
 export async function completeSignIn(
   db: Database,
-  input: Readonly<{ state: string; code: string; nonce: string; io: ConnectorFetch }>,
+  input: SignInReturn & Readonly<{ code: string; io: ConnectorFetch }>,
 ) {
-  const row = await consumeState(db, input.state, input.nonce);
+  const row = await consumeState(db, input);
   const connector = connectorById(row.connector_id);
   if (!connector || !(await connectorEnabled(db, row.workspace_id, connector.id)))
     throw new ConnectorError('connector_not_enabled');
@@ -204,9 +208,12 @@ export async function completeSignIn(
     code_verifier: integrationSecrets().cipher.decrypt(row.code_verifier_encrypted),
     redirect_uri: client.redirect_uri,
   });
-  const tools = await fetchToolList({ io: input.io, connector, token: tokens.accessToken }).catch(
-    () => null,
-  );
+  const tools = await fetchToolList({
+    io: input.io,
+    connector,
+    token: tokens.accessToken,
+    signal: AbortSignal.timeout(agentConnectors.tool_list_wait_ms),
+  }).catch(() => null);
   await saveGrant(db, {
     member: { workspaceId: row.workspace_id, userId: row.user_id },
     connectorId: connector.id,

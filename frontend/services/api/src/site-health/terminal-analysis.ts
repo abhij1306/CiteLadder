@@ -1,13 +1,14 @@
 import { sql, type Selectable } from 'kysely';
 
 import { policy } from '../config.ts';
-import type { Database } from '../db/database.ts';
+import { matchesAsFilter, matchesUnseen, type Database } from '../db/database.ts';
 import { timeOrderedId } from '../db/ids.ts';
 import { record } from '../db/json.ts';
 import type { SiteRuleEvaluations } from '../generated/db-schema.ts';
 import type { RuleEvaluation } from './analysis/rules.ts';
 import { crawlSiteChecks, finalPageChecks, scoreAnalysis } from './analysis/scoring.ts';
 import type { Crawl } from './site-task.ts';
+import { rootUrlHash } from './url-identity.ts';
 
 type StoredEvaluation = Omit<
   RuleEvaluation,
@@ -40,7 +41,15 @@ export function crawlSiteSources(db: Database, crawl: Crawl): Promise<SiteSource
         .where('workspace_id', '=', crawl.workspace_id)
         .where('project_id', '=', crawl.project_id)
         .where('crawl_id', '=', crawl.id)
-        .where('is_current', '=', true),
+        .where('is_current', '=', true)
+        .where('site_url_id', 'in', (urls) =>
+          urls
+            .selectFrom('site_urls')
+            .select('id')
+            .where('workspace_id', '=', crawl.workspace_id)
+            .where('project_id', '=', crawl.project_id)
+            .where('url_hash', '=', rootUrlHash(crawl.root_url)),
+        ),
     )
     .orderBy('analysis_id')
     .orderBy('rule_id')
@@ -57,9 +66,9 @@ export async function appendFinalRevisions(
   const initials = await db
     .selectFrom('site_page_analyses')
     .selectAll()
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('project_id', '=', crawl.project_id)
-    .where('crawl_id', '=', crawl.id)
+    .where(matchesAsFilter('workspace_id', crawl.workspace_id))
+    .where(matchesAsFilter('project_id', crawl.project_id))
+    .where(matchesUnseen('crawl_id', crawl.id))
     .where('id', '=', sql<string>`any(${analysisIds}::uuid[])`)
     .where('is_current', '=', true)
     .where('finalized_at', 'is', null)
@@ -86,9 +95,9 @@ export async function appendFinalRevisions(
   await db
     .updateTable('site_page_analyses')
     .set({ is_current: false })
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('project_id', '=', crawl.project_id)
-    .where('crawl_id', '=', crawl.id)
+    .where(matchesAsFilter('workspace_id', crawl.workspace_id))
+    .where(matchesAsFilter('project_id', crawl.project_id))
+    .where(matchesUnseen('crawl_id', crawl.id))
     .where('id', '=', sql<string>`any(${ids}::uuid[])`)
     .execute();
   const artifacts = await db
@@ -99,8 +108,8 @@ export async function appendFinalRevisions(
         'canonical_declarations', normalized_facts -> 'canonical_declarations',
         'canonical_url', normalized_facts -> 'canonical_url')`.as('facts'),
     ])
-    .where('workspace_id', '=', crawl.workspace_id)
-    .where('crawl_id', '=', crawl.id)
+    .where(matchesAsFilter('workspace_id', crawl.workspace_id))
+    .where(matchesUnseen('crawl_id', crawl.id))
     .where('id', '=', sql<string>`any(${initials.map((row) => row.artifact_id)}::uuid[])`)
     .execute();
   const factsOf = new Map(artifacts.map((row) => [row.id, record(row.facts)]));

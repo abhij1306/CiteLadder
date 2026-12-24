@@ -89,16 +89,12 @@ export function Meter({
   label,
   value,
   valueLabel,
-  tone = 'accent',
 }: Readonly<{
   label: string;
   value: number | null;
   max?: number;
   /** The shown and spoken value, e.g. "124 of 500 prompts"; defaults to "N / max". */
   valueLabel?: string;
-  /** The consequence, e.g. "New prompts wait at the limit". */
-  hint?: ReactNode;
-  tone?: MeterTone;
 }>) {
   const labelId = useId();
   const shown =
@@ -116,7 +112,7 @@ export function Meter({
       <MeterTrack
         value={value}
         max={METER_MAX}
-        fill={METER_FILL[tone]}
+        fill={METER_FILL.accent}
         shape="meter"
         semantics={{ kind: 'meter', labelledBy: labelId, valueText: shown }}
       />
@@ -143,13 +139,38 @@ export function CellMeter({
   );
 }
 
+export function MeterFigure({
+  figure,
+  figures,
+  ...meter
+}: Readonly<{
+  label: string;
+  value: number;
+  max: number;
+  figure: string;
+  figures: readonly string[];
+  tone: MeterTone;
+}>) {
+  const widest = Math.max(...figures.map((text) => text.length));
+  return (
+    <span className="flex items-center justify-end gap-2">
+      <CellMeter {...meter} valueText={figure} />
+      <span
+        className="min-w-(--figure-width) shrink-0 text-right tabular-nums"
+        style={{ '--figure-width': `${widest}ch` }}
+      >
+        {figure}
+      </span>
+    </span>
+  );
+}
+
 const ROW_FILL = { neutral: 'bg-data-other', accent: 'bg-data-you' } as const;
 
 export function MeterRow({
   name,
   figure,
   value,
-  max = 100,
   label,
   tone,
   wide = false,
@@ -157,18 +178,17 @@ export function MeterRow({
   name: ReactNode;
   figure: ReactNode;
   value: number | null;
-  max?: number;
   label: string;
   tone: keyof typeof ROW_FILL;
   wide?: boolean;
 }>) {
-  const percent = proportion({ value, of: max });
+  const percent = proportion({ value, of: METER_MAX });
   return (
     <div
       className={cn(
         'grid items-center gap-3',
         wide
-          ? 'grid-cols-[minmax(0,12rem)_minmax(0,1fr)_4rem]'
+          ? 'phone:grid-cols-[minmax(0,1.4fr)_minmax(4.5rem,1fr)_3rem] grid-cols-[minmax(0,12rem)_minmax(0,1fr)_4rem]'
           : 'grid-cols-[4.5rem_minmax(0,1fr)_auto]',
       )}
     >
@@ -179,7 +199,7 @@ export function MeterRow({
       </span>
       <MeterTrack
         value={value}
-        max={max}
+        max={METER_MAX}
         fill={ROW_FILL[tone]}
         shape="meter"
         semantics={{

@@ -40,25 +40,30 @@ async function productContext(
     rivals AS MATERIALIZED (
       SELECT p.id AS holder_id, p.name, p.brand, p.canonical_url AS url, true AS owned FROM commerce_products p
       WHERE p.workspace_id = ${ws} AND p.project_id = ${project} AND p.lifecycle_state = 'active'
-        AND p.id IN (SELECT holder_id FROM slots)
+        AND (p.id IN (SELECT holder_id FROM slots)) IS TRUE
       UNION ALL
       SELECT c.id, c.product_name, c.brand_name, c.canonical_url, false FROM commerce_competitor_candidates c
       WHERE c.workspace_id = ${ws} AND c.project_id = ${project} AND ${listedCompetitor('c')}
-        AND c.id IN (SELECT holder_id FROM slots)
+        AND (c.id IN (SELECT holder_id FROM slots)) IS TRUE
     ),
     page_slots AS MATERIALIZED (
       SELECT pg.holder_id, pg.brand_key, pg.owned, s.task_id
       FROM page pg JOIN slots s ON s.holder_id = pg.holder_id
     ),
     shared AS MATERIALIZED (
-      SELECT ps.holder_id, ps.brand_key, ps.owned, ps.task_id, s.holder_id AS rival
-      FROM page_slots ps
-      JOIN slots s ON s.task_id = ps.task_id AND s.holder_id <> ps.holder_id
+      -- The full joins read the slots and the rivals once, also while the statistics count a new run
+      -- as one row.
+      SELECT * FROM (
+        SELECT ps.holder_id, ps.brand_key, ps.owned, ps.task_id, s.holder_id AS rival
+        FROM page_slots ps FULL JOIN slots s ON s.task_id = ps.task_id OFFSET 0
+      ) both_named WHERE holder_id IS NOT NULL AND rival <> holder_id
     ),
     pairs AS (
-      SELECT sh.holder_id, sh.brand_key, r.holder_id AS rival, r.name, r.brand, r.url, sh.task_id
-      FROM shared sh
-      JOIN rivals r ON r.holder_id = sh.rival AND NOT (sh.owned AND r.owned)
+      SELECT * FROM (
+        SELECT sh.holder_id, sh.brand_key, r.holder_id AS rival, r.name, r.brand, r.url, sh.task_id,
+               sh.owned AND r.owned AS both_owned
+        FROM shared sh FULL JOIN rivals r ON r.holder_id = sh.rival OFFSET 0
+      ) pair WHERE holder_id IS NOT NULL AND rival IS NOT NULL AND NOT both_owned
     )
     SELECT pg.holder_id,
       nullif(cp.image_url, '') AS image_url,

@@ -13,11 +13,13 @@ import { brandPosition, competitorPosition } from '../analysis/position.ts';
 import { classifyCitation, scoringConfig } from '../analysis/scoring.ts';
 import { policy } from '../config.ts';
 import { surfaceKindOf } from '../config/providers.ts';
+import { enginesOf, hidesSources, unresolvedEngines } from '../analysis/unresolved-sources.ts';
 import type { Database } from '../db/database.ts';
 import { wireUtcOrNull, utcText } from '../db/timestamps.ts';
 import { brandIdentities, markOf } from './brand-identities.ts';
 import { authorizeRunSet, isLogicalEngine, selectedCohorts, unknownEngine } from './selection.ts';
 import { compareText } from '../text-order.ts';
+import { frozenSettings } from '../audits/audit-row.ts';
 
 type JsonObject = Record<string, unknown>;
 
@@ -73,7 +75,7 @@ async function composedEntities(
 ): Promise<SurfaceEntityEvidence[]> {
   const audit = await db
     .selectFrom('audits')
-    .select(['configuration', 'project_id'])
+    .select([frozenSettings(), 'project_id'])
     .where('id', '=', auditId)
     .where('workspace_id', '=', workspaceId)
     .executeTakeFirst();
@@ -269,14 +271,27 @@ export async function surfaceRates(db: Database, scope: RateScope): Promise<Surf
       'observation.aio_present',
       'ra.brand_mentioned',
       'ra.owned_domain_cited',
+      'ra.audit_id',
+      hidesSources('ra.id').as('sources_unresolved'),
     ])
     .execute();
+  const unresolved = await unresolvedEngines(
+    db,
+    scope,
+    observations.flatMap((row) => row.audit_id ?? []),
+  );
+  const citedOf = (row: (typeof observations)[number]) => {
+    if (row.owned_domain_cited === null || row.audit_id === null) return null;
+    const hidden =
+      row.sources_unresolved || enginesOf(unresolved, row.audit_id).has(scope.logicalEngine);
+    return hidden ? null : row.owned_domain_cited;
+  };
   const counts = countObservations(
     observations.map((row) => [
       row.outcome,
       row.aio_present,
       Boolean(row.brand_mentioned),
-      Boolean(row.owned_domain_cited),
+      citedOf(row),
     ]),
   );
   const identities = await brandIdentities(db, scope);

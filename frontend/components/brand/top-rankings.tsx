@@ -11,6 +11,7 @@ import { MATRIX_DIMENSIONS, RANKING_DIMENSIONS } from '@/lib/config/visibility';
 import { stringUrlCodec, useUrlState } from '@/lib/navigation/url-state';
 import { formatRate } from '@/lib/visibility/dashboard';
 import { READING_LABELS } from '@/lib/visibility/matrix';
+import { StaleNotice } from '@/components/ui/retained-read';
 import { AxisLabel, matrixBodyState, pendingAxisLength, useAxisText } from './matrix-parts';
 
 const PLACES = 5;
@@ -57,6 +58,7 @@ export function TopRankings({
     return (
       <RankTable
         labelledBy="insights-rankings"
+        label="Top rankings"
         corner={MATRIX_DIMENSIONS.find((option) => option.value === by)?.label ?? by}
         places={PLACES}
         rows={rows}
@@ -76,6 +78,7 @@ export function TopRankings({
       >
         <SectionTitle id="insights-rankings">Top rankings</SectionTitle>
       </SectionHeader>
+      <StaleNotice read={query} subject="the rankings" />
       {matrixBodyState(
         query,
         'rankings',

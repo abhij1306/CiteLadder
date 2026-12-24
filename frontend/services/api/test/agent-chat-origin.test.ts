@@ -29,6 +29,19 @@ describe('Agent chat list origin', () => {
     expect(await listed()).toEqual([[run.chat_id, 'demand']]);
   });
   it.each([
+    ['How do we compare?', 'How do we compare?'],
+    [
+      'Which of our product pages differ in how they describe the warranty terms?',
+      'Which of our product pages differ in how they describe the…',
+    ],
+    ['x'.repeat(61), `${'x'.repeat(59)}…`],
+    [`${'x'.repeat(58)}😀 tail`, `${'x'.repeat(58)}…`],
+  ])('titles a chat asked %j', async (message, title) => {
+    const scope = await fixtures.scope();
+    await fixtures.store().enqueue(scope, { key: randomUUID(), message });
+    expect((await listChats(db, scope)).items.map((chat) => chat.title)).toEqual([title]);
+  });
+  it.each([
     [{}, null, 'chat'],
     [{ target_site_url_id: null }, null, 'chat'],
     [{}, ID, 'action'],

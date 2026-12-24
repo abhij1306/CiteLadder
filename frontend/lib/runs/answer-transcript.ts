@@ -3,6 +3,8 @@ import type { ClassificationValue } from '@/components/ui/status-mark';
 import { classificationBadgeValue } from '@/lib/runs/status';
 import { hostOf } from '@/lib/visibility/sources';
 
+const GOOGLE_REDIRECT = /^https?:\/\/(?:[a-z0-9-]+\.)*google(?:\.[a-z]{2,3}){1,2}\/goto\/?\?/iu;
+
 export type AnswerBrand = Readonly<{
   name: string;
   you: boolean;
@@ -126,7 +128,7 @@ export function answerLinks(answerText: string, project: Project | null): readon
       byHref.set(href, { ...seen, count: seen.count + 1 });
       continue;
     }
-    const domain = hostOf(href) ?? '';
+    const domain = GOOGLE_REDIRECT.test(href) ? '' : (hostOf(href) ?? '');
     const you = own.some((host) => domain === host || domain.endsWith(`.${host}`));
     byHref.set(href, { href, domain, count: 1, you });
   }

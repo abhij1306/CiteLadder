@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { blake2b } from '@noble/hashes/blake2.js';
 import { sql } from 'kysely';
 
+import { launchWrites } from '../config/execution.ts';
 import type { Database } from './database.ts';
 
 export type LockFamily = { namespace: number; person: string };
@@ -41,9 +42,21 @@ export async function subjectXactLock(db: Database, subject: string): Promise<vo
   await sql`select pg_advisory_xact_lock(${subjectLockKey(subject)}::bigint)`.execute(db);
 }
 
+export async function subjectXactLockShared(db: Database, subject: string): Promise<void> {
+  await sql`select pg_advisory_xact_lock_shared(${subjectLockKey(subject)}::bigint)`.execute(db);
+}
+
 export async function subjectTryXactLock(db: Database, subject: string): Promise<boolean> {
   const { rows } = await sql<{
     locked: boolean;
   }>`select pg_try_advisory_xact_lock(${subjectLockKey(subject)}::bigint) as locked`.execute(db);
   return rows[0]?.locked === true;
+}
+
+export async function patientXactLock(db: Database, subject: string): Promise<void> {
+  const setting = (value: ReturnType<typeof sql>) => sql<{ prior: string }>`
+    SELECT current_setting('lock_timeout') AS prior, set_config('lock_timeout', ${value}, true)`;
+  const { rows } = await setting(sql`${String(launchWrites.lockWaitMs)}`).execute(db);
+  await subjectXactLock(db, subject);
+  await setting(sql`${rows[0]?.prior ?? '0'}`).execute(db);
 }

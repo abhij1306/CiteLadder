@@ -19,7 +19,6 @@ import { TabPanel, TabRail, TabsRoot } from '@/components/ui/tabs';
 import { Text } from '@/components/ui/typography';
 import { Section, SectionBleed, SectionHeader, SectionTitle } from '@/components/ui/section';
 import { formatCount, formattedText, pluralCount } from '@/lib/format';
-import { isRecord } from '@/lib/utils';
 import type { SearchDatasetSelectionRequest } from '@citeladder/contracts/search-intelligence-requests';
 import type {
   ResearchScope,
@@ -305,10 +304,9 @@ export function HistoryScopeNotice({
   );
 }
 
-function hostOf(target: unknown): string {
-  const origin = isRecord(target) ? target.origin : '';
+function hostOf(origin: string): string {
   try {
-    return new URL(String(origin)).hostname;
+    return new URL(origin).hostname;
   } catch {
     return '';
   }
@@ -341,31 +339,30 @@ export function ReviewSummary({ review }: Readonly<{ review: SearchIntelligenceR
           DataForSEO bills your own account.
         </Text>
       </Section>
-      {review.call_plan.length ? (
+      {review.planned_datasets === undefined ? (
+        <Text as="p" variant="description">
+          What each request covers and costs: unknown
+        </Text>
+      ) : null}
+      {review.planned_datasets?.length ? (
         <Section>
           <SectionHeader>
             <SectionTitle level={3}>Requests</SectionTitle>
           </SectionHeader>
           <SectionBleed as="ul" rows>
-            {review.call_plan.map((call) => {
-              const target = hostOf(call.target),
-                comparison = hostOf(call.comparison);
+            {review.planned_datasets.map((dataset) => {
+              const target = hostOf(dataset.target_origin),
+                comparison = hostOf(dataset.comparison_origin);
               return (
-                <Inline
-                  as="li"
-                  gap="compact"
-                  justify="between"
-                  key={`${String(call.dataset_key)}:${String(call.page)}`}
-                >
+                <Inline as="li" gap="compact" justify="between" key={dataset.dataset_key}>
                   <Text variant="description">
-                    {SEARCH_DATASET_LABELS[String(call.dataset_kind)] ?? String(call.dataset_kind)}
+                    {SEARCH_DATASET_LABELS[dataset.dataset_kind] ?? dataset.dataset_kind}
                     {target ? ` · ${target}` : ''}
                     {comparison ? ` vs ${comparison}` : ''}
+                    {` · ${pluralCount(dataset.requests, 'request')}`}
                   </Text>
-                  {call.estimated_cost_usd === undefined ? null : (
-                    <Text variant="description">
-                      ${estimateUsd(String(call.estimated_cost_usd))}
-                    </Text>
+                  {dataset.estimated_cost_usd === null ? null : (
+                    <Text variant="description">${estimateUsd(dataset.estimated_cost_usd)}</Text>
                   )}
                 </Inline>
               );

@@ -51,7 +51,13 @@ export async function* metricRowBatches(
   scope: Pick<PartitionScope, 'workspaceId' | 'projectId'>,
   partitions: readonly SelectedPartition[],
 ) {
-  const size = p.TRAFFIC_METRIC_ROW_BATCH_SIZE;
+  const size = p.TRAFFIC_PARTITION_READ_ROWS;
+  const artifacts = new Map<string, string>();
+  const shared = (id: string) => {
+    const known = artifacts.get(id);
+    if (known === undefined) artifacts.set(id, id);
+    return known ?? id;
+  };
   const fetch = async (partition: SelectedPartition, after: Parameters<typeof inPartition>[1]) =>
     (
       await new WorkspaceScope(scope.workspaceId)
@@ -73,7 +79,12 @@ export async function* metricRowBatches(
         .orderBy('id')
         .limit(size)
         .execute()
-    ).map(({ day, ...r }): MetricRow => ({ ...r, date: day, metrics: record(r.metrics) }));
+    ).map(({ day, ...r }): MetricRow => ({
+      ...r,
+      date: day,
+      metrics: record(r.metrics),
+      source_artifact_id: shared(r.source_artifact_id),
+    }));
   yield* partitionBatches(partitions, fetch, size);
 }
 
@@ -95,4 +106,5 @@ export async function scanWindow(
     input.builder.addBatch(rows, true);
     for (const row of rows) input.demand?.add(row);
   }
+  input.builder.finish();
 }

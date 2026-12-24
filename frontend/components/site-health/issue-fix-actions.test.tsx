@@ -40,6 +40,11 @@ async function openDialog() {
   return screen.findByRole('region', { name: TITLE });
 }
 
+async function press(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await waitFor(() => expect(screen.getByRole('button', { name })).toBeEnabled());
+  await user.click(screen.getByRole('button', { name }));
+}
+
 async function figure(label: string) {
   const term = await within(screen.getByLabelText('Issue figures')).findByText(label);
   return term.closest('[data-figure-cell]')?.querySelector('dd')?.textContent;
@@ -57,6 +62,29 @@ afterEach(() => mswServer.resetHandlers());
 afterAll(() => mswServer.close());
 
 describe('Mark fixed and Re-run all in the issue dialog', () => {
+  it('holds the figures and buttons in place, disabled, until the progress has loaded', async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mswServer.use(
+      http.get(FIXES, async () => {
+        await held;
+        return HttpResponse.json({ crawl_id: CRAWL, items: [progress(4, 3)] });
+      }),
+    );
+
+    await openDialog();
+    expect(screen.getByRole('button', { name: 'Mark fixed' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Re-run all' })).toBeDisabled();
+    expect(await figure('Marked fixed')).toBe('Loading');
+    expect(await figure('Awaiting re-audit')).toBe('Loading');
+
+    release();
+    await waitFor(async () => expect(await figure('Marked fixed')).toBe('4'));
+    expect(screen.getByRole('button', { name: 'Mark fixed' })).toBeEnabled();
+  });
+
   it('marks an issue fixed and shows how many of its pages are fixed', async () => {
     let marked = false;
     mswServer.use(
@@ -71,7 +99,7 @@ describe('Mark fixed and Re-run all in the issue dialog', () => {
     const user = userEvent.setup();
 
     await openDialog();
-    expect(await figure('Marked fixed')).toBe('0');
+    await waitFor(async () => expect(await figure('Marked fixed')).toBe('0'));
     await user.click(screen.getByRole('button', { name: 'Mark fixed' }));
 
     await waitFor(async () => expect(await figure('Marked fixed')).toBe('32'));
@@ -108,7 +136,7 @@ describe('Mark fixed and Re-run all in the issue dialog', () => {
     const user = userEvent.setup();
 
     await openDialog();
-    await user.click(await screen.findByRole('button', { name: 'Re-run all' }));
+    await press(user, 'Re-run all');
     expect(await screen.findByText('Re-auditing 3 pages.')).toBeInTheDocument();
     await waitFor(async () => expect(await figure('Marked fixed')).toBe('3'));
 
@@ -132,13 +160,14 @@ describe('Mark fixed and Re-run all in the issue dialog', () => {
     );
     serveFixes(null);
     const { unmount } = renderIssues(<IssuesCatalog crawlId={CRAWL} />, OPEN);
-    expect(await screen.findByRole('button', { name: 'Mark fixed' })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mark fixed' })).toBeEnabled());
     expect(screen.queryByRole('button', { name: 'Re-run all' })).toBeNull();
     unmount();
 
     serveFixes(0, 4);
     await openDialog();
-    expect(await screen.findByRole('button', { name: 'Re-run all' })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mark fixed' })).toBeEnabled());
+    expect(screen.getByRole('button', { name: 'Re-run all' })).toBeDisabled();
   });
 
   it('shows a viewer how many pages are fixed without Mark fixed or Re-run all', async () => {
@@ -149,7 +178,7 @@ describe('Mark fixed and Re-run all in the issue dialog', () => {
     });
 
     await screen.findByRole('region', { name: TITLE });
-    expect(await figure('Marked fixed')).toBe('5');
+    await waitFor(async () => expect(await figure('Marked fixed')).toBe('5'));
     for (const name of ['Mark fixed', 'Re-run all'])
       expect(screen.queryByRole('button', { name })).toBeNull();
   });

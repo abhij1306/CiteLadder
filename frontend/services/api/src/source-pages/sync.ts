@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 
 import { policy } from '../config.ts';
+import { googleRedirect } from '../analysis/unresolved-sources.ts';
 import type { Database } from '../db/database.ts';
 import { record } from '../db/json.ts';
 import { acquireProjectLock } from '../prompts/locks.ts';
@@ -11,6 +12,7 @@ import type { SourceScope } from './admission.ts';
 import type { QueueTask } from '../queue/task-queue.ts';
 import { fenceInspectionTask } from './task-fence.ts';
 import { compareText } from '../text-order.ts';
+import { frozenSettings } from '../audits/audit-row.ts';
 
 type OrganicResult = { url: string; title: string; rank: number };
 function organicRow(raw: unknown, fallbackRank: number): OrganicResult | null {
@@ -122,6 +124,7 @@ async function syncCited(db: Database, sync: Sync, hashes?: string[]) {
     .where('audit_id', '=', auditId)
     .where('url_hash', 'is not', null)
     .where('is_owned', '=', false)
+    .where(({ not }) => not(googleRedirect('url')))
     .groupBy('url_hash')
     .orderBy('url_hash');
   if (hashes) query = query.where('url_hash', 'in', hashes);
@@ -143,7 +146,7 @@ async function auditInTransaction(
   await fenceInspectionTask(trx, task);
   const audit = await trx
     .selectFrom('audits')
-    .select(['id', 'configuration'])
+    .select(['id', frozenSettings()])
     .where('id', '=', auditId)
     .where('workspace_id', '=', scope.workspaceId)
     .where('project_id', '=', scope.projectId)
@@ -209,6 +212,7 @@ export function syncPages(
       .where('audit_id', '=', auditId)
       .where('url_identity_method', '=', 'unresolved')
       .where('is_owned', '=', false)
+      .where(({ not }) => not(googleRedirect('url')))
       .orderBy('domain')
       .orderBy('url')
       .execute();

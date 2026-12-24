@@ -2,11 +2,8 @@ import { useQuery, type QueryKey, type UseQueryOptions } from '@tanstack/react-q
 
 import type { DataTablePager, DataTableState } from '@/components/ui/data-table';
 import { cursorControls, pageRange, useCursorTable } from './use-cursor-table';
-import {
-  queryTableState,
-  type QueryTableState,
-  type RefreshError,
-} from '@/components/ui/state-block';
+import type { RefreshError } from '@/components/ui/retained-read';
+import { queryTableState, type QueryTableState } from '@/components/ui/state-block';
 
 type CursorPage = Readonly<{ items: readonly unknown[]; next_cursor: string | null }>;
 

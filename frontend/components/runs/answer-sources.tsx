@@ -4,7 +4,9 @@ import { CardRail } from '@/components/ui/card-rail';
 import { StateBlock } from '@/components/ui/state-block';
 import { StatusMark } from '@/components/ui/status-mark';
 import { Tag } from '@/components/ui/tag';
+import { siteLogo } from '@/lib/brand/site-logo';
 import { Quote } from '@/lib/icons';
+import { useNavScope } from '@/lib/project/project-scope';
 import type { AnswerSource } from '@/lib/runs/answer-transcript';
 import { classificationBadgeValue } from '@/lib/runs/status';
 import type { CitationClassification } from '@citeladder/contracts';
@@ -25,6 +27,7 @@ export function SourceCards({
   sources,
   active,
 }: Readonly<{ sources: readonly AnswerSource[]; active: string | null }>) {
+  const { activeProject } = useNavScope();
   if (!sources.length)
     return (
       <StateBlock
@@ -46,6 +49,7 @@ export function SourceCards({
           mark={
             <BrandMark
               name={source.domain || source.url}
+              logoUrl={siteLogo(activeProject, source.domain)}
               websiteUrl={source.href}
               placement="inline"
               entity="site"
@@ -56,12 +60,16 @@ export function SourceCards({
           url={source.url}
           tag={
             <>
-              <StatusMark
-                variant="classification"
-                value={classificationBadgeValue(source.classification)}
-              >
-                {SOURCE_TAG[source.classification]}
-              </StatusMark>
+              {source.domain ? (
+                <StatusMark
+                  variant="classification"
+                  value={classificationBadgeValue(source.classification)}
+                >
+                  {SOURCE_TAG[source.classification]}
+                </StatusMark>
+              ) : (
+                <Tag>Unresolved link</Tag>
+              )}
               {source.origin === 'text' ? <Tag>In text</Tag> : null}
             </>
           }

@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-import { checksRunSchema, pageKindSchema, siteCrawlSchema, siteUrlSourceSchema } from './crawl.ts';
+import {
+  checksRunSchema,
+  crawlUrlListSchema,
+  pageKindSchema,
+  siteCrawlSchema,
+  siteUrlSourceSchema,
+} from './crawl.ts';
 import { responseObject, uuid } from './core.ts';
 import { cursorPageSchema } from './pagination.ts';
 
@@ -34,7 +40,9 @@ export const inventoryRowSchema = responseObject({
   ...analysisSummaryFields,
 });
 
-export const inventoryPageSchema = cursorPageSchema(inventoryRowSchema);
+export const inventoryPageSchema = cursorPageSchema(inventoryRowSchema).extend({
+  url_list: crawlUrlListSchema.optional(),
+});
 export const crawlRunSchema = z.discriminatedUnion('kind', [
   responseObject({ kind: z.literal('site') }),
   responseObject({ kind: z.literal('pages'), page_count: z.number().int() }),

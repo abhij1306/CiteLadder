@@ -1,8 +1,10 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import type { AgentConnector } from '@citeladder/contracts/agent-connectors';
 import { CONNECT_ADMIN_ONLY } from '@/components/settings/connect-provider-button';
+import { ConnectorLogo } from '@/components/settings/connector-logo';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { DisplayTime } from '@/components/ui/display-time';
@@ -18,7 +20,7 @@ import {
   agentConnectorQueries,
   agentConnectorsApi,
 } from '@/lib/api/agent-connectors';
-import { Check, Plug } from '@/lib/icons';
+import { Check } from '@/lib/icons';
 import { hardNavigate } from '@/lib/navigation/hard-navigate';
 import { useOAuthReturn, type OAuthReturn } from '@/lib/integrations/use-oauth-return';
 import { useActiveWorkspaceId, useWorkspaceCapability } from '@/lib/project/project-context';
@@ -38,6 +40,7 @@ const SIGN_IN_ERRORS: Record<string, string> = {
     'The connect link expired or was opened in a different browser. Start again from here.',
   connector_not_enabled: 'A workspace owner or admin must turn this connector on first.',
   connector_unavailable: 'The service did not answer. Try again in a few minutes.',
+  connector_rate_limited: 'The service is limiting requests. Try again in a few minutes.',
 };
 
 function signInError(code: string) {
@@ -134,7 +137,7 @@ function Disconnect({
   };
   return (
     <>
-      <Button variant="quiet" onClick={() => setOpen(true)}>
+      <Button variant="danger" onClick={() => setOpen(true)}>
         Disconnect
       </Button>
       <ConfirmDialog
@@ -231,7 +234,7 @@ function ConnectorRow({
   return (
     <ItemRow
       data-testid={`connector-row-${connector.id}`}
-      icon={<Icon icon={Plug} tone="ink-2" />}
+      icon={<ConnectorLogo id={connector.id} name={connector.name} />}
       title={connector.name}
       caption={caption}
       status={status}
@@ -269,7 +272,8 @@ export function AgentConnectors() {
     <>
       <CallbackNotice notice={{ ...callback, name }} />
       <SettingsGroup title="Agent connectors">
-        {query.isError ? (
+        <StaleNotice read={query} subject="connectors" />
+        {isUnread(query) ? (
           <StateBlock
             kind="error"
             title="Couldn't load connectors"
@@ -280,7 +284,7 @@ export function AgentConnectors() {
         {workspaceId === null || query.isLoading ? (
           <StateBlock kind="loading" label="Loading connectors…" shape={{ kind: 'list' }} />
         ) : null}
-        {workspaceId !== null && query.isSuccess ? (
+        {workspaceId !== null && query.data && !isUnread(query) ? (
           <SectionBleed as="ul" rows>
             {connectors.map((connector) => (
               <ConnectorRow key={connector.id} workspaceId={workspaceId} connector={connector} />
@@ -288,7 +292,7 @@ export function AgentConnectors() {
           </SectionBleed>
         ) : null}
       </SettingsGroup>
-      {workspaceId !== null && query.isSuccess ? (
+      {workspaceId !== null && query.data && !isUnread(query) ? (
         <AlwaysAllowed workspaceId={workspaceId} connectors={connectors} />
       ) : null}
     </>

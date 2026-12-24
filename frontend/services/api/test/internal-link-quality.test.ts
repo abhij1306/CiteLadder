@@ -3,6 +3,7 @@ import type { InternalLinkPage } from '@citeladder/contracts/site-health';
 
 import { policy } from '../src/config.ts';
 import { linkCandidates, planLinks } from '../src/site-health/internal-link-candidates.ts';
+import { plansInline } from '../src/site-health/internal-link-prepare.ts';
 import { computeOffThread } from '../src/workers/compute-thread.ts';
 import {
   acceptsAnchor,
@@ -99,6 +100,18 @@ describe('internal link candidate search', () => {
 });
 
 describe('internal link planning thread', () => {
+  it('leaves the request thread once a few pages hold a lot of text', () => {
+    const sentence = 'Our trail shoes grip on every rocky descent you might face. ';
+    const input = (sentences: number) => ({
+      pages: Array.from({ length: 20 }, (_, index) =>
+        page(`/${index}/`, 'Trail shoes', prose(sentence.repeat(sentences))),
+      ),
+      context: {},
+      budgetMs: 10_000,
+    });
+    expect(plansInline(input(1))).toBe(true);
+    expect(plansInline(input(200))).toBe(false);
+  });
   it('plans the same candidates off the request thread', async () => {
     const pages = [
       page(
@@ -116,7 +129,7 @@ describe('internal link planning thread', () => {
     const plan = await computeOffThread<ReturnType<typeof planLinks>>(
       new URL('../src/site-health/internal-link-thread.ts', import.meta.url),
       input,
-      { memoryMb: policy.internal_links.compute_memory_mb, signal: AbortSignal.timeout(30_000) },
+      { memoryMb: policy.internal_links.compute_memory_mb, timeoutMs: 30_000 },
     );
     const pairs = (result: ReturnType<typeof planLinks>) =>
       result.candidates.map(({ source, target, placements }) => ({ source, target, placements }));

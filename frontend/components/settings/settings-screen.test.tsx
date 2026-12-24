@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { BrowserRouter } from 'react-router-dom';
 
+import { ApiError } from '@/lib/api/errors';
 import { createAppQueryClient } from '@/lib/api/query-client';
 import { ProjectSelectionProvider } from '@/lib/project/project-scope';
 import { makeProject } from '@/test/fixtures/project';
@@ -170,6 +171,23 @@ describe('SettingsScreen', () => {
     await ue.click(within(dialog).getByRole('button', { name: 'Delete project' }));
 
     expect(deleteProject).toHaveBeenCalledWith(activeProject.id);
+  });
+
+  it('says inside the dialog why a project could not be deleted', async () => {
+    const reason = 'Wait for running audits, crawls and Agent replies to finish';
+    deleteProject.mockRejectedValueOnce(
+      new ApiError({ message: reason, status: 409, body: '', code: 'project_work_running' }),
+    );
+    const ue = userEvent.setup();
+    window.history.replaceState(null, '', '/settings?tab=workspace');
+    renderScreen({ entitlement: { grants: ['project_deletion'] } });
+
+    await ue.click(screen.getByRole('button', { name: /delete project/i }));
+    const dialog = screen.getByRole('alertdialog', { name: `Delete ${activeProject.name}?` });
+    await ue.click(within(dialog).getByRole('button', { name: 'Delete project' }));
+    expect(await within(dialog).findByText(reason)).toBeInTheDocument();
+    await ue.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByText(reason)).toBeNull());
   });
 
   it('selects a project from the refreshed list after deletion', async () => {

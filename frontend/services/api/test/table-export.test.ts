@@ -21,6 +21,32 @@ describe('streamed CSV download', () => {
     );
   });
 
+  it('defuses a formula that follows a separator inside a cell', async () => {
+    const rows = ['a;=1+1', 'a\t @cmd', 'a\n=1+1', 'a - b = c'];
+    const response = csvDownload('pages.csv', ['v'], [rows.map((v) => ({ v }))]);
+    expect(await response.text()).toBe(
+      "v\r\na;'=1+1\r\na\t '@cmd\r\n\"a\n'=1+1\"\r\na - b = c\r\n",
+    );
+  });
+
+  it('defuses a formula behind quotes, spaces or a list mark, and leaves other text as it is', async () => {
+    const rows = ['x;"=1+1;', 'x; "" @a', 'a\n- 1+1', 'well-known; e-mail = ok', '"-5" tips'];
+    const response = csvDownload('pages.csv', ['v'], [rows.map((v) => ({ v }))]);
+    expect((await response.text()).split('\r\n').slice(1, -1)).toEqual([
+      '"x;""\'=1+1;"',
+      '"x; """" \'@a"',
+      '"a\n\'- 1+1"',
+      'well-known; e-mail = ok',
+      '"""-5"" tips"',
+    ]);
+  });
+
+  it('escapes long runs of separators in time that grows with their length', async () => {
+    const run = '\t'.repeat(500_000);
+    const response = csvDownload('pages.csv', ['v'], [[{ v: `/${run}x` }, { v: `/${run}=1` }]]);
+    expect((await response.text()) === `v\r\n/${run}x\r\n/${run}'=1\r\n`).toBe(true);
+  });
+
   it('ends the download and logs the export when a later batch fails', async () => {
     async function* batches() {
       yield [{ url: 'https://a.example/' }];

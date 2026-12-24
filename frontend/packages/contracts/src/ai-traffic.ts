@@ -89,6 +89,7 @@ export const aiReferralsSchema = responseObject({
       }),
     )
     .default([]),
+  landing_page_count: z.number().int().nonnegative().optional(),
 });
 
 export const trafficLegSchema = z.object({
@@ -279,6 +280,7 @@ export const crawlSourceSchema = z.object({
   stalled_at: z.string().nullable(),
   pull: crawlPullSourceSchema.nullable(),
   token_prefix: z.string().nullable(),
+  token_holder_left: z.boolean().optional(),
   connection: crawlConnectionSchema,
   last_accepted_batch: z.string().nullable(),
   last_processed_at: z.string().nullable(),

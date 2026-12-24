@@ -54,10 +54,10 @@ export function AttributeRanks({ categories }: Readonly<{ categories: readonly C
               />
             }
             actions={
-              <>
-                <InfoHint label="About attributes">Labelled points per category</InfoHint>
+              <Inline as="span" gap="tight">
                 <Text variant="caption">Points</Text>
-              </>
+                <InfoHint label="About attributes">Labelled points per category</InfoHint>
+              </Inline>
             }
           />
         }

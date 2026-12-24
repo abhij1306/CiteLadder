@@ -1,5 +1,5 @@
 import type { SiteCrawl, SiteHealthDashboard } from '@citeladder/contracts';
-import { checksRunLabel } from '@/lib/site-health/status';
+import { checksRunLabel, discoveredPageCount } from '@/lib/site-health/status';
 import { AuditScores } from './overview-metrics';
 import { scoreUnavailableState } from './score-unavailable-state';
 
@@ -28,7 +28,7 @@ export function ScoreSection({
           href: '/issues?section=aeo',
         },
         {
-          title: 'AEO checklist completion',
+          title: 'Pages with an AEO score',
           value: coverage == null ? null : coverage * 100,
           valueUnit: 'percent',
           unavailable: scoreUnavailableState(summary?.aeo_measurement_state),
@@ -36,7 +36,7 @@ export function ScoreSection({
         },
         {
           title: 'Pages discovered',
-          value: crawl?.visible_url_count ?? null,
+          value: crawl ? discoveredPageCount(crawl) : null,
           valueUnit: 'count',
         },
         {

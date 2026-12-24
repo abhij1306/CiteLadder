@@ -62,23 +62,33 @@ export function typeLabel(token: string | null | undefined, dimension: 'domain' 
   return dimension === 'url' ? urlTypeLabel(token) : domainTypeLabel(token);
 }
 
+type SeriesPoints = SeriesData['series'][number]['points'];
+
+const chartValues = (points: SeriesPoints) =>
+  points.map(({ share }) => (share === null ? null : share * 100));
+
+const CHART_LINES = 4;
+
 export function toChartSeries(data: SeriesData | undefined) {
-  if (!data?.series.length) return [];
-  return data.series.map((series) => ({
+  const named = data?.series.filter((series) => series.named !== false).slice(0, CHART_LINES) ?? [];
+  const yours = named.find((series) => series.owned);
+  const ordered = yours ? [yours, ...named.filter((series) => series !== yours)] : named;
+  return ordered.map((series) => ({
     key: series.key,
-    label: series.key,
-    points: series.points.map((point) => ({
-      value: point.share === null ? null : point.share * 100,
-      label: point.at,
-    })),
+    owned: series.owned === true,
+    values: chartValues(series.points),
   }));
 }
 
-export function seriesCeiling(series: ReturnType<typeof toChartSeries>): number {
-  const peak = Math.max(
-    0,
-    ...series.flatMap((one) => one.points.map((point) => (point.value === null ? 0 : point.value))),
-  );
+export function otherValues(data: SeriesData | undefined) {
+  return data?.other ? chartValues(data.other) : null;
+}
+
+export const unknownShares = (data: SeriesData | undefined) =>
+  data !== undefined && data.other === undefined;
+
+export function seriesCeiling(lines: readonly (readonly (number | null)[])[]): number {
+  const peak = Math.max(0, ...lines.flat().map((value) => value ?? 0));
   if (peak <= 10) return 10;
   return Math.min(100, Math.ceil(peak / 10) * 10);
 }

@@ -1,3 +1,4 @@
+import type { ApiErrorCode } from '@citeladder/contracts/error-codes';
 import { CATALOG_TEMPLATE_REQUIRED } from '@citeladder/contracts/commerce-requests';
 import type {
   CatalogCategoryProposal,
@@ -8,10 +9,15 @@ import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { z } from 'zod';
 
 import { policy } from '../config.ts';
+import { ApiError } from '../errors.ts';
 import { record } from '../db/json.ts';
 import { groupBy, type NonEmpty } from '../lists.ts';
 import { fragmentText } from '../web-evidence/html.ts';
-import { parseBigCommercePayload } from './bigcommerce-catalog.ts';
+import {
+  bigCommerceNames,
+  parseBigCommercePayload,
+  type StoreNames,
+} from './bigcommerce-catalog.ts';
 import {
   boundedRows,
   parsePrice,
@@ -19,6 +25,7 @@ import {
   imageCount,
   priceSpan,
   refuse,
+  refuseRows,
   rowItem,
   RowError,
   text,
@@ -31,8 +38,28 @@ import { categoryKey } from './projection-facts.ts';
 
 export type CatalogFormat = CatalogImportStage['source_format'];
 const limits = policy.commerce.catalog_sources;
+const READ_COLUMNS: ReadonlySet<string> = new Set([
+  'additional_image_link',
+  'brand',
+  'category',
+  'currency',
+  'description',
+  'gtin',
+  'id',
+  'image_link',
+  'item_group_id',
+  'link',
+  'mpn',
+  'price',
+  'product_type',
+  'sku',
+  'title',
+]);
 
-function delimitedRecords(content: string): { header: string[]; rows: Record<string, string>[] } {
+function delimitedRecords(content: string): {
+  header: string[];
+  rows: Record<string, string>[];
+} {
   const delimiter = (content.split('\n', 1)[0] ?? '').includes('\t') ? '\t' : ',';
   let rows: string[][];
   try {
@@ -42,6 +69,7 @@ function delimitedRecords(content: string): { header: string[]; rows: Record<str
       skip_empty_lines: true,
       relax_column_count: true,
       max_record_size: policy.commerce.import_max_bytes,
+      to: policy.commerce.import_max_rows + 2,
     });
   } catch {
     refuse(delimiter === '\t' ? 'Invalid tab-separated file' : 'Invalid comma-separated file');
@@ -50,10 +78,11 @@ function delimitedRecords(content: string): { header: string[]; rows: Record<str
     name.trim().toLowerCase().replace(/^g:/u, '').replaceAll(' ', '_'),
   );
   if (new Set(header).size !== header.length) refuse('The header repeats a column');
+  const read = [...header.entries()].filter(([, name]) => READ_COLUMNS.has(name));
   return {
     header,
     rows: rows.map((row) =>
-      Object.fromEntries(header.map((name, index) => [name, (row[index] ?? '').trim()])),
+      Object.fromEntries(read.map(([index, name]) => [name, (row[index] ?? '').trim()])),
     ),
   };
 }
@@ -138,6 +167,12 @@ function xmlFeed(content: string): FeedItem[] {
   });
 }
 
+function priceText(value: unknown): string {
+  if (typeof value !== 'object' || value === null) return text(value);
+  const price = record(value);
+  return `${text(price.value)} ${text(price.currency)}`.trim();
+}
+
 function jsonFeed(content: string): FeedItem[] {
   let document: unknown;
   try {
@@ -156,14 +191,19 @@ function jsonFeed(content: string): FeedItem[] {
     let images: string[] | null = null;
     for (const [key, value] of Object.entries(record(entry))) {
       const name = snake(key) === 'offer_id' ? 'id' : snake(key);
-      if (name.includes('image_link')) images = [...(images ?? []), ...listed(value)];
-      if (name === 'product_types' || name === 'product_type')
-        productTypes = (Array.isArray(value) ? value : [value]).map(text).filter(Boolean);
-      else if (name === 'price' && typeof value === 'object' && value !== null)
-        fields.price = `${text(record(value).value)} ${text(record(value).currency)}`.trim();
-      else fields[name] = text(value);
+      if (name.includes('image_link')) {
+        images ??= [];
+        for (const link of listed(value)) images.push(link);
+      }
+      if (name === 'product_types' || name === 'product_type') productTypes = listed(value);
+      else fields[name] = name === 'price' ? priceText(value) : text(value);
     }
-    return { row_number: index + 1, fields, product_types: productTypes, images };
+    return {
+      row_number: index + 1,
+      fields,
+      product_types: productTypes,
+      images,
+    };
   });
 }
 
@@ -262,7 +302,10 @@ const shopifyProduct = z.object({
 });
 const shopifyPage = z.object({ products: z.array(z.unknown()) });
 
-const shopifyPayloadSchema = z.object({ store: z.string(), pages: z.array(z.string()) });
+const shopifyPayloadSchema = z.object({
+  store: z.string(),
+  pages: z.array(z.string()),
+});
 
 const shopifyImageCount = (images: readonly { src: string }[] | null | undefined) =>
   images ? imageCount(images.map((image) => image.src)) : undefined;
@@ -307,23 +350,88 @@ function shopifyItem(store: string, rowNumber: number, raw: unknown): CatalogIte
   });
 }
 
-function parseShopifyPayload(content: string): CatalogItem[] {
+function parseShopifyPayload<Row>(
+  { content, rowsBefore }: Pick<CatalogInput, 'content' | 'rowsBefore'>,
+  keep: (item: CatalogItem) => Row,
+): Row[] {
   const payload = shopifyPayloadSchema.parse(JSON.parse(content));
-  const products = payload.pages.flatMap((page) => shopifyPage.parse(JSON.parse(page)).products);
-  return boundedRows(products).map((raw, index) => shopifyItem(payload.store, index + 1, raw));
+  const items: Row[] = [];
+  const before = rowsBefore ?? 0;
+  for (const page of payload.pages) {
+    const { products } = shopifyPage.parse(JSON.parse(page));
+    if (before + items.length + products.length > policy.commerce.import_max_rows) refuseRows();
+    for (const raw of products)
+      items.push(keep(shopifyItem(payload.store, before + items.length + 1, raw)));
+  }
+  return rowsBefore === undefined ? boundedRows(items) : items;
 }
 
-export function catalogItems(format: CatalogFormat, content: string): CatalogItem[] {
+const STORE_LISTS: Partial<Record<CatalogFormat, { opens: string; between: string }>> = {
+  shopify: { opens: '"pages":[', between: '}","{' },
+  bigcommerce: { opens: '"products":[', between: '},\n{' },
+};
+
+export type PartHead = (rows: string) => string;
+
+function cutAt(text: string, between: string, most: number) {
+  const within = text.lastIndexOf(between, most - between.length);
+  const at = within < 0 ? text.indexOf(between) : within;
+  return at < 0 ? at : at + between.indexOf(',');
+}
+
+export async function* catalogParts(
+  format: CatalogFormat,
+  pieces: Iterable<string> | AsyncIterable<string>,
+  openStore: (head: string) => Promise<PartHead>,
+): AsyncGenerator<string> {
+  const list = STORE_LISTS[format];
+  const most = policy.commerce.catalog_read.alone_min_chars;
+  const rowsMost = most / 2;
+  let headOf: PartHead | undefined;
+  let rest = '';
+  for await (const piece of pieces) {
+    rest += piece;
+    if (!list) continue;
+    if (!headOf) {
+      const at = rest.indexOf(list.opens);
+      if (rest.length < most || at < 0) continue;
+      const start = at + list.opens.length;
+      headOf = await openStore(rest.slice(0, start));
+      rest = rest.slice(start);
+    }
+    while (rest.length >= rowsMost) {
+      const at = cutAt(rest, list.between, rowsMost);
+      if (at < 0) break;
+      const rows = rest.slice(0, at);
+      yield `${headOf(rows)}${rows}]}`;
+      rest = rest.slice(at + 1);
+    }
+  }
+  yield headOf ? `${headOf(rest)}${rest}` : rest;
+}
+
+export function shopifyProductCount(body: string): number | null {
+  try {
+    return shopifyPage.parse(JSON.parse(body)).products.length;
+  } catch {
+    return null;
+  }
+}
+
+function readRows<Row>(
+  { format, content, rowsBefore }: Omit<CatalogInput, 'detail'>,
+  keep: (item: CatalogItem) => Row,
+): Row[] {
   if (!content.trim()) refuse('The file is empty');
   switch (format) {
     case 'csv':
-      return parseTemplate(content);
+      return parseTemplate(content).map(keep);
     case 'merchant_center':
-      return parseMerchantFeed(content);
+      return parseMerchantFeed(content).map(keep);
     case 'shopify':
-      return parseShopifyPayload(content);
+      return parseShopifyPayload({ content, rowsBefore }, keep);
     case 'bigcommerce':
-      return parseBigCommercePayload(content);
+      return parseBigCommercePayload({ content, rowsBefore }).map(keep);
     default: {
       const unknownFormat: never = format;
       return refuse(`Unknown catalog source ${String(unknownFormat)}`);
@@ -331,19 +439,56 @@ export function catalogItems(format: CatalogFormat, content: string): CatalogIte
   }
 }
 
+export const catalogItems = (format: CatalogFormat, content: string) =>
+  readRows({ format, content }, (item) => item);
+
+export type CatalogOutline =
+  | Pick<Extract<CatalogItem, { kind: 'item' }>, 'kind' | 'paths'>
+  | Pick<Extract<CatalogItem, { kind: 'rejected' }>, 'kind'>;
+
+export type CatalogInput = Readonly<{
+  format: CatalogFormat;
+  content: string;
+  detail: 'outline' | 'items';
+  rowsBefore?: number;
+}>;
+export type CatalogItems<Item extends CatalogOutline> = { kind: 'items'; items: Item[] };
+export type CatalogRefusal = { kind: 'refused'; reason: string; code: ApiErrorCode };
+export type CatalogRead = CatalogItems<CatalogOutline> | StoreNamesRead | CatalogRefusal;
+
+const outlined = (item: CatalogItem): CatalogOutline =>
+  item.kind === 'item' ? { kind: 'item', paths: item.paths } : { kind: 'rejected' };
+
+export type StoreNamesInput = Readonly<{ detail: 'names'; content: string }>;
+export type StoreNamesRead = { kind: 'names'; names: StoreNames };
+
+export function readCatalogFile(input: CatalogInput | StoreNamesInput): CatalogRead {
+  try {
+    if (input.detail === 'names') return { kind: 'names', names: bigCommerceNames(input.content) };
+    const items =
+      input.detail === 'outline' ? readRows(input, outlined) : readRows(input, (item) => item);
+    return { kind: 'items', items };
+  } catch (error) {
+    if (error instanceof ApiError)
+      return { kind: 'refused', reason: error.message, code: error.code };
+    throw error;
+  }
+}
+
 type TreeNode = { key: string; name: string; parent_key: string | null };
 
-export function proposedTree(items: readonly CatalogItem[]): Map<string, TreeNode> {
+export function proposedTree(items: readonly CatalogOutline[]): Map<string, TreeNode> {
   const nodes = new Map<string, TreeNode>();
-  const ancestors = (key: string | null) => {
-    const seen = new Set<string>();
-    for (
-      let cursor = key;
-      cursor && !seen.has(cursor);
-      cursor = nodes.get(cursor)?.parent_key ?? null
-    )
-      seen.add(cursor);
-    return seen;
+  const above = new Map<string, string>();
+  const topOf = (key: string) => {
+    let top = key;
+    for (let next = above.get(top); next !== undefined; next = above.get(top)) top = next;
+    for (let at = key; at !== top;) {
+      const next = above.get(at) ?? top;
+      above.set(at, top);
+      at = next;
+    }
+    return top;
   };
   for (const item of items) {
     if (item.kind !== 'item') continue;
@@ -353,8 +498,10 @@ export function proposedTree(items: readonly CatalogItem[]): Map<string, TreeNod
         const key = categoryKey(name);
         const node = nodes.get(key) ?? { key, name, parent_key: null };
         nodes.set(key, node);
-        if (!node.parent_key && parent && parent !== key && !ancestors(parent).has(key))
+        if (!node.parent_key && parent && topOf(parent) !== key) {
           node.parent_key = parent;
+          above.set(key, parent);
+        }
         parent = key;
       }
     }
@@ -373,32 +520,54 @@ export function keptCategories(paths: readonly CategoryPath[], excluded: Readonl
   return [...names.values()];
 }
 
-export function treeProposal(
-  items: readonly CatalogItem[],
-  existing: ReadonlySet<string>,
-): CatalogCategoryProposal[] {
-  const nodes = proposedTree(items);
+function categoryCounts(items: readonly CatalogOutline[]) {
   const counts = new Map<string, number>();
   for (const item of items)
     if (item.kind === 'item')
       for (const name of keptCategories(item.paths, new Set()))
         counts.set(categoryKey(name), (counts.get(categoryKey(name)) ?? 0) + 1);
+  return counts;
+}
+
+export function categoriesWithoutRoom(
+  items: readonly CatalogOutline[],
+  existing: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const added = [...categoryCounts(items)].filter(([key]) => !existing.has(key));
+  const room = Math.max(0, policy.commerce.categories_max - existing.size);
+  if (added.length <= room) return new Set();
+  const smallestLast = added.sort((a, b) => b[1] - a[1]);
+  return new Set(smallestLast.slice(room).map(([key]) => key));
+}
+
+export function treeProposal(
+  items: readonly CatalogOutline[],
+  existing: ReadonlySet<string>,
+): CatalogCategoryProposal[] {
+  const nodes = proposedTree(items);
+  const counts = categoryCounts(items);
   const children = new Map<string | null, TreeNode[]>();
-  for (const node of nodes.values())
-    children.set(node.parent_key, [...(children.get(node.parent_key) ?? []), node]);
+  for (const node of nodes.values()) {
+    const siblings = children.get(node.parent_key);
+    if (siblings) siblings.push(node);
+    else children.set(node.parent_key, [node]);
+  }
   const out: CatalogCategoryProposal[] = [];
+  const waiting: { node: TreeNode; depth: number }[] = [];
   const visit = (parent: string | null, depth: number) => {
     const level = (children.get(parent) ?? []).sort((a, b) => a.name.localeCompare(b.name));
-    for (const node of level) {
-      out.push({
-        ...node,
-        depth,
-        product_count: counts.get(node.key) ?? 0,
-        existing: existing.has(node.key),
-      });
-      visit(node.key, depth + 1);
-    }
+    for (const node of level.toReversed()) waiting.push({ node, depth });
   };
   visit(null, 0);
+  for (let next = waiting.pop(); next; next = waiting.pop()) {
+    const { node, depth } = next;
+    out.push({
+      ...node,
+      depth,
+      product_count: counts.get(node.key) ?? 0,
+      existing: existing.has(node.key),
+    });
+    visit(node.key, depth + 1);
+  }
   return out;
 }

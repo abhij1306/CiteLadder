@@ -60,11 +60,11 @@ describe('issueFamilyBrief', () => {
     });
     expect(all).toEqual({
       overview:
-        'Mobile viewport missing on 3 URLs. All 3 show the same <meta name="viewport">, so one fix where it is defined clears them together.',
+        'Mobile viewport missing on 3 URLs. All 3 show the same evidence: <meta name="viewport">. One fix where it is defined clears them together.',
       why: 'Search engines and AI crawlers check this before they index, rank or cite a page. 3 of your 412 crawled URLs carry it.',
       steps: [
         FIX,
-        'Start with <meta name="viewport">: 3 pages share it',
+        'Fix first: <meta name="viewport"> (3 pages)',
         'Ship the change; the next crawl re-checks all 3 URLs',
       ],
     });
@@ -76,7 +76,7 @@ describe('issueFamilyBrief', () => {
       issue: detail([onPage(1), onPage(2)]),
     });
     expect(some.overview).toBe(
-      'Mobile viewport missing on 40 URLs. 2 of the 2 pages checked show the same <meta name="viewport">, so one fix where it is defined clears them together.',
+      'Mobile viewport missing on 40 URLs. 2 of the 2 pages checked show the same evidence: <meta name="viewport">. One fix where it is defined clears them together.',
     );
   });
 

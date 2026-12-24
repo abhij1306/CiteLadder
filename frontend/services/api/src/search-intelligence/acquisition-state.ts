@@ -1,13 +1,8 @@
-import type { Selectable } from 'kysely';
+import { sql, type Selectable } from 'kysely';
 import type { Database } from '../db/database.ts';
-import { jsonObjects, record } from '../db/json.ts';
+import { record } from '../db/json.ts';
 import type { QueueTask } from '../queue/task-queue.ts';
-import type {
-  ProviderConnections,
-  SearchIntelligenceRuns,
-  SearchIntelligenceCalls,
-  SearchIntelligenceDatasets,
-} from '../generated/db-schema.ts';
+import type { ProviderConnections, SearchIntelligenceDatasets } from '../generated/db-schema.ts';
 import { runConnection } from './credentials.ts';
 import { datasetKind, pageEstimateMicrousd, si } from './requests.ts';
 import { normalizeResponse } from './normalization.ts';
@@ -18,23 +13,27 @@ import { memberCan } from '../auth/workspace.ts';
 import { announceEvidence } from '../opportunities/evidence-announcement.ts';
 import {
   costUpdate,
+  failedCost,
   failureStates,
   money,
   rejectedCost,
   retryAt,
   stoppedRun,
-  summedCost,
   uncertainRun,
 } from './acquisition-costs.ts';
 import { newAttempt, newCall, newDataset, newRows, publishedPage } from './acquisition-rows.ts';
+import { plannedPages, type ResearchPlan } from './plan.ts';
 import { fitsIndexKey } from '../db/index-key.ts';
 import {
   callDataset,
+  type CallState as Call,
+  callState,
   callsQuery,
   endedTask,
   latestDispatch,
   ownedTask,
   priorOutcome,
+  type RunState as Run,
   runDatasets,
   runQuery,
   scopedDataset,
@@ -42,13 +41,9 @@ import {
 
 const KEYWORD_EVIDENCE_KINDS = new Set(['missing_keywords', 'ranking_keywords', 'shared_keywords']);
 
-type Run = Selectable<SearchIntelligenceRuns>;
-type Call = Selectable<SearchIntelligenceCalls>;
 type Dataset = Selectable<SearchIntelligenceDatasets>;
-export type ResearchPlan = Record<string, unknown>;
 export type PreparedResearch =
-  | { action: 'stop' }
-  | { action: 'skip' }
+  | { action: 'stop' | 'next' | 'closed' }
   | {
       action: 'dispatch' | 'publish';
       run: Run;
@@ -77,6 +72,13 @@ export class AcquisitionState {
   calls(db = this.db) {
     return callsQuery(db, this);
   }
+  async plan(db = this.db) {
+    const { call_plan: plan } = await this.run(db)
+      .clearSelect()
+      .select('call_plan')
+      .executeTakeFirstOrThrow();
+    return plannedPages(plan);
+  }
   owned(db: Database) {
     return ownedTask(db, this);
   }
@@ -102,7 +104,7 @@ export class AcquisitionState {
         .where('id', '=', run.id)
         .where('workspace_id', '=', run.workspace_id)
         .execute();
-      return jsonObjects(run.call_plan, 'Search Intelligence plan');
+      return this.plan(trx);
     });
   }
   prepare(plan: ResearchPlan, sequence: number, at = new Date()): Promise<PreparedResearch> {
@@ -117,7 +119,7 @@ export class AcquisitionState {
       const request = record(plan.request);
       const kind = datasetKind(plan.dataset_kind);
       const dataset = await this.upsertDataset(trx, run, plan, kind, at);
-      if (['published', 'failed'].includes(dataset.status)) return { action: 'skip' };
+      if (['published', 'failed'].includes(dataset.status)) return { action: 'closed' };
       const requestKey = `${plan.dataset_key}:${plan.page}`;
       let call = await this.calls(trx)
         .where('request_key', '=', requestKey)
@@ -127,9 +129,9 @@ export class AcquisitionState {
         call = await trx
           .insertInto('search_intelligence_calls')
           .values(newCall({ run, datasetId: dataset.id, requestKey, sequence, plan, request, at }))
-          .returningAll()
+          .returning(callState)
           .executeTakeFirstOrThrow();
-      if (['succeeded', 'failed', 'uncertain'].includes(call.status)) return { action: 'skip' };
+      if (['succeeded', 'failed', 'uncertain'].includes(call.status)) return { action: 'next' };
       const latest = await latestDispatch(trx, run, call.id);
       const pageCost = pageEstimateMicrousd(kind, Number(request.limit)) * 100;
       if (
@@ -139,7 +141,7 @@ export class AcquisitionState {
         await this.stopRun(trx, run, 'cost_ceiling_reached', at);
         return { action: 'stop' };
       }
-      if (call.status === 'dispatched' && call.sanitized_response === null) {
+      if (call.status === 'dispatched' && !call.answered) {
         if (latest)
           await this.outcome(
             trx,
@@ -239,7 +241,7 @@ export class AcquisitionState {
         .where('status', 'in', ['dispatched', 'uncertain'])
         .forUpdate()
         .executeTakeFirst();
-      if (call?.sanitized_response !== null) return;
+      if (!call || call.answered) return;
       await trx
         .updateTable('search_intelligence_calls')
         .set({
@@ -255,10 +257,13 @@ export class AcquisitionState {
       if (latest)
         await this.outcome(trx, call, latest.ordinal, latest.dispatched_at, 'succeeded', null, at);
       if (['cancelled', 'uncertain', 'failed', 'partial'].includes(run.status)) {
-        const costs = await this.calls(trx).select('provider_reported_cost_usd').execute();
+        const { total } = await this.calls(trx)
+          .clearSelect()
+          .select(sql<string>`coalesce(sum(provider_reported_cost_usd), 0)`.as('total'))
+          .executeTakeFirstOrThrow();
         await trx
           .updateTable('search_intelligence_runs')
-          .set({ provider_reported_cost_usd: summedCost(costs), updated_at: at })
+          .set({ provider_reported_cost_usd: total, updated_at: at })
           .where('id', '=', run.id)
           .where('workspace_id', '=', run.workspace_id)
           .execute();
@@ -305,6 +310,7 @@ export class AcquisitionState {
       )
         return true;
       const call = await this.calls(trx)
+        .select('sanitized_response')
         .where('id', '=', callId)
         .where('status', '=', 'dispatched')
         .forUpdate()
@@ -402,13 +408,15 @@ export class AcquisitionState {
         .where('id', '=', call.id)
         .where('workspace_id', '=', run.workspace_id)
         .execute();
-      if (!retry)
+      if (!retry) {
+        await this.recordFailedCost(trx, { run, call, error }, at);
         await trx
           .updateTable('search_intelligence_datasets')
           .set({ status: 'failed', coverage: 'unknown', collection_ended_at: at })
           .where('id', '=', call.dataset_id)
           .where('workspace_id', '=', run.workspace_id)
           .execute();
+      }
       if (uncertain)
         await trx
           .updateTable('search_intelligence_runs')
@@ -420,6 +428,27 @@ export class AcquisitionState {
       else if (refused) await this.stopRun(trx, run, error.code, at);
       return { stop: uncertain || refused, wait: retry ? retryAt(error, at) : null };
     });
+  }
+  private async recordFailedCost(
+    trx: Database,
+    failed: { run: Run; call: Call; error: ProviderError },
+    at: Date,
+  ) {
+    const { run, call } = failed;
+    const cost = failedCost(run, failed.error);
+    if (!cost) return;
+    await trx
+      .updateTable('search_intelligence_calls')
+      .set({ provider_reported_cost_usd: cost.call })
+      .where('id', '=', call.id)
+      .where('workspace_id', '=', run.workspace_id)
+      .execute();
+    await trx
+      .updateTable('search_intelligence_runs')
+      .set({ provider_reported_cost_usd: cost.run, updated_at: at })
+      .where('id', '=', run.id)
+      .where('workspace_id', '=', run.workspace_id)
+      .execute();
   }
   finish(at = new Date()) {
     return this.db.transaction().execute(async (trx) => {

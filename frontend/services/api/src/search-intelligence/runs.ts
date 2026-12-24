@@ -96,12 +96,14 @@ async function enqueueAcquisition(trx: Database, scope: Scope, runId: string): P
 
 export function confirmRun(db: Database, scope: Scope, runId: string) {
   return inTransaction(db, async (trx) => {
-    await scope.workspace
+    const project = await scope.workspace
       .selectFrom(trx, 'projects')
       .select('id')
       .where('id', '=', scope.projectId)
+      .where('deletion_requested_at', 'is', null)
       .forNoKeyUpdate()
-      .execute();
+      .executeTakeFirst();
+    if (project === undefined) throw notFound('Project');
     const run = await lockRun(trx, scope, runId);
     if (run === undefined) throw notFound('Run');
     if (run.confirmed_at !== null) return runView(run);

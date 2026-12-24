@@ -20,13 +20,13 @@ import { cn } from '@/lib/utils';
 import { highlightPlugin, type Highlight } from './highlight';
 import './prose.css';
 import { phraseChipsPlugin } from './phrase-chips';
-import { leavesForUnknownHost, safeUrlTransform } from './safe-url';
+import { leavesTrustedLinks, safeUrlTransform, type TrustedLinks } from './safe-url';
 
 const NO_CHIPS: readonly PhraseChip[] = [];
 const NO_HIGHLIGHTS: readonly Highlight[] = [];
 
 type LeaveGuard = Readonly<{
-  knownHosts: readonly string[];
+  trustedLinks: TrustedLinks;
   confirmLeave: (href: string) => void;
 }>;
 
@@ -51,7 +51,7 @@ function MarkdownLink({
   const guard = useContext(LeaveGuardContext);
   const chip = useContext(LinkChipContext)?.(href ?? '', children) ?? null;
   const confirm =
-    guard !== null && href !== undefined && leavesForUnknownHost(href, guard.knownHosts);
+    guard !== null && href !== undefined && leavesTrustedLinks(href, guard.trustedLinks);
   const intercept = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.type === 'auxclick' && event.button !== 1) return;
     event.preventDefault();
@@ -221,21 +221,21 @@ export function ContentMarkdown({
   density = 'default',
   highlights = NO_HIGHLIGHTS,
   chips = NO_CHIPS,
-  knownHosts,
+  trustedLinks,
   linkChip,
 }: Readonly<{
   markdown: string;
   density?: 'default' | 'compact';
   highlights?: readonly Highlight[];
   chips?: readonly PhraseChip[];
-  knownHosts?: readonly string[];
+  trustedLinks?: TrustedLinks;
   linkChip?: LinkChip;
 }>) {
   const content = markdown ?? '';
   const [leaving, setLeaving] = useState<string | null>(null);
   const guard = useMemo<LeaveGuard | null>(
-    () => (knownHosts ? { knownHosts, confirmLeave: setLeaving } : null),
-    [knownHosts],
+    () => (trustedLinks ? { trustedLinks, confirmLeave: setLeaving } : null),
+    [trustedLinks],
   );
   const body = (
     <MarkdownBody

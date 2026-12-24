@@ -1,3 +1,4 @@
+import { StaleNotice } from '@/components/ui/retained-read';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
@@ -81,7 +82,12 @@ export function WebAnalyticsPage({
         required={['ga4']}
         title="Connect Google Analytics 4"
         unconnected={{ heading: 'Connect Google Analytics 4', icon: ChartNoAxesColumn }}
-        whenReady={state.kind === 'ready' ? children(state.data) : <StateBlock {...state.state} />}
+        whenReady={
+          <>
+            <StaleNotice read={read} subject="web analytics" />
+            {state.kind === 'ready' ? children(state.data) : <StateBlock {...state.state} />}
+          </>
+        }
       />
     </ReportPage>
   );

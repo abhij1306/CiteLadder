@@ -1,15 +1,26 @@
 import {
-  ancestors,
   attribute,
   childElements,
   elements,
+  isElement,
   parentElement,
-  textContent,
   type HtmlElement,
   type HtmlNode,
 } from '../../web-evidence/html.ts';
 import { scalarText } from '../../text-order.ts';
 import { isMetadataOrCta } from './copy.ts';
+import {
+  contains,
+  elementPositions,
+  elementsAfter,
+  firstBelow,
+  inherited,
+  nearest,
+  ownsText,
+  perElement,
+  readText,
+  squashedText,
+} from './document-index.ts';
 import { analysisPolicy, limits, regionPolicy, squash } from './policy.ts';
 import { outsideContainers, pageOwned } from './regions.ts';
 
@@ -59,13 +70,14 @@ export function observedQuestionCount(value: unknown) {
 const owned = (node: HtmlElement, scope: Scope) =>
   node !== scope.region && pageOwned(node, scope.region, scope.containers);
 
+const nestedQuestions = elementPositions(
+  (node) => HEADING_TAGS.has(node.tagName) || node.tagName === 'details',
+);
+
 function answerCandidate(node: HtmlElement, scope: Scope) {
   if (!ANSWER_TAGS.has(node.tagName) || !owned(node, scope) || isMetadataOrCta(node)) return '';
-  if (node.tagName === 'div')
-    for (const inner of elements(node))
-      if (inner !== node && (HEADING_TAGS.has(inner.tagName) || inner.tagName === 'details'))
-        return '';
-  return squash(textContent(node));
+  if (node.tagName === 'div' && firstBelow(node, nestedQuestions)) return '';
+  return squashedText(node);
 }
 
 function firstChildAnswer(node: HtmlElement, scope: Scope) {
@@ -81,30 +93,19 @@ function firstChildAnswer(node: HtmlElement, scope: Scope) {
   return '';
 }
 
-function* followingInScope(heading: HtmlElement, scope: Scope): Generator<HtmlElement> {
-  const answerScope =
-    [...ancestors(heading)].find((node) => ['article', 'section'].includes(node.tagName)) ??
-    scope.region;
-  let seen = false;
-  for (const node of elements(scope.region)) {
-    if (node === heading) {
-      seen = true;
-      continue;
-    }
-    if (!seen) continue;
-    const chain = new Set(ancestors(node));
-    if (chain.has(heading)) continue;
-    if (answerScope !== scope.region && !chain.has(answerScope as HtmlElement)) return;
-    yield node;
-  }
+const enclosingSection = nearest((node) => ['article', 'section'].includes(node.tagName));
+
+function followingInScope(heading: HtmlElement, { region }: Scope) {
+  const section = enclosingSection(heading);
+  return elementsAfter(heading, section && contains(region, section) ? section : region);
 }
 
 function siblingAnswer(heading: HtmlElement, scope: Scope) {
   const parent = parentElement(heading);
   const siblings = parent ? childElements(parent) : [];
-  let hops = 0;
-  for (const sibling of siblings.slice(siblings.indexOf(heading) + 1)) {
-    if (++hops > maxHops || BOUNDARY_TAGS.has(sibling.tagName)) break;
+  const next = siblings.indexOf(heading) + 1;
+  for (const sibling of siblings.slice(next, next + maxHops)) {
+    if (BOUNDARY_TAGS.has(sibling.tagName)) break;
     const answer = answerCandidate(sibling, scope);
     if (answer) return answer;
   }
@@ -128,13 +129,8 @@ const associatedAnswer = (heading: HtmlElement, scope: Scope) =>
 
 const LABEL = /^\p{L}+(?:\s\p{L}+){0,2}$/u;
 const SKIPPED_TAGS = new Set(['aside', 'nav']);
-const skipped = (node: HtmlElement) => SKIPPED_TAGS.has(node.tagName);
-const ownText = (node: HtmlElement) =>
-  node.childNodes.some(
-    (child) => child.nodeName === '#text' && 'value' in child && child.value.trim(),
-  );
-const passedOver = (node: HtmlElement) =>
-  skipped(node) || [...ancestors(node)].some(skipped) || !ownText(node);
+const skipped = inherited((node) => SKIPPED_TAGS.has(node.tagName));
+const passedOver = (node: HtmlElement) => skipped(node) || !ownsText(node);
 
 function boundedQuestion(question: string) {
   const limit = limits.heading_chars;
@@ -149,19 +145,19 @@ class Relationships {
   get full() {
     return this.items.length >= maxPairs;
   }
-  add(question: string, answer: string, source: string, state?: string, reason = '') {
-    const text = squash(question);
-    const normalizedAnswer = squash(answer);
+  add(question: HtmlElement, answer: string, source: string, state?: string, reason = '') {
+    const text = squashedText(question);
     const bounded = boundedQuestion(text);
-    const identity = text.toLowerCase();
-    if (this.full || !isAnswerHeading(bounded) || this.#seen.has(identity)) return;
+    if (this.full || !isAnswerHeading(bounded)) return;
+    const identity = readText(question).toLowerCase();
+    if (this.#seen.has(identity)) return;
     this.#seen.add(identity);
     this.items.push({
       question: bounded,
-      answer: normalizedAnswer.slice(0, limits.first_answer_chars),
+      answer: answer.slice(0, limits.first_answer_chars),
       source,
-      answer_state: state ?? (normalizedAnswer ? 'available' : 'missing'),
-      reason: reason || (normalizedAnswer ? '' : 'answer_content_missing'),
+      answer_state: state ?? (answer ? 'available' : 'missing'),
+      reason: reason || (answer ? '' : 'answer_content_missing'),
     });
   }
 }
@@ -179,7 +175,7 @@ function detailsRelationships(scope: Scope, found: Relationships) {
       answer = answerCandidate(child, scope) || firstChildAnswer(child, scope);
       if (answer) break;
     }
-    found.add(textContent(summary), answer, 'details');
+    found.add(summary, answer, 'details');
   }
 }
 
@@ -196,47 +192,55 @@ function controlTarget(control: HtmlElement) {
 function collapsedPanel(control: HtmlElement, panel: HtmlElement, scope: Scope) {
   if (attribute(control, 'aria-expanded').trim().toLowerCase() !== 'false') return false;
   if (!outsideContainers(panel, scope.containers)) return false;
-  const chain: readonly HtmlNode[] = [...ancestors(panel)];
-  return chain.includes(scope.region);
+  return isElement(scope.region) && panel !== scope.region && contains(scope.region, panel);
 }
+
+type Panels = {
+  byId: ReadonlyMap<string, HtmlElement>;
+  duplicates: ReadonlySet<string>;
+  answerIn: (panel: HtmlElement) => string;
+};
 
 function panelState(
   target: string,
   control: HtmlElement,
-  panels: Map<string, HtmlElement>,
-  duplicates: Set<string>,
+  { byId, duplicates, answerIn }: Panels,
   scope: Scope,
 ): [string, string, string] {
   if (duplicates.has(target)) return ['', 'unavailable', 'answer_panel_ambiguous'];
-  const panel = panels.get(target);
+  const panel = byId.get(target);
   if (!panel || panel === control) return ['', 'unavailable', 'answer_panel_missing'];
   if (!owned(panel, scope)) {
     if (!collapsedPanel(control, panel, scope))
       return ['', 'unavailable', 'answer_panel_unavailable'];
-    const answer = squash(textContent(panel));
+    const answer = squashedText(panel);
     return answer ? [answer, 'available', ''] : ['', 'missing', 'answer_content_missing'];
   }
-  const answer = answerCandidate(panel, scope) || firstChildAnswer(panel, scope);
+  const answer = answerIn(panel);
   return answer ? [answer, 'available', ''] : ['', 'missing', 'answer_content_missing'];
 }
 
 function ariaRelationships(scope: Scope, found: Relationships) {
   const nodes = [...elements(scope.region)].slice(0, regionPolicy.max_containers_scanned);
-  const panels = new Map<string, HtmlElement>();
+  const byId = new Map<string, HtmlElement>();
   const duplicates = new Set<string>();
   for (const node of nodes) {
     const id = attribute(node, 'id').trim();
     if (!id) continue;
-    if (panels.has(id)) duplicates.add(id);
-    else panels.set(id, node);
+    if (byId.has(id)) duplicates.add(id);
+    else byId.set(id, node);
   }
+  const answerIn = perElement(
+    (panel) => answerCandidate(panel, scope) || firstChildAnswer(panel, scope),
+  );
+  const panels = { byId, duplicates, answerIn };
   for (const control of nodes) {
     if (found.full) return;
     if (!owned(control, scope)) continue;
     const target = controlTarget(control);
     if (target === null) continue;
-    const [answer, state, reason] = panelState(target, control, panels, duplicates, scope);
-    found.add(textContent(control), answer, 'aria_controls', state, reason);
+    const [answer, state, reason] = panelState(target, control, panels, scope);
+    found.add(control, answer, 'aria_controls', state, reason);
   }
 }
 
@@ -247,10 +251,9 @@ function headingRelationships(scope: Scope, found: Relationships) {
     if (!HEADING_TAGS.has(heading.tagName) || heading === scope.region) continue;
     if (++scanned > regionPolicy.max_containers_scanned || found.full) return;
     if (!owned(heading, scope)) continue;
-    const question = textContent(heading);
-    if (!isAnswerHeading(question)) continue;
+    if (!isAnswerHeading(readText(heading))) continue;
     if (++accepted > limits.headings_kept) return;
-    found.add(question, associatedAnswer(heading, scope), 'heading');
+    found.add(heading, associatedAnswer(heading, scope), 'heading');
   }
 }
 
@@ -268,7 +271,7 @@ export function directAnswer(scope: Scope) {
     if (!['h1', 'h2', 'h3', 'dt'].includes(heading.tagName) || heading === scope.region) continue;
     if (!owned(heading, scope)) continue;
     if (++accepted > limits.headings_kept) break;
-    if (!isAnswerHeading(textContent(heading))) continue;
+    if (!isAnswerHeading(readText(heading))) continue;
     const answer = associatedAnswer(heading, scope);
     if (answer) return answer.slice(0, limits.first_answer_chars);
   }

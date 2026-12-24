@@ -123,6 +123,21 @@ export const integrationPropertyMappingSchema = responseObject({
   status: z.enum(['active', 'disabled']),
   reporting_timezone: z.string().nullable().optional(),
   currency_code: z.string().nullable().optional(),
+  partial_catalog: z
+    .object({ products_read: z.number().int() })
+    .nullable()
+    .optional()
+    .describe('Set when the latest catalog sync stopped at the catalog limit.'),
+  latest_sync: z
+    .object({ id: uuid(), status: integrationSyncRunStatusSchema })
+    .nullable()
+    .optional()
+    .describe('The sync in progress, or else the last one. History imports are not included.'),
+  catalog_full: z
+    .object({ products_not_added: z.number().int() })
+    .nullable()
+    .optional()
+    .describe('Set when the last catalog sync could not add products to a full catalog.'),
   created_at: z.string(),
   updated_at: z.string(),
 });

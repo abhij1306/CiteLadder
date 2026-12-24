@@ -47,13 +47,15 @@ export class ReferralClassifications {
   private readonly sources = new Map<string, string | null>();
 
   constructor(rows: Iterable<ClassifiedRow>) {
-    for (const row of rows) {
-      const [source, medium = ''] = dimensionParts(row.dataset, row.dimension_key);
-      this.sources.set(
-        key(row.property_ref, row.date, source, medium),
-        row.is_ai_referral ? row.ai_source : null,
-      );
-    }
+    for (const row of rows) this.add(row);
+  }
+
+  add(row: ClassifiedRow) {
+    const [source, medium = ''] = dimensionParts(row.dataset, row.dimension_key);
+    this.sources.set(
+      key(row.property_ref, row.date, source, medium),
+      row.is_ai_referral ? row.ai_source : null,
+    );
   }
 
   classified(row: { propertyRef: string; day: string; source: string; medium: string }): boolean {
@@ -65,12 +67,11 @@ export class ReferralClassifications {
   }
 }
 
-export async function readReferralClassifications(
+export async function readAiReferralSources(
   db: Database,
   scope: PartitionScope,
-  dataset = SOURCE_MEDIUM,
 ): Promise<ReferralClassifications> {
-  const partitions = await selectedPartitions(db, { ...scope, datasets: [dataset] });
+  const partitions = await selectedPartitions(db, { ...scope, datasets: [SOURCE_MEDIUM] });
   const fetch = (
     partition: SelectedPartition,
     after: { id: string; dimension_key: string } | null,
@@ -100,13 +101,14 @@ export async function readReferralClassifications(
       ])
       .where('row.workspace_id', '=', scope.workspaceId)
       .where('row.project_id', '=', scope.projectId)
+      .where('classification.is_ai_referral', '=', true)
       .where(inPartition(partition, after, 'row'))
       .orderBy('row.dimension_key')
       .orderBy('row.id')
       .limit(BATCH_SIZE)
       .execute();
-  const rows: ClassifiedRow[] = [];
+  const sources = new ReferralClassifications([]);
   for await (const batch of partitionBatches(partitions, fetch, BATCH_SIZE))
-    rows.push(...batch.rows);
-  return new ReferralClassifications(rows);
+    for (const row of batch.rows) sources.add(row);
+  return sources;
 }

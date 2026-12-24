@@ -5,6 +5,8 @@ import {
 } from '@citeladder/contracts/visibility';
 
 import { readBody } from '../http/body.ts';
+import { interactiveDiscoverySlots } from '../http/interactive-slots.ts';
+import { leaseSignal } from '../queue/heartbeat.ts';
 import { randomUUID } from 'node:crypto';
 import { DiscoveryWorker } from '../workers/discovery-worker.ts';
 import { ApiError } from '../errors.ts';
@@ -79,11 +81,18 @@ export const brandDiscoveryRoutes = [
       const workspaceId = c.get('workspace').workspaceId;
       await discoveryRow(db, workspaceId, path.discovery_id);
       const worker = new DiscoveryWorker(db, { env: config.settings });
-      await worker.runOnce(
-        `interactive-discovery:${randomUUID()}`,
-        { workspaceId, discoveryId: path.discovery_id },
-        AbortSignal.timeout(worker.settings.interactive_timeout_seconds * 1000),
-      );
+      const slot = interactiveDiscoverySlots.tryAcquire({ workspaceId, userId: c.get('user').id });
+      if (slot)
+        await worker
+          .runOnce(
+            `interactive-discovery:${randomUUID()}`,
+            { workspaceId, discoveryId: path.discovery_id },
+            leaseSignal(
+              slot.signal,
+              AbortSignal.timeout(worker.settings.interactive_timeout_seconds * 1000),
+            ),
+          )
+          .finally(slot.release);
       return discoveryView(await discoveryRow(db, workspaceId, path.discovery_id));
     },
   }),

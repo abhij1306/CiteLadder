@@ -43,3 +43,17 @@ export const CHART_AXIS = {
 } as const;
 
 export const CHART_KEY_GLYPH = { width: 16, height: 10 } as const;
+
+export function chartPath(points: readonly (readonly [number, number] | null)[]): string {
+  let path = '';
+  let pen = false;
+  for (const point of points) {
+    if (!point) {
+      pen = false;
+      continue;
+    }
+    path += `${pen ? 'L' : 'M'}${point[0].toFixed(1)} ${point[1].toFixed(1)}`;
+    pen = true;
+  }
+  return path;
+}

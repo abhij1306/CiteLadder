@@ -8,6 +8,7 @@ import {
   imageCount,
   priceSpan,
   refuse,
+  refuseRows,
   rowItem,
   RowError,
   validValues,
@@ -130,19 +131,56 @@ function variantsOf(product: Product): CatalogVariant[] {
   }));
 }
 
-export function parseBigCommercePayload(content: string): CatalogItem[] {
-  let payload: z.infer<typeof payloadSchema>;
+function readPayload(content: string): z.infer<typeof payloadSchema> {
   try {
-    payload = payloadSchema.parse(JSON.parse(content));
+    return payloadSchema.parse(JSON.parse(content));
   } catch {
     return refuse('The store returned an unreadable catalog');
   }
+}
+
+export type StoreNames = Omit<z.infer<typeof payloadSchema>, 'products'>;
+
+export function bigCommerceNames(content: string): StoreNames {
+  const { store, categories, brands } = readPayload(content);
+  return { store, categories, brands };
+}
+
+const listedIds = (rows: string, field: RegExp) =>
+  new Set([...rows.matchAll(field)].flatMap(([, ids = '']) => ids.split(',').map(Number)));
+
+export function bigCommerceHead({ store, ...names }: StoreNames) {
+  const categories = new Map(names.categories.map((category) => [category.id, category]));
+  const brands = new Map(names.brands.map((brand) => [brand.id, brand]));
+  return (rows: string): string => {
+    const used = listedIds(rows, /"categories":\[([\d,]+)\]/gu);
+    for (const id of used) {
+      const parent = categories.get(id)?.parent_id;
+      if (parent) used.add(parent);
+    }
+    const head = JSON.stringify({
+      store,
+      categories: [...used].flatMap((id) => categories.get(id) ?? []),
+      brands: [...listedIds(rows, /"brand_id":(\d+)/gu)].flatMap((id) => brands.get(id) ?? []),
+    });
+    return `${head.slice(0, -1)},"products":[`;
+  };
+}
+
+export function parseBigCommercePayload({
+  content,
+  rowsBefore,
+}: Readonly<{ content: string; rowsBefore: number | undefined }>): CatalogItem[] {
+  const payload = readPayload(content);
   const { store } = payload;
   const brands = new Map(payload.brands.map((brand) => [brand.id, brand.name]));
   const path = categoryPath(payload.categories);
   const currency = /^[A-Za-z]{3}$/u.test(store.currency) ? store.currency.toUpperCase() : '';
-  return boundedRows(payload.products).map((raw, index) =>
-    rowItem(index + 1, () => {
+  const before = rowsBefore ?? 0;
+  if (before + payload.products.length > policy.commerce.import_max_rows) refuseRows();
+  const products = rowsBefore === undefined ? boundedRows(payload.products) : payload.products;
+  return products.map((raw, index) =>
+    rowItem(before + index + 1, () => {
       const parsed = productSchema.safeParse(raw);
       if (!parsed.success) throw new RowError('Not a BigCommerce product');
       const product = parsed.data;

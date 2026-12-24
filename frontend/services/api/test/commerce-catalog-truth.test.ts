@@ -7,6 +7,7 @@ import { enqueueCatalogProjection, projectCatalog } from '../src/commerce/projec
 import type { Database } from '../src/db/database.ts';
 import { record } from '../src/db/json.ts';
 import { commerceFixture } from './commerce-support.ts';
+import { SiteFixtures } from './site-health-fixtures.ts';
 import { testDatabase } from './support.ts';
 
 const db = testDatabase();
@@ -194,14 +195,13 @@ describe('catalog truth across locales and re-crawls', () => {
     );
   });
 
+  const fortifyAndRide = [
+    page('/en/fortify-short/57984W.html', 'Fortify 6" Short', shown('$45.00', '57984W')),
+    page('/en/ride-17-m/S20924.html', "Ride 17 - Men's - Black", shown('$140.00', 'S20924')),
+  ];
+
   it('keeps a page that answers 503 on a complete re-crawl and drops one that answers 404', async () => {
-    const s = await crawled(
-      [
-        page('/en/fortify-short/57984W.html', 'Fortify 6" Short', shown('$45.00', '57984W')),
-        page('/en/ride-17-m/S20924.html', "Ride 17 - Men's - Black", shown('$140.00', 'S20924')),
-      ],
-      { brand: 'Saucony', site: `${saucony}/en/home` },
-    );
+    const s = await crawled(fortifyAndRide, { brand: 'Saucony', site: `${saucony}/en/home` });
     await recrawled(s, [
       {
         ...page('/en/fortify-short/57984W.html', 'Fortify 6" Short', shown('', '57984W')),
@@ -218,6 +218,48 @@ describe('catalog truth across locales and re-crawls', () => {
         ["Ride 17 - Men's", '140.00', 'archived'],
       ],
     );
+  });
+
+  it('archives a product whose page a partial crawl finds removed, not one it is refused or never reads', async () => {
+    const s = await crawled(
+      [
+        ...fortifyAndRide,
+        page('/en/jazz-81/S70539.html', 'Jazz 81 - Navy', shown('$70.00', 'S70539')),
+      ],
+      { brand: 'Saucony', site: `${saucony}/en/home` },
+    );
+    const profile = await db
+      .selectFrom('site_health_profiles')
+      .select(['id', 'root_url'])
+      .where('workspace_id', '=', s.workspaceId)
+      .executeTakeFirstOrThrow();
+    const site = new SiteFixtures(db);
+    const tenant = { ...s, profileId: profile.id, root: profile.root_url };
+    const next = {
+      ...tenant,
+      crawlId: await site.sibling(tenant, {
+        created_at: new Date(Date.now() + 60_000),
+        inventory_complete: false,
+      }),
+    };
+    const urls = await db
+      .selectFrom('site_urls')
+      .select(['id', 'normalized_url'])
+      .where('workspace_id', '=', s.workspaceId)
+      .execute();
+    const idOf = (part: string) => urls.find((row) => row.normalized_url.includes(part))!.id;
+    await site.failedPage(next, idOf('fortify-short'), 404);
+    await site.failedPage(next, idOf('ride-17-m'), 403);
+    await enqueueCatalogProjection(db, s, next.crawlId);
+    const task = (await projectionTasks(s)).find(
+      (row) => record(row.payload).crawl_id === next.crawlId,
+    );
+    await execute(task!.id);
+    expect((await catalogRows(s)).map((row) => [row.name, row.lifecycle_state])).toEqual([
+      ['Fortify 6" Short', 'archived'],
+      ['Jazz 81', 'active'],
+      ["Ride 17 - Men's", 'active'],
+    ]);
   });
 
   it('never joins a product group across currencies when the site URL names no locale', async () => {
@@ -376,16 +418,14 @@ describe('catalog truth across locales and re-crawls', () => {
     expect(kept.image_url).toBe(images[kept.canonical_url]);
   });
 
-  const revisions = async (s: Seed) =>
-    (
-      await db
-        .selectFrom('commerce_catalog_revisions')
-        .select('revision_number')
-        .where('workspace_id', '=', s.workspaceId)
-        .where('project_id', '=', s.projectId)
-        .orderBy('revision_number')
-        .execute()
-    ).map((row) => row.revision_number);
+  const refreshes = (s: Seed) =>
+    db
+      .selectFrom('analytics_tasks')
+      .select('status')
+      .where('workspace_id', '=', s.workspaceId)
+      .where('project_id', '=', s.projectId)
+      .where('task_kind', '=', 'opportunity_refresh')
+      .execute();
   const named = async (s: Seed) => (await catalogRows(s)).map((row) => [row.name, row.price]);
   function crashingAfter(transactions: number): Database {
     let opened = 0;
@@ -404,7 +444,7 @@ describe('catalog truth across locales and re-crawls', () => {
   }
   const home = { brand: 'Saucony', site: `${saucony}/en/home` };
 
-  it('records no revision for a run stopped between page locks, and a rerun finishes it once', async () => {
+  it('reports no catalog change for a run stopped between page locks, and a rerun finishes it once', async () => {
     const pages = (suffix: string, cents: string) =>
       ['A1', 'B1', 'C1'].map((sku, index) =>
         page(
@@ -414,19 +454,23 @@ describe('catalog truth across locales and re-crawls', () => {
         ),
       );
     const s = await crawled(pages('', '0.00'), home);
-    const before = await revisions(s);
+    await db
+      .deleteFrom('analytics_tasks')
+      .where('workspace_id', '=', s.workspaceId)
+      .where('task_kind', '=', 'opportunity_refresh')
+      .execute();
     const taskId = await recrawlTask(s, pages(' Two', '1.00'));
     await expect(execute(taskId, crashingAfter(2))).rejects.toThrow('worker lost');
     const partial = await named(s);
     expect(partial.filter(([name]) => String(name).endsWith('Two'))).toHaveLength(2);
-    expect(await revisions(s)).toEqual(before);
+    expect(await refreshes(s)).toEqual([]);
     await execute(taskId);
     expect(await named(s)).toEqual([
       ['Model A1 Two', '11.00'],
       ['Model B1 Two', '21.00'],
       ['Model C1 Two', '31.00'],
     ]);
-    expect(await revisions(s)).toEqual([...before, before.at(-1)! + 1]);
+    expect(await refreshes(s)).toHaveLength(1);
     const observations = await db
       .selectFrom('commerce_product_observations')
       .select((eb) => eb.fn.countAll<string>().as('n'))

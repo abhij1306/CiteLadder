@@ -79,6 +79,70 @@ describe('reading a recorded Google SERP', () => {
     });
     expect(readRankSerp({ ...serp, status_code: 40103 }, roster)).toEqual({ kind: 'unreadable' });
   });
+
+  const hidden = 'https://google.com/goto?url=CAESabc';
+  const withItem = (item: Record<string, unknown>, aio: Serp['aio'] = 'absent') => {
+    const page = serpOf({ acmeAt: null, aio });
+    return {
+      ...page,
+      result: page.result.map((result) => ({
+        ...result,
+        items: [
+          ...result.items,
+          { type: 'organic', rank_group: 5, url: hidden, domain: 'google.com', ...item },
+        ],
+      })),
+    };
+  };
+
+  it('names a result behind a Google redirect only from its site address', () => {
+    expect(
+      readRankSerp(withItem({ breadcrumb: 'https://www.acme.example › trail' }), roster),
+    ).toMatchObject({ position: 5, url: 'https://www.acme.example' });
+    expect(readRankSerp(withItem({ domain: 'acme.example' }), roster)).toMatchObject({
+      position: 5,
+      url: 'https://acme.example',
+    });
+    expect(
+      readRankSerp(withItem({ breadcrumb: 'https://other.example › trail' }), roster),
+    ).toMatchObject({ position: null, url: null });
+    expect(readRankSerp(withItem({ breadcrumb: 'Acme', title: 'Acme' }), roster)).toEqual({
+      kind: 'unreadable',
+    });
+  });
+
+  it('drops a rival that may be the unnamed result instead of calling it unranked', () => {
+    const page = serpOf({ acmeAt: 3, aio: 'absent' });
+    const items = [{ type: 'organic', rank_group: 7, url: hidden, domain: 'google.com' }];
+    const read = readRankSerp(
+      {
+        ...page,
+        result: page.result.map((result) => ({
+          ...result,
+          items: [
+            ...result.items.filter((item) => !JSON.stringify(item).includes('rival.example')),
+            ...items,
+          ],
+        })),
+      },
+      roster,
+    );
+    expect(read).toMatchObject({ kind: 'read', position: 3, competitors: [] });
+  });
+
+  it('never says the AI Overview left you out while its sources are hidden', () => {
+    const page = serpOf({ acmeAt: 3, aio: 'not_cited' });
+    const text = JSON.stringify(page)
+      .replaceAll('https://runner.example/trail', hidden)
+      .replaceAll(
+        '"domain":"runner.example"',
+        '"domain":"google.com","breadcrumb":"https://runner.example"',
+      );
+    expect(readRankSerp(JSON.parse(text), roster)).toMatchObject({
+      position: 3,
+      aio: { kind: 'unresolved' },
+    });
+  });
 });
 
 async function tenant() {
@@ -242,6 +306,7 @@ describe('rank tracking', () => {
       in_top: 1,
       aio_shown: 1,
       aio_cited: 1,
+      aio_unresolved: 0,
       average_position: 3,
     });
     expect(view.trend).toEqual([
@@ -363,7 +428,37 @@ describe('rank tracking', () => {
     await expect(runRankCheck(db, other.scope, runtime)).rejects.toMatchObject({
       code: 'rank_keywords_required',
     });
+    const refreshes = () =>
+      db
+        .selectFrom('analytics_tasks')
+        .select('status')
+        .where('project_id', '=', own.projectId)
+        .where('task_kind', '=', 'opportunity_refresh')
+        .execute();
+    await db
+      .deleteFrom('analytics_tasks')
+      .where('project_id', '=', own.projectId)
+      .where('task_kind', '=', 'opportunity_refresh')
+      .execute();
+    const resume = () =>
+      addKeywords(db, own.scope, {
+        keywords: ['Trail shoes'],
+        market_id: null,
+        device: 'desktop',
+        userId: null,
+      });
     await stopKeyword(db, own.scope, first!.id);
+    await resume();
+    await stopKeyword(db, own.scope, first!.id);
+    expect(await refreshes()).toEqual([{ status: 'queued' }]);
+    await db
+      .updateTable('analytics_tasks')
+      .set({ status: 'succeeded' })
+      .where('project_id', '=', own.projectId)
+      .where('task_kind', '=', 'opportunity_refresh')
+      .execute();
+    await stopKeyword(db, own.scope, first!.id);
+    expect(await refreshes()).toEqual([{ status: 'succeeded' }]);
     expect((await rankTracking(db, own.scope)).keywords.map((row) => row.keyword)).toEqual([
       'hiking boots',
     ]);

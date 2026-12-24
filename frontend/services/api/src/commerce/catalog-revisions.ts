@@ -1,151 +1,101 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { sql } from 'kysely';
 import { z } from 'zod';
 
 import type { Database } from '../db/database.ts';
-import { subjectXactLock } from '../db/advisory-lock.ts';
 import { enqueueDerivedOpportunityRefresh } from '../opportunities/enqueue.ts';
+import { withFrozenProducts } from './frozen-products.ts';
 import type { CommerceScope } from './reads.ts';
-import { competitorSchema, productSchema } from './shelf-parsing.ts';
-import { pageUrls } from './projection-facts.ts';
+import {
+  frozenTargetSchema,
+  revisionIdentitySchema,
+  type FrozenProduct,
+  type FrozenShelfTarget,
+} from './shelf-parsing.ts';
+import { indexShelf } from './shelf-index.ts';
 
-const targetKindSchema = z.enum(['product', 'category']);
-export type ShelfTargetRef = { target_kind: z.infer<typeof targetKindSchema>; target_id: string };
+export type ShelfTargetRef = { target_kind: 'product' | 'category'; target_id: string };
 
-const revisionIdentitySchema = z.object({
-  products: z.array(productSchema.extend({ category_ids: z.array(z.uuid()) })),
-  approved_competitors: z.array(
-    competitorSchema.extend({
-      target_kind: targetKindSchema.nullable(),
-      target_id: z.uuid().nullable(),
-    }),
-  ),
-});
-type RevisionIdentity = z.infer<typeof revisionIdentitySchema>;
+type CatalogChange = { kind: 'import' | 'projection' | 'competitor_decision' | 'edit'; id: string };
 
-export type RevisionSource =
-  | { kind: 'import'; id: string }
-  | { kind: 'projection'; id: string }
-  | { kind: 'competitor_decision'; id: string }
-  | { kind: 'edit'; id: string }
-  | { kind: 'audit'; id: null };
-
-export type CatalogRevision = { id: string; revision_number: number };
-
-async function catalogIdentity(db: Database, scope: CommerceScope): Promise<RevisionIdentity> {
-  const products = await db
-    .selectFrom('commerce_products')
-    .select([
-      'id',
-      'canonical_url',
-      'name',
-      'brand',
-      'gtin',
-      'sku',
-      'mpn',
-      'attributes',
-      'variants',
-    ])
-    .where('workspace_id', '=', scope.workspaceId)
-    .where('project_id', '=', scope.projectId)
-    .where('lifecycle_state', '=', 'active')
-    .orderBy('id')
-    .execute();
-  const memberships = await db
-    .selectFrom('commerce_product_categories')
-    .select(['product_id', 'category_id'])
-    .where('workspace_id', '=', scope.workspaceId)
-    .where('project_id', '=', scope.projectId)
-    .orderBy('product_id')
-    .orderBy('category_id')
-    .execute();
-  const categories = new Map<string, string[]>();
-  for (const row of memberships)
-    categories.set(row.product_id, [...(categories.get(row.product_id) ?? []), row.category_id]);
-  const competitors = await db
-    .selectFrom('commerce_competitor_candidates')
-    .select(['id', 'canonical_url', 'product_name', 'brand_name', 'target_kind', 'target_id'])
-    .where('workspace_id', '=', scope.workspaceId)
-    .where('project_id', '=', scope.projectId)
-    .where('state', '=', 'approved')
-    .orderBy('id')
-    .execute();
-  return revisionIdentitySchema.parse({
-    products: products.map(({ variants, ...row }) => ({
-      ...row,
-      page_urls: pageUrls(variants),
-      category_ids: categories.get(row.id) ?? [],
-    })),
-    approved_competitors: competitors,
+export async function catalogChanged(
+  db: Database,
+  scope: CommerceScope,
+  change: CatalogChange,
+): Promise<void> {
+  await enqueueDerivedOpportunityRefresh(db, {
+    ...scope,
+    triggerKind: `commerce_catalog_${change.kind}`,
+    triggerId: change.id,
   });
 }
 
-/**
- * The project's current revision, recording a new one first when the
- * matching identity changed; null when the project does not qualify. A new
- * revision queues its backfill in the caller's transaction, so the work is
- * visible exactly when the revision is.
- */
-export async function recordCatalogRevision(
-  db: Database,
-  scope: CommerceScope,
-  source: RevisionSource,
-): Promise<CatalogRevision | null> {
-  // A catalog write moves catalog-field findings even when the matching
-  // identity is unchanged (a description or price edit), so it asks for a
-  // refresh; an audit admission's own completion already announces one.
-  if (source.kind !== 'audit')
-    await enqueueDerivedOpportunityRefresh(db, {
-      ...scope,
-      triggerKind: `commerce_catalog_${source.kind}`,
-      triggerId: source.id ?? scope.projectId,
-    });
-  await subjectXactLock(db, `commerce_catalog_revision:${scope.workspaceId}:${scope.projectId}`);
-  const identity = await catalogIdentity(db, scope);
-  if (!identity.products.length && !identity.approved_competitors.length) return null;
-  const hash = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
-  const latest = await db
-    .selectFrom('commerce_catalog_revisions')
-    .select(['id', 'revision_number', 'identity_hash'])
-    .where('workspace_id', '=', scope.workspaceId)
-    .where('project_id', '=', scope.projectId)
-    .orderBy('revision_number', 'desc')
-    .limit(1)
-    .executeTakeFirst();
-  if (latest?.identity_hash === hash)
-    return { id: latest.id, revision_number: latest.revision_number };
-  const revision = {
-    id: randomUUID(),
-    revision_number: (latest?.revision_number ?? 0) + 1,
-  };
-  await db
-    .insertInto('commerce_catalog_revisions')
-    .values({
-      ...revision,
-      workspace_id: scope.workspaceId,
-      project_id: scope.projectId,
-      identity_snapshot: JSON.stringify(identity),
-      identity_hash: hash,
-      source_kind: source.kind,
-      source_id: source.id,
-      created_at: new Date(),
-    })
-    .execute();
-  return revision;
+type Shelf = { products: FrozenProduct[] };
+class SharedShelves<Loaded extends Shelf> {
+  private readonly loading = new Map<string, Promise<Loaded | null>>();
+  private readonly loaded = new Map<string, WeakRef<Loaded>>();
+
+  async get(key: string, read: () => Promise<Loaded | null>): Promise<Loaded | null> {
+    const held = this.loaded.get(key)?.deref();
+    if (held && !this.loading.has(key)) return held;
+    const pending =
+      this.loading.get(key) ?? this.share(key, read).finally(() => this.loading.delete(key));
+    this.loading.set(key, pending);
+    return pending;
+  }
+
+  private async share(key: string, read: () => Promise<Loaded | null>): Promise<Loaded | null> {
+    const shelf = await read();
+    if (!shelf) return null;
+    for (const [stale, held] of this.loaded) if (!held.deref()) this.loaded.delete(stale);
+    this.loaded.set(key, new WeakRef(shelf));
+    await indexShelf(shelf.products);
+    return shelf;
+  }
 }
 
-export async function loadRevision(db: Database, scope: CommerceScope, id: string) {
+const revisions = new SharedShelves<z.infer<typeof revisionIdentitySchema>>();
+const targets = new SharedShelves<FrozenShelfTarget>();
+
+export const matchingCatalog = (db: Database, scope: CommerceScope, id: string) =>
+  revisions.get(`${scope.workspaceId}:${scope.projectId}:${id}`, () => readRevision(db, scope, id));
+
+export const frozenTarget = (
+  db: Database,
+  audit: { workspaceId: string; auditId: string },
+  target: ShelfTargetRef,
+) =>
+  targets.get(
+    [audit.workspaceId, audit.auditId, target.target_kind, target.target_id].join(':'),
+    () => readTarget(db, audit, target),
+  );
+
+async function readTarget(
+  db: Database,
+  { workspaceId, auditId }: { workspaceId: string; auditId: string },
+  target: ShelfTargetRef,
+) {
+  const { rows } = await sql<{ project_id: string; target: unknown }>`
+    SELECT a.project_id, frozen.target FROM audits a, jsonb_path_query(
+      a.configuration, '$.commerce_measurement.targets[*] ? (@.kind == $kind && @.id == $id)',
+      ${JSON.stringify({ kind: target.target_kind, id: target.target_id })}::jsonb
+    ) WITH ORDINALITY AS frozen(target, position)
+    WHERE a.workspace_id = ${workspaceId} AND a.id = ${auditId}
+    ORDER BY frozen.position LIMIT 1`.execute(db);
+  const [frozen] = rows;
+  if (!frozen) return null;
+  const scope = { workspaceId, projectId: frozen.project_id };
+  const parsed = frozenTargetSchema.safeParse(await withFrozenProducts(db, scope, frozen.target));
+  return parsed.success ? parsed.data : null;
+}
+
+async function readRevision(db: Database, scope: CommerceScope, id: string) {
   const row = await db
     .selectFrom('commerce_catalog_revisions')
-    .select(['id', 'revision_number', 'identity_snapshot'])
+    .select('identity_snapshot')
     .where('workspace_id', '=', scope.workspaceId)
     .where('project_id', '=', scope.projectId)
     .where('id', '=', id)
     .executeTakeFirst();
-  return row
-    ? {
-        id: row.id,
-        revision_number: row.revision_number,
-        identity: revisionIdentitySchema.parse(row.identity_snapshot),
-      }
-    : null;
+  if (!row) return null;
+  return revisionIdentitySchema.parse(await withFrozenProducts(db, scope, row.identity_snapshot));
 }

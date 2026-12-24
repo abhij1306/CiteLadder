@@ -7,6 +7,7 @@ import { integrationPolicy } from '../integrations/config.ts';
 import { selectedPartitions } from '../integrations/partitions.ts';
 import type { normalizedRows } from '../integrations/normalize.ts';
 import type { extractMetadata } from '../integrations/partitions.ts';
+import { compareText } from '../text-order.ts';
 
 const METRIC_INSERT_BATCH = 2_000;
 
@@ -28,7 +29,10 @@ export async function insertMetricRows(
     rows: ReturnType<typeof normalizedRows>['rows'];
   }>,
 ): Promise<void> {
-  const { run, rows } = input;
+  const { run } = input;
+  const rows = input.rows.toSorted(
+    (a, b) => compareText(a.date, b.date) || compareText(a.dimension_key, b.dimension_key),
+  );
   const createdAt = new Date();
   for (let index = 0; index < rows.length; index += METRIC_INSERT_BATCH) {
     await trx // NOSONAR

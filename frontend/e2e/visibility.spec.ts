@@ -508,6 +508,72 @@ test('mobile viewport keeps the visibility tabs and one active panel usable', as
   await expect(page.locator('[data-filter-bar]').first()).toContainText('Gemini API');
 });
 
+test('at 390px the Insights filters keep their height from the first paint to the loaded run', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setup(page);
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route('**/api/v1/audits**', async (route) => {
+    await answered;
+    await route.fallback();
+  });
+  await page.goto(fixtureProjectPath('/insights'));
+  const bar = page.locator('main [data-filter-bar]');
+  await expect(bar).toContainText('Latest run');
+  const before = await bar.boundingBox();
+  answer();
+  await expect(bar).toContainText(/Latest run · .*2026/);
+  expect(await bar.boundingBox()).toEqual(before);
+});
+
+test('on a phone the keyboard brings a half-shown Clear fully into sight', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setup(page);
+  await page.goto(fixtureProjectPath('/insights'));
+  const row = page.locator('main [data-filter-chips]');
+  await row.getByRole('button', { name: /^Measurement:/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Last 90 days' }).click();
+  await expect(row).toContainText('Per run');
+  const clear = row.getByRole('button', { name: 'Clear' });
+  const box = await clear.boundingBox();
+  if (!box) throw new Error('a set filter shows Clear');
+  await page.setViewportSize({ width: Math.round(box.x) + 30, height: 844 });
+  await expect(clear).not.toBeInViewport({ ratio: 0.98 });
+  await row.getByRole('button').nth(-2).focus();
+  await page.keyboard.press('Tab');
+  await expect(clear).toBeFocused();
+  await expect(clear).toBeInViewport({ ratio: 0.98 });
+});
+
+test('at 390px the page tabs and filters scroll under the header', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setup(page);
+  await page.goto(fixtureProjectPath('/insights'));
+  await expect(page.locator('main [data-filter-bar]')).toContainText('Latest run');
+  const menu = await page.getByRole('button', { name: 'Open navigation' }).boundingBox();
+  if (!menu) throw new Error('the header draws its menu button');
+  await page.getByRole('main').evaluate((main) => main.scrollTo(0, 60));
+  await expect
+    .poll(async () => (await page.locator('main [data-filter-bar]').boundingBox())?.y)
+    .toBeLessThan(20);
+  await page.mouse.click(menu.x + menu.width / 2, menu.y + menu.height / 2);
+  await expect(page.getByRole('dialog', { name: 'Navigation' })).toBeVisible();
+});
+
+test('at 390px the Agent composer keeps its model row before the models load', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setup(page);
+  await page.goto(fixtureProjectPath('/agent'));
+  const attach = await page.getByRole('button', { name: 'Attach files' }).boundingBox();
+  const model = await page.getByRole('button', { name: /^Model:/ }).boundingBox();
+  if (!attach || !model) throw new Error('the composer draws its attach and model buttons');
+  expect(model.y).toBeGreaterThanOrEqual(attach.y + attach.height);
+});
+
 for (const width of [1280, 375]) {
   test(`older run and engine preserve context through evidence at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

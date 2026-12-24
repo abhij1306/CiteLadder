@@ -7,10 +7,12 @@ import { createApp } from '../src/app.ts';
 import { policy } from '../src/config.ts';
 import { IntegrationClient } from '../src/integrations/client.ts';
 import { freshAccessToken } from '../src/integrations/tokens.ts';
+import * as historyBackfill from '../src/integrations/history-backfill.ts';
 import * as integrationSync from '../src/integrations/sync.ts';
 import { seedProject } from './referral-fixtures.ts';
 import { TEST_SESSION_COOKIE, sessionToken, testConfig, testDatabase } from './support.ts';
 import { Fixtures } from './support.ts';
+import { markProjectDeleted } from '../src/projects/service.ts';
 
 const config = testConfig();
 const db = testDatabase(config);
@@ -230,6 +232,25 @@ describe('integration connection routes', () => {
       expect(landed.pathname).toBe('/settings');
       expect(landed.host).not.toBe('evil.test');
     }
+  });
+
+  it('starts consent from the app but not from another site', async () => {
+    const token = await sessionToken({ sub: ownerId, ver: 0 });
+    const start = async (site: string) => {
+      const response = await app.request(
+        `/api/v1/integrations/workspaces/${workspaceId}/oauth/gsc/start`,
+        {
+          headers: {
+            cookie: `${TEST_SESSION_COOKIE}=${token}`,
+            'sec-fetch-site': site,
+          },
+        },
+      );
+      return new URL(response.headers.get('location')!).searchParams.get('error');
+    };
+    expect(await start('same-origin')).toBe('oauth_not_configured');
+    expect(await start('none')).toBe('oauth_not_configured');
+    expect(await start('cross-site')).toBe('oauth_state_invalid');
   });
 
   it('disconnects a grant without deleting its imported evidence', async () => {
@@ -486,6 +507,49 @@ describe('integration connection routes', () => {
     await db.deleteFrom('integration_property_mappings').where('id', '=', replacedId).execute();
   });
 
+  it('gives a new project the property a deleted project still held', async () => {
+    const deletedId = await seedProject(db, workspaceId);
+    const heldId = randomUUID();
+    const property_ref = 'https://example.test/held';
+    await db
+      .insertInto('integration_property_mappings')
+      .values({
+        id: heldId,
+        workspace_id: workspaceId,
+        connection_id: connectionId,
+        provider: 'gsc',
+        property_ref,
+        project_id: deletedId,
+        status: 'active',
+        created_at: new Date(),
+        updated_at: new Date(),
+      })
+      .execute();
+    const save = async () =>
+      app.request(`/api/v1/integrations/${connectionId}/mappings`, {
+        method: 'POST',
+        headers: {
+          cookie: `${TEST_SESSION_COOKIE}=${await sessionToken({ sub: ownerId, ver: 0 })}`,
+          'x-workspace-id': workspaceId,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ provider: 'gsc', property_ref, project_id: projectId }),
+      });
+    expect((await save()).status).toBe(409);
+    await markProjectDeleted(db, { workspaceId, projectId: deletedId }, new Date());
+    const saved = await save();
+    expect(saved.status).toBe(201);
+    const held = await db
+      .selectFrom('integration_property_mappings')
+      .select('status')
+      .where('id', '=', heldId)
+      .executeTakeFirstOrThrow();
+    expect(held.status).toBe('disabled');
+    const { id } = (await saved.json()) as { id: string };
+    await db.deleteFrom('integration_sync_runs').where('mapping_id', '=', id).execute();
+    await db.deleteFrom('integration_property_mappings').where('id', 'in', [id, heldId]).execute();
+  });
+
   it('reports a saved mapping whose history enqueue failed and allows retry without duplication', async () => {
     const token = await sessionToken({ sub: ownerId, ver: 0 });
     const save = () =>
@@ -503,7 +567,7 @@ describe('integration connection routes', () => {
         }),
       });
     const enqueue = vi
-      .spyOn(integrationSync, 'enqueueHistoryBackfill')
+      .spyOn(historyBackfill, 'enqueueHistoryBackfill')
       .mockRejectedValueOnce(new Error('recorded enqueue failure'));
     let failed;
     try {

@@ -1,3 +1,4 @@
+import { spreadsheetText } from '@citeladder/contracts/spreadsheet-text';
 import { ApiError } from '../errors.ts';
 import { getLogger } from '../logging.ts';
 
@@ -33,24 +34,24 @@ function cellText(value: unknown): string {
   return typeof value === 'object' ? JSON.stringify(value) : String(value as string | number);
 }
 
-function cell(value: unknown): string {
-  const text = cellText(value);
-  return /^[\t\r\n]/u.test(text) || /^[ \t\r\n\v\f]*[=+@-]/u.test(text) ? `'${text}` : text;
-}
+const cell = (value: unknown): string => spreadsheetText(cellText(value));
 
-function csvLine(columns: readonly string[], item: Record<string, unknown>): string {
+export function csvLine(columns: readonly string[], item: Record<string, unknown>): string {
   const quote = (text: string) =>
     /[",\r\n]/u.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
   return columns.map((c) => quote(cell(item[c]))).join(',') + '\r\n';
 }
 
+const csvLines = (columns: readonly string[], items: readonly Record<string, unknown>[]) =>
+  items.map((item) => csvLine(columns, item)).join('');
+
 export function tableCsv(columns: readonly string[], items: Record<string, unknown>[]): string {
-  return columns.join(',') + '\r\n' + items.map((item) => csvLine(columns, item)).join('');
+  return columns.join(',') + '\r\n' + csvLines(columns, items);
 }
 
 type Batches = AsyncIterable<Record<string, unknown>[]> | Iterable<Record<string, unknown>[]>;
 
-function csvStream(
+export function csvStream(
   filename: string,
   columns: readonly string[],
   batches: Batches,
@@ -68,8 +69,7 @@ function csvStream(
       try {
         const next = await iterator.next();
         if (next.done) controller.close();
-        else
-          controller.enqueue(encoder.encode(next.value.map((i) => csvLine(columns, i)).join('')));
+        else controller.enqueue(encoder.encode(csvLines(columns, next.value)));
       } catch (error) {
         logger.exception('table_export_failed', error, { filename });
         controller.error(error);
@@ -81,14 +81,36 @@ function csvStream(
   });
 }
 
-export function csvDownload(filename: string, columns: readonly string[], batches: Batches) {
-  return new Response(csvStream(filename, columns, batches), {
+function csvResponse(filename: string, body: ReadableStream<Uint8Array>) {
+  return new Response(body, {
     headers: {
       'content-type': 'text/csv; charset=utf-8',
       'content-disposition': `attachment; filename="${filename}"`,
       'cache-control': 'no-store',
     },
   });
+}
+
+export function csvDownload(filename: string, columns: readonly string[], batches: Batches) {
+  return csvResponse(filename, csvStream(filename, columns, batches));
+}
+
+export async function csvSnapshotDownload<T>(
+  filename: string,
+  columns: Readonly<Record<string, (row: T) => unknown>>,
+  readAll: (each: (rows: readonly T[]) => void) => Promise<void>,
+) {
+  const entries = Object.entries(columns);
+  const names = entries.map(([name]) => name);
+  const encoder = new TextEncoder();
+  const chunks = [encoder.encode(tableCsv(names, []))];
+  await readAll((rows) => {
+    const cells = rows.map((row) =>
+      Object.fromEntries(entries.map(([name, valueOf]) => [name, valueOf(row)])),
+    );
+    chunks.push(encoder.encode(csvLines(names, cells)));
+  });
+  return csvResponse(filename, ReadableStream.from(chunks));
 }
 
 export function tableMarkdown(

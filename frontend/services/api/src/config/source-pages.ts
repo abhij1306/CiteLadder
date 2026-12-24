@@ -45,6 +45,9 @@ export const sourcePages = {
   schema_max_depth: 12,
   min_alias_chars: 3,
   redirect_hosts: ['vertexaisearch.cloud.google.com', 'grounding-api-redirect'],
+  google_host: String.raw`^([a-z0-9-]+\.)*google(\.[a-z]{2,3}){1,2}$`,
+  google_redirect: String.raw`^((https?:)?//([a-z0-9-]+\.)*google(\.[a-z]{2,3}){1,2}(:\d+)?|([a-z0-9-]+\.)*google(\.[a-z]{2,3}){1,2})?/goto/?\?`,
+  max_unresolved_link_share: 0.1,
   search_result_pages: [
     [String.raw`^(www\.)?google(\.[a-z]{2,3}){1,2}$`, '^/search/?$', 'q'],
     [String.raw`^(www\.|cn\.)?bing\.com$`, '^/search/?$', 'q'],

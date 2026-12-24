@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import { failedAs, taskOutcome } from '../src/site-health/task-outcome.ts';
@@ -22,33 +21,7 @@ async function failed(seed: SiteSeed, errorCode: string, status: number | null) 
     .where('id', '=', id)
     .execute();
   if (status !== null)
-    await db
-      .insertInto('site_fetch_attempts')
-      .values({
-        id: randomUUID(),
-        task_id: id,
-        crawl_id: seed.crawlId,
-        workspace_id: seed.workspaceId,
-        attempt_number: 1,
-        request_ordinal: 0,
-        method: 'GET',
-        target_host: 'example.test',
-        outcome: 'error',
-        error_code: errorCode,
-        status_code: status,
-        latency_ms: 10,
-        wire_bytes: null,
-        decoded_bytes: null,
-        acquisition_transport: 'recorded',
-        acquisition_rung: null,
-        acquisition_trigger: 'fixture',
-        impersonation_profile: '',
-        acquisition_options: null,
-        acquisition_policy_version: 'fixture',
-        artifact_id: null,
-        created_at: new Date(),
-      })
-      .execute();
+    await fixtures.attempt(seed, id, { error_code: errorCode, status_code: status });
   return id;
 }
 

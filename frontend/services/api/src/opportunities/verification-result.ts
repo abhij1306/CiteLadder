@@ -107,8 +107,14 @@ async function visibilityLeg(
 function referralSnapshot(ctx: Context, after: boolean) {
   return ctx.scope
     .selectFrom(ctx.db, 'ai_referrals_snapshots')
-    .selectAll()
     .select([
+      'id',
+      'granularity',
+      'analyzer_version',
+      'formula_version',
+      sql<unknown>`jsonb_build_object('totals', metrics -> 'totals', 'ai_referrals', metrics -> 'ai_referrals')`.as(
+        'metrics',
+      ),
       utcText(sql.ref('window_start')).as('start_text'),
       utcText(sql.ref('window_end')).as('end_text'),
     ])

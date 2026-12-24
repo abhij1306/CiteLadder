@@ -8,7 +8,8 @@ import type { z } from 'zod';
 
 import { AGENT_CHAT_PAGE_SIZE } from '@/lib/config/agent';
 
-import { apiClient, type ApiRequestOptions } from './client';
+import { type ApiRequestOptions } from './client';
+import { expecting } from './request';
 import { FIRST_CURSOR } from './query-client';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
@@ -39,7 +40,6 @@ import {
   type AgentOutputEditRequest,
   type AgentOutputTargetRequest,
 } from '@citeladder/contracts/agent';
-import { strictValidate } from '@citeladder/contracts/validation';
 import { definedQuery, withQuery } from './shared';
 import { startLiveTurn } from '@/lib/agent/live-turns';
 import { afterMutation, afterMutationError, afterSettled } from './mutation-callbacks';
@@ -78,10 +78,10 @@ async function admitTurn(
   { path, input, idempotencyKey }: { path: string; input: unknown; idempotencyKey: string },
   options?: ApiRequestOptions,
 ) {
-  const accepted = strictValidate(
-    agentTurnAcceptedSchema,
-    await apiClient.post(path, input, withKey(idempotencyKey, options)),
-    'agent.turn',
+  const accepted = await expecting(agentTurnAcceptedSchema, 'agent.turn').post(
+    path,
+    input,
+    withKey(idempotencyKey, options),
   );
   startLiveTurn(accepted.chat_id, accepted.run.id, options?.workspaceId ?? null);
   return accepted;
@@ -89,23 +89,15 @@ async function admitTurn(
 
 const agentApi = {
   skills: async (options?: ApiRequestOptions) =>
-    strictValidate(
-      agentSkillCatalogSchema,
-      await apiClient.get('/agent/skills', options),
-      'agent.skills',
-    ),
+    expecting(agentSkillCatalogSchema, 'agent.skills').get('/agent/skills', options),
   listChats: async (
     projectId: string,
     params: { q?: string; action_id?: string; cursor?: string; limit?: number },
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      agentChatsPageSchema,
-      await apiClient.get(
-        withQuery(`/projects/${projectId}/agent/chats`, definedQuery(params)),
-        options,
-      ),
-      'agent.listChats',
+    expecting(agentChatsPageSchema, 'agent.listChats').get(
+      withQuery(`/projects/${projectId}/agent/chats`, definedQuery(params)),
+      options,
     ),
   createChat: async (
     {
@@ -115,25 +107,17 @@ const agentApi = {
     }: { projectId: string; input: AgentChatCreateRequest; idempotencyKey: string },
     options?: ApiRequestOptions,
   ) => {
-    const accepted = strictValidate(
-      agentChatCreatedSchema,
-      await apiClient.post(
-        `/projects/${projectId}/agent/chats`,
-        input,
-        withKey(idempotencyKey, options),
-      ),
-      'agent.createChat',
+    const accepted = await expecting(agentChatCreatedSchema, 'agent.createChat').post(
+      `/projects/${projectId}/agent/chats`,
+      input,
+      withKey(idempotencyKey, options),
     );
     if (accepted.run)
       startLiveTurn(accepted.chat_id, accepted.run.id, options?.workspaceId ?? null);
     return accepted;
   },
   getChat: async (chatId: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      agentChatDetailSchema,
-      await apiClient.get(`/agent/chats/${chatId}`, options),
-      'agent.getChat',
-    ),
+    expecting(agentChatDetailSchema, 'agent.getChat').get(`/agent/chats/${chatId}`, options),
   sendMessage: async (
     {
       chatId,
@@ -143,59 +127,49 @@ const agentApi = {
     options?: ApiRequestOptions,
   ) => admitTurn({ path: `/agent/chats/${chatId}/messages`, input, idempotencyKey }, options),
   runPageFetch: async (chatId: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      agentPageFetchSchema,
-      await apiClient.post(`/agent/chats/${chatId}/page-fetch/run`, {}, options),
-      'agent.runPageFetch',
+    expecting(agentPageFetchSchema, 'agent.runPageFetch').post(
+      `/agent/chats/${chatId}/page-fetch/run`,
+      {},
+      options,
     ),
   cancelRun: async (chatId: string, runId: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      agentRunSchema,
-      await apiClient.post(`/agent/chats/${chatId}/runs/${runId}/cancel`, {}, options),
-      'agent.cancelRun',
+    expecting(agentRunSchema, 'agent.cancelRun').post(
+      `/agent/chats/${chatId}/runs/${runId}/cancel`,
+      {},
+      options,
     ),
   revisions: async (chatId: string, outputId: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      agentRevisionsPageSchema,
-      await apiClient.get(`/agent/chats/${chatId}/outputs/${outputId}/revisions`, options),
-      'agent.revisions',
+    expecting(agentRevisionsPageSchema, 'agent.revisions').get(
+      `/agent/chats/${chatId}/outputs/${outputId}/revisions`,
+      options,
     ),
   editOutput: async (
     document: { chatId: string; outputId: string },
     input: AgentOutputEditRequest,
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      agentRevisionSchema,
-      await apiClient.post(
-        `/agent/chats/${document.chatId}/outputs/${document.outputId}/revisions`,
-        input,
-        options,
-      ),
-      'agent.editOutput',
+    expecting(agentRevisionSchema, 'agent.editOutput').post(
+      `/agent/chats/${document.chatId}/outputs/${document.outputId}/revisions`,
+      input,
+      options,
     ),
   restoreRevision: async (
     document: { chatId: string; outputId: string },
     revisionId: string,
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      agentRevisionSchema,
-      await apiClient.post(
-        `/agent/chats/${document.chatId}/outputs/${document.outputId}/revisions/${revisionId}/restore`,
-        {},
-        options,
-      ),
-      'agent.restoreRevision',
+    expecting(agentRevisionSchema, 'agent.restoreRevision').post(
+      `/agent/chats/${document.chatId}/outputs/${document.outputId}/revisions/${revisionId}/restore`,
+      {},
+      options,
     ),
   suggestions: async (
     document: { chatId: string; outputId: string },
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      agentSuggestionsPageSchema,
-      await apiClient.get(`${outputPath(document)}/suggestions`, options),
-      'agent.suggestions',
+    expecting(agentSuggestionsPageSchema, 'agent.suggestions').get(
+      `${outputPath(document)}/suggestions`,
+      options,
     ),
   changeSuggestion: async (
     {
@@ -205,63 +179,47 @@ const agentApi = {
     }: { target: SuggestionRef; change: SuggestionChange; baseRevisionId: string },
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      agentSuggestionResultSchema,
-      await apiClient.post(
-        `${outputPath(target)}/suggestions/${target.suggestionId}/${change}`,
-        { base_revision_id: baseRevisionId },
-        options,
-      ),
-      'agent.changeSuggestion',
+    expecting(agentSuggestionResultSchema, 'agent.changeSuggestion').post(
+      `${outputPath(target)}/suggestions/${target.suggestionId}/${change}`,
+      { base_revision_id: baseRevisionId },
+      options,
     ),
   applyAllSuggestions: async (
     document: { chatId: string; outputId: string },
     baseRevisionId: string,
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      agentSuggestionsAppliedSchema,
-      await apiClient.post(
-        `${outputPath(document)}/suggestions/apply-all`,
-        { base_revision_id: baseRevisionId },
-        options,
-      ),
-      'agent.applyAllSuggestions',
+    expecting(agentSuggestionsAppliedSchema, 'agent.applyAllSuggestions').post(
+      `${outputPath(document)}/suggestions/apply-all`,
+      { base_revision_id: baseRevisionId },
+      options,
     ),
   dismissAllSuggestions: async (
     document: { chatId: string; outputId: string },
     baseRevisionId: string,
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      agentSuggestionsDismissedSchema,
-      await apiClient.post(
-        `${outputPath(document)}/suggestions/dismiss-all`,
-        { base_revision_id: baseRevisionId },
-        options,
-      ),
-      'agent.dismissAllSuggestions',
+    expecting(agentSuggestionsDismissedSchema, 'agent.dismissAllSuggestions').post(
+      `${outputPath(document)}/suggestions/dismiss-all`,
+      { base_revision_id: baseRevisionId },
+      options,
     ),
   chooseOutputTarget: async (
     document: { chatId: string; outputId: string },
     input: AgentOutputTargetRequest,
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      agentChatDetailSchema,
-      await apiClient.post(`${outputPath(document)}/target`, input, options),
-      'agent.chooseOutputTarget',
+    expecting(agentChatDetailSchema, 'agent.chooseOutputTarget').post(
+      `${outputPath(document)}/target`,
+      input,
+      options,
     ),
   decideProposal: async (ref: ProposalChoice, options?: ApiRequestOptions) => {
     const body: AgentProposalDecisionRequest = { always_allow: ref.alwaysAllow ?? false };
-    const detail = strictValidate(
-      agentChatDetailSchema,
-      await apiClient.post(
-        `/agent/chats/${ref.chatId}/messages/${ref.messageId}/proposals/${ref.index}/${ref.decision}`,
-        body,
-        options,
-      ),
-      'agent.decideProposal',
+    const detail = await expecting(agentChatDetailSchema, 'agent.decideProposal').post(
+      `/agent/chats/${ref.chatId}/messages/${ref.messageId}/proposals/${ref.index}/${ref.decision}`,
+      body,
+      options,
     );
     const run = detail.latest_run;
     if (ref.decision === 'confirm' && run?.status === 'queued')
@@ -269,16 +227,15 @@ const agentApi = {
     return detail;
   },
   instructions: async (projectId: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      agentInstructionsSchema,
-      await apiClient.get(`/projects/${projectId}/agent/instructions`, options),
-      'agent.instructions',
+    expecting(agentInstructionsSchema, 'agent.instructions').get(
+      `/projects/${projectId}/agent/instructions`,
+      options,
     ),
   saveInstructions: async (projectId: string, text: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      agentInstructionsSchema,
-      await apiClient.put(`/projects/${projectId}/agent/instructions`, { text }, options),
-      'agent.saveInstructions',
+    expecting(agentInstructionsSchema, 'agent.saveInstructions').put(
+      `/projects/${projectId}/agent/instructions`,
+      { text },
+      options,
     ),
 };
 
@@ -431,6 +388,9 @@ export const agentMutations = {
           refreshAgentChatLists(client, scope.projectId),
         ]);
       }),
+      onError: afterMutationError(
+        ({ client, variables: vars }) => void refreshAgentChat(client, vars.chatId),
+      ),
     }),
   runPageFetch: (workspaceId: string | null) =>
     mutationOptions({

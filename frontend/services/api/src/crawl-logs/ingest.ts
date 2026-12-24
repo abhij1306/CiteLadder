@@ -5,11 +5,14 @@ import { sql } from 'kysely';
 import { logLines, UnsupportedLogFormat } from '@citeladder/contracts/crawl-log-format';
 import type { Database } from '../db/database.ts';
 import type { BotRequests, CrawlLogBatches, CrawlLogSources } from '../generated/db-schema.ts';
+import { projectLive } from '../projects/live.ts';
 import { ApiError, notFound } from '../errors.ts';
 import { crawlLogs } from '../config/crawl-logs.ts';
+import { largeLogBatch } from '../config/execution.ts';
 import { crawlers } from '../config/crawlers.ts';
 import { strings } from '../db/json.ts';
-import { budget, spendBudget } from '../abuse/usage.ts';
+import { budget, refuseSpentBudget, spendBudget } from '../abuse/usage.ts';
+import { crawlLogBatchTurns, heavyWorkTurns, type HoldBytes } from '../http/work-turns.ts';
 import { prepareBatch } from './prepare.ts';
 import { lockCrawlState, enqueueRollup, type CrawlScope } from './state.ts';
 import { reportingDay } from '../calendar-days.ts';
@@ -18,17 +21,24 @@ import { lockAuthorizedWorkspace } from '../workspaces/service.ts';
 import { clearStall } from './stall.ts';
 import { withReportingTimezone } from './reads.ts';
 
-export async function boundedBody(request: Request) {
+async function boundedBody(request: Request, hold: HoldBytes) {
   const reader = request.body?.getReader();
   if (!reader) return Buffer.alloc(0);
   const chunks: Uint8Array[] = [];
   let size = 0;
+  let held = 0;
+  const holdUpTo = (bytes: number) => {
+    if (bytes > crawlLogs.max_batch_bytes) throw new ApiError(413, 'Log batch too large');
+    if (bytes > held) hold(bytes - held);
+    held = Math.max(held, bytes);
+  };
   try {
+    holdUpTo(Number(request.headers.get('content-length')) || 0);
     for (;;) {
       const item = await reader.read();
       if (item.done) break;
       size += item.value.length;
-      if (size > crawlLogs.max_batch_bytes) throw new ApiError(413, 'Log batch too large');
+      holdUpTo(size);
       chunks.push(item.value);
     }
   } finally {
@@ -36,6 +46,22 @@ export async function boundedBody(request: Request) {
   }
   return Buffer.concat(chunks);
 }
+const isGzip = (body: Buffer) => body[0] === 0x1f && body[1] === 0x8b;
+const isLargeBatch = (body: Buffer) =>
+  body.length * (isGzip(body) ? largeLogBatch.gzipRatio : 1) > largeLogBatch.bytes;
+export const batchInTurn = <T>(
+  workspaceId: string,
+  request: Request,
+  work: (body: Buffer) => Promise<T>,
+) =>
+  crawlLogBatchTurns.holding(workspaceId, async (hold) => {
+    const body = await boundedBody(request, hold);
+    const inTurn = () =>
+      crawlLogBatchTurns.run(workspaceId, () => work(body), { outlivesRequest: true });
+    return isLargeBatch(body)
+      ? heavyWorkTurns.run(workspaceId, inTurn, { outlivesRequest: true })
+      : inTurn();
+  });
 export function decodedBody(body: Buffer, encoding: string | undefined) {
   if (body.length > crawlLogs.max_batch_bytes) throw new ApiError(413, 'Log batch too large');
   if (encoding && !['gzip', 'identity'].includes(encoding))
@@ -79,7 +105,7 @@ export async function batchQuota(
   const stored = key ? await storedReceipt(db, source, key) : undefined;
   if (stored) return stored;
   await receivedBytesCeiling(db, source, now);
-  await spendBudget(db, budget('crawl_log_batches'), source.id, { at: now });
+  await refuseSpentBudget(db, budget('crawl_log_batches'), { subject: source.id, at: now });
 }
 async function receivedBytesCeiling(db: Database, source: Selectable<CrawlLogSources>, now: Date) {
   const { reporting_timezone: tz } = await withReportingTimezone(
@@ -157,24 +183,26 @@ export async function diagnosticReceipt(
     .onConflict((c) => c.constraint('uq_crawl_log_batch_key').doNothing())
     .execute();
 }
+type IngestOptions = {
+  key?: string;
+  encoding?: string;
+  now?: Date;
+  uploadId?: string;
+  seq?: number;
+  tokenHash?: string;
+  actorId?: string;
+  quotaChecked?: boolean;
+  accessChecked?: boolean;
+  rejectedRecords?: number;
+  receivedBytes?: number;
+  drained?: boolean;
+};
+
 export async function ingest(
   db: Database,
   source: Selectable<CrawlLogSources>,
   body: Buffer,
-  options: {
-    key?: string;
-    encoding?: string;
-    now?: Date;
-    uploadId?: string;
-    seq?: number;
-    tokenHash?: string;
-    actorId?: string;
-    quotaChecked?: boolean;
-    accessChecked?: boolean;
-    rejectedRecords?: number;
-    receivedBytes?: number;
-    drained?: boolean;
-  },
+  options: IngestOptions,
 ) {
   if (!options.accessChecked) requireCrawlLogs();
   const now = options.now ?? new Date();
@@ -227,6 +255,7 @@ export async function ingest(
       .where('workspace_id', '=', scope.workspaceId)
       .where('project_id', '=', scope.projectId)
       .where('id', '=', source.id)
+      .where(projectLive('crawl_log_sources.project_id'))
       .forUpdate()
       .executeTakeFirst();
     if (!current) throw notFound('Crawl log source');
@@ -236,6 +265,7 @@ export async function ingest(
     const original = await storedReceipt(trx, source, key);
     if (original) return original;
     await assertUpload(trx, scope, source.id, options.uploadId, options.seq);
+    await spendBudget(trx, budget('crawl_log_batches'), source.id, { at: now });
     const admitted = await admitRequests(
       trx,
       scope,
@@ -377,9 +407,7 @@ function decodeBatch(
 ) {
   const encoding =
     explicitEncoding ??
-    (source.setup === 'cloudflare_logpush' && body[0] === 0x1f && body[1] === 0x8b
-      ? 'gzip'
-      : undefined);
+    (source.setup === 'cloudflare_logpush' && isGzip(body) ? 'gzip' : undefined);
   const text = decodedBody(body, encoding);
   const format = upload ? 'ndjson' : source.format;
   let lines: string[] = [];

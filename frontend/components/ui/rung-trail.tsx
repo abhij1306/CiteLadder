@@ -57,18 +57,16 @@ export function RungTrail({
   steps,
   label,
   size = 'md',
-  className,
 }: Readonly<{
   steps: readonly TrailStep[];
   label: string;
   size?: RowSize;
-  className?: string;
 }>) {
   return (
     <ol
       aria-label={label}
       data-rung-trail="vertical"
-      className={cn('m-0 flex min-w-0 list-none flex-col p-0', className)}
+      className="m-0 flex min-w-0 list-none flex-col p-0"
     >
       {steps.map((step, index) => (
         <RungRow

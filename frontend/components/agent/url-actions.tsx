@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import { useQuery } from '@tanstack/react-query';
 
 import { Impact } from '@/components/agent/actions-rows';
@@ -24,7 +25,7 @@ export function useUrlActionCount(siteUrlId: string) {
 export function UrlActionsList({ siteUrlId }: Readonly<{ siteUrlId: string }>) {
   const query = useUrlActions(siteUrlId);
   if (query.isPending) return <StateBlock kind="loading" shape={{ kind: 'facts', rows: 3 }} />;
-  if (query.isError)
+  if (isUnread(query))
     return (
       <StateBlock
         kind="error"
@@ -36,19 +37,22 @@ export function UrlActionsList({ siteUrlId }: Readonly<{ siteUrlId: string }>) {
   if (query.data.items.length === 0)
     return <StateBlock kind="empty" inline message="No action touches this URL." />;
   return (
-    <LinkRows label="Actions on this URL">
-      {query.data.items.map((item) => (
-        <LinkRow
-          key={item.id}
-          href={`/actions/${item.id}`}
-          name={actionTarget(item)}
-          facts={[
-            ACTION_GROUPING_LABEL[item.grouping],
-            <Impact key="impact" band={item.priority_band} />,
-          ]}
-        />
-      ))}
-    </LinkRows>
+    <>
+      <StaleNotice read={query} subject="the actions" />
+      <LinkRows label="Actions on this URL">
+        {query.data.items.map((item) => (
+          <LinkRow
+            key={item.id}
+            href={`/actions/${item.id}`}
+            name={actionTarget(item)}
+            facts={[
+              ACTION_GROUPING_LABEL[item.grouping],
+              <Impact key="impact" band={item.priority_band} />,
+            ]}
+          />
+        ))}
+      </LinkRows>
+    </>
   );
 }
 

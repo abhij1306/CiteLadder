@@ -4,10 +4,10 @@ import {
   type InternalLinksInput,
 } from '@citeladder/contracts/site-health';
 
-import { apiClient, type ApiRequestOptions } from './client';
+import { type ApiRequestOptions } from './client';
+import { expecting, scoped } from './request';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
-import { strictValidate } from '@citeladder/contracts/validation';
 import { SITE_HEALTH_EXECUTION_REQUEST_TIMEOUT_MS } from '@/lib/config/operational';
 import { startInteractiveWork } from './interactive-work';
 import { afterMutation } from './mutation-callbacks';
@@ -18,17 +18,13 @@ const internalLinksApi = {
   async read(projectId: string, analysisId: string | undefined, options: ApiRequestOptions) {
     const path =
       root(projectId) + (analysisId ? `?analysis_id=${encodeURIComponent(analysisId)}` : '');
-    return strictValidate(
-      internalLinksReadSchema,
-      await apiClient.get(path, options),
-      'internalLinks.read',
-    );
+    return expecting(internalLinksReadSchema, 'internalLinks.read').get(path, options);
   },
   async analyze(projectId: string, input: InternalLinksInput, options: ApiRequestOptions) {
-    const result = strictValidate(
-      internalLinksReadSchema,
-      await apiClient.post(`${root(projectId)}/analyses`, input, options),
-      'internalLinks.analyze',
+    const result = await expecting(internalLinksReadSchema, 'internalLinks.analyze').post(
+      `${root(projectId)}/analyses`,
+      input,
+      options,
     );
     if (result.analysis?.state === 'queued' || result.analysis?.state === 'running')
       startInteractiveWork(`${root(projectId)}/analyses/${result.analysis.id}/run`, {
@@ -38,15 +34,13 @@ const internalLinksApi = {
     return result;
   },
   async cancel(projectId: string, analysisId: string, options: ApiRequestOptions) {
-    return strictValidate(
-      internalLinksReadSchema,
-      await apiClient.post(`${root(projectId)}/analyses/${analysisId}/cancel`, {}, options),
-      'internalLinks.cancel',
+    return expecting(internalLinksReadSchema, 'internalLinks.cancel').post(
+      `${root(projectId)}/analyses/${analysisId}/cancel`,
+      {},
+      options,
     );
   },
 };
-
-const scoped = (scope: ProjectScope) => ({ workspaceId: scope.workspaceId });
 
 export const internalLinksQueries = {
   analysis: (scope: ProjectScope, analysisId?: string) =>

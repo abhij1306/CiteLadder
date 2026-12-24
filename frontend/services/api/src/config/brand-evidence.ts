@@ -5,6 +5,9 @@ export const brandEvidence = {
   max_html_bytes: 2097152,
   max_pages: 5,
   max_navigation_links: 400,
+  max_icons: 50,
+  max_names: 200,
+  max_field_chars: 2000,
   fallback_paths: ['/about', '/about-us', '/products', '/services', '/pricing'],
   offering_hub_terms: [
     'capabilities',

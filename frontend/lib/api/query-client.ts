@@ -11,16 +11,24 @@
  * these defaults do not replace or slow their timers. Mutations never
  * auto-retry.
  */
-import { QueryClient, type FetchQueryOptions, type QueryKey } from '@tanstack/react-query';
+import {
+  QueryCache,
+  QueryClient,
+  type Query,
+  type FetchQueryOptions,
+  type QueryKey,
+} from '@tanstack/react-query';
 
 import {
   QUERY_NETWORK_ERROR_RETRIES,
+  QUERY_RETRY_AFTER_MAX_MS,
   QUERY_RETRY_DELAY_MS,
   QUERY_SERVER_ERROR_RETRIES,
 } from '@/lib/config/operational';
 import { isRecord } from '@/lib/utils';
 
-import { ApiError, httpErrorStatus, isAbortError } from './errors';
+import { ApiError, httpErrorStatus, isAbortError, isRefusal } from './errors';
+import { isAccessRecoveryQuery, isWorkspaceAccessKey } from './query-keys/core';
 
 export const FIRST_CURSOR: string | undefined = undefined;
 
@@ -54,6 +62,13 @@ export function shouldRetryQuery(failureCount: number, error: unknown) {
     return error.retryable;
   }
   return status === 408 || status === 429 || (status !== undefined && status >= 500);
+}
+
+export function queryRetryDelay(_failureCount: number, error: unknown) {
+  const after = error instanceof ApiError ? error.retryAfterSeconds : undefined;
+  if (after === undefined) return QUERY_RETRY_DELAY_MS;
+  const wait = Math.min(after * 1000, QUERY_RETRY_AFTER_MAX_MS);
+  return Math.round(wait * (0.5 + Math.random() / 2));
 }
 
 export function retainPreviousDataForScope<TData>(
@@ -96,12 +111,25 @@ export function setAppQueryClient(client: QueryClient | undefined) {
   appQueryClient = client;
 }
 
+export function dropProductReads(client: QueryClient) {
+  const predicate = (query: Query) => !isAccessRecoveryQuery(query);
+  void client.cancelQueries({ predicate });
+  client.removeQueries({ predicate });
+}
+
 export function createAppQueryClient() {
-  return new QueryClient({
+  const client: QueryClient = new QueryClient({
+    queryCache: new QueryCache({
+      onError: (error, query) => {
+        if (!isRefusal(error) || query.queryKey[0] === 'auth') return;
+        query.setState({ data: undefined, dataUpdatedAt: 0 });
+        if (isWorkspaceAccessKey(query.queryKey)) dropProductReads(client);
+      },
+    }),
     defaultOptions: {
       queries: {
         retry: shouldRetryQuery,
-        retryDelay: QUERY_RETRY_DELAY_MS,
+        retryDelay: queryRetryDelay,
         staleTime: 60_000,
         gcTime: 30 * 60_000,
         refetchOnWindowFocus: false,
@@ -111,4 +139,5 @@ export function createAppQueryClient() {
       },
     },
   });
+  return client;
 }

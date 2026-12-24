@@ -7,7 +7,6 @@ import { Section } from '@/components/ui/section';
 import { StateBlock } from '@/components/ui/state-block';
 import { CopyStack, Text } from '@/components/ui/typography';
 import { NOTICE_TONE } from '@/components/ui/notice';
-import type { IconGlyph } from '@/lib/icons-shell';
 
 import { PageFrame } from './page-frame';
 
@@ -18,8 +17,6 @@ const PAGE_LABEL: Partial<Record<NoticeTone, string>> = { info: 'Notice' };
 type NoticeContent = Readonly<{
   tone: NoticeTone;
   heading: string;
-  icon?: IconGlyph;
-  label?: string | null;
   children?: ReactNode;
   panels?: ReactNode;
   actions?: ReactNode;
@@ -28,8 +25,6 @@ type NoticeContent = Readonly<{
 function NoticeBlock({
   tone,
   heading,
-  icon,
-  label,
   children,
   panels,
   actions,
@@ -37,14 +32,12 @@ function NoticeBlock({
   if (tone === 'loading')
     return <StateBlock kind="loading" label={heading ?? undefined} shape={{ kind: 'list' }} />;
   const { glyph, tone: ink, word } = NOTICE_TONE[tone];
-  const mark = <Icon icon={icon ?? glyph} tone={ink} />;
+  const mark = <Icon icon={glyph} tone={ink} />;
   return (
     <Section data-notice-tone={tone}>
-      {label === null ? null : (
-        <Text as="p" variant="caption-strong">
-          {label ?? PAGE_LABEL[tone] ?? word}
-        </Text>
-      )}
+      <Text as="p" variant="caption-strong">
+        {PAGE_LABEL[tone] ?? word}
+      </Text>
       {heading ? (
         <Inline align="start">
           <TitleMark>{mark}</TitleMark>

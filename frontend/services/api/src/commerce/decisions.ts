@@ -1,7 +1,7 @@
 import { inTransaction, type Database } from '../db/database.ts';
 import { buyerPrompts, candidates, commerceMissing, type CommerceScope } from './reads.ts';
 import { firstOf } from '../lists.ts';
-import { recordCatalogRevision } from './catalog-revisions.ts';
+import { catalogChanged } from './catalog-revisions.ts';
 import { updatePrompt } from '../prompts/prompts.ts';
 
 export function decideCandidate(
@@ -27,7 +27,7 @@ export function decideCandidate(
       .where('workspace_id', '=', scope.workspaceId)
       .where('project_id', '=', scope.projectId)
       .execute();
-    await recordCatalogRevision(trx, scope, { kind: 'competitor_decision', id: candidate.id });
+    await catalogChanged(trx, scope, { kind: 'competitor_decision', id: candidate.id });
     return firstOf(await candidates(trx, scope, id), 'the decided competitor candidate');
   });
 }

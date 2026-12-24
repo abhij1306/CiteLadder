@@ -21,9 +21,9 @@ export const LINK_LOOK = {
     'focus-ring-inset self-start no-underline before:absolute before:inset-0',
   ),
   'list-row':
-    'focus-ring rounded-mark min-w-0 flex-1 truncate before:absolute before:inset-x-0 before:inset-y-0',
+    'focus-ring rounded-mark min-w-0 flex-1 wrap-anywhere before:absolute before:inset-x-0 before:inset-y-0',
   crumb:
-    'hover:text-ink focus-ring rounded-mark font-emphasis block min-h-6 max-w-68 min-w-6 truncate px-1 py-0.5 hover:underline app:font-plain pointer-coarse:-my-2.5 pointer-coarse:py-3',
+    'hover:text-ink focus-ring rounded-mark font-emphasis block min-h-6 max-w-68 min-w-6 truncate -mx-1 px-1 py-0.5 hover:underline app:font-plain pointer-coarse:-my-2.5 pointer-coarse:py-3',
   tag: cn(TAG_FACE, 'hover:overlay-hover focus-ring align-middle no-underline'),
   'source-card': cn(
     'focus-ring-inset border-rule bg-panel text-ink hover:overlay-hover rounded-card flex w-full min-w-0 flex-col gap-2 border p-3 no-underline',

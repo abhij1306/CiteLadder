@@ -110,12 +110,18 @@ describe('SelectionGate', () => {
 });
 
 describe('AnalysisRead', () => {
-  const settled = { error: null, refetch: () => undefined, isFetching: false };
+  const settled = {
+    error: null,
+    isError: false,
+    data: 0,
+    refetch: () => undefined,
+    isFetching: false,
+  };
   const renderRead = (ready: number | undefined) =>
     render(
       <AnalysisRead
         query={settled}
-        title="Couldn't load"
+        subject="the value"
         busyLabel="Updating"
         busy={false}
         ready={ready}

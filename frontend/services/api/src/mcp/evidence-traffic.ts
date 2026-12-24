@@ -229,7 +229,7 @@ export async function referrals({ db, scope }: ProjectRead, args: Window): Promi
       .toSorted((a, b) => (b.sessions ?? -1) - (a.sessions ?? -1))
       .slice(0, mcpPolicy.referral_landing_pages)
       .map(({ url_hash: _hash, ...page }) => page),
-    landing_page_count: result.landing_pages.length,
+    landing_page_count: result.landing_page_count,
     analytics_quality: qualityByDataset(result.analytics_quality),
     channel_comparison: result.channel_comparison,
     unattributed_landing: result.unattributed_landing,

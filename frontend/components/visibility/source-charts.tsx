@@ -1,3 +1,4 @@
+import { isUnread, StaleNotice } from '@/components/ui/retained-read';
 import type { UseQueryResult } from '@tanstack/react-query';
 
 import { BusyRung } from '@/components/ui/rung-meter';
@@ -7,11 +8,19 @@ import { PartDonut, type Part } from '@/components/ui/part-donut';
 import { AreaChart } from '@/components/ui/area-chart';
 import { type TrendSeries } from '@/components/ui/series-data';
 import { BrandMark } from '@/components/ui/brand-mark';
-import { formatDisplayShortDate } from '@/lib/format';
-import { hostOf, seriesCeiling, toChartSeries, type typeSlices } from '@/lib/visibility/sources';
+import { formatCount, formatDisplayShortDate, percentText } from '@/lib/format';
+import {
+  hostOf,
+  otherValues,
+  seriesCeiling,
+  toChartSeries,
+  type typeSlices,
+  unknownShares,
+} from '@/lib/visibility/sources';
 import type { useSourceSeries } from '@/lib/visibility/use-source-analysis';
 import { Notice, readErrorProps } from '@/components/ui/notice';
 import { StateBlock } from '@/components/ui/state-block';
+import { Text } from '@/components/ui/typography';
 import { Section, SectionContent, SectionHeader, SectionTitle } from '@/components/ui/section';
 
 export function UsageCard({
@@ -35,18 +44,24 @@ export function UsageCard({
         <ChartFrame height={query.data?.buckets.length === 1 ? undefined : 'lg'}>
           <UsagePlot query={query} label={title} />
         </ChartFrame>
+        {unknownShares(query.data) ? (
+          <Text as="p" variant="caption">
+            Your own source and the share of sources not drawn: unknown
+          </Text>
+        ) : null}
       </SectionContent>
     </Section>
   );
 }
 
-const percentLabel = (value: number) => `${Math.round(value)}%`;
+const percentTick = (value: number) => `${Math.round(value)}%`;
+const percentLabel = (value: number) => percentText(value / 100);
 
 function UsagePlot({
   query,
   label,
 }: Readonly<{ query: ReturnType<typeof useSourceSeries>; label: string }>) {
-  if (query.isError) {
+  if (isUnread(query)) {
     return (
       <Notice
         kind="read"
@@ -57,35 +72,44 @@ function UsagePlot({
     );
   }
   if (query.isPending) return <ShapeSkeleton label="Loading" shape={{ kind: 'chart' }} />;
-  const series = toChartSeries(query.data);
-  const [first, ...rest] = series;
+  const [first, ...rest] = toChartSeries(query.data);
   if (!first) {
     return (
       <ChartFrame centred>
+        <StaleNotice read={query} subject="source usage" />
         <StateBlock kind="empty" inline message="No sources were used in this period." />
       </ChartFrame>
     );
   }
+  const series: TrendSeries[] = rest.map(({ key, values }) => ({
+    label: key,
+    mark: <SourceMark source={key} />,
+    values,
+  }));
+  const other = otherValues(query.data);
+  if (other) series.push({ label: 'Other', values: other, other: true });
   return (
-    <AreaChart
-      label={label}
-      name={first.label}
-      mark={<SourceMark source={first.key} />}
-      data={(query.data?.buckets ?? []).map((bucket, index) => ({
-        label: bucketLabel(bucket),
-        value: first.points[index]?.value ?? null,
-        timestamp: Date.parse(bucket),
-      }))}
-      series={usageComparisons(rest)}
-      you={false}
-      yMin={0}
-      yMax={seriesCeiling(series)}
-      yFormat={percentLabel}
-    />
+    <>
+      <StaleNotice read={query} subject="source usage" />
+      <AreaChart
+        label={label}
+        name={first.key}
+        mark={<SourceMark source={first.key} />}
+        data={(query.data?.buckets ?? []).map((bucket, index) => ({
+          label: bucketLabel(bucket),
+          value: first.values[index] ?? null,
+          timestamp: Date.parse(bucket),
+        }))}
+        series={series}
+        you={first.owned}
+        yMin={0}
+        yMax={seriesCeiling([first.values, ...series.map((line) => line.values)])}
+        yFormat={percentTick}
+        format={percentLabel}
+      />
+    </>
   );
 }
-
-type UsageLine = ReturnType<typeof toChartSeries>[number];
 
 function SourceMark({ source }: Readonly<{ source: string }>) {
   const host = source.includes('/') ? hostOf(source) : source;
@@ -97,26 +121,6 @@ function SourceMark({ source }: Readonly<{ source: string }>) {
       entity="site"
     />
   );
-}
-
-function usageComparisons(lines: readonly UsageLine[]): TrendSeries[] {
-  const named = lines.length > 3 ? lines.slice(0, 2) : lines;
-  const merged = lines.length > 3 ? lines.slice(2) : [];
-  const values = (line: UsageLine) => line.points.map((point) => point.value);
-  const comparisons: TrendSeries[] = named.map((line) => ({
-    label: line.label,
-    mark: <SourceMark source={line.key} />,
-    values: values(line),
-  }));
-  if (!merged.length) return comparisons;
-  const width = Math.max(...merged.map((line) => line.points.length));
-  const other = Array.from({ length: width }, (_, index) => {
-    const measured = merged
-      .map((line) => line.points[index]?.value)
-      .filter((value): value is number => typeof value === 'number');
-    return measured.length ? measured.reduce((sum, value) => sum + value, 0) : null;
-  });
-  return [...comparisons, { label: 'Other', values: other, other: true }];
 }
 
 type TypeSlice = ReturnType<typeof typeSlices>[number];
@@ -140,12 +144,23 @@ function typeSegments(slices: readonly TypeSlice[]): Part[] {
   }));
   if (!folded.length) return parts;
   const value = folded.reduce((sum, slice) => sum + slice.value, 0);
-  return [...parts, { label: 'Other', value, other: true }];
+  const holds = folded
+    .map((slice) => `${slice.label}\u00a0${formatCount(slice.value)}`)
+    .join('\u00a0· ');
+  return [
+    ...parts,
+    {
+      label: 'Other',
+      value,
+      other: true,
+      detail: folded.some((slice) => slice.label !== 'Other') ? holds : undefined,
+    },
+  ];
 }
 
 type ReadState = Pick<
   UseQueryResult<unknown>,
-  'error' | 'isError' | 'isFetching' | 'isPending' | 'refetch'
+  'data' | 'error' | 'isError' | 'isFetching' | 'isPending' | 'refetch'
 >;
 
 export function TypesCard({
@@ -181,7 +196,7 @@ function TypesMix({
   total: number;
   query: ReadState;
 }>) {
-  if (query.isError) {
+  if (isUnread(query)) {
     return (
       <Notice
         kind="read"
@@ -195,18 +210,22 @@ function TypesMix({
   if (!slices.length && total <= 0) {
     return (
       <ChartFrame centred>
+        <StaleNotice read={query} subject="source types" />
         <StateBlock kind="empty" inline message="No citations in this selection." />
       </ChartFrame>
     );
   }
   return (
-    <PartDonut
-      parts={typeSegments(slices)}
-      total={total}
-      totalLabel="citations"
-      remainderLabel="Unclassified"
-      label="Source types"
-    />
+    <>
+      <StaleNotice read={query} subject="source types" />
+      <PartDonut
+        parts={typeSegments(slices)}
+        total={total}
+        totalLabel="citations"
+        remainderLabel="Unclassified"
+        label="Source types"
+      />
+    </>
   );
 }
 

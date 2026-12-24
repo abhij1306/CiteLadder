@@ -202,6 +202,38 @@ describe('web analytics snapshot', () => {
     ]);
   });
 
+  it('redacts secret path segments from both page breakdowns and merges their rows', async () => {
+    const seed = await importSeed(db, t, 'ga4_site_daily');
+    const row = (dataset: string, values: string[], sessions: number) =>
+      metric(db, seed, { dataset, date: '2026-07-28', values, metrics: { sessions } });
+    await row('ga4_channel_window_30d', ['Email'], 7);
+    const paths: [string, number][] = [
+      ['/magic-link/first', 1],
+      ['/magic%2Dlink/second', 2],
+      ['/%zz/magic%2Dlink/third', 8],
+      ['/caf%C3%A9', 4],
+    ];
+    for (const [path, sessions] of paths) {
+      await row('ga4_page_window_30d', [path], sessions);
+      await row('ga4_channel_page_window_30d', ['Email', path], sessions);
+    }
+    await refreshWebAnalyticsSnapshot(await task(db, t, 'web_analytics_snapshot_refresh'), context);
+    for (const channel of [undefined, 'Email']) {
+      const report = await readWebAnalytics(db, {
+        ...t,
+        range: '30d',
+        ...(channel && { channel }),
+      });
+      if (report.kind !== 'ready') throw new Error('Expected a stored report');
+      const { page } = report.breakdowns;
+      if (page.kind !== 'ready') throw new Error('Expected a page breakdown');
+      expect(page.rows.map((r) => [r.key, r.label, r.visits])).toEqual([
+        ['/%zz/magic-link/[redacted]', '/%zz/magic-link/[redacted]', 8],
+        ['/caf%C3%A9', '/caf%C3%A9', 4],
+        ['/magic-link/[redacted]', '/magic-link/[redacted]', 3],
+      ]);
+    }
+  });
   it('projects GA4 rows into preset reports that keep unknown apart from zero', async () => {
     await seedGa4();
     await refreshWebAnalyticsSnapshot(await task(db, t, 'web_analytics_snapshot_refresh'), context);
@@ -272,6 +304,47 @@ describe('web analytics snapshot', () => {
     ]);
   });
 
+  it('ranks a long daily source list without loading every source, and counts them all', async () => {
+    const seed = await importSeed(db, t, 'ga4_site_daily');
+    await metric(db, seed, { date: '2026-07-28', metrics: { sessions: 500 } });
+    const visit = (source: string, date: string, metrics: Record<string, unknown>) =>
+      metric(db, seed, {
+        dataset: 'ga4_source_medium_daily',
+        date,
+        values: [source, 'referral', date],
+        metrics,
+      });
+    for (let i = 0; i < 104; i++)
+      await visit(`tail-${String(i).padStart(3, '0')}`, '2026-07-28', { sessions: 1 });
+    await visit('google', '2026-07-26', { sessions: 5, engagedSessions: 4 });
+    await visit('google', '2026-07-28', { sessions: 3, engagedSessions: 2 });
+    await visit('unread', '2026-07-28', { sessions: 'n/a' });
+    const read: unknown[] = [];
+    const recorded = db.withPlugin({
+      transformQuery: ({ node }) => node,
+      transformResult: async ({ result }) => {
+        read.push(...result.rows);
+        return result;
+      },
+    });
+    await refreshWebAnalyticsSnapshot(await task(db, t, 'web_analytics_snapshot_refresh'), {
+      ...context,
+      db: recorded,
+    });
+    const report = await readWebAnalytics(db, { ...t, range: '30d' });
+    if (report.kind !== 'ready') throw new Error('Expected a stored report');
+    const source = report.breakdowns.source;
+    if (source.kind !== 'ready') throw new Error('Expected a source breakdown');
+    expect([source.total_rows, source.rows.length]).toEqual([106, 100]);
+    expect(source.rows.slice(0, 2)).toMatchObject([
+      { key: 'google', visits: 8, engagement_rate: 0.75 },
+      { key: 'tail-000', visits: 1, engagement_rate: 0 },
+    ]);
+    expect(report.source_trend[0]?.key).toBe('google');
+    expect(report.source_trend[0]?.visits.slice(-3)).toEqual([5, null, 3]);
+    expect(JSON.stringify(read)).toContain('tail-098');
+    expect(JSON.stringify(read)).not.toContain('tail-099');
+  });
   it('serves a project only to its own workspace', async () => {
     await seedGa4();
     await refreshWebAnalyticsSnapshot(await task(db, t, 'web_analytics_snapshot_refresh'), context);

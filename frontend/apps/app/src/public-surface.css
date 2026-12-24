@@ -81,6 +81,7 @@
   --color-info: var(--ramp-blue-75_5);
   --color-info-wash: var(--ramp-blue-26);
   --color-data-other: var(--ramp-neutral-41);
+  --color-brand-grok: var(--text-color-ink);
   --color-scrim: var(--ramp-black-a64);
   --shadow-button:
     inset 0 1px 0 var(--ramp-white-a5), 0 1px 1px var(--ramp-black-a50),

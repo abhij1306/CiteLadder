@@ -7,7 +7,8 @@ export const coverageStateSchema = z.enum(['complete', 'partial', 'unknown']);
 export const architecturePageKindSchema = responseObject({
   page_kind: z.string(),
   page_count: z.number().int(),
-  indexable_count: z.number().int(),
+  indexable_count: z.number().int().nullable(),
+  indexable_checked_count: z.number().int().default(0),
   orphan_count: z.number().int().nullable(),
 });
 

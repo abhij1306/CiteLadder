@@ -1,4 +1,3 @@
-import { BarChart3, Globe, Search, ShoppingBag, type IconGlyph } from '@/lib/icons';
 import type { AnalyticsConnection, IntegrationProvider } from '@/lib/api/integrations';
 
 export type GrantFamily = 'google' | 'microsoft';
@@ -18,31 +17,31 @@ export const GRANT_FAMILY: Record<IntegrationProvider, GrantFamily> = {
 
 export const PROVIDER_META: Record<
   IntegrationProvider,
-  { label: string; noun: string; console: string; Icon: IconGlyph }
+  { label: string; noun: string; nouns: string; console: string }
 > = {
   gsc: {
     label: 'Google Search Console',
     noun: 'Search Console property',
+    nouns: 'Search Console properties',
     console: 'Search Console',
-    Icon: Search,
   },
   ga4: {
     label: 'Google Analytics 4',
     noun: 'Analytics property',
+    nouns: 'Analytics properties',
     console: 'Google Analytics',
-    Icon: BarChart3,
   },
   bing: {
     label: 'Bing Webmaster Tools',
     noun: 'Bing site',
+    nouns: 'Bing sites',
     console: 'Bing Webmaster Tools',
-    Icon: Globe,
   },
   merchant_center: {
     label: 'Google Merchant Center',
     noun: 'Merchant Center account',
+    nouns: 'Merchant Center accounts',
     console: 'Merchant Center',
-    Icon: ShoppingBag,
   },
 };
 
@@ -72,15 +71,18 @@ export const FAMILY_META: Record<
   GrantFamily,
   {
     title: string;
+    product: string;
     connectProvider: IntegrationProvider;
   }
 > = {
   google: {
     title: 'Google',
+    product: 'Google',
     connectProvider: 'gsc',
   },
   microsoft: {
     title: 'Bing',
+    product: 'Bing Webmaster Tools',
     connectProvider: 'bing',
   },
 };

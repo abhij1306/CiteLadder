@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/table';
 import { Absence, printed } from '@/components/ui/absence';
 import { ClampText } from '@/components/ui/clamp-text';
+import { useScrollFrame } from '@/components/ui/scroll-edges';
 import { SkeletonBlock, SkeletonFrame } from '@/components/ui/skeleton-block';
 import { SectionBleed } from '@/components/ui/section';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -86,7 +87,8 @@ const HEAT_FLOOR =
   'min-w-[calc(10rem_+_var(--grid-columns)_*_5rem)] phone:min-w-[calc(10rem_+_var(--grid-columns)_*_6rem)]';
 const RANK_CHIP =
   'rounded-mark flex h-control-md items-center justify-center gap-1 overflow-hidden px-2 whitespace-nowrap phone:h-auto phone:min-h-control-md phone:flex-wrap phone:py-1 phone:text-center';
-const RANK_FLOOR = 'phone:min-w-[calc(10rem_+_var(--grid-columns)_*_8rem)]';
+const RANK_FLOOR =
+  'min-w-[calc(13.5rem_+_var(--grid-columns)_*_10rem)] phone:min-w-[calc(10rem_+_var(--grid-columns)_*_8rem)]';
 
 function GridFloor({ columns, children }: Readonly<{ columns: number; children: ReactNode }>) {
   return <SectionBleed columns={columns}>{children}</SectionBleed>;
@@ -163,19 +165,28 @@ type RankChip = {
 
 export function RankTable({
   labelledBy,
+  label,
   corner,
   places,
   rows,
 }: Readonly<{
   labelledBy: string;
+  label: string;
   corner: string;
   places: number;
   rows: readonly { key: string; header: ReactNode; chips: readonly RankChip[]; empty: ReactNode }[];
 }>) {
+  const { ref, region } = useScrollFrame({ label });
   const columns = Array.from({ length: places }, (_, index) => index);
   return (
     <GridFloor columns={places}>
-      <Table fixed ariaLabelledBy={labelledBy} className={RANK_FLOOR}>
+      <Table
+        fixed
+        ariaLabelledBy={labelledBy}
+        className={RANK_FLOOR}
+        wrapperRef={ref}
+        region={region}
+      >
         <TableHeader>
           <TableRow>
             <TableHead className="phone:w-40 w-54">{corner}</TableHead>
@@ -239,7 +250,7 @@ export function RankLegend() {
       </span>
       <span className="inline-flex items-center gap-2">
         <i aria-hidden className="rounded-mark bg-accent-wash size-2.5" />
-        <span>Your brand</span>
+        <span>You</span>
       </span>
     </div>
   );
@@ -257,7 +268,7 @@ export function AxisItemLabel({
   note?: { label: string; tip: string };
 }>) {
   return (
-    <span className="inline-flex max-w-full min-w-0 items-center gap-2">
+    <span className="inline-flex max-w-full min-w-0 items-center gap-2 align-top">
       {lead}
       <ClampText>{text}</ClampText>
       {trail}

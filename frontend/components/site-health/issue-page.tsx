@@ -117,7 +117,6 @@ export function IssuePage({
   return (
     <PageDrawerHost workspaceId={scope.workspaceId}>
       <ReportPage
-        width="full"
         trail={[
           {
             label: 'Issues',
@@ -132,7 +131,12 @@ export function IssuePage({
         crumb={{ label: title }}
         actions={
           <Inline wrap justify="end">
-            <IssueFixActions scope={scope} crawlId={crawlId} groupId={issue.group_id} />
+            <IssueFixActions
+              scope={scope}
+              crawlId={crawlId}
+              groupId={issue.group_id}
+              pageLevel={pageLevel}
+            />
             <CopyButton value={buildFixPrompt(issue)} variant="secondary" box="fit">
               Copy fix prompt
             </CopyButton>
@@ -142,7 +146,12 @@ export function IssuePage({
         <SectionStack label={title}>
           <TitledSection title={title} actions={<IssueSeverityMark issue={issue} />}>
             <IssueBrief issue={issue} />
-            <IssueFigures issue={issue} audited={audited} progress={progress} />
+            <IssueFigures
+              issue={issue}
+              audited={audited}
+              progress={progress}
+              loading={fixes.isPending}
+            />
           </TitledSection>
           {pageLevel ? (
             <IssueUrlTable
@@ -195,16 +204,24 @@ export function IssuePage({
 type FigureFacts = Pick<IssueHead, 'affected_url_count'> &
   Partial<Pick<SiteIssue, 'new_url_count' | 'resolved_url_count'>>;
 
+const PENDING_FIX_FIGURES = ['Marked fixed', 'Awaiting re-audit'].map((label) => ({
+  label,
+  value: null,
+  loading: true,
+}));
+
 function IssueFigures({
   issue,
   audited,
   progress,
+  loading,
 }: Readonly<{
   issue: FigureFacts;
   audited: number | null;
   progress:
     | Pick<IssueFixProgress, 'fixed_url_count' | 'verified_url_count' | 'rerun_url_count'>
     | undefined;
+  loading: boolean;
 }>) {
   const count = (value: number | null | undefined) =>
     value === null || value === undefined ? <Absence state="not_measured" /> : formatCount(value);
@@ -216,6 +233,7 @@ function IssueFigures({
     },
     { label: 'New since last crawl', value: count(issue.new_url_count) },
     { label: 'Fixed since last crawl', value: count(issue.resolved_url_count) },
+    ...(loading ? PENDING_FIX_FIGURES : []),
     ...(progress
       ? [
           { label: 'Marked fixed', value: formatCount(progress.fixed_url_count) },

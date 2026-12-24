@@ -9,7 +9,7 @@ import {
 } from './analysis/measurement-aggregation.ts';
 import { readinessReason } from './analysis/scoring.ts';
 import { knownUrlsByKind, urlKindSql } from './known-urls.ts';
-import { aeoChecksSql } from './reads/page-rows.ts';
+import { aeoChecksSql } from './reads/page-facts.ts';
 import { classificationState } from './score-summary.ts';
 import type { Crawl } from './site-task.ts';
 import { compareText } from '../text-order.ts';
@@ -146,14 +146,12 @@ function classificationErrors(db: Database, crawl: Crawl) {
     .orderBy('t.site_url_id')
     .orderBy('t.generation', 'desc')
     .orderBy('t.id', 'desc');
-  const analyzed = currentAnalyses(db, crawl)
-    .select('p.id')
-    .where(sql<boolean>`p.site_url_id = x.site_url_id`);
+  const analyzed = currentAnalyses(db, crawl).select('p.site_url_id');
   return db
     .selectFrom(tasks.as('x'))
     .select([
       sql<string | null>`case when x.status in (${sql.join(TERMINAL.map((s) => sql.lit(s)))})
-        and not exists (${analyzed})
+        and x.site_url_id not in (${analyzed})
         then coalesce(nullif(x.error_code, ''), 'classification_failed') end`.as('error'),
       sql<number>`count(*)::int`.as('pages'),
     ])

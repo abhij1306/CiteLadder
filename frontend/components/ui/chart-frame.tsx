@@ -10,9 +10,10 @@ import {
 } from '@/components/ui/series-palette';
 import { CHART_KEY_GLYPH, SERIES_WEIGHT } from '@/components/ui/chart-geometry';
 import { Section, useOnPage } from '@/components/ui/section';
+import { UrlCutParts } from '@/components/ui/clamp-text';
 import { InfoHint } from '@/components/ui/info-hint';
 
-import { ABSENCE_MARK, type Formatted, isAbsent } from '@/lib/format';
+import { ABSENCE_MARK, type Formatted, isAbsent, readableUrl } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { textRoleClass } from '@/components/ui/text-role';
 
@@ -96,6 +97,22 @@ function KeyValue({ value }: Readonly<{ value: Formatted }>) {
   );
 }
 
+const URL_SCHEME = /^https?:\/\/(?:www\.)?/u;
+
+export function SeriesName({ name }: Readonly<{ name: string }>) {
+  if (URL_SCHEME.test(name))
+    return (
+      <span className="flex min-w-0 whitespace-nowrap" title={readableUrl(name)}>
+        <UrlCutParts text={readableUrl(name).replace(URL_SCHEME, '')} />
+      </span>
+    );
+  return (
+    <span className="min-w-0 truncate" title={name}>
+      {name}
+    </span>
+  );
+}
+
 export function ChartKey({
   entries,
   eventsLabel,
@@ -110,9 +127,7 @@ export function ChartKey({
         <li key={entry.name} className={item}>
           <SeriesSwatch tone={entry.tone} shape={entry.shape} />
           {entry.mark}
-          <span className="min-w-0 truncate" title={entry.name}>
-            {entry.name}
-          </span>
+          <SeriesName name={entry.name} />
           {entry.value === undefined ? null : <KeyValue value={entry.value} />}
         </li>
       ))}

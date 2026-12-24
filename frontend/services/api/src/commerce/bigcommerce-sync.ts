@@ -5,6 +5,7 @@ import {
 import { z } from 'zod';
 
 import { inTransaction, type Database } from '../db/database.ts';
+import { jsonObjects } from '../db/json.ts';
 import {
   bigCommerceIO,
   fetchBigCommerceCatalog,
@@ -13,7 +14,10 @@ import {
 import { IntegrationError } from '../integrations/client.ts';
 import { bigCommerceCredential, storeRefusal } from '../integrations/catalog-connections.ts';
 import { linkCatalogStore, refuseStoreOwnedElsewhere } from '../integrations/grants.ts';
-import { applyImport, resultOf, stageImport } from './import.ts';
+import { policy } from '../config.ts';
+import { CATEGORIES_FULL, refusedForSpace } from './catalog-full.ts';
+import { writeCatalog } from './catalog-store.ts';
+import { applyImport, readImport, refuseStoreSync, resultOf, stageStoreSync } from './import.ts';
 import type { CommerceScope } from './reads.ts';
 
 const FORMAT = 'bigcommerce';
@@ -47,6 +51,33 @@ function storeImports(db: Database, scope: CommerceScope, storeHash: string) {
     .limit(1);
 }
 
+const undated = (content: string) =>
+  content.replace(/^\{"fetched_at":"[^"]*",/u, '{').replaceAll('\n', '');
+
+async function currentStoreImport(
+  db: Database,
+  scope: CommerceScope,
+  store: { storeHash: string; content: string },
+) {
+  const latest = await db
+    .selectFrom('commerce_csv_imports')
+    .select(['id', 'source_format', 'source_ref', 'importer_version', 'raw_payload'])
+    .select(refusedForSpace.as('refused_for_space'))
+    .where('workspace_id', '=', scope.workspaceId)
+    .where('project_id', '=', scope.projectId)
+    .where('applied_at', 'is not', null)
+    .orderBy('applied_at', 'desc')
+    .limit(1)
+    .executeTakeFirst();
+  const same =
+    latest?.source_format === FORMAT &&
+    !latest.refused_for_space &&
+    latest.source_ref === store.storeHash &&
+    latest.importer_version === policy.commerce.importer_version &&
+    undated(latest.raw_payload) === undated(store.content);
+  return same ? latest : null;
+}
+
 async function fetchCatalog(
   db: Database,
   input: { scope: CommerceScope; connectionId: string; io: BigCommerceIO },
@@ -62,7 +93,7 @@ async function fetchCatalog(
   return { storeHash: credential.storeHash, content };
 }
 
-export async function stageBigCommerce(
+export async function readBigCommerce(
   db: Database,
   scope: CommerceScope,
   { connectionId, io = bigCommerceIO }: Readonly<{ connectionId: string; io?: BigCommerceIO }>,
@@ -73,7 +104,7 @@ export async function stageBigCommerce(
   }).catch(storeRefusal);
   await refuseStoreOwnedElsewhere(db, scope, credential.storeHash);
   const { content } = await fetchCatalog(db, { scope, connectionId, io }).catch(storeRefusal);
-  return stageImport(db, scope, { format: FORMAT, content, label: credential.storeHash });
+  return { format: FORMAT, content, label: credential.storeHash } as const;
 }
 
 async function linkImportedStore(trx: Database, scope: CommerceScope, importId: string) {
@@ -95,10 +126,11 @@ export async function applyCatalogImport(
   scope: CommerceScope,
   input: Readonly<{ importId: string; excluded: readonly string[] }>,
 ) {
+  const read = await readImport(db, scope, input.importId);
   const attempt = () =>
-    inTransaction(db, async (trx) => {
+    writeCatalog(db, scope, async (trx) => {
       await linkImportedStore(trx, scope, input.importId);
-      return applyImport(trx, scope, input.importId, input.excluded);
+      return applyImport(trx, scope, read, input.excluded);
     });
   return attempt().catch((error: unknown) => {
     if (lostOwnerRace(error)) return attempt();
@@ -149,13 +181,18 @@ export async function syncBigCommerceCatalog(
   }>,
 ) {
   const scope = { workspaceId: run.workspace_id, projectId: run.project_id };
-  const { storeHash, content } = await fetchCatalog(db, {
+  const { storeHash, content: fetched } = await fetchCatalog(db, {
     scope,
     connectionId: run.connection_id,
     io,
   });
-  const staged = await stageImport(db, scope, { format: FORMAT, content, label: storeHash });
+  const content = await fetched.read();
+  const current = await currentStoreImport(db, scope, { storeHash, content });
+  const staged = current
+    ? { import_id: current.id }
+    : await stageStoreSync(db, scope, { format: FORMAT, content, label: storeHash });
   const previous = await storeImports(db, scope, storeHash).executeTakeFirst();
+  const read = await readImport(db, scope, staged.import_id);
   signal.throwIfAborted();
   return inTransaction(db, async (trx) => {
     if (!(await held(trx)))
@@ -166,10 +203,16 @@ export async function syncBigCommerceCatalog(
     return applyImport(
       trx,
       scope,
-      staged.import_id,
+      read,
       excludedSchema.parse(previous?.excluded_categories ?? []),
-    );
+    ).catch(refuseStoreSync);
   });
+}
+
+function withoutCategories(outcomes: unknown) {
+  const rows = jsonObjects(outcomes, 'commerce_csv_imports.row_outcomes');
+  const products = rows.filter((row) => row.error_code === CATEGORIES_FULL).length;
+  return products ? { products_without_categories: products } : {};
 }
 
 export async function catalogStoreSync(
@@ -209,7 +252,11 @@ export async function catalogStoreSync(
         }
       : null,
     last_import: last?.applied_at
-      ? { ...resultOf(last), applied_at: last.applied_at.toISOString() }
+      ? {
+          ...resultOf(last),
+          applied_at: last.applied_at.toISOString(),
+          ...withoutCategories(last.row_outcomes),
+        }
       : null,
   };
 }

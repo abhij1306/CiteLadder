@@ -20,6 +20,7 @@ export async function projectSiteDomains(
     .select('website_url')
     .where('workspace_id', '=', workspaceId)
     .where('id', '=', projectId)
+    .where('deletion_requested_at', 'is', null)
     .executeTakeFirst();
   return project
     ? siteDomainsOf(db, {

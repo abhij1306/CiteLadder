@@ -56,7 +56,7 @@ export function AppGrid({
     {
       ...props,
       'data-app-grid': layout,
-      className: cn('grid min-w-0 grid-cols-1 *:min-w-0', gap, LAYOUT[layout]),
+      className: cn('grid min-w-0 grid-cols-1 items-start *:min-w-0', gap, LAYOUT[layout]),
     },
     children,
   );

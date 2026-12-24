@@ -63,6 +63,11 @@ export const PRODUCT_COLUMNS = [
     hint: 'Median rating out of 5 the prompt runs quoted, with the most reviews any of them quoted.',
   },
   { key: 'catalog_price', label: 'Catalog price', hint: 'The price in your catalog.' },
+  {
+    key: 'catalog_rating',
+    label: 'Page rating',
+    hint: 'The rating out of 5 and review count its own product page states.',
+  },
   { key: 'merchants', label: 'Merchants', hint: 'Where the prompt runs send shoppers to buy it.' },
   {
     key: 'ai_revenue',
@@ -127,6 +132,13 @@ function catalogPrice(row: CommerceProductRow): ProductCell {
   const min = formatAmount(price.min, price.currency);
   if (price.min === price.max) return { kind: 'value', text: min };
   return { kind: 'value', text: `${min}–${formatAmount(price.max, price.currency)}` };
+}
+
+function catalogRating(row: CommerceProductRow): ProductCell {
+  if (row.kind !== 'owned') return missing('not_applicable');
+  if (!row.catalog_rating) return missing('unknown');
+  const { value, reviews } = row.catalog_rating;
+  return { kind: 'value', text: ratingText({ median: value, reviews }) };
 }
 
 type FeedKey = keyof NonNullable<CommerceProductRow['feed']>;
@@ -234,14 +246,15 @@ export function productCell(
   key: ProductRowColumn,
   revenueCurrency: string | null,
 ): ProductCell {
-  return isFeedColumn(key)
-    ? feedCell(row, FEED_FIELDS[key])
-    : metricCell(row, key, revenueCurrency);
+  if (isFeedColumn(key)) return feedCell(row, FEED_FIELDS[key]);
+  if (key === 'catalog_price') return catalogPrice(row);
+  if (key === 'catalog_rating') return catalogRating(row);
+  return metricCell(row, key, revenueCurrency);
 }
 
 function metricCell(
   row: CommerceProductRow,
-  key: Exclude<ProductRowColumn, FeedColumn>,
+  key: Exclude<ProductRowColumn, FeedColumn | 'catalog_price' | 'catalog_rating'>,
   revenueCurrency: string | null,
 ): ProductCell {
   switch (key) {
@@ -257,8 +270,6 @@ function metricCell(
       return mentionedPrice(row);
     case 'rating':
       return ratingCell(row.rating);
-    case 'catalog_price':
-      return catalogPrice(row);
     case 'merchants':
       return merchantList(row);
     case 'ai_revenue':

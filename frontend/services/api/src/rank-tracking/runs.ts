@@ -68,6 +68,20 @@ async function measurableMarkets(db: Database, scope: Scope) {
   return markets.filter((market) => canMeasure(rt.engine, market));
 }
 
+export async function rankRun(
+  db: Database,
+  scope: Scope,
+  auditIds: readonly string[],
+): Promise<RankRun> {
+  const tasks = await db
+    .selectFrom('audits')
+    .select((eb) => eb.fn.sum<string>('requested_count').as('checks'))
+    .where('workspace_id', '=', scope.workspaceId)
+    .where('id', 'in', [...auditIds])
+    .executeTakeFirst();
+  return { audit_ids: [...auditIds], checks: Number(tasks?.checks ?? 0) };
+}
+
 export async function launchRankAudits(
   db: Database,
   scope: Scope,
@@ -91,13 +105,7 @@ export async function launchRankAudits(
     input.runtime,
     input.at,
   );
-  const tasks = await db
-    .selectFrom('audits')
-    .select((eb) => eb.fn.sum<string>('requested_count').as('checks'))
-    .where('workspace_id', '=', scope.workspaceId)
-    .where('id', 'in', ids)
-    .executeTakeFirst();
-  return { audit_ids: ids, checks: Number(tasks?.checks ?? 0) };
+  return rankRun(db, scope, ids);
 }
 
 function lockProject(db: Database, scope: Scope) {

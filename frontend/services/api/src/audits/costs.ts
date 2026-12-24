@@ -189,3 +189,32 @@ export async function appendCostProjection(
     .returningAll()
     .executeTakeFirstOrThrow();
 }
+
+export async function keepAttemptCosts(
+  trx: Database,
+  { workspaceId, projectId }: { workspaceId: string; projectId: string },
+) {
+  await sql`
+    insert into execution_cost_projections (
+      id, workspace_id, audit_id, task_id, raw_response_artifact_id, logical_engine,
+      transport_provider, transport_model, formula_version, pricing_version, projection_status,
+      uncached_input_tokens, cached_input_tokens, output_tokens, reasoning_tokens, total_tokens,
+      search_requests, attempt_count, provider_reported_cost_microusd,
+      projected_total_cost_microusd, created_at)
+    select gen_random_uuid(), attempt.workspace_id, attempt.audit_id, attempt.task_id, attempt.id,
+           attempt.logical_engine, attempt.transport_provider, attempt.transport_model,
+           'attempt', 'attempt',
+           case when attempt.cost_microusd is null then 'partial' else 'complete' end,
+           used.uncached_input_tokens, used.cached_input_tokens, used.output_tokens,
+           used.reasoning_tokens, used.total_tokens, used.search_requests, 1,
+           used.provider_cost_microusd, attempt.cost_microusd, attempt.created_at
+      from provider_attempts attempt
+      join audits on audits.id = attempt.audit_id
+     cross join lateral jsonb_to_record(attempt.usage) as used(
+       uncached_input_tokens integer, cached_input_tokens integer, output_tokens integer,
+       reasoning_tokens integer, total_tokens integer, search_requests integer,
+       provider_cost_microusd bigint)
+     where audits.workspace_id = ${workspaceId}::uuid and audits.project_id = ${projectId}::uuid
+       and jsonb_typeof(attempt.usage) = 'object'
+    on conflict do nothing`.execute(trx);
+}

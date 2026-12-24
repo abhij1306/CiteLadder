@@ -25,7 +25,7 @@ export const STATUS_OPTIONS: readonly { value: StatusChoice; label: string }[] =
   })),
 ];
 
-export const GROUP_BY_OPTIONS = [
+const GROUP_BY_OPTIONS = [
   { value: 'goal', label: 'Goal' },
   { value: 'what_to_do', label: 'What to do' },
   { value: 'impact', label: 'Impact' },
@@ -53,6 +53,15 @@ export function useActionFilters() {
   const [impact, setImpact] = useUrlState('impact', IMPACT_CODEC, { history: 'replace' });
   const [source, setSource] = useUrlState('source', SOURCE_CODEC, { history: 'replace' });
   const definitions: FilterDefinition[] = [
+    choiceFilter<ActionTreeGroupBy>({
+      id: 'group',
+      label: 'Group',
+      named: true,
+      value: groupBy,
+      defaultValue: 'goal',
+      groups: [{ options: GROUP_BY_OPTIONS }],
+      onChange: setGroupBy,
+    }),
     choiceFilter<ActionPriorityBand | typeof ALL>({
       id: 'impact',
       label: 'Impact',

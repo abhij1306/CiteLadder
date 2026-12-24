@@ -3,7 +3,7 @@ import { policy } from '../../config.ts';
 import { record } from '../../db/json.ts';
 import { ApiError } from '../../errors.ts';
 import { latestLinkCrawl } from '../../site-health/internal-link-runs.ts';
-import { linkUrl } from '../../site-health/internal-link-pages.ts';
+import { linkUrl } from '../../site-health/internal-link-url.ts';
 import { outcome } from '../verification-decisions.ts';
 import type { CheckModule, CheckOf, MemberCheck } from './kind.ts';
 import { pageAnalysis } from './read-context.ts';

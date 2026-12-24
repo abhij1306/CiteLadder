@@ -1,3 +1,4 @@
+import { policy } from '../config.ts';
 import { ApiError } from '../errors.ts';
 import { parseRequestDate, parseDatetime, type ParsedDatetime } from './datetimes.ts';
 import { parseUuid } from './uuid.ts';
@@ -175,11 +176,27 @@ function read<Specs extends ParamSpecs>(
   return values as ParamValues<Specs>;
 }
 
+export function clippedText(text: string): string {
+  const max = policy.api.validation_text_max_chars;
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
 export class RequestValidationError extends ApiError {
-  constructor(errors: ValidationEntry[]) {
+  constructor(entries: ValidationEntry[], total = entries.length) {
+    const errors = entries.slice(0, policy.api.validation_errors_max).map((entry) => ({
+      loc: entry.loc.map(clippedText),
+      message: clippedText(entry.message),
+      type: entry.type,
+    }));
     const [first] = errors;
     const message = first ? `${first.loc.join('.')}: ${first.message}` : 'Invalid request';
-    super(422, message, { details: { errors }, retryable: false });
+    super(422, message, {
+      details: {
+        errors,
+        ...(total > errors.length ? { errors_omitted: total - errors.length } : {}),
+      },
+      retryable: false,
+    });
   }
 }
 

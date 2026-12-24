@@ -57,8 +57,23 @@ export const ANALYTICS_WEB_FETCH_KINDS: readonly string[] = ANALYTICS_KIND_NAMES
   (kind) => ANALYTICS_KINDS[kind]?.fetchesWeb,
 );
 
+export const ANALYTICS_PROVIDER_WAIT_KINDS: readonly string[] = ANALYTICS_KIND_NAMES.filter(
+  (kind) => ANALYTICS_KINDS[kind]?.waitsOnProvider,
+);
+
+export const ANALYTICS_LONG_PROVIDER_KINDS: readonly string[] =
+  ANALYTICS_PROVIDER_WAIT_KINDS.filter((kind) => ANALYTICS_MAX_RUNTIME_SECONDS[kind] !== undefined);
+
+export const ANALYTICS_PARALLEL_KINDS: readonly string[] = ANALYTICS_KIND_NAMES.filter(
+  (kind) => ANALYTICS_KINDS[kind]?.parallelPerProject,
+);
+
+export const ANALYTICS_ONE_PER_RUNNER_KINDS: readonly string[] = ANALYTICS_KIND_NAMES.filter(
+  (kind) => ANALYTICS_KINDS[kind]?.onePerRunner,
+);
+
 export const ANALYTICS_COMPUTE_KINDS: readonly string[] = ANALYTICS_KIND_NAMES.filter(
-  (kind) => !ANALYTICS_KINDS[kind]?.fetchesWeb,
+  (kind) => !ANALYTICS_KINDS[kind]?.fetchesWeb && !ANALYTICS_KINDS[kind]?.onePerRunner,
 );
 
 export const ANALYTICS_COMPENSATORS: Readonly<

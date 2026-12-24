@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { IntegrationClient, IntegrationError } from '../src/integrations/client.ts';
+import { markProjectDeleted } from '../src/projects/service.ts';
 import { IntegrationDispatcher } from '../src/workers/integration-dispatcher.ts';
 import { seedIntegrationTarget } from './integration-fixtures.ts';
 import { Fixtures, testDatabase } from './support.ts';
@@ -23,16 +24,84 @@ describe('scheduled sync switch', () => {
         .select('sync_kind')
         .where('mapping_id', '=', target.mappingId)
         .execute();
-    await new IntegrationDispatcher(db, { secrets, revoke: vi.fn() }, false).runOnce();
+    await new IntegrationDispatcher(
+      db,
+      { secrets, revoke: vi.fn() },
+      { scheduledSync: false },
+    ).runOnce();
     expect(await runs()).toEqual([]);
-    await new IntegrationDispatcher(db, { secrets, revoke: vi.fn() }, true).runOnce();
+    await new IntegrationDispatcher(
+      db,
+      { secrets, revoke: vi.fn() },
+      { scheduledSync: true },
+    ).runOnce();
     expect(await runs()).toEqual([{ sync_kind: 'scheduled' }]);
   });
+
+  it('passes over a deleted project and still queues the others', async () => {
+    const ownerId = await fixtures.user();
+    const deleted = await seedIntegrationTarget({ db, fixtures, ownerId });
+    const kept = await seedIntegrationTarget({ db, fixtures, ownerId });
+    await markProjectDeleted(db, deleted, new Date());
+    await new IntegrationDispatcher(
+      db,
+      { secrets, revoke: vi.fn() },
+      { scheduledSync: true },
+    ).runOnce();
+    const queued = await db
+      .selectFrom('integration_sync_runs')
+      .select('mapping_id')
+      .where('mapping_id', 'in', [deleted.mappingId, kept.mappingId])
+      .execute();
+    expect(queued).toEqual([{ mapping_id: kept.mappingId }]);
+  });
+
+  it.each([
+    ['succeeded', 0],
+    ['cancelled', 1],
+  ])(
+    'gives a property chosen again after a %s sync %i more in the same cadence',
+    async (status, count) => {
+      const ownerId = await fixtures.user();
+      const target = await seedIntegrationTarget({ db, fixtures, ownerId });
+      const dispatch = () =>
+        new IntegrationDispatcher(
+          db,
+          { secrets, revoke: vi.fn() },
+          { scheduledSync: true },
+        ).runOnce();
+      await dispatch();
+      await db
+        .updateTable('integration_sync_runs')
+        .set({ status, completed_at: new Date() })
+        .where('mapping_id', '=', target.mappingId)
+        .execute();
+      const mapping = await db
+        .updateTable('integration_property_mappings')
+        .set({ status: 'disabled' })
+        .where('id', '=', target.mappingId)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      const id = randomUUID();
+      await db
+        .insertInto('integration_property_mappings')
+        .values({ ...mapping, id, status: 'active' })
+        .execute();
+      await dispatch();
+      const again = await db
+        .selectFrom('integration_sync_runs')
+        .select('id')
+        .where('mapping_id', '=', id)
+        .execute();
+      expect(again).toHaveLength(count);
+    },
+  );
 });
 
 describe('integration revocation', () => {
-  it('finishes admitted revocation and leaves the next grant pending when the budget expires', async () => {
+  it('finishes admitted revocation and leaves the next grant and the due syncs waiting when the budget expires', async () => {
     const user = await fixtures.user();
+    const { mappingId } = await seedIntegrationTarget({ db, fixtures, ownerId: user });
     const ids = [randomUUID(), randomUUID()];
     for (const id of ids) {
       const workspaceId = await fixtures.joinedWorkspace(user);
@@ -59,8 +128,16 @@ describe('integration revocation', () => {
     const revoke = vi.fn(async () => {
       active = false;
     });
-    await new IntegrationDispatcher(db, { secrets, revoke }).runOnce(() => active);
+    await new IntegrationDispatcher(db, { secrets, revoke }, { scheduledSync: true }).runOnce(
+      () => active,
+    );
     expect(revoke).toHaveBeenCalledTimes(1);
+    const synced = await db
+      .selectFrom('integration_sync_runs')
+      .select('id')
+      .where('mapping_id', '=', mappingId)
+      .execute();
+    expect(synced).toEqual([]);
     const rows = await db
       .selectFrom('integration_oauth_grants')
       .select(['status', 'refresh_claim_id'])
@@ -136,6 +213,16 @@ describe('integration revocation', () => {
       expect(events.map((event) => event.event_type)).toEqual([
         decryptable ? 'integration.revoke_failed' : 'integration.revoked',
       ]);
+      if (!decryptable) return;
+      await new IntegrationDispatcher(db, { secrets, revoke }).runOnce();
+      expect(revoke).toHaveBeenCalledTimes(1);
+      await db
+        .updateTable('integration_events')
+        .set({ created_at: new Date(Date.now() - 2 * 3600_000) })
+        .where('grant_id', '=', id)
+        .execute();
+      await new IntegrationDispatcher(db, { secrets, revoke }).runOnce();
+      expect(revoke).toHaveBeenCalledTimes(2);
     },
   );
 });

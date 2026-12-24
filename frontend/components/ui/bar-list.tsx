@@ -31,8 +31,8 @@ export function BarList({
         aria-hidden
         className={
           detailed
-            ? cn(textRoleClass('table-head'), 'text-ink col-span-3 grid grid-cols-subgrid')
-            : cn(textRoleClass('table-head'), 'text-ink flex justify-between gap-3')
+            ? cn(textRoleClass('table-head'), 'col-span-3 grid grid-cols-subgrid')
+            : cn(textRoleClass('table-head'), 'flex justify-between gap-3')
         }
       >
         {heads.map((head, index) => (

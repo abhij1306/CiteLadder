@@ -98,6 +98,8 @@ async function layout(page: Page, table: Locator): Promise<Record<string, Box>> 
     masthead: page.locator('[data-masthead]'),
     filters: table.locator('[data-section-search-row]'),
     search: page.getByRole('searchbox', { name: 'Search issues' }),
+    severity: table.getByRole('button', { name: /^Severity:/ }),
+    pageKind: table.getByRole('button', { name: /^Page kind:/ }),
     head: table.locator('thead'),
     firstRow: table.locator('tbody tr').nth(1),
   };
@@ -214,3 +216,17 @@ for (const width of [1280]) {
     expect(shifts).toEqual([]);
   });
 }
+
+test('at 390px Next page stays under the finger from page one to page two', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubIssues(page);
+  await page.goto(fixtureProjectPath('/issues'));
+  const table = page.getByRole('region', { name: 'Issues', exact: true });
+  const next = table.getByRole('button', { name: 'Next page' });
+  await expect(next).toBeEnabled();
+  const before = await bandBox(next);
+  await next.click();
+  await expect(next).toBeDisabled();
+  const after = await bandBox(next);
+  expect(after?.[0]).toBe(before?.[0]);
+});

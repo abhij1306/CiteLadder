@@ -6,7 +6,8 @@ import {
 import { matchesCrawlerUserAgent, type crawlCatalogSchema } from '@citeladder/contracts/ai-traffic';
 import type { z } from 'zod';
 import { aiTrafficApi } from '@/lib/api/ai-traffic';
-import type { ApiRequestOptions } from '@/lib/api/client';
+import { ApiError, delay, type ApiRequestOptions } from '@/lib/api/client';
+import { UPLOAD_BATCH_RETRY } from '@/lib/config/crawl-logs';
 
 type Catalog = z.infer<typeof crawlCatalogSchema>;
 class JsonObjectArray {
@@ -153,6 +154,30 @@ function trackScan(scan: Scan, timestamp: string) {
   scan.dates.add(day);
   return at;
 }
+export type UploadProgress = {
+  uploadId: string;
+  scanned: number;
+  matched: number;
+  waiting?: boolean;
+};
+const busy = new Set([0, 429, 503]);
+async function sendWhenFree(
+  send: () => Promise<unknown>,
+  { signal, onWait }: { signal?: AbortSignal; onWait: () => void },
+) {
+  for (let left = UPLOAD_BATCH_RETRY.attempts; ; left -= 1) {
+    try {
+      await send(); // NOSONAR
+      return;
+    } catch (error) {
+      if (!left || !(error instanceof ApiError) || !busy.has(error.status)) throw error;
+      const seconds = error.retryAfterSeconds ?? UPLOAD_BATCH_RETRY.defaultSeconds;
+      if (seconds > UPLOAD_BATCH_RETRY.maxSeconds) throw error;
+      onWait();
+      await delay(seconds * 1000, signal); // NOSONAR
+    }
+  }
+}
 export async function uploadCrawlFile(input: {
   file: File;
   format: string;
@@ -162,7 +187,7 @@ export async function uploadCrawlFile(input: {
   sourceId: string;
   resumeId?: string;
   options: ApiRequestOptions;
-  onProgress: (value: { uploadId: string; scanned: number; matched: number }) => void;
+  onProgress: (value: UploadProgress) => void;
 }) {
   const { file, format, mapping, catalog, projectId, sourceId, options } = input;
   const iterator = fileLines(file, format, catalog.max_line_bytes)[Symbol.asyncIterator]();
@@ -196,9 +221,17 @@ export async function uploadCrawlFile(input: {
     const flush = async () => {
       if (!batch.length) return;
       if (seq > upload.last_ack_seq)
-        await aiTrafficApi.uploadBatch(
-          { projectId, sourceId, uploadId: upload.id, seq, lines: batch },
-          options,
+        await sendWhenFree(
+          () =>
+            aiTrafficApi.uploadBatch(
+              { projectId, sourceId, uploadId: upload.id, seq, lines: batch },
+              options,
+            ),
+          {
+            signal: options.signal,
+            onWait: () =>
+              input.onProgress({ uploadId: upload.id, scanned, matched, waiting: true }),
+          },
         );
       seq++;
       envelope = envelopeBytes();

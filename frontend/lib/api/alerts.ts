@@ -5,9 +5,9 @@ import {
   alertWebhookSchema,
   type AlertSettingsRequest,
 } from '@citeladder/contracts/alerts';
-import { strictValidate } from '@citeladder/contracts/validation';
 
 import { apiClient } from './client';
+import { expecting } from './request';
 import { queryKeys } from './query-keys';
 import { afterMutation } from './mutation-callbacks';
 
@@ -16,23 +16,11 @@ const WEBHOOK_PATH = '/alerts/slack-webhook';
 
 const alertsApi = {
   settings: async (projectId: string, signal?: AbortSignal) =>
-    strictValidate(
-      alertSettingsSchema,
-      await apiClient.get(settingsPath(projectId), { signal }),
-      'alerts.settings',
-    ),
+    expecting(alertSettingsSchema, 'alerts.settings').get(settingsPath(projectId), { signal }),
   save: async (projectId: string, request: AlertSettingsRequest) =>
-    strictValidate(
-      alertSettingsSchema,
-      await apiClient.put(settingsPath(projectId), request),
-      'alerts.settings',
-    ),
+    expecting(alertSettingsSchema, 'alerts.settings').put(settingsPath(projectId), request),
   saveWebhook: async (workspaceId: string, url: string) =>
-    strictValidate(
-      alertWebhookSchema,
-      await apiClient.put(WEBHOOK_PATH, { url }, { workspaceId }),
-      'alerts.webhook',
-    ),
+    expecting(alertWebhookSchema, 'alerts.webhook').put(WEBHOOK_PATH, { url }, { workspaceId }),
   removeWebhook: (workspaceId: string) => apiClient.delete<void>(WEBHOOK_PATH, { workspaceId }),
 };
 

@@ -26,6 +26,8 @@ export type AnalyticsKind = {
   maxRuntimeSeconds?: number;
   fetchesWeb?: true;
   parallelPerProject?: true;
+  onePerRunner?: true;
+  waitsOnProvider?: true;
 };
 export type AnalyticsKinds = Readonly<Record<string, AnalyticsKind>>;
 
@@ -39,6 +41,10 @@ export class TerminalExecutorError extends Error {
     super(message);
     this.code = code;
   }
+}
+
+export class InputsChangedError extends Error {
+  readonly code = 'inputs_changed';
 }
 
 const invalidPayload = (message: string) => new TerminalExecutorError('invalid_payload', message);

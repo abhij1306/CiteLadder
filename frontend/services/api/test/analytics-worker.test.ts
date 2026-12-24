@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { policy } from '../src/config.ts';
 import { loadWorkerSettings } from '../src/config/analytics.ts';
+import { ApiError } from '../src/errors.ts';
 import { setLogSink } from '../src/logging.ts';
 import { TaskQueue, type QueueTask } from '../src/queue/task-queue.ts';
 import { AnalyticsWorker, EXECUTORS, retryDelayMs } from '../src/workers/analytics-worker.ts';
@@ -485,6 +486,22 @@ describe('finalize', () => {
     await scoped([id], executors).runOnce();
     return read(id);
   }
+
+  it('holds a task paused by the daily platform spend until the next UTC day without using an attempt', async () => {
+    const paused = await runOne({
+      ingest_referrals: async () => {
+        throw new ApiError(503, 'Paused', { code: 'platform_spend_paused' });
+      },
+    });
+    expect(paused).toMatchObject({
+      status: 'retry_wait',
+      attempt_count: 0,
+      error_code: 'platform_spend_paused',
+    });
+    const [today, due] = [new Date(paused.updated_at), new Date(paused.available_at)];
+    expect((due.getUTCDay() - today.getUTCDay() + 7) % 7).toBe(1);
+    expect(due.getUTCHours()).toBe(0);
+  });
 
   it('retries a failed attempt, then fails a thrown string at the attempt budget with its text', async () => {
     const retried = await runOne({ ingest_referrals: failing });

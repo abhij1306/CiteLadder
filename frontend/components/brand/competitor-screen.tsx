@@ -103,7 +103,7 @@ function CompetitorBody({
       <CompetitorTrend name={name} query={queries.trendQuery} />
       <AnalysisRead
         query={focus}
-        title={`Couldn't load ${name}'s sources and prompts`}
+        subject={`${name}'s sources and prompts`}
         busyLabel="Updating"
         busy={focus.isFetching}
         ready={focus.data}

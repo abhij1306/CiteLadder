@@ -434,6 +434,15 @@ describe('the Actions tree', () => {
       declined.goals.map((goal) => goal.count),
       declined.groups.map((group) => [group.key, group.groupings.map((g) => g.grouping)]),
     ]).toEqual([[2, 24, 0, 0], [['read_site', ['aeo']]]]);
+    expect(declined.status_counts).toEqual({ open: 26, in_progress: 0, done: 0, dismissed: 1 });
+
+    const highImpact = actionTreeSchema.parse(
+      await (await request(seed, `${base}/tree?priority=high&status=open`)).json(),
+    );
+    expect(highImpact.status_counts.open).toBe(
+      highImpact.groups.reduce((sum, group) => sum + group.count, 0),
+    );
+    expect(highImpact.status_counts.open).toBeLessThan(26);
 
     const byImpact = actionTreeSchema.parse(
       await (await request(seed, `${base}/tree?group_by=impact`)).json(),

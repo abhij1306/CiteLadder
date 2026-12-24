@@ -45,7 +45,7 @@ export const llmScraperSurface: ObservedSurface = {
     );
     return 'settled';
   },
-  failTask: (deps, task, context, { code, exchange, error }) =>
+  failTask: (deps, task, _context, { code, exchange, error }) =>
     persistSurfaceFailure(
       deps.db,
       task,
@@ -55,7 +55,6 @@ export const llmScraperSurface: ObservedSurface = {
       {
         exchange,
         record: { kind: 'failure_artifact', outcome: code },
-        context,
         at: deps.now(),
       },
     ),

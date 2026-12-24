@@ -9,50 +9,55 @@ import {
   type RankKeywordsImportRequest,
   type RankScheduleRequest,
 } from '@citeladder/contracts/rank-tracking';
-import { strictValidate } from '@citeladder/contracts/validation';
 
 import { apiClient, type ApiRequestOptions } from './client';
+import { expecting, scoped } from './request';
+import { noteNewestStart } from './start-request';
 import { startInteractiveWork } from './interactive-work';
 import { queryKeys } from './query-keys';
 import type { ProjectScope } from './query-keys/scope';
 import { afterMutation } from './mutation-callbacks';
 
 const root = (projectId: string) => `/projects/${projectId}/rank-tracking`;
-const scoped = (scope: ProjectScope) => ({ workspaceId: scope.workspaceId });
 const RANK_POLL_MS = 5000;
 
 const rankApi = {
-  read: async (projectId: string, options?: ApiRequestOptions) =>
-    strictValidate(rankTrackingSchema, await apiClient.get(root(projectId), options), 'rank.read'),
+  read: async (projectId: string, options?: ApiRequestOptions) => {
+    const tracking = await expecting(rankTrackingSchema, 'rank.read').get(root(projectId), options);
+    noteNewestStart(
+      { path: `${root(projectId)}/runs`, workspaceId: options?.workspaceId },
+      tracking.running ? 'running' : 'idle',
+    );
+    return tracking;
+  },
   history: async (projectId: string, keywordId: string, options?: ApiRequestOptions) =>
-    strictValidate(
-      rankHistorySchema,
-      await apiClient.get(`${root(projectId)}/keywords/${keywordId}`, options),
-      'rank.history',
+    expecting(rankHistorySchema, 'rank.history').get(
+      `${root(projectId)}/keywords/${keywordId}`,
+      options,
     ),
   add: async (projectId: string, input: RankKeywordsAddRequest, options?: ApiRequestOptions) =>
-    strictValidate(
-      rankKeywordsAddedSchema,
-      await apiClient.post(`${root(projectId)}/keywords`, input, options),
-      'rank.add',
+    expecting(rankKeywordsAddedSchema, 'rank.add').post(
+      `${root(projectId)}/keywords`,
+      input,
+      options,
     ),
   import: async (
     projectId: string,
     input: RankKeywordsImportRequest,
     options?: ApiRequestOptions,
   ) =>
-    strictValidate(
-      rankKeywordsAddedSchema,
-      await apiClient.post(`${root(projectId)}/keywords/import`, input, options),
-      'rank.import',
+    expecting(rankKeywordsAddedSchema, 'rank.import').post(
+      `${root(projectId)}/keywords/import`,
+      input,
+      options,
     ),
   remove: (projectId: string, keywordId: string, options?: ApiRequestOptions) =>
     apiClient.delete<void>(`${root(projectId)}/keywords/${keywordId}`, options),
   run: async (projectId: string, options?: ApiRequestOptions) => {
-    const run = strictValidate(
-      rankRunSchema,
-      await apiClient.post(`${root(projectId)}/runs`, {}, options),
-      'rank.run',
+    const run = await expecting(rankRunSchema, 'rank.run').start(
+      `${root(projectId)}/runs`,
+      {},
+      options,
     );
     for (const auditId of run.audit_ids) startInteractiveWork(`/audits/${auditId}/run`, options);
     return run;

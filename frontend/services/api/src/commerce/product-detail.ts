@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 
 import { policy } from '../config.ts';
+import { citedDomain } from '../analysis/unresolved-sources.ts';
 import type { Database } from '../db/database.ts';
 import { utcTextOf, wireUtc } from '../db/timestamps.ts';
 import { productCategories } from './catalog-store.ts';
@@ -160,7 +161,7 @@ async function sections(
       (SELECT coalesce(json_agg(json_build_object(
                 'url', u.url, 'title', u.title, 'domain', u.domain, 'count', u.n)
               ORDER BY u.n DESC, u.url), '[]'::json) FROM (
-        SELECT c.url, max(c.title) AS title, max(c.domain) AS domain,
+        SELECT c.url, max(c.title) AS title, max(${citedDomain('c')}) AS domain,
                count(DISTINCT a.task_id)::int AS n
         FROM citations c JOIN analyses a ON a.id = c.analysis_id
         WHERE c.workspace_id = ${ws} AND c.url <> ''

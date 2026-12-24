@@ -131,11 +131,28 @@ export async function saveModelThemes(db: Database, scope: ProjectScope, names: 
     .execute();
 }
 
+async function admitTheme(trx: Database, scope: ProjectScope) {
+  await lockThemes(trx, scope.projectId);
+  const { added } = await trx
+    .selectFrom('project_themes')
+    .select(sql<number>`count(*)::int`.as('added'))
+    .where('workspace_id', '=', scope.workspaceId)
+    .where('project_id', '=', scope.projectId)
+    .where('source', '=', 'user')
+    .executeTakeFirstOrThrow();
+  if (added >= limits.user_max)
+    throw new ApiError(
+      409,
+      `This project has the maximum of ${limits.user_max} added themes. Delete or merge one to add another.`,
+    );
+}
+
 export function createTheme(db: Database, scope: ProjectScope, input: ThemeRequest) {
   const now = new Date();
-  return writing(async () =>
-    view(
-      await db
+  return writing(() =>
+    inTransaction(db, async (trx) => {
+      await admitTheme(trx, scope);
+      const row = await trx
         .insertInto('project_themes')
         .values(({ selectFrom }) => ({
           id: randomUUID(),
@@ -151,8 +168,9 @@ export function createTheme(db: Database, scope: ProjectScope, input: ThemeReque
           updated_at: now,
         }))
         .returning(COLUMNS)
-        .executeTakeFirstOrThrow(),
-    ),
+        .executeTakeFirstOrThrow();
+      return view(row);
+    }),
   );
 }
 

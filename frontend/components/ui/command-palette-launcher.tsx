@@ -20,24 +20,16 @@ type CommandPaletteLaunch = { trigger: HTMLElement };
 
 export const PALETTE_LAUNCHER = '[data-palette-launcher]';
 
-export function CommandPaletteTrigger({
-  onOpen,
-}: Readonly<{
-  onOpen?: (trigger: HTMLElement) => void;
-}>) {
+export function CommandPaletteTrigger() {
   const isMac = useSyncExternalStore(subscribeToPlatform, isMacPlatform, () => false);
   return (
     <Button
       onClick={(event) => {
-        const trigger = event.currentTarget;
-        if (onOpen) onOpen(trigger);
-        else {
-          window.dispatchEvent(
-            new CustomEvent<CommandPaletteLaunch>(OPEN_COMMAND_PALETTE_EVENT, {
-              detail: { trigger },
-            }),
-          );
-        }
+        window.dispatchEvent(
+          new CustomEvent<CommandPaletteLaunch>(OPEN_COMMAND_PALETTE_EVENT, {
+            detail: { trigger: event.currentTarget },
+          }),
+        );
       }}
       data-palette-launcher=""
       aria-label="Search or jump to"

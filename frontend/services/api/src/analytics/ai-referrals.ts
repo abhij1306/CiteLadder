@@ -6,8 +6,9 @@ import { DAY_MS } from '../calendar-days.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { isoDateText } from '../db/timestamps.ts';
+import { referralLandingPages } from '../referrals/landing.ts';
 import { metricSeriesPoints } from './metric-series.ts';
-import { isRecord, record, strings } from '../db/json.ts';
+import { isRecord } from '../db/json.ts';
 import { firstOf } from '../lists.ts';
 
 const analytics = policy.analytics;
@@ -84,7 +85,9 @@ export async function readAiReferrals(
     .select([
       'id',
       'granularity',
-      'metrics',
+      sql<unknown>`case when jsonb_typeof(metrics) = 'object' then metrics - 'landing' else metrics end`.as(
+        'metrics',
+      ),
       'analyzer_version',
       'formula_version',
       isoDateText(sql.ref('window_start')).as('window_start'),
@@ -131,6 +134,16 @@ export async function readAiReferrals(
     throw new TypeError('stored metrics are not an object');
   }
   const metrics = isRecord(snapshot.metrics) ? snapshot.metrics : {};
+  const landing = await referralLandingPages(
+    db,
+    {
+      workspaceId: query.workspaceId,
+      projectId: query.projectId,
+      start: snapshot.window_start,
+      end: snapshot.window_end,
+    },
+    typeof metrics.currency_code === 'string',
+  );
   return {
     snapshotId: snapshot.id,
     response: {
@@ -155,56 +168,10 @@ export async function readAiReferrals(
       channel_comparison: aiReferralsSchema.shape.channel_comparison.parse(
         metrics.channel_comparison,
       ),
-      landing_pages: aiReferralsSchema.shape.landing_pages.parse(
-        landingSummary(metrics.landing, typeof metrics.currency_code === 'string'),
-      ),
+      landing_pages: aiReferralsSchema.shape.landing_pages.parse(landing.pages),
+      landing_page_count: landing.total,
     },
   };
-}
-
-function landingSummary(raw: unknown, priced: boolean) {
-  const groups = new Map<
-    string,
-    {
-      url_hash: string;
-      canonical_url: string;
-      ai_source: string;
-      sessions: number;
-      key_events: number;
-      purchase_revenue: number | null;
-      analytics_quality: string[];
-    }
-  >();
-  for (const value of Array.isArray(raw) ? raw : []) {
-    const r = record(value),
-      key = String(r.url_hash) + ':' + String(r.ai_source);
-    const row = groups.get(key) ?? {
-      url_hash: String(r.url_hash),
-      canonical_url: String(r.canonical_url),
-      ai_source: String(r.ai_source),
-      sessions: 0,
-      key_events: 0,
-      purchase_revenue: priced ? 0 : null,
-      analytics_quality: [],
-    };
-    row.sessions += Number(r.sessions);
-    row.key_events += Number(r.key_events);
-    row.purchase_revenue =
-      row.purchase_revenue !== null && typeof r.purchase_revenue === 'number'
-        ? row.purchase_revenue + r.purchase_revenue
-        : null;
-    row.analytics_quality = [
-      ...new Set([...row.analytics_quality, ...strings(r.analytics_quality)]),
-    ];
-    groups.set(key, row);
-  }
-  return [...groups.values()].map((r) => ({
-    ...r,
-    sessions: r.sessions === 0 && r.analytics_quality.length ? null : r.sessions,
-    key_events: r.key_events === 0 && r.analytics_quality.length ? null : r.key_events,
-    purchase_revenue:
-      r.purchase_revenue === 0 && r.analytics_quality.length ? null : r.purchase_revenue,
-  }));
 }
 
 export async function getAiReferrals(

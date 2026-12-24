@@ -14,8 +14,14 @@ import {
 import { projectLinks } from '../src/site-health/internal-link-publish.ts';
 import { policy } from '../src/config.ts';
 import { contextualLinkObserved } from '../src/opportunities/checks/contextual-link.ts';
-import { linkUrl } from '../src/site-health/internal-link-pages.ts';
+import {
+  ContextualTargets,
+  keepSelectedTargets,
+} from '../src/site-health/internal-link-targets.ts';
+import { linkUrl } from '../src/site-health/internal-link-url.ts';
+import { indexOfLinear } from '../src/text-order.ts';
 import { sourcePassages, sourcePlacements } from '../src/site-health/internal-link-placements.ts';
+import { turnsDuring } from './event-loop-turns.ts';
 
 let counter = 0;
 function page(title: string, overrides: Partial<InternalLinkPage> = {}): InternalLinkPage {
@@ -57,6 +63,47 @@ describe('internal link candidates', () => {
       ([from]) => from === source.analysis_id,
     );
     expect(found).toEqual([[source.analysis_id, related.analysis_id]]);
+  });
+
+  it('reads every page of a large site whose pages share one long menu', async () => {
+    const url = (at: number) =>
+      `https://example.com/${String(at).padStart(4, '0')}-`.padEnd(80, 'x');
+    const anchors = Array.from({ length: 450 }, (_, at) => ({ url: url(at), is_internal: true }));
+    const outside = { url: 'https://example.com/not-selected', is_internal: true };
+    const contextual = new ContextualTargets();
+    const site: Parameters<typeof keepSelectedTargets>[0] = [];
+    for (let at = 0; at < 500; at += 1) {
+      const facts = { links: { anchors: [...anchors, outside] } };
+      const { targets, cut } = await contextual.read(facts, url(at)); // NOSONAR
+      expect(cut).toBe(false);
+      site.push({ analysis_id: String(at), url: url(at), contextual_targets: targets });
+    }
+    expect((await keepSelectedTargets(site, {})).size).toBe(0);
+    expect(site.at(-1)!.contextual_targets).toEqual(anchors.map((anchor) => anchor.url));
+  });
+
+  it('keeps a link to another language version of a selected page', async () => {
+    const linked = 'https://example.com/fr/soil';
+    const site = [
+      { analysis_id: 'a', url: 'https://example.com/guide', contextual_targets: [linked] },
+      { analysis_id: 'b', url: 'https://example.com/en/soil', contextual_targets: [] },
+    ];
+    await keepSelectedTargets(site, {});
+    expect(site[0]!.contextual_targets).toEqual([linked]);
+  });
+
+  it('lets other work run while it reads and matches the links of a page', async () => {
+    const urls = Array.from({ length: 20 }, (_, at) => `https://example.com/${at}`);
+    const anchors = urls.map((url) => ({ url, is_internal: true }));
+    const site: Parameters<typeof keepSelectedTargets>[0] = [];
+    const reading = await turnsDuring(async () => {
+      const { targets } = await new ContextualTargets().read({ links: { anchors } }, urls[0]!);
+      site.push({ analysis_id: 'a', url: urls[0]!, contextual_targets: targets });
+    });
+    expect(site[0]!.contextual_targets).toEqual(urls);
+    expect(reading).toBeGreaterThan(10);
+    expect(await turnsDuring(() => keepSelectedTargets(site, {}))).toBeGreaterThan(10);
+    expect(site[0]!.contextual_targets).toEqual([urls[0]]);
   });
 
   it('makes no suggestion from a page whose link capture was truncated', () => {
@@ -370,6 +417,16 @@ describe('internal link URLs', () => {
     expect(linkUrl('/shop?srsltid=abc&utm_source=x&color=red#top', 'https://example.com/')).toBe(
       'https://example.com/shop?color=red',
     );
+  });
+});
+
+describe('internal link heading search', () => {
+  it('finds a long heading where the built-in search does', () => {
+    const heading = `${'ab'.repeat(40)}c`;
+    const text = `${'ab'.repeat(300)}c ${heading} tail ${heading}`;
+    for (const from of [0, 1, 521, 522, 602, 700])
+      expect(indexOfLinear(text, heading, from)).toBe(text.indexOf(heading, from));
+    expect(indexOfLinear(text, `${heading}x`, 0)).toBe(-1);
   });
 });
 

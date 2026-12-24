@@ -16,7 +16,7 @@ import { groupBy } from '../lists.ts';
 import { compareText } from '../text-order.ts';
 import { adsSummary, creativeOrder, type AdAnswer } from './ad-metrics.ts';
 import { scopedSelection } from './dashboard.ts';
-import { evidenceScope, observedAt, type RunSelection } from './selection.ts';
+import { evidenceScope, frozenTopic, observedAt, type RunSelection } from './selection.ts';
 
 const CREATIVES_CURSOR_SCOPE = 'visibility.ads.creatives';
 const adsEngine = policy.audits.ads_engine;
@@ -46,7 +46,7 @@ async function selectionAnswers(db: Database, selection: RunSelection) {
         'ra.ads_parser_version',
         'ra.brand_mentioned',
         'snapshot.text as prompt',
-        'snapshot.theme as topic',
+        frozenTopic.as('topic'),
         utcTextOf(observedAt).as('observed_at'),
       ])
       .execute(),

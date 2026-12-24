@@ -7,23 +7,17 @@ export function Spinner({
   label,
   showLabel = false,
   tone = 'accent',
-  className,
 }: Readonly<{
   label?: string;
   showLabel?: boolean;
   tone?: keyof typeof SPINNER_TONE;
-  className?: string;
 }>) {
   const Root = label ? 'output' : 'span';
   return (
     <Root
       aria-label={label && !showLabel ? label : undefined}
       aria-hidden={label ? undefined : true}
-      className={cn(
-        'inline-flex shrink-0 items-center gap-2 align-middle',
-        SPINNER_TONE[tone],
-        className,
-      )}
+      className={cn('inline-flex shrink-0 items-center gap-2 align-middle', SPINNER_TONE[tone])}
     >
       <span
         aria-hidden

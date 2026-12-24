@@ -29,6 +29,7 @@ const activeProject = makeProject({ id: PROJECT, workspace_id: WS, name: 'Exampl
 vi.mock('@/lib/navigation/hard-navigate', () => ({ hardNavigate: vi.fn() }));
 
 import { DataSourceSetup } from './data-source-setup';
+import { SourceAction, SourceStateLabel } from './source-action';
 
 function connection(
   id: string,
@@ -95,6 +96,35 @@ afterEach(() => mswServer.resetHandlers());
 afterAll(() => mswServer.close());
 
 describe('DataSourceSetup', () => {
+  it('names a connected source without a property the same way on every page', async () => {
+    serve([connection(GSC, 'gsc')]);
+    const setup = renderSetup({ role: 'viewer' });
+    expect(await screen.findByText('No property selected')).toBeVisible();
+    setup.unmount();
+
+    renderWithProviders(<SourceStateLabel provider="gsc" />, {
+      projectSelection: projectScope(activeProject, 'viewer'),
+    });
+    expect(await screen.findByText('No property selected')).toBeVisible();
+  });
+
+  it.each([
+    ['ready but not measured yet', 200, 'Not measured'],
+    ['unreadable', 500, 'Unavailable'],
+  ])('fills both cells of a source that is %s', async (_, status, word) => {
+    serve([connection(GSC, 'gsc')], { [GSC]: [mapping(GSC, PROJECT)] });
+    if (status === 500)
+      mswServer.use(http.get('/api/v1/integrations', () => HttpResponse.json({}, { status })));
+    renderWithProviders(
+      <>
+        <SourceStateLabel provider="gsc" />
+        <SourceAction provider="gsc" />
+      </>,
+      { projectSelection: projectScope(activeProject, 'viewer') },
+    );
+    await waitFor(() => expect(screen.queryAllByText(word)).toHaveLength(2));
+  });
+
   it('starts one Google consent for both sources and returns to this screen', async () => {
     const ue = userEvent.setup();
     serve([]);
@@ -238,6 +268,30 @@ describe('DataSourceSetup', () => {
     expect(await screen.findByText("Couldn't load your data sources")).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Choose property for Search Console' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Connect Search Console' })).toBeNull();
+  });
+
+  it('says the sources are from an earlier read when their refresh fails', async () => {
+    serve([connection(GSC, 'gsc')], { [GSC]: [mapping(GSC, OTHER_PROJECT)] });
+    const { queryClient } = renderSetup();
+    const choose = { name: 'Choose property for Search Console' };
+    expect(await screen.findByRole('button', choose)).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    queryClient.setDefaultOptions({ queries: { retry: false } });
+    mswServer.use(
+      http.get('/api/v1/integrations/:id/mappings', () =>
+        HttpResponse.json({ error: { message: 'down' } }, { status: 503 }),
+      ),
+    );
+    await queryClient.refetchQueries();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't refresh your data sources",
+    );
+    expect(screen.getByRole('button', choose)).toBeVisible();
+
+    serve([connection(GSC, 'gsc')], { [GSC]: [mapping(GSC, OTHER_PROJECT)] });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 
   it('asks a member to involve an admin instead of offering consent', async () => {

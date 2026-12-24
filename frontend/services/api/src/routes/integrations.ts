@@ -30,7 +30,7 @@ import {
   readConnection,
   testConnection,
 } from '../integrations/connections.ts';
-import { disconnectConnection } from '../integrations/grants.ts';
+import { disconnectConnection, releaseDeletedProperty } from '../integrations/grants.ts';
 import {
   completeOAuth,
   oauthCookieOptions,
@@ -44,18 +44,20 @@ import {
   propertyMatchesSite,
   siteDomainsOf,
 } from '../integrations/host-scope.ts';
+import { enqueueHistoryBackfill } from '../integrations/history-backfill.ts';
+import { listMappings } from '../integrations/mappings.ts';
 import {
-  enqueueHistoryBackfill,
+  cancelRetiredRuns,
   enqueueSyncRun,
   getBackfillProgress,
-  listMappings,
   getSyncRun,
 } from '../integrations/sync.ts';
 import { syncProjectPerformance } from '../integrations/performance-sync.ts';
 import { freshAccessToken } from '../integrations/tokens.ts';
 import { getLogger } from '../logging.ts';
 import { budget, spendBudget } from '../abuse/usage.ts';
-import { defineDeleteRoute, defineGetRoute, definePostRoute } from './define.ts';
+import { signedInUserId } from '../auth/session.ts';
+import { defineDeleteRoute, defineGetRoute, definePostRoute, fromAnotherSite } from './define.ts';
 
 const family = 'integrations';
 const uuid = { scalar: { kind: 'uuid' }, required: true } as const;
@@ -120,12 +122,16 @@ export const integrationRoutes = [
       const workspaceId = c.get('workspace').workspaceId;
       const connection = await db
         .selectFrom('integration_connections')
-        .select('id')
+        .select('provider')
         .where('workspace_id', '=', workspaceId)
         .where('id', '=', path.connection_id)
         .executeTakeFirst();
       if (!connection) throw notFound('Integration connection');
-      await executeInteractiveSyncs(db, config, workspaceId, path.connection_id, {
+      await executeInteractiveSyncs(db, config, {
+        workspaceId,
+        userId: c.get('user').id,
+        connectionId: path.connection_id,
+        provider: connection.provider,
         runId: query.sync_run_id ?? undefined,
         mappingId: query.mapping_id ?? undefined,
       });
@@ -162,6 +168,7 @@ export const integrationRoutes = [
     async handle({ c, db }, { path, query }) {
       if (!providerKnown(path.provider)) throw notFound('Integration provider');
       const returnTo = oauthReturnPath(query.return_to);
+      if (fromAnotherSite(c)) return oauthLanding({ error: 'oauth_state_invalid' });
       try {
         const started = await startOAuth(db, {
           workspaceId: c.get('workspace').workspaceId,
@@ -196,7 +203,7 @@ export const integrationRoutes = [
       },
     },
     response: z.null(),
-    async handle({ c, db }, { path, query }) {
+    async handle({ c, db, config }, { path, query }) {
       if (!providerKnown(path.provider)) throw notFound('Integration provider');
       const invalid = { error: 'oauth_state_invalid' };
       const returnTo = await stateReturnPath(query.state);
@@ -209,6 +216,7 @@ export const integrationRoutes = [
           code: query.code,
           state: query.state,
           nonce,
+          signedInUserId: await signedInUserId(c, config, db),
         });
         return oauthLanding({ connected: path.provider }, true, returnTo);
       } catch (error) {
@@ -234,9 +242,10 @@ export const integrationRoutes = [
     params: { path: {}, query: {} },
     body: bigCommerceConnectRequestSchema,
     response: integrationConnectionSchema,
-    async handle({ c, db }) {
+    async handle({ c, db, config }) {
       const workspaceId = c.get('workspace').workspaceId;
       const body = await readBody(c, bigCommerceConnectRequestSchema);
+      await spendBudget(db, budget('integration_test', config.settings), workspaceId);
       const connectionId = await connectBigCommerce(db, {
         workspaceId,
         actorId: c.get('user').id,
@@ -403,6 +412,8 @@ export const integrationRoutes = [
           .where('status', '=', 'active')
           .returning(['id', 'connection_id', 'provider', 'property_ref', 'project_id'])
           .execute();
+        const mappingIds = retired.map((row) => row.id);
+        await cancelRetiredRuns(trx, { workspaceId, mappingIds, at: now });
         await recordRetiredMappings(trx, workspaceId, retired, now);
         await enqueueCoalesced(trx, {
           ...insightsRefresh,
@@ -420,9 +431,10 @@ export const integrationRoutes = [
     params: { path: connectionPath, query: {} },
     body: mappingRequest,
     response: integrationPropertyMappingListSchema.element,
-    async handle({ c, db }, { path }) {
+    async handle({ c, db, config }, { path }) {
       const input = await readBody(c, mappingRequest);
       const workspaceId = c.get('workspace').workspaceId;
+      await spendBudget(db, budget('integration_mapping', config.settings), workspaceId);
       const mapping = await db.transaction().execute(async (trx) => {
         const connection = await trx
           .selectFrom('integration_connections')
@@ -440,6 +452,7 @@ export const integrationRoutes = [
           .selectFrom('projects')
           .select(['id', 'workspace_id', 'website_url'])
           .where('id', '=', input.project_id)
+          .where('deletion_requested_at', 'is', null)
           .where('workspace_id', '=', workspaceId)
           .executeTakeFirst();
         if (!project) throw notFound('Project');
@@ -455,6 +468,7 @@ export const integrationRoutes = [
             code: 'mapping_property_not_owned',
           });
         }
+        await releaseDeletedProperty(trx, workspaceId, { provider: input.provider, ref });
         const replacedAt = new Date();
         const replaced = await trx
           .updateTable('integration_property_mappings')
@@ -466,6 +480,8 @@ export const integrationRoutes = [
           .where('property_ref', '!=', ref)
           .returning(['id', 'connection_id', 'provider', 'property_ref', 'project_id'])
           .execute();
+        const mappingIds = replaced.map((row) => row.id);
+        await cancelRetiredRuns(trx, { workspaceId, mappingIds, at: replacedAt });
         await recordRetiredMappings(trx, workspaceId, replaced, replacedAt);
         const existing = await trx
           .selectFrom('integration_property_mappings')
@@ -557,11 +573,10 @@ export const integrationRoutes = [
     capability: 'manage_credentials',
     params: { path: connectionPath, query: {} },
     response: integrationTestResultSchema,
-    async handle({ c, db }, { path }) {
-      return testConnection(db, {
-        workspaceId: c.get('workspace').workspaceId,
-        connectionId: path.connection_id,
-      });
+    async handle({ c, db, config }, { path }) {
+      const workspaceId = c.get('workspace').workspaceId;
+      await spendBudget(db, budget('integration_test', config.settings), workspaceId);
+      return testConnection(db, { workspaceId, connectionId: path.connection_id });
     },
   }),
 ];

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { MarkStack } from './mark-stack';
@@ -37,5 +37,26 @@ describe('MarkStack', () => {
     expect(rest).toEqual([]);
     expect(stack).toHaveAccessibleName('Acme, Birch, +2 more');
     expect(stack).toHaveAttribute('aria-description', 'Cited by Acme · Cited by Birch');
+  });
+
+  it('leaves no empty slot for a logo that does not load, and counts it instead', () => {
+    pointer(false);
+    const quiet = (name: string) => ({
+      key: name,
+      tip: name,
+      mark: { name, logoUrl: `/logos/${name}`, initials: false },
+    });
+    const { container } = render(<MarkStack marks={[quiet('Cedar'), quiet('Dogwood')]} more={3} />);
+    expect(screen.getAllByRole('button')).toHaveLength(2);
+
+    fireEvent.error(container.querySelector('img[src="/logos/Cedar"]')!);
+
+    expect(screen.getByRole('button')).toHaveAccessibleName('Dogwood');
+    expect(container).toHaveTextContent('+4 more, with Cedar');
+
+    fireEvent.error(container.querySelector('img[src="/logos/Dogwood"]')!);
+
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(container.textContent).toBe('5, with Cedar, Dogwood');
   });
 });

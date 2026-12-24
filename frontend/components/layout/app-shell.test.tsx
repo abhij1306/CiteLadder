@@ -150,11 +150,10 @@ describe('AppShell resizable sidebar', () => {
 
   it('keeps the labelled sidebar while the column slides shut, then shows the rail', () => {
     vi.useFakeTimers();
-    const matchMedia = window.matchMedia;
-    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
-      ...matchMedia(query),
-      matches: query === '(min-width: 900px)',
-    }));
+    const matchMedia = window.matchMedia.bind(window);
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+      matchMedia(query === '(min-width: 900px)' ? 'all' : 'not all'),
+    );
     document.documentElement.style.setProperty('--transition-duration-slide', '300ms');
     try {
       renderShell();

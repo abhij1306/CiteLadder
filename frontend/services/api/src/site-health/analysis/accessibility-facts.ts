@@ -1,13 +1,18 @@
 import {
-  ancestors,
   attribute,
   elements,
   hasAttribute,
-  parentElement,
-  textNodes,
   type HtmlElement,
   type HtmlNode,
 } from '../../web-evidence/html.ts';
+import {
+  elementPositions,
+  firstWithin,
+  hiddenFromReaders,
+  nearest,
+  ownAttributes,
+  ownsText,
+} from './document-index.ts';
 import { limits, squash } from './policy.ts';
 import { referenceSnippet } from './reference-snippet.ts';
 
@@ -15,38 +20,15 @@ const HEADINGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 const CONTROLS = new Set(['input', 'select', 'textarea', 'button']);
 const inputType = (node: HtmlElement) => attribute(node, 'type').trim().toLowerCase();
 
-function excluded(node: HtmlElement, templateOnly = false) {
-  for (const item of [node, ...ancestors(node)]) {
-    if (item.tagName === 'template') return true;
-    if (templateOnly) continue;
-    if (
-      hasAttribute(item, 'hidden') ||
-      hasAttribute(item, 'inert') ||
-      attribute(item, 'aria-hidden').trim().toLowerCase() === 'true'
-    )
-      return true;
-  }
-  return false;
-}
-
-function accessibleText(node: HtmlElement, directlyReferenced = false) {
-  const parts: string[] = [];
-  for (const text of textNodes(node)) {
-    const parent = parentElement(text);
-    if (!parent || !excluded(parent, directlyReferenced)) parts.push(text.value);
-  }
-  for (const image of elements(node, 'img'))
-    if (
-      hasAttribute(image, 'alt') &&
-      !excluded(image, true) &&
-      (directlyReferenced || !excluded(image))
-    )
-      parts.push(attribute(image, 'alt'));
-  return squash(parts.join(' '));
-}
+const namesReaders = (node: HtmlElement) =>
+  ownsText(node) || (node.tagName === 'img' && attribute(node, 'alt').trim() !== '');
+const describes = elementPositions(namesReaders);
+const describesAloud = elementPositions((node) => namesReaders(node) && !hiddenFromReaders(node));
+const hasReferencedText = (node: HtmlElement) => Boolean(firstWithin(node, describes));
+const hasAccessibleText = (node: HtmlElement) => Boolean(firstWithin(node, describesAloud));
 
 function hasNativeName(control: HtmlElement) {
-  if (control.tagName === 'button' && accessibleText(control)) return true;
+  if (control.tagName === 'button' && hasAccessibleText(control)) return true;
   if (control.tagName !== 'input') return false;
   const type = inputType(control);
   if (['button', 'submit', 'reset'].includes(type))
@@ -58,11 +40,15 @@ const LABELABLE = new Set(['button', 'input', 'meter', 'output', 'progress', 'se
 const labelable = (node: HtmlElement) =>
   LABELABLE.has(node.tagName) && !(node.tagName === 'input' && inputType(node) === 'hidden');
 
+const labelables = elementPositions(labelable);
+const enclosingLabel = nearest((node) => node.tagName === 'label');
+const namesItsControl = ownAttributes((label) => hasAttribute(label, 'for'));
+
 function hasAssociatedLabel(control: HtmlElement, explicit: Set<HtmlElement>) {
   if (explicit.has(control)) return true;
-  const label = [...ancestors(control)].find((item) => item.tagName === 'label');
-  if (!label || hasAttribute(label, 'for')) return false;
-  return [...elements(label)].find(labelable) === control && Boolean(accessibleText(label));
+  const label = enclosingLabel(control);
+  if (!label || namesItsControl(label)) return false;
+  return firstWithin(label, labelables) === control && hasAccessibleText(label);
 }
 
 function hasName(control: HtmlElement, explicit: Set<HtmlElement>, labelled: Map<string, boolean>) {
@@ -86,7 +72,7 @@ function controlFacts(root: HtmlNode) {
     (node) =>
       CONTROLS.has(node.tagName) &&
       !(node.tagName === 'input' && inputType(node) === 'hidden') &&
-      !excluded(node),
+      !hiddenFromReaders(node),
   );
   const referenced = new Set(
     controls.flatMap((control) => attribute(control, 'aria-labelledby').split(/\s+/u)),
@@ -98,7 +84,7 @@ function controlFacts(root: HtmlNode) {
   }
   const explicit = new Set(
     all.flatMap((node) => {
-      if (node.tagName !== 'label' || !accessibleText(node)) return [];
+      if (node.tagName !== 'label' || !hasAccessibleText(node)) return [];
       const target = firstWithId.get(attribute(node, 'for').trim());
       return target && hasAttribute(node, 'for') ? [target] : [];
     }),
@@ -106,40 +92,40 @@ function controlFacts(root: HtmlNode) {
   const labelled = new Map<string, boolean>();
   for (const node of all) {
     const id = attribute(node, 'id').trim();
-    if (id && referenced.has(id)) labelled.set(id, Boolean(accessibleText(node, true)));
+    if (id && referenced.has(id)) labelled.set(id, hasReferencedText(node));
   }
   const unnamed = controls.flatMap((control, index) =>
     hasName(control, explicit, labelled) ? [] : [{ control, ordinal: index + 1 }],
   );
-  const missing = unnamed.map(({ control, ordinal }) => ({
-    tag: control.tagName,
-    type: control.tagName === 'input' ? inputType(control) || 'text' : control.tagName,
-    id: identifier(control, 'id'),
-    name: identifier(control, 'name'),
-    ordinal,
-  }));
+  const missing = unnamed
+    .slice(0, limits.accessibility_control_descriptors)
+    .map(({ control, ordinal }) => ({
+      tag: control.tagName,
+      type: control.tagName === 'input' ? inputType(control) || 'text' : control.tagName,
+      id: identifier(control, 'id'),
+      name: identifier(control, 'name'),
+      ordinal,
+    }));
   const first = unnamed[0];
   return {
     count: controls.length,
+    unnamed: unnamed.length,
     missing,
     snippet: first ? referenceSnippet(first.control) : null,
   };
 }
 
 export function accessibilityFacts(root: HtmlNode, maxHeadings: number) {
-  const { count, missing, snippet } = controlFacts(root);
+  const { count, unnamed, missing, snippet } = controlFacts(root);
   const levels = [...elements(root)]
-    .filter((node) => HEADINGS.has(node.tagName) && !excluded(node))
+    .filter((node) => HEADINGS.has(node.tagName) && !hiddenFromReaders(node))
     .map((node) => Number(node.tagName[1]));
   const skips = levels.filter((level, index) => index > 0 && level > levels[index - 1]! + 1).length;
   const html = elements(root, 'html').next().value;
   return {
     control_count: count,
-    controls_missing_accessible_name: missing.length,
-    controls_missing_accessible_name_descriptors: missing.slice(
-      0,
-      limits.accessibility_control_descriptors,
-    ),
+    controls_missing_accessible_name: unnamed,
+    controls_missing_accessible_name_descriptors: missing,
     controls_missing_accessible_name_snippet: snippet,
     heading_levels: levels.slice(0, maxHeadings),
     heading_level_skips: skips,

@@ -57,18 +57,25 @@ export async function setUpCrawlNow(
   crawl: Readonly<{ workspace_id: string; id: string }>,
   options: Readonly<{
     settings: SettingSource;
+    userId: string;
     signal: AbortSignal;
     budgetMs?: number;
     worker?: Pick<WorkerOptions, 'fetcher' | 'mapSite' | 'settings'>;
   }>,
 ) {
-  const slot = interactiveSlots.tryAcquire();
+  const slot = interactiveSlots.tryAcquire({
+    workspaceId: crawl.workspace_id,
+    userId: options.userId,
+  });
   if (slot === null) return 0;
   const budgetMs = options.budgetMs ?? interactiveExecution.crawlSetupSeconds * 1000;
   const signal = AbortSignal.any([slot.signal, options.signal, AbortSignal.timeout(budgetMs)]);
   const worker = new SiteHealthWorker(db, {
-    settings: siteWorkerSettings(options.settings),
     ...options.worker,
+    settings: {
+      ...(options.worker?.settings ?? siteWorkerSettings(options.settings)),
+      setupLimits: interactiveExecution.crawlSetupLimits,
+    },
     taskScope: { workspaceId: crawl.workspace_id, crawlId: crawl.id },
     signal,
   });

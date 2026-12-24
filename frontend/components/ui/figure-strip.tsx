@@ -1,6 +1,7 @@
 import { Fragment, isValidElement, type ComponentProps, type ReactNode } from 'react';
 
 import { Absence } from '@/components/ui/absence';
+import { ClampText } from '@/components/ui/clamp-text';
 import { Delta } from '@/components/ui/delta';
 import { FIGURE_MIN_WIDTH, useStripWidth } from '@/components/ui/figure-rows';
 import { InfoHint } from '@/components/ui/info-hint';
@@ -55,7 +56,6 @@ export function FigureStrip({
   segments,
   label,
   testId,
-  lead,
   subLine = false,
   textValues = false,
   labelRole = 'caption',
@@ -63,7 +63,6 @@ export function FigureStrip({
   segments: readonly FigureSegment[];
   label?: string;
   testId?: string;
-  lead?: ReactNode;
   subLine?: boolean;
   textValues?: boolean;
   labelRole?: LabelRole;
@@ -73,7 +72,6 @@ export function FigureStrip({
   const { ref: scrollRef, region, frame } = useScrollFrame({ label });
   const content = (
     <>
-      {lead ? <div data-figure-lead="">{lead}</div> : null}
       <SectionBleed {...frame}>
         <div ref={scrollRef} {...region} data-figure-strip="">
           <dl // NOSONAR
@@ -164,10 +162,9 @@ function FigureLabel({ segment, subLine, labelRole = 'caption' }: FigurePart) {
   let text: ReactNode;
   if (segment.loading)
     text = (
-      <>
-        <span className="sr-only">{segment.label}</span>
-        <Block className="h-3.5 w-24" />
-      </>
+      <span data-figure-block="" className="bg-well box-decoration-clone text-transparent">
+        {segment.label}
+      </span>
     );
   else if (segment.action)
     text = (
@@ -185,7 +182,10 @@ function FigureLabel({ segment, subLine, labelRole = 'caption' }: FigurePart) {
       {segment.marker || hint ? (
         <span data-figure-hint-glue="">
           <span
-            className={cn('ms-2 inline-flex items-center gap-2 align-top', pressableLayer(segment))}
+            className={cn(
+              'ms-2 inline-flex h-[1lh] items-center gap-2 align-top',
+              pressableLayer(segment),
+            )}
           >
             {segment.marker}
             {hint}
@@ -210,7 +210,10 @@ function FigureValueLine({ segment, textValues }: FigurePart) {
     >
       <FigureValue segment={segment} textValues={textValues} />
       {delta ? (
-        <span data-figure-delta="" className={textRoleClass('caption-strong')}>
+        <span
+          data-figure-delta=""
+          className={cn(textRoleClass('caption-strong'), 'min-w-0 truncate')}
+        >
           {delta}
         </span>
       ) : null}
@@ -220,8 +223,8 @@ function FigureValueLine({ segment, textValues }: FigurePart) {
 
 function FigureSub({ segment }: FigurePart) {
   return (
-    <dd className={cn(textRoleClass('caption'), 'phone:whitespace-normal min-w-0 truncate')}>
-      {segment.sub && !segment.loading ? segment.sub : ' '}
+    <dd className={cn(textRoleClass('caption'), 'min-w-0')}>
+      {segment.sub && !segment.loading ? <ClampText phoneWrap>{segment.sub}</ClampText> : ' '}
     </dd>
   );
 }
@@ -243,11 +246,24 @@ function FigureValue({ segment, textValues }: FigurePart) {
       </span>
     );
   const { value } = segment;
-  if (value == null) return <Absence state={segment.missingState} label={segment.missingLabel} />;
-  if (isAbsent(value)) return <Absence state={value.absent} label={segment.missingLabel} />;
+  if (isValidElement(value) && value.type === Absence)
+    return <span className={valueText}>{value}</span>;
+  if (value == null || isAbsent(value))
+    return (
+      <span className={valueText}>
+        <Absence state={value?.absent ?? segment.missingState} label={segment.missingLabel} />
+      </span>
+    );
   if (typeof value === 'string' || typeof value === 'number')
     return (
-      <span className={cn(valueText, 'min-w-0 truncate')} title={String(value)}>
+      <span
+        className={cn(
+          valueText,
+          'max-w-full truncate',
+          textValues ? 'phone:whitespace-normal min-w-0' : 'shrink-0',
+        )}
+        title={String(value)}
+      >
         {String(value)}
       </span>
     );

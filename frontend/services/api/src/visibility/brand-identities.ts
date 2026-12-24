@@ -50,6 +50,14 @@ function siteOf(value: string | null | undefined): string | null {
   return domain ? `https://${domain}` : null;
 }
 
+function firstSite(domains: readonly string[]): string | null {
+  for (const domain of domains) {
+    const site = siteOf(domain);
+    if (site) return site;
+  }
+  return null;
+}
+
 export function markOf(identities: ReadonlyMap<string, BrandIdentity>, name: string) {
   const identity = identities.get(identityKey(name));
   return { logo_url: identity?.logo_url ?? null, website_url: identity?.website ?? null };
@@ -115,7 +123,7 @@ export async function brandIdentities(
   for (const competitor of competitors) {
     const identity = {
       logo_url: competitor.logo_asset_id ? competitorLogoUrl(project.id, competitor.id) : null,
-      website: strings(competitor.domains).map(siteOf).find(Boolean) ?? null,
+      website: firstSite(strings(competitor.domains)),
     };
     for (const name of [competitor.name, ...strings(competitor.aliases)]) {
       const key = identityKey(name);

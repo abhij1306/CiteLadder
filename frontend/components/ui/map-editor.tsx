@@ -44,7 +44,7 @@ export function MapGridRow({
 
 export function MapGridLead({ label, children }: Readonly<{ label: string; children: ReactNode }>) {
   return (
-    <div className="column-split:px-panel-inset column-split:py-3 flex min-w-0 items-start justify-between gap-2 px-2 pt-1">
+    <div className="column-split:px-panel-inset column-split:py-3 column-split:items-start flex min-w-0 items-center justify-between gap-2 px-2 pt-1">
       <span className={cn(textRoleClass('label'), 'min-w-0 break-words')}>{label}</span>
       {children}
     </div>

@@ -49,6 +49,7 @@ type PromptBuilderProps = {
   workspaceId: string;
   topics: Topic[];
   hasCompetitors: boolean;
+  firstPrompts: boolean;
   generate: (input: PromptGenerateRequest) => Promise<PromptGenerateResponse | null>;
   isGenerating: boolean;
   generateError?: unknown;
@@ -125,6 +126,7 @@ export function PromptBuilder(props: Readonly<PromptBuilderProps>) {
             settings={settings}
             onChange={setEdited}
             limits={limits}
+            firstPrompts={props.firstPrompts}
             hasCompetitors={hasCompetitors}
             personaChoices={personas}
             seeds={{ data: seedsQuery.data, status: <SeedsReadState read={seedsQuery} /> }}

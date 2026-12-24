@@ -185,7 +185,7 @@ describe('perception derivations', () => {
     expect(
       [category('a', 1, 3), category('b', 2, 3), category('c', 0, 0)].map((c) => categoryShare(c)),
     ).toEqual([
-      { kind: 'value', share: 0.25, text: '1 / 4', count: 1, basis: 4, small: true },
+      { kind: 'value', share: 0.25, text: '1 of 4', count: 1, basis: 4, small: true },
       { kind: 'value', share: 0.4, text: '40.0%', count: 2, basis: 5, small: false },
       { kind: 'empty' },
     ]);
@@ -207,7 +207,7 @@ describe('perception derivations', () => {
     const small = breakdownRow(row(score(10, 5, 4), 25), 20);
     expect([small.small, small.negative, small.net]).toEqual([
       true,
-      { kind: 'value', share: 4 / 19, text: '4 / 19', count: 4, basis: 19, small: true },
+      { kind: 'value', share: 4 / 19, text: '4 of 19', count: 4, basis: 19, small: true },
       { kind: 'too_few', basis: 19, minimum: 20 },
     ]);
     const none = breakdownRow(row(score(0, 0, 0), 4), 20);
@@ -272,13 +272,15 @@ describe('perception derivations', () => {
         point('15', -20, false),
         point('22', 100, true, 3),
       ],
-      (iso) => ({ label: iso.slice(5, 10) }),
+      'UTC',
     );
-    expect(series.map(({ label, value, breakBefore }) => [label, value, breakBefore])).toEqual([
-      ['11-01', 10, false],
-      ['11-08', null, false],
-      ['11-15', -20, true],
-      ['11-22', null, false],
+    expect(
+      series.map(({ axisLabel, value, breakBefore }) => [axisLabel, value, breakBefore]),
+    ).toEqual([
+      ['Nov 1', 10, false],
+      ['Nov 8', null, false],
+      ['Nov 15', -20, true],
+      ['Nov 22', null, false],
     ]);
   });
 });

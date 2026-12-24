@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { sql } from 'kysely';
 import { policy } from '../config.ts';
-import type { Database } from '../db/database.ts';
+import { subjectXactLock } from '../db/advisory-lock.ts';
+import { inTransaction, type Database } from '../db/database.ts';
+import { isRetryableContention } from '../db/errors.ts';
+import { isoDateText } from '../db/timestamps.ts';
+import { strings } from '../db/json.ts';
 import { hash } from '../crypto-text.ts';
 import { canonicalPage, landingPage, pathIdentity } from '../page-identity.ts';
 import { dimensionValues, metricCount, numberOrNull, type MetricRow } from './accumulators.ts';
@@ -11,6 +16,13 @@ import { groupBy } from '../lists.ts';
 
 const p = policy.traffic;
 const MAX_URL_LENGTH = 2048;
+const pageDayColumns = [
+  isoDateText(sql.ref('reporting_date')).as('reporting_date'),
+  'url_hash',
+  'canonical_url',
+  'source_metric_row_ids',
+  'formula_version',
+] as const;
 
 type PageDay = {
   reporting_date: string;
@@ -123,6 +135,49 @@ export class PageDays {
   }
 }
 
+type StoredDay = PageDay & { formula_version: string };
+const storedAs = <T extends StoredDay>(rows: readonly T[]) =>
+  new Map(
+    rows.map(({ formula_version, ...day }) => [
+      day.reporting_date + ':' + day.url_hash,
+      { ...day, current: formula_version === p.TRAFFIC_FORMULA_VERSION },
+    ]),
+  );
+const computedAs = <T extends PageDay>(days: ReadonlyMap<string, T>) =>
+  new Map([...days].map(([key, day]) => [key, { ...day, current: true }]));
+
+async function unchangedDay(db: Database, scope: PageDayScope, days: PageDays) {
+  const on = sql<Date>`${scope.start}::date`;
+  const search = await db
+    .selectFrom('search_console_page_daily')
+    .select([
+      ...pageDayColumns,
+      'clicks',
+      'impressions',
+      'position_weighted',
+      'position_impressions',
+    ])
+    .where('workspace_id', '=', scope.workspaceId)
+    .where('project_id', '=', scope.projectId)
+    .where('reporting_date', '=', on)
+    .execute();
+  const organic = await db
+    .selectFrom('organic_landing_daily')
+    .select([...pageDayColumns, 'sessions', 'key_events'])
+    .where('workspace_id', '=', scope.workspaceId)
+    .where('project_id', '=', scope.projectId)
+    .where('reporting_date', '=', on)
+    .execute();
+  const sourced = <T extends { source_metric_row_ids: unknown }>(row: T) => ({
+    ...row,
+    source_metric_row_ids: strings(row.source_metric_row_ids),
+  });
+  return (
+    isDeepStrictEqual(storedAs(search.map(sourced)), computedAs(days.search)) &&
+    isDeepStrictEqual(storedAs(organic.map(sourced)), computedAs(days.organic))
+  );
+}
+
 async function clearPageDays(db: Database, scope: PageDayScope, keep: readonly string[]) {
   const start = sql<Date>`${scope.start}::date`,
     end = sql<Date>`${scope.end}::date`,
@@ -171,6 +226,29 @@ async function insertPageDays(db: Database, scope: PageDayScope, days: PageDays)
       .execute();
 }
 
+function writeDay(db: Database, day: PageDayScope, days: PageDays) {
+  return inTransaction(db, async (trx) => {
+    await subjectXactLock(trx, `${day.workspaceId}:${day.projectId}:traffic-page-days`);
+    if (await unchangedDay(trx, day, days)) return;
+    await clearPageDays(trx, day, []);
+    await insertPageDays(trx, day, days);
+  });
+}
+
+async function waitedForDay(
+  db: Database,
+  checkCancelled: (boundary: string) => Promise<void>,
+  write: () => Promise<void>,
+) {
+  for (let left = p.TRAFFIC_PAGE_DAY_LOCK_WAITS; ; left--)
+    try {
+      return await write(); // NOSONAR
+    } catch (error) {
+      if (db.isTransaction || left <= 1 || !isRetryableContention(error)) throw error;
+      await checkCancelled('page-day wait'); // NOSONAR
+    }
+}
+
 export async function projectPageDays(
   db: Database,
   scope: PageDayScope,
@@ -188,10 +266,8 @@ export async function projectPageDays(
       await input.checkCancelled('page-day batch');
       input.days.add(batch.rows);
     }
-    await /* NOSONAR */ db.transaction().execute(async (trx) => {
-      await clearPageDays(trx, { ...scope, start: day, end: day }, []);
-      await insertPageDays(trx, scope, input.days);
-    });
+    const write = () => writeDay(db, { ...scope, start: day, end: day }, input.days);
+    await waitedForDay(db, input.checkCancelled, write); // NOSONAR
     input.days.clear();
   }
 }

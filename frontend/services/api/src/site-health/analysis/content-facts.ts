@@ -1,15 +1,21 @@
 import {
-  ancestors,
   attribute,
   childElements,
   elements,
-  textContent,
-  textNodes,
+  parentElement,
   type HtmlElement,
   type HtmlNode,
 } from '../../web-evidence/html.ts';
 import { policy } from '../../config.ts';
 import { CTA_TOKENS, isMetadataOrCta, NEXT_ACTION } from './copy.ts';
+import {
+  inherited,
+  chunksOf,
+  plainText,
+  readText,
+  squashedText,
+  wordCount,
+} from './document-index.ts';
 import { analysisPolicy, limits, regionPolicy, squash, words } from './policy.ts';
 import { directAnswer, questionAnswerRelationships } from './questions.ts';
 import {
@@ -79,7 +85,7 @@ function headingOutline(scope: Owned) {
   const outline: { level: number; text: string }[] = [];
   for (const node of elements(scope.region)) {
     if (!HEADINGS.has(node.tagName) || !owned(node, scope)) continue;
-    const text = squash(textContent(node)).slice(0, limits.heading_chars);
+    const text = squashedText(node).slice(0, limits.heading_chars);
     if (!text) continue;
     outline.push({ level: Number(node.tagName[1]), text });
     if (outline.length >= limits.headings_kept) break;
@@ -93,7 +99,7 @@ function tableHeaders(scope: Owned) {
     if (!outsideContainers(table, scope.containers)) continue;
     tables.push(
       [...elements(table, 'th')]
-        .map((node) => textContent(node).slice(0, 200))
+        .map((node) => plainText(node).slice(0, 200))
         .filter((text) => text.trim())
         .slice(0, tableBounds.max_table_headers),
     );
@@ -112,8 +118,7 @@ function editorialLead(scope: Owned) {
     }
     if (node.tagName !== 'p' || !seenIdentity) continue;
     if (!owned(node, scope) || isMetadataOrCta(node)) continue;
-    const text = squash(textContent(node));
-    if (words(text).length >= 5) return text.slice(0, limits.first_answer_chars);
+    if (wordCount(node) >= 5) return squashedText(node).slice(0, limits.first_answer_chars);
   }
   return '';
 }
@@ -123,9 +128,8 @@ function substantiveProposition(scope: Owned) {
   for (const paragraph of elements(scope.region, 'p')) {
     if (++scanned > regionPolicy.max_containers_scanned) break;
     if (!owned(paragraph, scope)) continue;
-    const text = squash(textContent(paragraph));
-    if (words(text).length >= facts.answer_first_min_words && !isMetadataOrCta(paragraph))
-      return text.slice(0, limits.first_answer_chars);
+    if (wordCount(paragraph) >= facts.answer_first_min_words && !isMetadataOrCta(paragraph))
+      return squashedText(paragraph).slice(0, limits.first_answer_chars);
   }
   return '';
 }
@@ -136,7 +140,7 @@ function paragraphWordCounts(scope: Owned) {
   for (const paragraph of elements(scope.region, 'p')) {
     if (++scanned > regionPolicy.max_containers_scanned) break;
     if (!owned(paragraph, scope) || isMetadataOrCta(paragraph)) continue;
-    const count = words(squash(textContent(paragraph))).length;
+    const count = wordCount(paragraph);
     if (count) counts.push(count);
     if (counts.length >= limits.paragraphs_kept) break;
   }
@@ -151,12 +155,16 @@ function providerIdentity(proposition: string) {
   return '';
 }
 
+function firstChunk(node: HtmlElement) {
+  return squash(chunksOf(node).next().value ?? '');
+}
+
 function addressIdentity(scope: Owned) {
   let scanned = 0;
   for (const address of elements(scope.region, 'address')) {
     if (++scanned > regionPolicy.max_containers_scanned) break;
     if (!owned(address, scope)) continue;
-    const name = [...textNodes(address)].map((node) => squash(node.value)).find(Boolean) ?? '';
+    const name = firstChunk(address);
     if (PROVIDER_NAME.test(name)) return name;
   }
   return '';
@@ -185,7 +193,7 @@ function nextActionPath(scope: Owned) {
   for (const node of scannedElements(scope.region)) {
     if ((node.tagName !== 'a' && node.tagName !== 'form') || !owned(node, scope)) continue;
     if (++found > limits.cta_texts * 4) break;
-    if (!NEXT_ACTION.test(squash(textContent(node))) && !isCtaAnchor(node)) continue;
+    if (!NEXT_ACTION.test(readText(node)) && !isCtaAnchor(node)) continue;
     const href = (attribute(node, 'href') || attribute(node, 'action')).trim();
     if (!href || href.startsWith('#')) continue;
     const path = actionPath(href);
@@ -245,8 +253,7 @@ export function contentFacts(page: PageScope) {
   };
 }
 
-function appendUnique(values: string[], seen: Set<string>, value: string, max: number) {
-  const cleaned = squash(value).slice(0, max);
+function appendUnique(values: string[], seen: Set<string>, cleaned: string) {
   const key = cleaned.toLowerCase();
   if (cleaned && !seen.has(key)) {
     seen.add(key);
@@ -255,12 +262,12 @@ function appendUnique(values: string[], seen: Set<string>, value: string, max: n
 }
 
 function ctaValue(node: HtmlElement) {
-  if (node.tagName === 'button') return textContent(node);
+  if (node.tagName === 'button') return squashedText(node);
   if (node.tagName === 'input')
     return ['submit', 'button'].includes(attribute(node, 'type').trim().toLowerCase())
-      ? attribute(node, 'value')
+      ? squash(attribute(node, 'value'))
       : '';
-  return node.tagName === 'a' && isCtaAnchor(node) ? textContent(node) : '';
+  return node.tagName === 'a' && isCtaAnchor(node) ? squashedText(node) : '';
 }
 
 export function ctaTexts(root: HtmlNode) {
@@ -269,7 +276,7 @@ export function ctaTexts(root: HtmlNode) {
   for (const node of elements(root)) {
     if (texts.length >= limits.cta_texts) break;
     if (['button', 'a', 'input'].includes(node.tagName))
-      appendUnique(texts, seen, ctaValue(node), limits.cta_text_chars);
+      appendUnique(texts, seen, ctaValue(node).slice(0, limits.cta_text_chars));
   }
   return texts;
 }
@@ -280,7 +287,7 @@ export function formFields(root: HtmlNode) {
   for (const label of elements(root, 'label')) {
     const target = attribute(label, 'for').trim();
     if (target && regionNodeIsVisible(label) && !labels.has(target))
-      labels.set(target, textContent(label));
+      labels.set(target, squashedText(label));
   }
   const fields: string[] = [];
   const seen = new Set<string>();
@@ -291,19 +298,20 @@ export function formFields(root: HtmlNode) {
     if (IGNORED_FIELD_TYPES.has(attribute(node, 'type').trim().toLowerCase())) continue;
     const candidate =
       labels.get(attribute(node, 'id').trim()) ||
-      attribute(node, 'aria-label') ||
-      attribute(node, 'placeholder') ||
-      attribute(node, 'name');
-    appendUnique(fields, seen, candidate, limits.form_field_chars);
+      squash(
+        attribute(node, 'aria-label') || attribute(node, 'placeholder') || attribute(node, 'name'),
+      );
+    appendUnique(fields, seen, candidate.slice(0, limits.form_field_chars));
   }
   return fields;
 }
 
 export function orderedListSteps(page: PageScope) {
   let longest = 0;
+  const insideCards = inherited((node) => page.cards.has(node));
   for (const list of elements(page.region, 'ol')) {
-    if (!regionNodeIsVisible(list) || [...ancestors(list)].some((node) => page.cards.has(node)))
-      continue;
+    const parent = parentElement(list);
+    if (!regionNodeIsVisible(list) || (parent && insideCards(parent))) continue;
     longest = Math.max(longest, childElements(list).filter((item) => item.tagName === 'li').length);
   }
   return longest;

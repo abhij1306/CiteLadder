@@ -293,7 +293,13 @@ export function updateBrandProfile(
 export async function saveCommonWordFlags(
   db: Database,
   scope: ProjectScope,
-  judged: Record<string, boolean>,
+  {
+    judged,
+    trackedNames,
+  }: {
+    judged: Record<string, boolean>;
+    trackedNames: (trx: Database) => Promise<ReadonlyMap<string, string>>;
+  },
 ) {
   await inTransaction(db, async (trx) => {
     const row = await trx
@@ -304,8 +310,13 @@ export async function saveCommonWordFlags(
       .forUpdate()
       .executeTakeFirst();
     if (!row) return;
+    const tracked = await trackedNames(trx);
     const context = jsonObject(row.business_context, 'brand_profiles.business_context');
-    const commonWords = { ...judged, ...storedCommonWords(context) };
+    const commonWords = Object.fromEntries(
+      Object.entries({ ...judged, ...storedCommonWords(context) }).filter(([name]) =>
+        tracked.has(name),
+      ),
+    );
     await trx
       .updateTable('brand_profiles')
       .set({
