@@ -13,8 +13,8 @@ permissions:
   contents: read
 
 jobs:
-  app:
-    name: App (lint, types, tests, build)
+  app-checks:
+    name: App checks (lint, types, build)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -31,10 +31,38 @@ jobs:
         run: node --test ../scripts/*.test.mjs ../scripts/frontend/*.test.mjs
       - name: Type check
         run: pnpm exec tsc --noEmit
-      - name: Tests
-        run: pnpm test
       - name: Build
         run: pnpm build
+
+  app-tests:
+    name: App tests (${{ matrix.shard }}/2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-frontend
+      - name: Tests
+        run: pnpm test --shard=${{ matrix.shard }}/2
+
+  app:
+    # A required check in the main ruleset; keep the name.
+    name: App (lint, types, tests, build)
+    needs: [app-checks, app-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every app job passed
+        run: test "${{ needs.app-checks.result }}" = success && test "${{ needs.app-tests.result }}" = success
 
   # The built app in a real browser: every spec stubs the API it reads, so no
   # backend runs here. The Docker job covers the real API behind the app.
@@ -70,10 +98,14 @@ jobs:
             frontend/test-results/
           if-no-files-found: warn
 
-  api:
-    name: API (types, tests)
+  api-tests:
+    name: API tests (${{ matrix.shard }}/5)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     services:
       postgres:
         image: postgres:16-alpine
@@ -82,7 +114,9 @@ jobs:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: citeladder
         ports: ['5432:5432']
+        # Data in memory: the workers' commits otherwise queue on the runner disk.
         options: >-
+          --tmpfs /var/lib/postgresql/data
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
           --health-timeout 5s
@@ -93,6 +127,9 @@ jobs:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/citeladder
       TYPES_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/citeladder
       API_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/citeladder
+      API_TEST_OWNER_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/citeladder
+      # One cloned database and Vitest worker per core but one, which Postgres keeps for itself.
+      API_TEST_WORKER_DATABASES: '3'
     defaults:
       run:
         working-directory: frontend/services/api
@@ -104,11 +141,26 @@ jobs:
       - name: Apply the schema
         run: pnpm migrate
       - name: Type check
+        if: matrix.shard == 1
         run: pnpm typecheck
       - name: Generated database types match the schema
+        if: matrix.shard == 1
         run: pnpm db:types:check
+      - name: Clone the migrated database per Vitest worker
+        run: pnpm test:clone-databases
       - name: Tests
-        run: pnpm test
+        run: pnpm test --shard=${{ matrix.shard }}/5
+
+  api:
+    # A required check in the main ruleset; keep the name.
+    name: API (types, tests)
+    needs: api-tests
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every API job passed
+        run: test "${{ needs.api-tests.result }}" = success
 
   docker:
     name: Docker image

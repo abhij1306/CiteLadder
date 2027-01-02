@@ -68,7 +68,8 @@ describe('A follow-up with an Action link', () => {
     await user.click(screen.getByRole('button', { name: 'Remove Pasted text, 4 lines' }));
     await user.click(reply);
     await user.paste('x'.repeat(AGENT_PASTE_ATTACHMENT_MIN_CHARS));
-    await user.type(reply, `See ${link}`);
+    await user.paste(`See ${link.slice(0, -1)}`);
+    await user.type(reply, link.slice(-1));
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await user.type(reply, ' Also');
     await user.click(screen.getByRole('button', { name: 'Remove Pasted text, 1 line' }));

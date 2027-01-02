@@ -2,9 +2,10 @@ import type { Locator } from '@playwright/test';
 
 export type Box = readonly number[] | null;
 
-export async function bandBox(part: Locator): Promise<Box> {
-  if (!(await part.boundingBox())) return null;
-  return part.evaluate((node) => {
+export function bandBox(part: Locator): Promise<Box> {
+  return part.evaluateAll((nodes) => {
+    const [node] = nodes;
+    if (!node || nodes.length > 1 || node.getClientRects().length === 0) return null;
     const panel = node.closest('[data-main-column]');
     const frameBottom =
       panel?.getBoundingClientRect().bottom ?? document.documentElement.clientHeight;
@@ -32,4 +33,12 @@ export async function bandBox(part: Locator): Promise<Box> {
     }
     return box(node.getBoundingClientRect(), scrolled);
   });
+}
+
+export async function bandBoxes(parts: Record<string, Locator>): Promise<Record<string, Box>> {
+  return Object.fromEntries(
+    await Promise.all(
+      Object.entries(parts).map(async ([name, part]) => [name, await bandBox(part)] as const),
+    ),
+  );
 }
