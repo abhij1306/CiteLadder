@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page, type Route } from '@playwright/t
 
 import { makeSiteCrawl } from '../test/fixtures/site-health';
 import { FIXTURE_PROJECT, fixtureProjectPath, stubAuthedShell } from './helpers/app-fixture';
-import { bandBox, type Box } from './helpers/band-box';
+import { bandBox, bandBoxes, type Box } from './helpers/band-box';
 
 const CRAWL = '44444444-4444-4444-8444-444444444444';
 const PAGE_SIZE = 25;
@@ -103,9 +103,7 @@ async function layout(page: Page, table: Locator): Promise<Record<string, Box>> 
     head: table.locator('thead'),
     firstRow: table.locator('tbody tr').nth(1),
   };
-  const boxes: Record<string, Box> = {};
-  for (const [name, part] of Object.entries(parts))
-    boxes[name] = (await part.count()) === 1 ? await bandBox(part) : null;
+  const boxes = await bandBoxes(parts);
   boxes.search = boxes.search?.slice(1) ?? null;
   for (const name of ['severity', 'pageKind']) {
     const [, y, , height] = boxes[name] ?? [];

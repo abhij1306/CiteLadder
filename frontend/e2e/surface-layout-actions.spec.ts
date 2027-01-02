@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 
 import { FIXTURE_PROJECT, fixtureProjectPath, stubAuthedShell } from './helpers/app-fixture';
-import { bandBox, type Box } from './helpers/band-box';
+import { bandBox, bandBoxes, type Box } from './helpers/band-box';
 
 const BASE = `**/api/v1/projects/${FIXTURE_PROJECT.id}/actions`;
 
@@ -105,15 +105,12 @@ async function stubActions(page: Page) {
 
 async function layout(page: Page): Promise<Record<string, Box>> {
   const parts: Record<string, Locator> = {
-    masthead: page.locator('[data-masthead]'),
-    toolbar: page.locator('[data-filter-bar]'),
-    goals: page.getByRole('group', { name: 'Goals' }),
+    masthead: page.locator('[data-masthead]').first(),
+    toolbar: page.locator('[data-filter-bar]').first(),
+    goals: page.getByRole('group', { name: 'Goals' }).first(),
     firstGroup: page.locator('[data-tree-group]').first(),
   };
-  const boxes: Record<string, Box> = {};
-  for (const [name, part] of Object.entries(parts))
-    boxes[name] = (await part.count()) >= 1 ? await bandBox(part.first()) : null;
-  return boxes;
+  return bandBoxes(parts);
 }
 
 function moved(before: Box, after: Box): boolean {
