@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 
 import { FIXTURE_PROJECT, fixtureProjectPath, stubAuthedShell } from './helpers/app-fixture';
-import { bandBox, bandBoxes, type Box } from './helpers/band-box';
+import { bandBox, bandBoxesOrAbsent, type Box } from './helpers/band-box';
 
 const BASE = `**/api/v1/projects/${FIXTURE_PROJECT.id}/actions`;
 
@@ -110,7 +110,7 @@ async function layout(page: Page): Promise<Record<string, Box>> {
     goals: page.getByRole('group', { name: 'Goals' }).first(),
     firstGroup: page.locator('[data-tree-group]').first(),
   };
-  return bandBoxes(parts);
+  return bandBoxesOrAbsent(parts);
 }
 
 function moved(before: Box, after: Box): boolean {
@@ -120,37 +120,42 @@ function moved(before: Box, after: Box): boolean {
 
 const print = (box: Box) => (box ? box.map(Math.round).join(',') : 'absent');
 
-for (const width of [1280])
-  test(`no click on the Actions page moves the toolbar, goal strip or first goal at ${width}px`, async ({
+async function openActions(page: Page, width: number) {
+  accepted.clear();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width, height: 900 });
+  await stubActions(page);
+  await page.goto(fixtureProjectPath('/actions'));
+  const aeoRows = page.getByRole('table', { name: /^\d+ actions$/ }).first();
+  await expect(aeoRows.getByRole('row')).toHaveCount(11);
+  await page.evaluate(() => document.fonts.ready);
+  const settled = async () => {
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    return layout(page);
+  };
+  const before = await settled();
+  const shifts: string[] = [];
+  const check = async (step: string) => {
+    const after = await settled();
+    for (const [name, box] of Object.entries(before)) {
+      const next = after[name] ?? null;
+      if (moved(box, next)) shifts.push(`${step}: ${name} ${print(box)} -> ${print(next)}`);
+    }
+  };
+  const choose = async (trigger: RegExp, option: string) => {
+    await page.locator('[data-filter-bar]').getByRole('button', { name: trigger }).click();
+    await page.getByRole('menuitemradio', { name: option }).click();
+  };
+  const toggle = (name: RegExp) => page.getByRole('button', { name }).first().click();
+
+  return { aeoRows, check, choose, toggle, shifts };
+}
+
+for (const width of [1280]) {
+  test(`no filter or grouping choice on the Actions page moves the toolbar, goal strip or first goal at ${width}px`, async ({
     page,
   }) => {
-    accepted.clear();
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.setViewportSize({ width, height: 900 });
-    await stubActions(page);
-    await page.goto(fixtureProjectPath('/actions'));
-    const aeoRows = page.getByRole('table', { name: /^\d+ actions$/ }).first();
-    await expect(aeoRows.getByRole('row')).toHaveCount(11);
-    await page.evaluate(() => document.fonts.ready);
-    const settled = async () => {
-      await expect(page.getByRole('menu')).toHaveCount(0);
-      return layout(page);
-    };
-    const before = await settled();
-    const shifts: string[] = [];
-    const check = async (step: string) => {
-      const after = await settled();
-      for (const [name, box] of Object.entries(before)) {
-        const next = after[name] ?? null;
-        if (moved(box, next)) shifts.push(`${step}: ${name} ${print(box)} -> ${print(next)}`);
-      }
-    };
-    const choose = async (trigger: RegExp, option: string) => {
-      await page.locator('[data-filter-bar]').getByRole('button', { name: trigger }).click();
-      await page.getByRole('menuitemradio', { name: option }).click();
-    };
-    const toggle = (name: RegExp) => page.getByRole('button', { name }).first().click();
-
+    const { check, choose, shifts } = await openActions(page, width);
     await choose(/^Status/, 'New');
     await expect(page.getByRole('button', { name: /^Done, / })).toHaveCount(0);
     await check('Status New');
@@ -165,6 +170,13 @@ for (const width of [1280])
     await expect(page.getByRole('button', { name: /^Let AI read your site, / })).toBeVisible();
     await check('Group by goal');
 
+    expect(shifts).toEqual([]);
+  });
+
+  test(`no group opened or closed on the Actions page moves the toolbar, goal strip or first goal at ${width}px`, async ({
+    page,
+  }) => {
+    const { aeoRows, check, toggle, shifts } = await openActions(page, width);
     await toggle(/^AEO, /);
     await expect(page.getByRole('table')).toHaveCount(0);
     await check('Close a grouping');
@@ -182,6 +194,13 @@ for (const width of [1280])
     await toggle(/^In progress, /);
     await check('Close a status');
 
+    expect(shifts).toEqual([]);
+  });
+
+  test(`no Show more, tick or Accept on the Actions page moves the toolbar, goal strip or first goal at ${width}px`, async ({
+    page,
+  }) => {
+    const { aeoRows, check, shifts } = await openActions(page, width);
     await page.getByRole('button', { name: 'Show 10 more' }).click();
     await expect(aeoRows.getByRole('row')).toHaveCount(21);
     await check('Show more');
@@ -197,6 +216,7 @@ for (const width of [1280])
 
     expect(shifts).toEqual([]);
   });
+}
 
 test('at 768px no Actions toolbar button covers another', async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });

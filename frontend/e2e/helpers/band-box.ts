@@ -28,13 +28,13 @@ function measure(found: Element | Element[]): Box {
   return box(node.getBoundingClientRect(), scrolled);
 }
 
-/** Fails when the element is missing or matched twice, so a lost section cannot read as unmoved. */
 export function bandBox(part: Locator): Promise<Box> {
   return part.evaluate(measure);
 }
 
-/** Reads `null` for a part that is not on the page. */
-export async function bandBoxes(parts: Record<string, Locator>): Promise<Record<string, Box>> {
+export async function bandBoxesOrAbsent(
+  parts: Record<string, Locator>,
+): Promise<Record<string, Box>> {
   return Object.fromEntries(
     await Promise.all(
       Object.entries(parts).map(

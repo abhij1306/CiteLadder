@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page, type Route } from '@playwright/t
 
 import { makeSiteCrawl } from '../test/fixtures/site-health';
 import { FIXTURE_PROJECT, fixtureProjectPath, stubAuthedShell } from './helpers/app-fixture';
-import { bandBox, bandBoxes, type Box } from './helpers/band-box';
+import { bandBox, bandBoxesOrAbsent, type Box } from './helpers/band-box';
 
 const CRAWL = '44444444-4444-4444-8444-444444444444';
 const PAGE_SIZE = 25;
@@ -103,7 +103,7 @@ async function layout(page: Page, table: Locator): Promise<Record<string, Box>> 
     head: table.locator('thead'),
     firstRow: table.locator('tbody tr').nth(1),
   };
-  const boxes = await bandBoxes(parts);
+  const boxes = await bandBoxesOrAbsent(parts);
   boxes.search = boxes.search?.slice(1) ?? null;
   for (const name of ['severity', 'pageKind']) {
     const [, y, , height] = boxes[name] ?? [];
@@ -180,10 +180,10 @@ for (const width of [1280]) {
     expect(shifts).toEqual([]);
   });
 
-  test(`no page kind, sort, paging or issue click on the Issues page moves the bands above its rows at ${width}px`, async ({
+  test(`no page kind or sort click on the Issues page moves the bands above its rows at ${width}px`, async ({
     page,
   }) => {
-    const { table, rows, check, choose, openFilter, shifts } = await openIssues(page, width);
+    const { table, check, choose, openFilter, shifts } = await openIssues(page, width);
     await openFilter(/^Page kind/);
     await page.getByRole('menuitemradio').nth(1).click();
     await expect.poll(() => new URL(page.url()).searchParams.get('page_kind')).not.toBeNull();
@@ -199,6 +199,13 @@ for (const width of [1280]) {
     await heads.getByRole('button', { name: /^Severity/ }).click();
     await check('Sort by severity');
 
+    expect(shifts).toEqual([]);
+  });
+
+  test(`no paging or issue click on the Issues page moves the bands above its rows at ${width}px`, async ({
+    page,
+  }) => {
+    const { table, rows, check, shifts } = await openIssues(page, width);
     await table.getByRole('button', { name: 'Next page' }).click();
     await expect(rows.first()).toContainText('technical issue 26');
     await check('Next page');
