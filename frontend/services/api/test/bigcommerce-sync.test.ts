@@ -471,6 +471,7 @@ describe('the BigCommerce store connection and catalog sync', () => {
         .select('id')
         .where('workspace_id', '=', tenant.workspaceId)
         .where('applied_at', 'is not', null)
+        .orderBy('id')
         .execute();
     const before = await appliedImports();
     vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
