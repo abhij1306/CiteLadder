@@ -22,7 +22,7 @@ https://api.citeladder.com/mcp
 | Client | How |
 |---|---|
 | ChatGPT | Install the [CiteLadder plugin](https://chatgpt.com/plugins/plugin_asdk_app_6b04f8e29ee481919d3827248811c8f4), then sign in to CiteLadder. |
-| Claude | **Customize → Connectors → Add custom connector**, name `CiteLadder`, the URL above, then **Connect**. |
+| Claude | Install the [CiteLadder plugin](https://claude.ai/plugins/id/plugin_01GtWEAPVRKZ4nhVF5K1HJgy), then sign in to CiteLadder. |
 | Claude Code | `/plugin marketplace add abhij1306/CiteLadder`, then `/plugin install citeladder@citeladder`, and `/mcp` to sign in. |
 | Codex | `codex plugin marketplace add abhij1306/CiteLadder`, or add the URL under `[mcp_servers.citeladder]` in `~/.codex/config.toml` and run `codex mcp login citeladder`. |
 | Cursor | Install the CiteLadder plugin from the Cursor marketplace, or add `{ "mcpServers": { "citeladder": { "url": "https://api.citeladder.com/mcp" } } }` to `~/.cursor/mcp.json`. Sign in when prompted. |

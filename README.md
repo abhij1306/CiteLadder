@@ -64,15 +64,18 @@ CiteLadder is free to self-host; you pay the providers directly for what your au
 - **Prompts:** buyer questions generated from your site, market and competitors.
 - **Site Health:** an AI-aware crawler with scheduled crawls, AEO readiness scores and one-click issue fixes.
 - **Issues and Actions:** every problem with its evidence, ranked into a to-do list you can prove out.
-- **Agent:** a chat grounded in your data, plus a page workspace that drafts, edits and optimizes content.
-- **Commerce:** your product catalog, buyer prompts and how AI shopping answers show your products.
+- **Agent:** a chat grounded in your data, plus a page workspace that drafts, edits and optimizes content. Connects to Notion, Linear, Jira and Confluence, WordPress.com, Webflow, Slack and Google Drive.
+- **Commerce:** your product catalog (Shopify, BigCommerce, Merchant Center feed or CSV), buyer prompts and how AI shopping answers show your products.
 - **Search Demand and Performance:** Google Search Console, GA4 and Bing Webmaster in one view.
 - **Search Intelligence:** keyword, volume and backlink research via DataForSEO.
+- **Rank Tracking:** your Google positions for the keywords you choose, with history.
+- **Web Analytics:** traffic sources, top pages, geography and devices from your GA4 data.
 - **AI Traffic:** which AI crawlers read your pages and which answers send you visitors.
 - **MCP server and Public API:** work with your project from Claude, ChatGPT or your own code.
+- **Alerts:** Slack messages when visibility drops, a new competitor appears or a crawl fails.
 - **Reports:** an editable project overview with PDF export.
 
-No publishing to your site, no training on your data. Bring your own model keys; everything runs on your machine.
+Nothing is published to your site on its own: the Agent changes a connected app only with your approval. No training on your data. Bring your own model keys; everything runs on your machine.
 
 ## Quick start
 
@@ -113,16 +116,17 @@ claude mcp add --transport http citeladder http://localhost:8100/mcp \
   --header "Authorization: Bearer <MCP_TOKEN>"
 ```
 
-*Settings → MCP* shows the snippet for other clients.
+*Settings → MCP connections* shows the snippet for other clients.
 
 ### CiteLadder Cloud plugin
 
-The official [CiteLadder plugin](plugins/citeladder) connects Claude, ChatGPT, Codex, Cursor and
-Grok to [CiteLadder Cloud](https://citeladder.com) at `https://api.citeladder.com/mcp`, with
-review skills. In ChatGPT, install it from the
-[plugin directory](https://chatgpt.com/plugins/plugin_asdk_app_6b04f8e29ee481919d3827248811c8f4);
-in Claude Code, run `/plugin marketplace add abhij1306/CiteLadder`. Other clients:
-[plugins/citeladder](plugins/citeladder#install).
+The official [CiteLadder plugin](plugins/citeladder) connects your AI assistant to
+[CiteLadder Cloud](https://citeladder.com) at `https://api.citeladder.com/mcp`, with review skills.
+
+- **Claude:** install it from the [Claude directory](https://claude.ai/plugins/id/plugin_01GtWEAPVRKZ4nhVF5K1HJgy).
+- **ChatGPT:** install it from the [ChatGPT directory](https://chatgpt.com/plugins/plugin_asdk_app_6b04f8e29ee481919d3827248811c8f4).
+- **Claude Code:** run `/plugin marketplace add abhij1306/CiteLadder`, then `/plugin install citeladder@citeladder`.
+- **Codex, Cursor, Grok and others:** see [plugins/citeladder](plugins/citeladder#install).
 
 ### CiteLadder Skills
 
