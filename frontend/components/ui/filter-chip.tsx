@@ -47,7 +47,6 @@ import { textRoleClass } from '@/components/ui/text-role';
 export function FilterTrigger({
   label,
   value,
-  values = [],
   named = false,
   lead,
   iconOnly = false,
@@ -59,7 +58,6 @@ export function FilterTrigger({
   Omit<ComponentPropsWithoutRef<'button'>, 'children'> & {
     label: string;
     value?: string;
-    values?: readonly string[];
     named?: boolean;
     lead?: ReactNode;
     iconOnly?: boolean;
@@ -98,14 +96,7 @@ export function FilterTrigger({
           </span>
         ) : null}
         {iconOnly || value === undefined ? null : (
-          <span
-            data-values={(values.length > 0 ? values : [value])
-              .map((text) => (named ? `${label}: ${text}` : text))
-              .join('\n')}
-            className="text-ink grid min-w-0 after:invisible after:h-0 after:max-w-48 after:overflow-hidden after:whitespace-pre after:content-[attr(data-values)]"
-          >
-            <span className="min-w-0 truncate contain-inline-size">{named ? name : value}</span>
-          </span>
+          <span className="text-ink max-w-48 min-w-0 truncate">{named ? name : value}</span>
         )}
         <Icon icon={ChevronDown} size="flush" tone="placeholder" />
       </button>
@@ -189,11 +180,6 @@ function filterLead(filter: FilterDefinition): ReactNode {
   return <Icon icon={GLYPHS[filter.icon]} size="flush" />;
 }
 
-const printedValues = (filter: FilterDefinition): readonly string[] =>
-  filter.kind === 'choice'
-    ? filter.groups.flatMap((group) => group.options.map((option) => option.label))
-    : (filter.valueLabels ?? [filter.defaultLabel]);
-
 export function FilterChip({
   filter,
   align = 'start',
@@ -208,7 +194,6 @@ export function FilterChip({
           label={filter.label}
           named={filter.named}
           value={filter.valueLabel}
-          values={printedValues(filter)}
           lead={lead}
           iconOnly={iconOnly && lead !== null}
           active={!filter.isDefault}

@@ -34,7 +34,6 @@ type FilterBase = Readonly<{
   valueLabel: string;
   isDefault: boolean;
   defaultLabel: string;
-  valueLabels?: readonly string[];
   reset: () => void;
   icon?: FilterIcon;
   inFilters?: boolean;
@@ -202,7 +201,6 @@ export function manyFilter<T extends string>({
     valueLabel: picked.length > 1 ? `${picked.length} selected` : (only?.label ?? allLabel),
     isDefault: picked.length === 0,
     defaultLabel: allLabel,
-    valueLabels: [allLabel, ...options.map((option) => option.label), `${options.length} selected`],
     reset: () => onChange([]),
     content: options.map((option) => (
       <MenuCheckboxItem

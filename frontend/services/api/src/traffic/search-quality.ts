@@ -1,7 +1,7 @@
 import { sql } from 'kysely';
 import { z } from 'zod';
 
-import { addDays, inclusiveDays } from '../calendar-days.ts';
+import { eachDay } from '../calendar-days.ts';
 import { policy } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { isoDateText } from '../db/timestamps.ts';
@@ -38,8 +38,7 @@ export async function persistedSearchPageQuality(
     .orderBy('id', 'desc')
     .executeTakeFirst();
   const saved = new Map(savedDays.parse(row?.days ?? []).map((day) => [day.day, day]));
-  return Array.from({ length: inclusiveDays(window.start, window.end) }, (_, index) => {
-    const day = addDays(window.start, index);
+  return eachDay(window.start, window.end).map((day) => {
     const known = saved.get(day);
     if (known) return known;
     if (row && day > row.end) return { day, revision: null, flags: [], not_yet_reported: true };

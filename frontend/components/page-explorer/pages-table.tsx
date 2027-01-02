@@ -1,4 +1,5 @@
 import { Fragment, useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { PageTabEnd } from '@/components/templates/page-tab-end';
 import type { z } from 'zod';
 import type { aiTrafficPagesSchema } from '@citeladder/contracts/ai-traffic';
@@ -147,6 +148,13 @@ export function PagesTable({
             heading: 'No pages were observed',
             action: emptyAction,
           },
+  });
+  useQuery({
+    ...aiTrafficQueries.pages(
+      { workspaceId, projectId },
+      { ...filters, sort, limit: table.pageSize },
+    ),
+    enabled: !ready,
   });
   const rows = page?.items ?? [];
   const currency = page?.currency_code ?? null;

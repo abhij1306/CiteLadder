@@ -282,6 +282,7 @@ export const visibilityTools = {
     notes: [
       "response_rate is the share of answers citing the source (the app's Cited in); citation_share is its share of all citations.",
       'Page rows list up to 3 brands named on the page and whether there is an Action for it.',
+      'A row with an empty key and category unresolved groups Google links whose real source could not be read; it is not a source.',
     ],
     schema: z.strictObject({
       ...project,

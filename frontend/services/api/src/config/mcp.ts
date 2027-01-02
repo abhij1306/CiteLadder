@@ -1,3 +1,5 @@
+import { MCP_SERVER_IDENTITY } from '@citeladder/contracts/mcp-server';
+
 export const mcp = {
   settings: {
     // The static bearer token MCP clients send; unset disables MCP.
@@ -14,17 +16,18 @@ export const mcp = {
     trend_default_window_days: 90,
     read_scope: 'citeladder:read',
     scopes_supported: ['citeladder:read'],
-    server_version: '2.0.0',
+    server_version: MCP_SERVER_IDENTITY.version,
     result_cache: {
       catalogue: { ttlMs: 3_600_000, cacheScope: 'public' },
       grant: { ttlMs: 3_600_000, cacheScope: 'private' },
       project: { ttlMs: 0, cacheScope: 'private' },
     },
-    documentation_url: 'https://github.com/abhij1306/CiteLadder#connect-an-ai-assistant-mcp',
+    documentation_url: MCP_SERVER_IDENTITY.websiteUrl,
     max_search_results: 20,
     search_snippet_chars: 500,
     default_list_limit: 50,
     overview_action_limit: 10,
+    overview_dataset_limit: 10,
     default_search_limit: 10,
     max_list_limit: 200,
     max_link_pages: 10,
@@ -35,6 +38,7 @@ export const mcp = {
     page_text_heading_chars: 200,
     page_text_url_suggestions: 5,
     max_document_bytes: 256000,
+    client_document_bytes: 64000,
     tool_description_max_chars: 250,
     tool_list_max_bytes: 60000,
     answer_excerpt_chars: 400,

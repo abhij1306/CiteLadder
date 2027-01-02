@@ -16,6 +16,12 @@ import { getLogger } from '../logging.ts';
 import { rethrowDatabaseFailure } from './errors.ts';
 import { noOutage, retryInterruptedReads, throughInterruption } from './interruptions.ts';
 
+function keepCalendarDaysInUtc() {
+  pg.defaults.parseInputDatesAsUTC = true;
+  pg.types.setTypeParser(pg.types.builtins.DATE, (day) => new Date(`${day}T00:00:00Z`));
+}
+keepCalendarDaysInUtc();
+
 export type Database = Kysely<DB>;
 
 export const APP_DATABASE_ROLE = 'citeladder_app';

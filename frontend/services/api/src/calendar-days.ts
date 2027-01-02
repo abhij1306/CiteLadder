@@ -35,6 +35,9 @@ export function addDays(day: string, days: number): string {
 export const inclusiveDays = (start: string, end: string) =>
   (Date.parse(end) - Date.parse(start)) / DAY_MS + 1;
 
+export const eachDay = (start: string, end: string) =>
+  Array.from({ length: inclusiveDays(start, end) }, (_, index) => addDays(start, index));
+
 const dayFormats = new Map<string, Intl.DateTimeFormat>();
 export function reportingDay(at: Date, timeZone: string) {
   if (timeZone === 'UTC') return at.toISOString().slice(0, 10);

@@ -1,6 +1,10 @@
 export const unavailableMeanings: ReadonlyMap<string, string> = new Map([
   ['no_completed_run', 'No run has finished yet.'],
   [
+    'no_research_datasets',
+    'No keyword or backlink research has saved a dataset for this project yet; connected and latest_run say how far it got.',
+  ],
+  [
     'metrics_pending',
     'The latest run has finished but its results are still being written, so they are not readable yet.',
   ],

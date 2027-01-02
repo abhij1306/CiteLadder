@@ -78,6 +78,33 @@ export function note(message: string, alert = false) {
   );
 }
 
+const block = (size: string) =>
+  el('span', { class: `bg-rule rounded-mark block max-w-full ${size}` });
+
+export function loadingPanel(label: string) {
+  const figure = () => el('div', { class: 'grid gap-tight' }, block('h-4 w-32'), block('h-8 w-16'));
+  const row = () =>
+    el(
+      'div',
+      { class: 'h-row flex items-center justify-between gap-item' },
+      block('h-4 w-1/2'),
+      block('h-4 w-12'),
+    );
+  return el(
+    'main',
+    { class: 'grid gap-loose p-4', 'aria-busy': 'true' },
+    el('h1', { class: 'sr-only' }, 'CiteLadder'),
+    el('p', { class: 'sr-only', role: 'status' }, label),
+    el(
+      'div',
+      { 'aria-hidden': 'true', class: 'grid gap-loose' },
+      block('h-5 w-40'),
+      el('div', { class: 'grid grid-cols-2 gap-loose' }, figure(), figure()),
+      el('div', { class: 'grid' }, row(), row(), row()),
+    ),
+  );
+}
+
 export function absence(state: DataAvailabilityState) {
   const word = availabilityLabel(state);
   return el(

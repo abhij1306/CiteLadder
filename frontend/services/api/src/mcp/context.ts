@@ -33,7 +33,8 @@ const sections: Record<string, (read: ProjectRead) => Promise<Evidence>> = {
   referrals: (read) => referrals(read, {}),
   crawl_logs: (read) => crawlLogsRead(read, { view: 'summary' }),
   integrations: integrationStatus,
-  search_intelligence: searchIntelligence,
+  search_intelligence: (read) =>
+    searchIntelligence(read, { limit: mcpPolicy.overview_dataset_limit }),
 };
 
 export const overviewSections: [string, ...string[]] = ['profile', ...Object.keys(sections)];
@@ -48,12 +49,35 @@ async function brandProfile({ db, scope }: ProjectRead) {
   };
 }
 
+function withinBytes(
+  overview: Evidence,
+  sections: readonly (readonly [string, Evidence])[],
+  maxBytes: number,
+): Evidence {
+  const kept: Evidence = { ...overview };
+  const omitted: string[] = [];
+  const names = sections.map(([name]) => name);
+  let left = maxBytes - Buffer.byteLength(JSON.stringify({ ...overview, omitted_sections: names }));
+  for (const [name, section] of sections) {
+    const bytes = Buffer.byteLength(JSON.stringify({ [name]: section }));
+    if (bytes > left && sections.length > 1) omitted.push(name);
+    else {
+      kept[name] = section;
+      left -= bytes;
+    }
+  }
+  return omitted.length ? { ...kept, omitted_sections: omitted } : kept;
+}
+
 export async function businessContext(
   db: Database,
   principal: EvidencePrincipal,
   projectId: string,
   origin: string,
-  selected: readonly string[] = overviewSections,
+  {
+    selected = overviewSections,
+    maxBytes = Infinity,
+  }: { selected?: readonly string[]; maxBytes?: number } = {},
 ): Promise<Evidence> {
   const project = await authorizeProject(db, principal, projectId);
   const read = { db, origin, scope: { workspaceId: project.workspace_id, projectId: project.id } };
@@ -66,7 +90,7 @@ export async function businessContext(
       .filter(([name]) => wanted.has(name))
       .map(async ([name, reader]) => [name, await reader(read)] as const),
   ]);
-  return {
+  const overview = {
     project: {
       id: project.id,
       name: project.name,
@@ -88,6 +112,6 @@ export async function businessContext(
       report_pdf: projectExport(read, '/overview/report.pdf'),
     },
     ...(wanted.has('profile') ? { ...profile, ...entities } : {}),
-    ...Object.fromEntries(results),
   };
+  return withinBytes(overview, results, maxBytes);
 }

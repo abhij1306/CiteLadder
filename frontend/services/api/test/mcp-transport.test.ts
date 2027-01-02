@@ -8,6 +8,7 @@ import { authenticateMcp } from '../src/mcp/token-auth.ts';
 import { admitToolCall } from '../src/mcp/registration.ts';
 import { dispatchTool } from '../src/mcp/tools.ts';
 import { ApiError } from '../src/errors.ts';
+import { retrievalDocument } from '../src/mcp/retrieval.ts';
 import { appResource } from '../src/mcp/app-resource.ts';
 
 vi.mock('../src/mcp/app-resource.ts', async (importOriginal) => ({
@@ -195,6 +196,35 @@ describe('hosted MCP transport', () => {
       'Invalid arguments: more than 1000 values',
     );
   });
+  it('answers a client with a long record in parts it can take', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    vi.mocked(dispatchTool).mockImplementationOnce(
+      (_db, _principal, _name, _input, site, maxBytes) =>
+        Promise.resolve(
+          retrievalDocument({
+            kind: 'site_page',
+            id,
+            part: 0,
+            record: { text: 'word '.repeat(40_000) },
+            title: 'Page',
+            projectId: id,
+            observedAt: null,
+            origin: site,
+            maxBytes,
+          }),
+        ),
+    );
+    const { result } = await rpc(
+      await app().request(
+        'https://protocol.example.test/mcp',
+        request('tools/call', { name: 'fetch', arguments: { id: `citeladder://site_page/${id}` } }),
+      ),
+    );
+    expect(result.structuredContent).toMatchObject({ metadata: { complete: false, part: 0 } });
+    const size = JSON.stringify(result.structuredContent).length;
+    expect(size).toBeGreaterThan(30_000);
+    expect(size).toBeLessThanOrEqual(64_000);
+  });
   it('refuses a search longer than any prompt or brand', async () => {
     await expect(
       realDispatch(
@@ -209,14 +239,14 @@ describe('hosted MCP transport', () => {
   it('lists only read tools, none naming a change kind, and refuses a change tool', async () => {
     const list = async () =>
       (await rpc(await app().request('https://protocol.example.test/mcp', request('tools/list'))))
-        .result.tools as { name: string; annotations: Record<string, boolean> }[];
+        .result.tools as { name: string; annotations: Record<string, unknown> }[];
     const readOnly = await list();
     expect(readOnly.some((tool) => tool.name === 'confirm_change')).toBe(false);
     expect(readOnly.some((tool) => tool.name === 'list_projects')).toBe(true);
     expect(readOnly.find((tool) => tool.name === 'list_projects')?.annotations).toEqual({
+      title: 'List CiteLadder projects',
       readOnlyHint: true,
       destructiveHint: false,
-      idempotentHint: true,
       openWorldHint: false,
     });
     const refused = await rpc(
@@ -262,7 +292,7 @@ describe('hosted MCP transport', () => {
       ttlMs: 3_600_000,
       cacheScope: 'public',
       supportedVersions: ['2026-07-28', '2025-11-25', '2025-06-18'],
-      _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'citeladder' } },
+      _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'citeladder', title: 'CiteLadder' } },
     });
     const called = await service.request(
       'https://protocol.example.test/mcp',
@@ -279,6 +309,7 @@ describe('hosted MCP transport', () => {
       'list_projects',
       {},
       'https://app.example.test',
+      expect.any(Number),
     );
   });
   it('rejects mismatched or missing modern request headers and unsupported versions before tool dispatch', async () => {
@@ -499,6 +530,7 @@ describe('hosted MCP transport', () => {
       'list_projects',
       {},
       'https://app.example.test',
+      expect.any(Number),
     );
   });
 });

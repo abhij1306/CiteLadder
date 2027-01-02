@@ -16,7 +16,15 @@ import { readiness, datasetPage, runSummaries } from '../search-intelligence/rea
 import { mcpPolicy } from './config.ts';
 import { noCatalog, shoppingTotals } from './views-work.ts';
 import { appLink } from './links.ts';
-import { decodeCursor, encodeCursor, pagination, reference, unavailable } from './data.ts';
+import {
+  cursorOffset,
+  decodeCursor,
+  encodeCursor,
+  offsetPage,
+  pagination,
+  reference,
+  unavailable,
+} from './data.ts';
 import { McpInputError, type Evidence, type ProjectRead } from './types.ts';
 
 type Page = { cursor?: string | null; limit?: number | null };
@@ -272,23 +280,35 @@ const runSummary = <
   ...run
 }: Run) => run;
 
-export async function searchIntelligence({ db, scope }: ProjectRead): Promise<Evidence> {
+export async function searchIntelligence(
+  { db, scope }: ProjectRead,
+  args: Page,
+): Promise<Evidence> {
   const result = await readiness(db, {
     workspace: new WorkspaceScope(scope.workspaceId),
     projectId: scope.projectId,
   });
-  const datasets = result.datasets.map((row) => ({
+  const selection = ['research_datasets'];
+  const page = offsetPage(result.datasets, {
+    offset: cursorOffset(args.cursor, selection),
+    limit: args.limit ?? mcpPolicy.default_list_limit,
+    selection,
+  });
+  const datasets = page.items.map((row) => ({
     ...row,
     record_uri: `citeladder://search_dataset/${row.id}`,
     aggregate_not_individual_links: AGGREGATE_KINDS.has(row.dataset_kind),
   }));
   return {
-    state: datasets.length ? 'available' : 'unavailable',
+    ...(result.datasets.length
+      ? { state: 'available' }
+      : { state: 'unavailable', reason: 'no_research_datasets' }),
     connected: result.connected,
     owned_targets: result.owned_targets,
     competitors: result.competitors,
     latest_run: result.latest_run && runSummary(result.latest_run),
     datasets,
+    pagination: page.pagination,
     artifact_refs: datasets.map((row) => reference('search_dataset', row.id)),
   };
 }

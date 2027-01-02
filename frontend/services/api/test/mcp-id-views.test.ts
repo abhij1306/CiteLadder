@@ -298,3 +298,77 @@ it('lists keyword research runs awaiting confirmation beside confirmed ones', as
     read(own, 'read_search_intelligence', { view: 'runs' }, other.projectId),
   ).rejects.toThrow('Project was not found in this account');
 });
+
+it('keeps the project overview inside the size a client can take and names what it left out', async () => {
+  const own = await fixtures.crawl();
+  const overview = (maxBytes: number, sections?: string[]) =>
+    dispatchTool(
+      db,
+      member(own),
+      'get_project_business_context',
+      { project_id: own.projectId, ...(sections ? { sections } : {}) },
+      origin,
+      maxBytes,
+    );
+  const whole = await overview(1_000_000);
+  expect(whole).not.toHaveProperty('omitted_sections');
+  expect(whole).toHaveProperty('integrations');
+  const budget = Buffer.byteLength(JSON.stringify(whole)) - 1000;
+  const fitted = await overview(budget);
+  const omitted = fitted.omitted_sections as string[];
+  expect(omitted.length).toBeGreaterThan(0);
+  for (const name of omitted) {
+    expect(whole).toHaveProperty(name);
+    expect(fitted).not.toHaveProperty(name);
+    expect(await overview(1, [name])).toHaveProperty(name);
+  }
+  const { notes: _notes, ...reply } = fitted;
+  expect(Buffer.byteLength(JSON.stringify(reply))).toBeLessThanOrEqual(budget);
+  expect(fitted.project).toMatchObject({ id: own.projectId });
+});
+
+it('pages the saved research datasets, newest first', async () => {
+  const own = await fixtures.crawl();
+  expect(await read(own, 'read_search_intelligence', {})).toMatchObject({
+    state: 'unavailable',
+    reason: 'no_research_datasets',
+    meaning: expect.stringContaining('No keyword or backlink research'),
+  });
+  const runId = await searchIntelligenceRun(db, own);
+  const saved = [0, 1000].map((age) => ({ id: randomUUID(), at: new Date(Date.now() - age) }));
+  await db
+    .insertInto('search_intelligence_datasets')
+    .values(
+      saved.map(({ id, at }) => ({
+        id,
+        workspace_id: own.workspaceId,
+        project_id: own.projectId,
+        run_id: runId,
+        dataset_kind: 'referring_domains',
+        scope_hash: id,
+        target_domain: 'acme.example',
+        target_hostname: 'acme.example',
+        target_origin: `https://${id}.example`,
+        comparison_origin: '',
+        language_code: 'en',
+        status: 'published',
+        coverage: 'complete',
+        requested_rows: 1,
+        raw_rows_received: 1,
+        unique_rows_saved: 1,
+        truncated: false,
+        summary: '{}',
+        provider_filters: '{}',
+        parser_version: '1',
+        published_at: at,
+        created_at: at,
+      })),
+    )
+    .execute();
+  const first = await read(own, 'read_search_intelligence', { limit: 1 });
+  expect(idsOf(first, 'datasets', 'id')).toEqual([saved[0]?.id]);
+  const { next_cursor: cursor } = z.object({ next_cursor: z.string() }).parse(first.pagination);
+  const second = await read(own, 'read_search_intelligence', { limit: 1, cursor });
+  expect(idsOf(second, 'datasets', 'id')).toEqual([saved[1]?.id]);
+  expect(second.pagination).toMatchObject({ has_more: false });
+});

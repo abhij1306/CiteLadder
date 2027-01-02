@@ -1,6 +1,7 @@
 import { sql, type RawBuilder } from 'kysely';
 import { crawlers } from '../config/crawlers.ts';
 import { crawlLogs } from '../config/crawl-logs.ts';
+import { eachDay } from '../calendar-days.ts';
 import type { Database } from '../db/database.ts';
 import type { CrawlScope } from '../crawl-logs/state.ts';
 import {
@@ -42,7 +43,10 @@ export function pageSources(db: Database, { scope, crawl, options }: PageRead) {
   const hashes = options.url_hash ? [options.url_hash] : options.url_hashes;
   const only = (column: string) =>
     hashes ? sql`${sql.ref(column)}=any(${hashes}::text[])` : sql`true`;
-  const days = sql`${owned} and reporting_date between ${w.start}::date and ${w.end}::date and ${only('url_hash')}`;
+  const reported = hashes
+    ? sql`reporting_date=any(${eachDay(w.start, w.end)}::date[])`
+    : sql`reporting_date between ${w.start}::date and ${w.end}::date`;
+  const days = sql`${owned} and ${reported} and ${only('url_hash')}`;
   const botFilter = options.bot_id ? sql`bot_id=${options.bot_id}` : sql`true`;
   const verification = verificationFilter(options.verification);
   const runs = citationRuns(db, scope, windowBounds(w, options)).select('m.owned_citation_pages');
@@ -55,6 +59,7 @@ export function pageSources(db: Database, { scope, crawl, options }: PageRead) {
     days,
     landing: daily('ai_referral_landing_daily'),
     search: daily('search_console_page_daily'),
+    clicked: sql`${daily('search_console_page_daily')} and clicks>0`,
     organic: daily('organic_landing_daily'),
     citations: sql`(${runs}) r cross join lateral jsonb_to_recordset(r.owned_citation_pages) as p(url_hash text,canonical_url text,citation_ids jsonb)
         cross join lateral jsonb_array_elements_text(p.citation_ids) with ordinality as c(id,n)`,

@@ -337,6 +337,7 @@ describe('CiteLadder MCP card', () => {
     const offline = createController();
     draw(offline);
     expect(screen.getByText('Loading CiteLadder evidence…')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('CiteLadder');
     offline.disconnect();
     expect(screen.getByRole('alert').textContent).toMatch(/Connect your CiteLadder account/);
   });
