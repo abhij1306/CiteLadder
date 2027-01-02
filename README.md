@@ -6,7 +6,9 @@
 
 **Open-source AI search visibility (GEO / AEO) you can self-host.**
 
-Know what ChatGPT, Gemini, Claude and Google AI Overviews tell your buyers. Fix it. Prove it worked.
+Know what AI answers tell your buyers. Fix it. Prove it worked.
+
+**Supported engines:** ChatGPT · Claude · Gemini · Perplexity · Grok · Google AI Overviews · Google AI Mode · Bing AI Mode · Meta AI
 
 [![CI](https://github.com/abhij1306/CiteLadder/actions/workflows/ci.yml/badge.svg)](https://github.com/abhij1306/CiteLadder/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/abhij1306/CiteLadder?style=flat-square)](https://github.com/abhij1306/CiteLadder/releases)
@@ -15,7 +17,7 @@ Know what ChatGPT, Gemini, Claude and Google AI Overviews tell your buyers. Fix 
 ![Docker Compose](https://img.shields.io/badge/self--host-docker%20compose-2496ED?logo=docker&logoColor=white&style=flat-square)
 ![MCP server](https://img.shields.io/badge/MCP-server-6E56CF?style=flat-square)
 
-[Why CiteLadder](#why-citeladder) · [Features](#features) · [Quick start](#quick-start) · [MCP](#connect-an-ai-assistant-mcp) · [Hosted version](https://citeladder.com) · [Skills](https://github.com/abhij1306/CiteLadder-skills) · [Contributing](CONTRIBUTING.md)
+[Why CiteLadder](#why-citeladder) · [Supported AI engines](#supported-ai-engines) · [Features](#features) · [Quick start](#quick-start) · [MCP](#connect-an-ai-assistant-mcp) · [Hosted version](https://citeladder.com) · [Skills](https://github.com/abhij1306/CiteLadder-skills) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -31,9 +33,34 @@ Know what ChatGPT, Gemini, Claude and Google AI Overviews tell your buyers. Fix 
 - **Own it.** Open source and self-hosted. Your data and your keys stay with you.
 - **Automate it.** A built-in MCP server lets your own AI assistant read and change your project, with your confirmation.
 
+## Supported AI engines
+
+AI Visibility audits run on nine engines. You bring your own keys, and an engine is available as
+soon as one of its providers is connected in *Settings → Providers*.
+
+| Engine | Official API | Through DataForSEO | Through cloro |
+| --- | --- | --- | --- |
+| **ChatGPT** | OpenAI | ✓ | ✓ |
+| **Claude** | Anthropic | – | – |
+| **Gemini** | Google | ✓ | ✓ |
+| **Perplexity** | – | ✓ | – |
+| **Grok** | xAI | – | – |
+| **Google AI Overviews** | – | ✓ | ✓ |
+| **Google AI Mode** | – | ✓ | ✓ |
+| **Bing AI Mode** | – | – | ✓ |
+| **Meta AI** | – | – | ✓ |
+
+- **Fewest keys:** one [DataForSEO](https://dataforseo.com) login covers ChatGPT, Gemini, Perplexity,
+  Google AI Overviews and Google AI Mode.
+- **API or provider:** answers from an official API can differ from what people see in the consumer
+  app, so the two are measured as separate engines.
+- **Not supported yet:** Microsoft Copilot answers. Visits from Copilot do show up in AI Traffic.
+
+CiteLadder is free to self-host; you pay the providers directly for what your audits use.
+
 ## Features
 
-- **AI Visibility:** scheduled audits across engines and markets. Visibility, share of voice, citations, competitors, perception and fact checks.
+- **AI Visibility:** scheduled audits across [nine AI engines](#supported-ai-engines) and your markets. Visibility, share of voice, citations, competitors, perception and fact checks.
 - **Prompts:** buyer questions generated from your site, market and competitors.
 - **Site Health:** an AI-aware crawler with scheduled crawls, AEO readiness scores and one-click issue fixes.
 - **Issues and Actions:** every problem with its evidence, ranked into a to-do list you can prove out.
@@ -63,7 +90,8 @@ Open **http://localhost:8100**. No sign-up, no login.
 > front before exposing it, and treat `MCP_TOKEN` like a password. See [SECURITY.md](SECURITY.md).
 
 1. **Create a project** from your website.
-2. **Add model keys** in *Settings → Providers* to run AI Visibility audits.
+2. **Add a provider key** in *Settings → Providers* to run AI Visibility audits. See
+   [which key covers which engine](#supported-ai-engines).
 3. **Run Site Health.** No keys needed.
 
 Optional settings (the Agent's LLM, MCP token, Google and Microsoft integrations) live in `.env`;
@@ -109,4 +137,6 @@ Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE).
+CiteLadder is open source under the [GNU Affero General Public License v3.0](LICENSE)
+(`AGPL-3.0-only`). You can use, change and self-host it for free, including commercially. If you offer
+a modified version to others over a network, you must make its source available to them.
