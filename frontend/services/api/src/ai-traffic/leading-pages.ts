@@ -64,20 +64,53 @@ function placedPages(sources: PageSources): Rows {
       as page(source,url_hash,canonical_url,folder,resource_class) group by url_hash`;
 }
 
+type RankedPage = { url_hash: string; value: number | string };
+
+async function leadingByMeasure(input: {
+  sources: PageSources;
+  measure: Measure;
+  order: ReturnType<typeof pageOrder>;
+  limit: number;
+  ranked: (pages: Rows) => Promise<RankedPage[]>;
+}): Promise<RankedPage[]> {
+  const { sources, measure, order, limit, ranked } = input;
+  const { rank, after } = order;
+  const value = sql.ref('value');
+  if (measure === 'clicks') {
+    const clicked = await ranked(measured({ ...sources, search: sources.clicked }, measure));
+    if (clicked.length === limit) return clicked;
+  }
+  const measures = sql`select url_hash,${rank(value)} as value from (${measured(sources, measure)}) m`;
+  const leading = await ranked(measures);
+  if (Number(leading[limit - 1]?.value ?? NO_VALUE) > NO_VALUE) return leading;
+  const { bot, landing, citations, inventory, search, organic } = sources;
+  const noValue = sql`${sql.lit(NO_VALUE)}::float8`;
+  const unmeasured = [bot, landing, citations, inventory, search, organic].map(
+    (rows) => sql`(select distinct url_hash,${noValue} as value
+      from (select url_hash from ${rows}) r
+      where not exists (select 1 from measures m where m.url_hash=r.url_hash)
+        and ${after(noValue)}
+      order by url_hash desc limit ${limit})`,
+  );
+  const others = sql.join(unmeasured, sql` union `);
+  const all = sql`select url_hash,value::float8 as value from measures union ${others}`;
+  return ranked(sql`with measures as materialized (${measures}) ${all}`);
+}
+
 export async function leadingPages(db: Database, read: PageRead): Promise<string[] | null> {
   const { options } = read;
   if (options.url_hash || options.url_hashes || options.dataset_limit) return null;
   const sources = pageSources(db, read),
-    { column, rank, after, by } = pageOrder(options),
+    order = pageOrder(options),
+    { column, rank, after, by } = order,
     signal = signalColumn(options.signal),
     paths = pathFilter(options),
     limit = pageRows(options),
     value = sql.ref('value');
   const first = (pages: Rows) => sql`select url_hash,value from (${pages}) p
     where ${after(value)} ${by(value)} limit ${limit}`;
-  const ranked = async (pages: Rows) =>
-    (await sql<{ url_hash: string; value: number | string }>`${first(pages)}`.execute(db)).rows;
-  const hashes = (rows: Awaited<ReturnType<typeof ranked>>) => rows.map((row) => row.url_hash);
+  const ranked = async (pages: Rows) => (await sql<RankedPage>`${first(pages)}`.execute(db)).rows;
+  const hashes = (rows: RankedPage[]) => rows.map((row) => row.url_hash);
   const signalled =
     signal && sql`select url_hash from (${measured(sources, signal)}) s where value>0`;
   const valued = (pages: Rows) =>
@@ -94,19 +127,5 @@ export async function leadingPages(db: Database, read: PageRead): Promise<string
     return hashes(await ranked(sql`select * from (${withPaths(ordered)}) f where ${paths}`));
   }
   if (signalled) return hashes(await ranked(valued(signalled)));
-  const measures = sql`select url_hash,${rank(value)} as value from (${measured(sources, column)}) m`;
-  const leading = await ranked(measures);
-  if (Number(leading[limit - 1]?.value ?? NO_VALUE) > NO_VALUE) return hashes(leading);
-  const { bot, landing, citations, inventory, search, organic } = sources;
-  const noValue = sql`${sql.lit(NO_VALUE)}::float8`;
-  const unmeasured = [bot, landing, citations, inventory, search, organic].map(
-    (rows) => sql`(select distinct url_hash,${noValue} as value
-      from (select url_hash from ${rows}) r
-      where not exists (select 1 from measures m where m.url_hash=r.url_hash)
-        and ${after(noValue)}
-      order by url_hash desc limit ${limit})`,
-  );
-  const others = sql.join(unmeasured, sql` union `);
-  const all = sql`select url_hash,value::float8 as value from measures union ${others}`;
-  return hashes(await ranked(sql`with measures as materialized (${measures}) ${all}`));
+  return hashes(await leadingByMeasure({ sources, measure: column, order, limit, ranked }));
 }

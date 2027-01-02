@@ -15,7 +15,6 @@ import { stoppableReads } from './async.ts';
 import { ToolRegistry, toolDefinitions, type ReadTool } from './tools.ts';
 import { agentPolicy, type Json, type Scope } from './contracts.ts';
 import { widen } from '../widen.ts';
-import { mcpPolicy } from '../mcp/config.ts';
 import { modelView } from './tool-views.ts';
 
 const reference = z.object({ id: z.string(), record_uri: z.string().nullish() }).catchall(z.json());
@@ -99,7 +98,7 @@ export function sharedReads(db: Database): ReadTool[] {
             ...(page ? { limit: args.limit ?? page.fallback } : {}),
             ...(_project ? { project_id: scope.projectId } : {}),
           };
-          const dispatch = (bytes = maxChars) =>
+          const dispatch = (bytes?: number) =>
             dispatchTool(
               reads,
               {
@@ -114,8 +113,8 @@ export function sharedReads(db: Database): ReadTool[] {
               bytes,
             );
           const size = (value: unknown) => JSON.stringify(outcome(name, value).data).length;
-          let data = await dispatch(name === 'fetch' ? mcpPolicy.max_document_bytes : maxChars);
-          if (name === 'fetch' && size(data) > maxChars) data = await dispatch();
+          let data = await dispatch();
+          if (name === 'fetch' && size(data) > maxChars) data = await dispatch(maxChars);
           const limitSchema = fields.limit;
           if (limitSchema && Array.isArray(data.items)) {
             let limit: number | null = data.items.length;

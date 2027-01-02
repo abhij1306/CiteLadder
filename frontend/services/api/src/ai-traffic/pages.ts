@@ -288,26 +288,28 @@ async function observedCoverage(
   complete: boolean,
 ) {
   const w = crawlWindow(options);
+  const visited = sql`(select count(*)::integer from site_urls u join known on known.site_url_id=u.id
+    where u.workspace_id=${scope.workspaceId}::uuid and u.project_id=${scope.projectId}::uuid and u.url_hash in (
+      select b.url_hash from bot_activity_daily b where b.workspace_id=${scope.workspaceId}::uuid and b.project_id=${scope.projectId}::uuid
+      and b.identity='exact' and b.reporting_date between ${w.start}::date and ${w.end}::date
+      and b.verification=any(${verificationFilter(options.verification)}::text[]) and b.bot_id=any(${aiBots()}::text[])))`;
   const result = await sql<{
     known: number;
-    observed: number;
-  }>`with known as (select distinct u.url_hash from site_urls u
-    join site_url_observations o on o.site_url_id=u.id and o.workspace_id=u.workspace_id and o.project_id=u.project_id
-    where u.workspace_id=${scope.workspaceId}::uuid and u.project_id=${scope.projectId}::uuid and o.crawl_id=any(${crawl ? inventoryCrawlIds(crawl) : []}::uuid[]))
-    select count(*)::integer as known,count(*) filter(where exists(select 1 from bot_activity_daily b where
-      b.workspace_id=${scope.workspaceId}::uuid and b.project_id=${scope.projectId}::uuid and b.url_hash=known.url_hash
-      and b.identity='exact' and b.reporting_date between ${w.start}::date and ${w.end}::date
-      and b.verification=any(${verificationFilter(options.verification)}::text[]) and b.bot_id=any(${aiBots()}::text[])))::integer as observed from known`.execute(
+    observed: number | null;
+  }>`with known as (select distinct o.site_url_id from site_crawls c join site_url_observations o on o.crawl_id=c.id
+      where c.workspace_id=${scope.workspaceId}::uuid and c.project_id=${scope.projectId}::uuid
+        and c.id=any(${crawl ? inventoryCrawlIds(crawl) : []}::uuid[]))
+    select count(*)::integer as known,${complete ? visited : sql`null::integer`} as observed from known`.execute(
     db,
   );
-  const counts = firstOf(result.rows, 'the Pages coverage counts');
+  const { known, observed } = firstOf(result.rows, 'the Pages coverage counts');
   let state = 'unavailable';
-  if (crawl && complete) state = counts.known ? 'value' : 'unknown';
+  if (crawl && complete) state = known ? 'value' : 'unknown';
   return {
     state,
-    share: complete && counts.known ? counts.observed / counts.known : null,
-    known_pages: counts.known,
-    observed_pages: complete ? counts.observed : null,
+    share: observed !== null && known ? observed / known : null,
+    known_pages: known,
+    observed_pages: observed,
     inventory_date: crawl?.completed_at?.toISOString() ?? null,
     inventory_complete: crawl?.inventory_complete ?? false,
     sample_mode: crawl?.sample_mode ?? false,

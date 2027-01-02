@@ -107,6 +107,10 @@ async function layout(page: Page, table: Locator): Promise<Record<string, Box>> 
   for (const [name, part] of Object.entries(parts))
     boxes[name] = (await part.count()) === 1 ? await bandBox(part) : null;
   boxes.search = boxes.search?.slice(1) ?? null;
+  for (const name of ['severity', 'pageKind']) {
+    const [, y, , height] = boxes[name] ?? [];
+    boxes[name] = y === undefined || height === undefined ? null : [y, height];
+  }
   return boxes;
 }
 
@@ -229,4 +233,20 @@ test('at 390px Next page stays under the finger from page one to page two', asyn
   await expect(next).toBeDisabled();
   const after = await bandBox(next);
   expect(after?.[0]).toBe(before?.[0]);
+});
+
+test('at 390px choosing a page kind on the Issues page keeps both filters in the row', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubIssues(page);
+  await page.goto(fixtureProjectPath('/issues'));
+  const table = page.getByRole('region', { name: 'Issues', exact: true });
+  const row = table.locator('[data-filter-chips]');
+  await row.getByRole('button', { name: /^Page kind:/ }).click();
+  await page.getByRole('menuitemradio').nth(1).click();
+  await expect(row.getByRole('button', { name: 'Clear' })).toHaveCount(1);
+  await expect(row.getByRole('button', { name: /^(Severity|Page kind):/ })).toHaveCount(2);
+  const chips = await row.boundingBox();
+  expect((chips?.x ?? 0) + (chips?.width ?? Infinity)).toBeLessThanOrEqual(374);
 });

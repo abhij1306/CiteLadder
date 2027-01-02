@@ -154,7 +154,7 @@ export async function queryFanoutsRead(
         promptId: args.prompt_id ?? null,
       },
     });
-    const { answers: _answers, next_cursor, ...rest } = summary;
+    const { answers: _answers, total_answers: _total, next_cursor, ...rest } = summary;
     return {
       state: 'available',
       audit_id: auditId,

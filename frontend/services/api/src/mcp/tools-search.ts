@@ -39,7 +39,7 @@ export const searchTools = {
     description:
       "List the keyword, competitor and backlink research datasets saved for this project; pass a dataset id to read_search_dataset for its rows. For the project's own Search Console queries use read_query_evidence instead.",
     notes: [
-      'unavailable with no datasets means no research was run yet; this tool never starts research, which happens in CiteLadder.',
+      'This tool never starts research, which happens in CiteLadder.',
       'Some datasets hold provider aggregates rather than individual links.',
     ],
     schema: z.strictObject({
@@ -48,12 +48,12 @@ export const searchTools = {
         .enum(['datasets', 'runs'])
         .default('datasets')
         .describe(
-          'datasets (the default); runs lists research runs with status, newest first, including runs awaiting confirmation, paged.',
+          'datasets (the default); runs lists research runs with status, including runs awaiting confirmation. Both are paged, newest first.',
         ),
       ...page,
     }),
     read: (read, args) =>
-      args.view === 'runs' ? researchRuns(read, args) : searchIntelligence(read),
+      args.view === 'runs' ? researchRuns(read, args) : searchIntelligence(read, args),
   }),
   read_rank_tracking: projectTool({
     title: 'Read rank tracking',

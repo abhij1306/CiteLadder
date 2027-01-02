@@ -15,10 +15,15 @@ import { callerMessage } from './types.ts';
 import { getLogger } from '../logging.ts';
 import { parseUuid } from '../http/uuid.ts';
 import { appResource, appToolMetadata, readAppResource } from './app-resource.ts';
+import {
+  MCP_LEGACY_PROTOCOL_VERSIONS,
+  MCP_PROTOCOL_VERSION,
+  MCP_SERVER_IDENTITY,
+} from '@citeladder/contracts/mcp-server';
 const logger = getLogger('mcp');
 
-const LEGACY_VERSIONS = ['2025-11-25', '2025-06-18'];
-const VERSIONS = ['2026-07-28', ...LEGACY_VERSIONS];
+const LEGACY_VERSIONS: readonly string[] = MCP_LEGACY_PROTOCOL_VERSIONS;
+const VERSIONS = [MCP_PROTOCOL_VERSION, ...LEGACY_VERSIONS];
 const INSTRUCTIONS = [
   "CiteLadder data about a business's visibility in AI answers and search.",
   'Start with list_projects, then get_project_business_context; use the focused reads for detail.',
@@ -229,9 +234,7 @@ function negotiateVersion(
 
 const serverInfo = {
   name: 'citeladder',
-  title: 'CiteLadder Business Context',
-  version: mcpPolicy.server_version,
-  websiteUrl: mcpPolicy.documentation_url,
+  ...MCP_SERVER_IDENTITY,
 };
 
 function initialize({ c, message, params, modern }: McpCall): MethodResult {
@@ -261,7 +264,14 @@ async function callTool(call: McpCall): Promise<MethodResult> {
   try {
     await admitToolCall(db, principal.grantId, principal.userId);
     const args = parsed.data.arguments ?? {};
-    const value = await dispatchTool(db, principal, name, args, settings.browserOrigin);
+    const value = await dispatchTool(
+      db,
+      principal,
+      name,
+      args,
+      settings.browserOrigin,
+      mcpPolicy.client_document_bytes,
+    );
     return {
       content: [{ type: 'text', text: JSON.stringify(value) }],
       structuredContent: value,
@@ -305,6 +315,7 @@ async function readResource(call: McpCall) {
       'get_project_business_context',
       { project_id: match[1] },
       settings.browserOrigin,
+      mcpPolicy.client_document_bytes,
     );
     return {
       contents: [{ uri: params.uri, mimeType: 'application/json', text: JSON.stringify(value) }],

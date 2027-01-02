@@ -62,7 +62,6 @@ export function inputSchema(schema: z.ZodType) {
 const annotations = {
   readOnlyHint: true,
   destructiveHint: false,
-  idempotentHint: true,
   openWorldHint: false,
 };
 export function withoutSentencesNaming(description: string, names: ReadonlySet<string>) {
@@ -81,7 +80,7 @@ export const tools = Object.entries(definitions).map(([name, definition]) => ({
   title: definition.title,
   description: withoutSentencesNaming(definition.description, changeKindNames),
   inputSchema: inputSchema(definition.schema),
-  annotations,
+  annotations: { title: definition.title, ...annotations },
 }));
 
 const output = z.record(z.string(), z.json());

@@ -1,4 +1,4 @@
-import { panel, note } from './panel';
+import { loadingPanel, panel, note } from './panel';
 import { overviewPanel, siteHealthPanel, sourcesPanel } from './panels';
 import type { AppState, Controller } from './controller';
 import type { PanelResult } from './evidence';
@@ -26,7 +26,7 @@ function resultPanel(result: PanelResult, openLink: OpenLink) {
 function view(state: AppState, openLink: OpenLink) {
   switch (state.kind) {
     case 'loading':
-      return panel({ title: 'CiteLadder' }, note('Loading CiteLadder evidence…'));
+      return loadingPanel('Loading CiteLadder evidence…');
     case 'failed':
       return panel({ title: 'CiteLadder' }, note(state.message, true));
     case 'shown':

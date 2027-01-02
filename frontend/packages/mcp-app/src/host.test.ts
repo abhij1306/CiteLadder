@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startApp } from './app';
 import { connectHost, type HostEvents, type HostPort } from './host';
+import { HOST_COLORS } from './host-look';
 
 type Wire = Parameters<AppBridge['connect']>[0];
 
@@ -78,7 +79,8 @@ async function connected(capabilities: ConstructorParameters<typeof AppBridge>[2
 afterEach(() => {
   vi.unstubAllGlobals();
   document.body.replaceChildren();
-  delete document.documentElement.dataset.theme;
+  for (const { name } of [...document.documentElement.attributes])
+    document.documentElement.removeAttribute(name);
 });
 
 describe('MCP Apps host link', () => {
@@ -259,6 +261,27 @@ describe('MCP page in a host', () => {
     await userEvent.setup().click(screen.getByRole('link', { name: 'Open in CiteLadder' }));
     await vi.waitFor(() => expect(opened).toEqual([application]));
     expect(browse).not.toHaveBeenCalled();
+  });
+  it("wears the host's colors and keeps inside its safe area, or its own colors when any is missing", async () => {
+    const { bridge } = await started();
+    const page = document.documentElement;
+    const text = '--color-text-primary';
+    const variables = Object.fromEntries(HOST_COLORS.map((name) => [name, 'rgb(1, 2, 3)']));
+    const change = (styles: Record<string, string>) =>
+      bridge.sendHostContextChange({
+        styles: { variables: styles as never },
+        safeAreaInsets: { top: 0, right: 8, bottom: 34, left: 8 },
+      });
+    expect(page.hasAttribute('data-host-colors')).toBe(false);
+    await change(variables);
+    await vi.waitFor(() => expect(page.hasAttribute('data-host-colors')).toBe(true));
+    expect(page.style.getPropertyValue(text)).toBe('rgb(1, 2, 3)');
+    expect(page.style.colorScheme).toBe('dark');
+    expect(page.style.getPropertyValue('--safe-bottom')).toBe('34px');
+    const { [text]: _missing, ...partial } = variables;
+    await change(partial);
+    await vi.waitFor(() => expect(page.hasAttribute('data-host-colors')).toBe(false));
+    expect(page.style.getPropertyValue('--color-background-primary')).toBe('');
   });
   it('shows a failed tool call as unavailable, never as an empty measurement', async () => {
     const { bridge } = await started();

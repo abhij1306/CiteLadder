@@ -185,6 +185,7 @@ it("counts one run's fanout queries for the latest run of this project", async (
     analysis: {},
   });
   const page = await read('read_query_fanouts');
+  expect(page).not.toHaveProperty('total_answers');
   expect(page).toMatchObject({
     state: 'available',
     audit_id: auditId,

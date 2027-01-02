@@ -236,29 +236,38 @@ it.each([
 });
 
 it.each([
-  ['Search Console is not connected', [], '', 'citations_desc'],
+  ['Search Console is not connected', [], '', ['clicks_desc', 'citations_desc']],
   [
     'Search Console is not connected but clicks were chosen',
     [],
     '&sort=clicks_desc',
-    'clicks_desc',
+    ['clicks_desc'],
   ],
-  ['Search Console is connected', [CONNECTED], '', 'clicks_desc'],
+  ['Search Console is connected', [CONNECTED], '', ['clicks_desc']],
 ] as const)(
-  'when %s, reads pages once in the matching order',
-  async (_, connections, chosen, sort) => {
+  'when %s, asks for pages before the connections answer and shows the matching order',
+  async (_, connections, chosen, expected) => {
     const sorts: (string | null)[] = [];
+    let markAsked = () => {};
+    const asked = new Promise<void>((resolve) => {
+      markAsked = resolve;
+    });
     mswServer.use(
-      http.get('/api/v1/integrations', () => HttpResponse.json(connections)),
+      http.get('/api/v1/integrations', async () => {
+        await asked;
+        return HttpResponse.json(connections);
+      }),
       http.get(`/api/v1/integrations/${CONNECTED.id}/mappings`, () => HttpResponse.json([MAPPED])),
       http.get(root + '/crawl-logs/sources', () => HttpResponse.json(NO_LOG_SOURCES)),
       http.get(root + '/ai-traffic/pages', ({ request }) => {
-        sorts.push(new URL(request.url).searchParams.get('sort'));
+        const sort = new URL(request.url).searchParams.get('sort');
+        sorts.push(sort);
+        markAsked();
         return HttpResponse.json({
           window_start: '2026-10-01',
           window_end: '2026-10-30',
           currency_code: null,
-          items: [page],
+          items: [{ ...page, canonical_url: `https://example.test/${sort}` }],
           next_cursor: null,
           observed_crawl_coverage: {
             state: 'unavailable',
@@ -275,7 +284,7 @@ it.each([
     );
     window.history.replaceState(null, '', `/pages?project=${project.id}${chosen}`);
     renderWithProviders(<PageExplorerScreen />, { projectSelection: projectScope(project) });
-    expect(await screen.findByText('/page')).toBeVisible();
-    expect(sorts).toEqual([sort]);
+    expect(await screen.findByText(`/${expected.at(-1)}`)).toBeVisible();
+    expect(sorts).toEqual(expected);
   },
 );

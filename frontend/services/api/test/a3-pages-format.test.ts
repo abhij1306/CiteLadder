@@ -1,12 +1,13 @@
+import { sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { SiteFixtures } from './site-health-fixtures.ts';
-import { testDatabase } from './support.ts';
+import { asOwner, testDatabase } from './support.ts';
 import { hash } from '../src/crypto-text.ts';
 import { pagesRead } from '../src/ai-traffic/pages.ts';
 import { pageDataset, type JoinedPage } from '../src/ai-traffic/pages-data.ts';
 import { pageSorts } from '../src/ai-traffic/page-order.ts';
-import { recordStatements } from './statement-log.ts';
+import { indexedScans, recordStatements } from './statement-log.ts';
 
 const db = testDatabase(),
   fixtures = new SiteFixtures(db);
@@ -325,5 +326,42 @@ describe('Pages read one page at a time', () => {
       ]);
       expect(rows).toHaveLength(2);
     }
+  });
+
+  it('reads the clicked search rows and the shown pages, not every row and known page', async () => {
+    const scope = await trafficFromEverySource();
+    await db
+      .insertInto('search_console_page_daily')
+      .values(
+        Array.from({ length: 500 }, (_, index) => ({
+          workspace_id: scope.workspaceId,
+          project_id: scope.projectId,
+          id: randomUUID(),
+          reporting_date: day,
+          url_hash: hash(urlOf(`/unclicked-${index}`)),
+          canonical_url: urlOf(`/unclicked-${index}`),
+          formula_version: 'fixture',
+          clicks: 0,
+          impressions: 1,
+          position_weighted: 1,
+          position_impressions: 1,
+          source_metric_row_ids: '[]',
+        })),
+      )
+      .execute();
+    await asOwner((owner) => sql`analyze search_console_page_daily`.execute(owner));
+    const { recording, statements } = recordStatements(db);
+    const options = { start_date: day, end_date: day, sort: 'clicks_desc', limit: 1 };
+    const page = await pagesRead(recording, scope, options);
+    expect(page.items.map((row) => row.search_clicks.value)).toEqual([2]);
+    expect(page.observed_crawl_coverage.known_pages).toBe(4);
+    const scans = await indexedScans(db, statements);
+    const daily = scans.filter(({ relation }) => /_page_daily|organic_landing/u.test(relation));
+    expect(new Set(daily.map(({ relation }) => relation))).toEqual(
+      new Set(['search_console_page_daily', 'organic_landing_daily']),
+    );
+    expect(Math.max(...daily.map(({ rows, discarded }) => rows + discarded))).toBeLessThan(10);
+    const inventory = scans.filter(({ relation }) => relation === 'site_urls');
+    expect(Math.max(...inventory.map(({ rows }) => rows))).toBeLessThan(4);
   });
 });

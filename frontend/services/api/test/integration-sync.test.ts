@@ -36,6 +36,7 @@ beforeAll(async () => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  process.env.TZ = 'Asia/Kolkata';
 });
 function pinNextUtcHour(hour: number) {
   const at = new Date();
@@ -246,6 +247,26 @@ describe('integration sync API and immutable windows', () => {
       project_id: target.projectId,
     });
   });
+
+  it.each(['UTC', 'Asia/Kolkata', 'America/New_York'])(
+    'saves and reads the same window days on a server in %s',
+    async (zone) => {
+      process.env.TZ = zone;
+      const target = await seedTarget();
+      const window = { window_start: daysAgo(10), window_end: daysAgo(6) };
+      const { sync_run_id } = await enqueue(target, window);
+      expect(await detail(target, sync_run_id)).toMatchObject(window);
+      const saved = await db
+        .selectFrom('integration_sync_runs')
+        .select(['window_start', 'window_end'])
+        .where('id', '=', sync_run_id)
+        .executeTakeFirstOrThrow();
+      expect(saved).toEqual({
+        window_start: new Date(window.window_start),
+        window_end: new Date(window.window_end),
+      });
+    },
+  );
 
   it('stores explicit windows and clamps them to the configured history bound', async () => {
     const target = await seedTarget();

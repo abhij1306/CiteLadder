@@ -157,7 +157,7 @@ function ChipGroup({
   const pinned = grouped.length > 1 ? grouped : [];
   const lone = pinned.length > 0 ? [] : grouped;
   const inline = inlineOrder(filters);
-  const { ref, kept } = useKeptFilters(inline, pinned.length > 0);
+  const { ref, kept, measured } = useKeptFilters(inline, pinned.length > 0);
   const chips = inline.slice(0, kept);
   const menu = [...inline.slice(kept), ...pinned];
   const [soloMenu] = menu.length === 1 ? menu : [];
@@ -166,6 +166,12 @@ function ChipGroup({
     (filter) => set.includes(filter) && filter !== soloMenu && !filter.icon,
   );
   const align = end ? 'end' : 'start';
+  const oneRow = measured && (kept > 0 || soloMenu !== undefined);
+  const isIcon = (filter: FilterDefinition) => inBar && filter.icon !== undefined;
+  const slotFit = (shrinks: boolean) =>
+    oneRow && shrinks ? 'phone:shrink-0 min-w-20' : 'min-w-0 shrink-0';
+  const shrinksWhenSet = (filter?: FilterDefinition) =>
+    filter !== undefined && !filter.isDefault && !isIcon(filter);
   return (
     <>
       <div
@@ -176,12 +182,18 @@ function ChipGroup({
             target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
         }}
         className={cn(
-          'phone:flex-nowrap phone:overflow-x-auto phone:-m-1 phone:p-1 relative flex desktop:min-w-[min(100%,13rem)] min-w-[min(100%,16rem)] grow basis-0 flex-wrap items-center gap-2',
+          'phone:flex-nowrap phone:overflow-x-auto phone:contain-inline-size phone:-m-1 phone:p-1 desktop:min-w-[min(100%,13rem)] flex min-w-[min(100%,16rem)] grow basis-0 items-center gap-2',
+          oneRow ? 'flex-nowrap' : 'flex-wrap',
           end && 'phone:justify-start justify-end',
         )}
       >
         {chips.map((filter) => (
-          <div key={filter.id} data-filter-slot={filter.id} className="flex min-w-0 shrink-0">
+          <div
+            key={filter.id}
+            data-filter-slot={filter.id}
+            data-rest={filter.isDefault || undefined}
+            className={cn('flex', slotFit(shrinksWhenSet(filter)))}
+          >
             <FilterChip filter={filter} align={align} iconOnly={inBar} />
           </div>
         ))}
@@ -189,41 +201,38 @@ function ChipGroup({
           <div
             data-filter-menu=""
             data-filter-solo={soloMenu ? '' : undefined}
-            className="flex min-w-0 shrink-0"
+            className={cn('flex', slotFit(shrinksWhenSet(soloMenu)))}
           >
             <FilterControls filters={menu} align={align} iconOnly={inBar} />
           </div>
         ) : null}
         {lone.map((filter) => (
-          <div key={filter.id} className="flex min-w-0 shrink-0">
+          <div key={filter.id} data-filter-lone="" className={cn('flex', slotFit(!isIcon(filter)))}>
             <FilterChip filter={filter} align={align} iconOnly={inBar} />
           </div>
         ))}
-        <div
-          data-filter-clear=""
-          aria-hidden={set.length === 0 || undefined}
-          className={cn(
-            'flex shrink-0',
-            end && 'phone:order-none order-first',
-            set.length === 0 && 'invisible absolute start-0',
-          )}
-        >
-          <div className="-mx-2 flex">
-            <Button
-              variant="quiet"
-              onClick={() =>
-                batchUrlWrites(() => {
-                  for (const filter of set) filter.reset();
-                })
-              }
-            >
-              Clear
-            </Button>
-          </div>
-        </div>
+        <ClearFilters set={set} end={end} />
       </div>
       {children?.(endValues(filters, folded))}
     </>
+  );
+}
+
+function ClearFilters({ set, end }: Readonly<{ set: readonly FilterDefinition[]; end: boolean }>) {
+  if (set.length === 0) return null;
+  return (
+    <div className={cn('-mx-2 flex shrink-0', end && 'phone:order-none order-first')}>
+      <Button
+        variant="quiet"
+        onClick={() =>
+          batchUrlWrites(() => {
+            for (const filter of set) filter.reset();
+          })
+        }
+      >
+        Clear
+      </Button>
+    </div>
   );
 }
 
@@ -300,8 +309,8 @@ export function FilterChoice<T extends string>({
         <FilterTrigger
           label={label}
           value={labelOf(value) ?? label}
-          values={options.map((option) => option.label)}
           active={defaultValue !== undefined && value !== defaultValue}
+          className="max-w-max shrink grow basis-28"
         />
       </MenuTrigger>
       <MenuContent align={align}>
@@ -340,14 +349,9 @@ export function AllFiltersMenu({
           aria-label={active > 0 ? `${ALL_FILTERS} (${active})` : ALL_FILTERS}
         >
           <Icon icon={ListFilter} />
-          <span
-            data-widest={`${ALL_FILTERS} (${filters.length})`}
-            className="grid text-start after:invisible after:h-0 after:overflow-hidden after:tabular-nums after:content-[attr(data-widest)]"
-          >
-            <span>
-              {ALL_FILTERS}
-              {active > 0 ? <ControlCount count={active} /> : null}
-            </span>
+          <span>
+            {ALL_FILTERS}
+            {active > 0 ? <ControlCount count={active} /> : null}
           </span>
         </Button>
       </MenuTrigger>
@@ -464,6 +468,9 @@ export function keptFilterCount({
 
 const CHIP_GAP = 8;
 const MENU_FALLBACK = 96;
+const CLEAR_ROOM = 56;
+const COUNT_ROOM = 24;
+const TEXT_MIN = 80;
 
 function contentWidth(node: HTMLElement): number {
   const style = getComputedStyle(node);
@@ -475,31 +482,33 @@ function contentWidth(node: HTMLElement): number {
 function useKeptFilters(filters: readonly Readonly<{ id: string }>[], menuAlways: boolean) {
   const phone = useMediaQuery(MEDIA.phone);
   const ref = useRef<HTMLDivElement>(null);
-  const widths = useRef(new Map<string, number>());
-  const menu = useRef(MENU_FALLBACK);
+  const restWidths = useRef(new Map<string, number>());
+  const menu = useRef<number | null>(null);
   const measure = useRef(() => {});
-  const [kept, setKept] = useState(filters.length);
+  const ids = filters.map((filter) => filter.id).join();
+  const [fit, setFit] = useState<Readonly<{ ids: string; kept: number }> | null>(null);
   useLayoutEffect(() => {
     measure.current = () => {
       const node = ref.current;
       if (!node) return;
-      for (const slot of node.querySelectorAll<HTMLElement>('[data-filter-slot]'))
-        widths.current.set(slot.dataset.filterSlot ?? '', slot.offsetWidth);
+      const known = restWidths.current;
+      for (const slot of node.querySelectorAll<HTMLElement>('[data-filter-slot]')) {
+        const id = slot.dataset.filterSlot ?? '';
+        if (slot.dataset.rest !== undefined || !known.has(id)) known.set(id, slot.offsetWidth);
+      }
       const trigger = node.querySelector<HTMLElement>('[data-filter-menu]');
       if (trigger?.offsetWidth && trigger.dataset.filterSolo === undefined)
-        menu.current = trigger.offsetWidth;
-      setKept(
-        keptFilterCount({
-          widths: filters.map((filter) => widths.current.get(filter.id) ?? 0),
-          available: contentWidth(node),
-          gap: CHIP_GAP,
-          trailing: phone
-            ? 0
-            : (node.querySelector<HTMLElement>('[data-filter-clear]')?.offsetWidth ?? 0),
-          menu: menu.current,
-          menuAlways,
-        }),
-      );
+        menu.current ??= trigger.offsetWidth;
+      const lone = node.querySelector<HTMLElement>('[data-filter-lone]')?.offsetWidth ?? 0;
+      const kept = keptFilterCount({
+        widths: filters.map((filter) => known.get(filter.id) ?? 0),
+        available: contentWidth(node),
+        gap: CHIP_GAP,
+        trailing: phone ? 0 : spanOf([Math.min(lone, TEXT_MIN), CLEAR_ROOM], CHIP_GAP),
+        menu: (menu.current ?? MENU_FALLBACK) + COUNT_ROOM,
+        menuAlways,
+      });
+      setFit((last) => (last?.ids === ids && last.kept === kept ? last : { ids, kept }));
     };
     measure.current();
   });
@@ -510,5 +519,6 @@ function useKeptFilters(filters: readonly Readonly<{ id: string }>[], menuAlways
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  return { ref, kept: Math.min(kept, filters.length) };
+  const measured = fit?.ids === ids;
+  return { ref, kept: measured ? fit.kept : filters.length, measured };
 }

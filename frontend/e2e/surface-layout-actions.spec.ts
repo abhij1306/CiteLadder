@@ -227,8 +227,8 @@ test('at 768px no Actions toolbar button covers another', async ({ page }) => {
   expect(covered).toEqual([]);
 });
 
-for (const width of [768, 982, 1440])
-  test(`at ${width}px set Actions filters keep the toolbar still, and Clear and every tab stop in sight`, async ({
+for (const width of [768, 982, 1280, 1440])
+  test(`at ${width}px Actions filters hug their value, and setting them folds and lowers nothing and keeps every tab stop in sight`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -244,20 +244,27 @@ for (const width of [768, 982, 1440])
           const inSight = [x + 2, x + across - 2].every((edge) =>
             button.contains(document.elementFromPoint(edge, y + height / 2)),
           );
-          const name = button.textContent ?? '';
-          const box: Box = [x, y, across, height];
-          return { clear: name === 'Clear', inSight, box };
+          const [name = ''] = (button.ariaLabel ?? button.textContent ?? '').split(/:| \(/);
+          const value = button.querySelector('span:not(:has(*))');
+          const text = document.createRange();
+          text.selectNodeContents(value ?? button);
+          const blank = value
+            ? value.getBoundingClientRect().right - text.getBoundingClientRect().right
+            : 0;
+          return { name, inSight, blank: Math.round(blank), row: [Math.round(y), height] };
         }),
       );
     };
     const rest = await boxes('');
     const set = await boxes('?impact=medium&source=site_health');
-    expect(rest.filter((button) => button.clear)).toEqual([]);
-    expect(set.filter((button) => button.clear)).toHaveLength(1);
-    expect(set.filter((button) => !button.inSight)).toEqual([]);
-    const still = set.filter((button) => !button.clear);
-    expect(still).toHaveLength(rest.length);
-    expect(still.filter((button, at) => moved(rest[at]?.box ?? null, button.box))).toEqual([]);
+    const names = rest.map((button) => button.name);
+    if (width >= 1280) expect(names).toEqual(expect.arrayContaining(['Group', 'Impact', 'Source']));
+    expect(names).not.toContain('Clear');
+    expect(set.map((button) => button.name)).toContain('Clear');
+    expect([...rest, ...set].filter((button) => button.blank > 1 || !button.inSight)).toEqual([]);
+    const rows = (buttons: typeof rest) =>
+      buttons.filter(({ name }) => name !== 'Clear').map(({ name, row }) => [name, ...row]);
+    expect(rows(set)).toEqual(rows(rest));
   });
 
 const hitArea = (control: Locator) =>

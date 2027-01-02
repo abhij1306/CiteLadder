@@ -2,6 +2,7 @@ import { mount } from './analytics';
 import { appPolicy } from './config';
 import { createController } from './controller';
 import { connectHost, type HostContext, type HostPort } from './host';
+import { wearHostLook } from './host-look';
 import { isRecord } from './read';
 
 const toolName = (context: HostContext) => {
@@ -29,9 +30,7 @@ export function startApp({
         else controller.receive(result.structuredContent);
       },
       toolCancelled: () => controller.failHostRead(),
-      contextChanged: (context) => {
-        page.dataset.theme = context.theme === 'dark' ? 'dark' : 'light';
-      },
+      contextChanged: (context) => wearHostLook(page, context),
     },
   });
   mount(root, {

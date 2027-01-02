@@ -68,10 +68,8 @@ const TEXT_ON = {
   'site-chip-ink': { surfaces: [color('site-chip')], only: 'marketing' },
   'site-footer-ink': { surfaces: [color('site-footer')], only: 'marketing' },
   'site-footer-ink-2': { surfaces: [color('site-footer')], only: 'marketing' },
-  'site-band-ink-2': {
-    surfaces: ['site-band-from', 'site-band-mid', 'site-band-to'].map(color),
-    only: 'marketing',
-  },
+  'on-climb-deep': { surfaces: [color('climb-deep')], only: 'marketing' },
+  'on-climb-deep-2': { surfaces: [color('climb-deep')], only: 'marketing' },
   'metric-ink': {
     surfaces: [color('metric-impressions')],
     only: 'app',
@@ -105,12 +103,6 @@ const CONTRAST_PAIRS = [
   })),
   { inks: [color('accent'), color('focus')], surfaces: SHARED_GROUNDS, minimum: 3 },
   { inks: [color('control-line')], surfaces: SHARED_GROUNDS, minimum: 3, only: 'website' },
-  {
-    inks: [text('ink')],
-    surfaces: ['site-band-from', 'site-band-mid', 'site-band-to'].map(color),
-    minimum: 4.5,
-    only: 'marketing',
-  },
   { inks: [color('site-mark')], surfaces: [color('site-page')], minimum: 3, only: 'marketing' },
   { inks: [color('focus')], surfaces: APP_FILLS, minimum: 3, only: 'app' },
   { inks: [text('faint')], surfaces: ['panel', 'raised'].map(color), minimum: 4.5, only: 'app' },
