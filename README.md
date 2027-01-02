@@ -6,7 +6,9 @@
 
 **Open-source AI search visibility (GEO / AEO) you can self-host.**
 
-Know what ChatGPT, Gemini, Claude and Google AI Overviews tell your buyers. Fix it. Prove it worked.
+Know what AI answers tell your buyers. Fix it. Prove it worked.
+
+**Supported engines:** ChatGPT · Claude · Gemini · Perplexity · Grok · Google AI Overviews · Google AI Mode · Bing AI Mode · Meta AI
 
 [![CI](https://github.com/abhij1306/CiteLadder/actions/workflows/ci.yml/badge.svg)](https://github.com/abhij1306/CiteLadder/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/abhij1306/CiteLadder?style=flat-square)](https://github.com/abhij1306/CiteLadder/releases)
@@ -15,7 +17,7 @@ Know what ChatGPT, Gemini, Claude and Google AI Overviews tell your buyers. Fix 
 ![Docker Compose](https://img.shields.io/badge/self--host-docker%20compose-2496ED?logo=docker&logoColor=white&style=flat-square)
 ![MCP server](https://img.shields.io/badge/MCP-server-6E56CF?style=flat-square)
 
-[Why CiteLadder](#why-citeladder) · [Features](#features) · [Quick start](#quick-start) · [MCP](#connect-an-ai-assistant-mcp) · [Hosted version](https://citeladder.com) · [Skills](https://github.com/abhij1306/CiteLadder-skills) · [Contributing](CONTRIBUTING.md)
+[Why CiteLadder](#why-citeladder) · [Supported AI engines](#supported-ai-engines) · [Features](#features) · [Quick start](#quick-start) · [MCP](#connect-an-ai-assistant-mcp) · [Hosted version](https://citeladder.com) · [Skills](https://github.com/abhij1306/CiteLadder-skills) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -31,21 +33,49 @@ Know what ChatGPT, Gemini, Claude and Google AI Overviews tell your buyers. Fix 
 - **Own it.** Open source and self-hosted. Your data and your keys stay with you.
 - **Automate it.** A built-in MCP server lets your own AI assistant read and change your project, with your confirmation.
 
+## Supported AI engines
+
+AI Visibility audits run on nine engines. You bring your own keys, and an engine is available as
+soon as one of its providers is connected in *Settings → Providers*.
+
+| Engine | Official API | Through DataForSEO | Through cloro |
+| --- | --- | --- | --- |
+| **ChatGPT** | OpenAI | ✓ | ✓ |
+| **Claude** | Anthropic | – | – |
+| **Gemini** | Google | ✓ | ✓ |
+| **Perplexity** | – | ✓ | – |
+| **Grok** | xAI | – | – |
+| **Google AI Overviews** | – | ✓ | ✓ |
+| **Google AI Mode** | – | ✓ | ✓ |
+| **Bing AI Mode** | – | – | ✓ |
+| **Meta AI** | – | – | ✓ |
+
+- **Fewest keys:** one [DataForSEO](https://dataforseo.com) login covers ChatGPT, Gemini, Perplexity,
+  Google AI Overviews and Google AI Mode.
+- **API or provider:** answers from an official API can differ from what people see in the consumer
+  app, so the two are measured as separate engines.
+- **Not supported yet:** Microsoft Copilot answers. Visits from Copilot do show up in AI Traffic.
+
+CiteLadder is free to self-host; you pay the providers directly for what your audits use.
+
 ## Features
 
-- **AI Visibility:** scheduled audits across engines and markets. Visibility, share of voice, citations, competitors, perception and fact checks.
+- **AI Visibility:** scheduled audits across [nine AI engines](#supported-ai-engines) and your markets. Visibility, share of voice, citations, competitors, perception and fact checks.
 - **Prompts:** buyer questions generated from your site, market and competitors.
 - **Site Health:** an AI-aware crawler with scheduled crawls, AEO readiness scores and one-click issue fixes.
 - **Issues and Actions:** every problem with its evidence, ranked into a to-do list you can prove out.
-- **Agent:** a chat grounded in your data, plus a page workspace that drafts, edits and optimizes content.
-- **Commerce:** your product catalog, buyer prompts and how AI shopping answers show your products.
+- **Agent:** a chat grounded in your data, plus a page workspace that drafts, edits and optimizes content. Connects to Notion, Linear, Jira and Confluence, WordPress.com, Webflow, Slack and Google Drive.
+- **Commerce:** your product catalog (Shopify, BigCommerce, Merchant Center feed or CSV), buyer prompts and how AI shopping answers show your products.
 - **Search Demand and Performance:** Google Search Console, GA4 and Bing Webmaster in one view.
 - **Search Intelligence:** keyword, volume and backlink research via DataForSEO.
+- **Rank Tracking:** your Google positions for the keywords you choose, with history.
+- **Web Analytics:** traffic sources, top pages, geography and devices from your GA4 data.
 - **AI Traffic:** which AI crawlers read your pages and which answers send you visitors.
 - **MCP server and Public API:** work with your project from Claude, ChatGPT or your own code.
+- **Alerts:** Slack messages when visibility drops, a new competitor appears or a crawl fails.
 - **Reports:** an editable project overview with PDF export.
 
-No publishing to your site, no training on your data. Bring your own model keys; everything runs on your machine.
+Nothing is published to your site on its own: the Agent changes a connected app only with your approval. No training on your data. Bring your own model keys; everything runs on your machine.
 
 ## Quick start
 
@@ -63,7 +93,8 @@ Open **http://localhost:8100**. No sign-up, no login.
 > front before exposing it, and treat `MCP_TOKEN` like a password. See [SECURITY.md](SECURITY.md).
 
 1. **Create a project** from your website.
-2. **Add model keys** in *Settings → Providers* to run AI Visibility audits.
+2. **Add a provider key** in *Settings → Providers* to run AI Visibility audits. See
+   [which key covers which engine](#supported-ai-engines).
 3. **Run Site Health.** No keys needed.
 
 Optional settings (the Agent's LLM, MCP token, Google and Microsoft integrations) live in `.env`;
@@ -85,16 +116,17 @@ claude mcp add --transport http citeladder http://localhost:8100/mcp \
   --header "Authorization: Bearer <MCP_TOKEN>"
 ```
 
-*Settings → MCP* shows the snippet for other clients.
+*Settings → MCP connections* shows the snippet for other clients.
 
 ### CiteLadder Cloud plugin
 
-The official [CiteLadder plugin](plugins/citeladder) connects Claude, ChatGPT, Codex, Cursor and
-Grok to [CiteLadder Cloud](https://citeladder.com) at `https://api.citeladder.com/mcp`, with
-review skills. In ChatGPT, install it from the
-[plugin directory](https://chatgpt.com/plugins/plugin_asdk_app_6b04f8e29ee481919d3827248811c8f4);
-in Claude Code, run `/plugin marketplace add abhij1306/CiteLadder`. Other clients:
-[plugins/citeladder](plugins/citeladder#install).
+The official [CiteLadder plugin](plugins/citeladder) connects your AI assistant to
+[CiteLadder Cloud](https://citeladder.com) at `https://api.citeladder.com/mcp`, with review skills.
+
+- **Claude:** install it from the [Claude directory](https://claude.ai/plugins/id/plugin_01GtWEAPVRKZ4nhVF5K1HJgy).
+- **ChatGPT:** install it from the [ChatGPT directory](https://chatgpt.com/plugins/plugin_asdk_app_6b04f8e29ee481919d3827248811c8f4).
+- **Claude Code:** run `/plugin marketplace add abhij1306/CiteLadder`, then `/plugin install citeladder@citeladder`.
+- **Codex, Cursor, Grok and others:** see [plugins/citeladder](plugins/citeladder#install).
 
 ### CiteLadder Skills
 
@@ -109,4 +141,6 @@ Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE).
+CiteLadder is open source under the [GNU Affero General Public License v3.0](LICENSE)
+(`AGPL-3.0-only`). You can use, change and self-host it for free, including commercially. If you offer
+a modified version to others over a network, you must make its source available to them.
